@@ -174,7 +174,7 @@ internal class HorseJumpGame(
 
     override fun drawPlay(canvas: Canvas) {
         val jumpArc = if (logic.airborne) sin(logic.jumpProgress * PI).toFloat().coerceIn(0f, 1f) else 0f
-        val zoom = 1f + jumpArc * 0.048f
+        val zoom = 1f + jumpArc * 0.024f
 
         canvas.withSave {
             if (zoom > 1.001f) scale(zoom, zoom, CENTER_X, 440f)
