@@ -11,18 +11,21 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import androidx.core.graphics.withSave
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import kotlin.math.abs
 
 /**
- * Decodes an MP4 asset into swappable ARGB [Bitmap] frames synchronized to game elapsed time.
- * Drawing to any [Canvas] allows both the phone screen and HDMI TV presentation to display
- * identical real-video frames simultaneously.
+ * Hardware-decoded H.264 MP4 player rendering into a swappable ARGB [Bitmap] ring synchronized
+ * to game elapsed time. Supports optional seamless looping and camera-style roll/zoom/pan so
+ * both phone and TV canvases stay locked in sync.
  */
-internal class HorseVideoPlayer(
+internal class PovVideoPlayer(
     context: Context?,
-    private val assetPath: String = HorseJumpCourse.VIDEO_ASSET,
+    private val assetPath: String,
+    private val loop: Boolean = true,
 ) {
     private val clockLock = ReentrantLock()
     private val clockChanged = clockLock.newCondition()
@@ -38,7 +41,7 @@ internal class HorseVideoPlayer(
     init {
         val appContext = context?.applicationContext
         if (appContext != null) {
-            workerThread = Thread({ runDecoderLoop(appContext) }, "horse-video-decoder").apply {
+            workerThread = Thread({ runDecoderLoop(appContext) }, "pov-video-decoder").apply {
                 isDaemon = true
                 start()
             }
@@ -47,7 +50,7 @@ internal class HorseVideoPlayer(
 
     fun setTargetTimeMs(timeMs: Long) {
         if (released) return
-        val nextUs = (timeMs.coerceAtLeast(0L)) * 1000L
+        val nextUs = timeMs.coerceAtLeast(0L) * 1000L
         if (nextUs == targetTimeUs) return
         clockLock.withLock {
             targetTimeUs = nextUs
@@ -55,9 +58,27 @@ internal class HorseVideoPlayer(
         }
     }
 
-    fun drawFrame(canvas: Canvas, dest: RectF, paint: Paint): Boolean {
+    fun drawFrame(
+        canvas: Canvas,
+        dest: RectF,
+        paint: Paint,
+        tiltDegrees: Float = 0f,
+        zoom: Float = 1f,
+        offsetY: Float = 0f,
+    ): Boolean {
         val bmp = latestBitmap ?: return false
-        canvas.drawBitmap(bmp, null, dest, paint)
+        if (abs(tiltDegrees) > 0.05f || zoom > 1.001f || abs(offsetY) > 0.5f) {
+            val shiftZoom = if (dest.height() > 1f) 1f + abs(offsetY) * 2f / dest.height() else 1f
+            val safeZoom = maxOf(zoom, 1f + abs(tiltDegrees) * 0.022f, shiftZoom)
+            canvas.withSave {
+                if (abs(tiltDegrees) > 0.05f) rotate(tiltDegrees, dest.centerX(), dest.centerY())
+                if (safeZoom > 1.001f) scale(safeZoom, safeZoom, dest.centerX(), dest.centerY())
+                if (abs(offsetY) > 0.5f) translate(0f, offsetY)
+                drawBitmap(bmp, null, dest, paint)
+            }
+        } else {
+            canvas.drawBitmap(bmp, null, dest, paint)
+        }
         return true
     }
 
@@ -91,6 +112,11 @@ internal class HorseVideoPlayer(
             extractor.selectTrack(videoTrackIndex)
             val format = extractor.getTrackFormat(videoTrackIndex)
             val mime = format.getString(MediaFormat.KEY_MIME) ?: return
+            val containerDurationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                format.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(0L)
+            } else {
+                0L
+            }
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
 
             codec = MediaCodec.createDecoderByType(mime).also { mc ->
@@ -106,6 +132,8 @@ internal class HorseVideoPlayer(
             val info = MediaCodec.BufferInfo()
             var inputDone = false
             var outputDone = false
+            var cycleOffsetUs = 0L
+            var lastPtsUs = 0L
             val ringBitmaps = arrayOfNulls<Bitmap>(RING_SIZE)
             var ringIndex = 0
             var argbScratch = IntArray(0)
@@ -136,16 +164,20 @@ internal class HorseVideoPlayer(
                             outputDone = true
                         }
                         val ptsUs = info.presentationTimeUs
-                        val waitUs = ptsUs - targetTimeUs
+                        if (info.size > 0 && ptsUs > lastPtsUs) {
+                            lastPtsUs = ptsUs
+                        }
+                        val effectivePtsUs = cycleOffsetUs + ptsUs
+                        val waitUs = effectivePtsUs - targetTimeUs
                         if (waitUs > 8_000L) {
                             clockLock.withLock {
-                                while (!released && ptsUs - targetTimeUs > 8_000L) {
+                                while (!released && effectivePtsUs - targetTimeUs > 8_000L) {
                                     clockChanged.await(25L, TimeUnit.MILLISECONDS)
                                 }
                             }
                         }
                         if (!released) {
-                            val catchUpLagUs = targetTimeUs - ptsUs
+                            val catchUpLagUs = targetTimeUs - effectivePtsUs
                             val shouldRender = latestBitmap == null || catchUpLagUs <= CATCH_UP_SKIP_US
                             if (shouldRender && info.size > 0) {
                                 val image = codec.getOutputImage(outIdx)
@@ -172,6 +204,18 @@ internal class HorseVideoPlayer(
                             }
                         }
                         codec.releaseOutputBuffer(outIdx, false)
+
+                        if (outputDone && loop && !released) {
+                            val cycleDuration = maxOf(containerDurationUs, lastPtsUs + DEFAULT_FRAME_US)
+                            if (cycleDuration > 0L) {
+                                cycleOffsetUs += cycleDuration
+                                lastPtsUs = 0L
+                                extractor.seekTo(0L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                                codec.flush()
+                                inputDone = false
+                                outputDone = false
+                            }
+                        }
                     }
                     outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
                     outIdx == MediaCodec.INFO_TRY_AGAIN_LATER && inputDone -> Unit
@@ -282,5 +326,6 @@ internal class HorseVideoPlayer(
     private companion object {
         const val RING_SIZE = 3
         const val CATCH_UP_SKIP_US = 60_000L
+        const val DEFAULT_FRAME_US = 41_667L
     }
 }

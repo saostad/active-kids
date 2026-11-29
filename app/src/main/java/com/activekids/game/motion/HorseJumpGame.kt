@@ -40,7 +40,9 @@ internal class HorseJumpGame(
         difficulty = settings.difficultyFor(GameKind.HORSE_JUMP),
         fences = HorseJumpCourse.fencesWithin(roundDurationMs),
     )
-    private var videoPlayer: HorseVideoPlayer? = context?.let { HorseVideoPlayer(it) }
+    private var videoPlayer: PovVideoPlayer? = context?.let {
+        PovVideoPlayer(it, HorseJumpCourse.VIDEO_ASSET, loop = false)
+    }
 
     private var hasStartedPlay = false
     private var lastPose: MotionPose? = null

@@ -143,6 +143,79 @@ internal object GameMenuArt {
                 canvas.drawLine(cx - radius * 0.13f, hy - radius * 0.02f, cx + radius * 0.13f, hy - radius * 0.02f, stroke)
                 ArcadeArt.drawStar(canvas, cx - radius * 0.38f, cy - radius * 0.32f - bob * 0.5f, radius * 0.13f, radius * 0.06f, 0xFFFFD166.toInt())
             }
+            GameKind.SKY_GLIDER -> {
+                // Fjord water arc + glowing sky ring + outstretched glider wing silhouette
+                fill.color = 0xFF0284C7.toInt()
+                rect.set(cx - radius * 0.72f, cy + radius * 0.14f, cx + radius * 0.72f, cy + radius * 0.70f)
+                canvas.drawArc(rect, 180f, 180f, true, fill)
+                stroke.color = 0xFFFACC15.toInt()
+                stroke.strokeWidth = 7f
+                canvas.drawCircle(cx, cy - radius * 0.22f + bob * 0.5f, radius * 0.34f, stroke)
+                stroke.color = 0xFFBAE6FD.toInt()
+                stroke.strokeWidth = 8f
+                canvas.drawLine(cx - radius * 0.54f, cy + radius * 0.06f - bob, cx, cy - radius * 0.08f - bob, stroke)
+                canvas.drawLine(cx, cy - radius * 0.08f - bob, cx + radius * 0.54f, cy + radius * 0.06f - bob, stroke)
+            }
+            GameKind.ALPINE_SKI -> {
+                // Snowy mountain peaks + red slalom pole + tilted ski tips
+                fill.color = 0xFFE0F2FE.toInt()
+                path.rewind()
+                path.moveTo(cx - radius * 0.68f, cy + radius * 0.45f)
+                path.lineTo(cx - radius * 0.18f, cy - radius * 0.36f)
+                path.lineTo(cx + radius * 0.12f, cy + radius * 0.05f)
+                path.lineTo(cx + radius * 0.36f, cy - radius * 0.25f)
+                path.lineTo(cx + radius * 0.68f, cy + radius * 0.45f)
+                path.close()
+                canvas.drawPath(path, fill)
+                stroke.color = 0xFFEF4444.toInt()
+                stroke.strokeWidth = 6f
+                canvas.drawLine(cx - radius * 0.44f, cy + radius * 0.34f, cx - radius * 0.44f, cy - radius * 0.12f, stroke)
+                stroke.color = 0xFF3B82F6.toInt()
+                stroke.strokeWidth = 9f
+                canvas.drawLine(cx - radius * 0.12f, cy + radius * 0.56f, cx + radius * 0.14f, cy + radius * 0.12f + bob, stroke)
+                canvas.drawLine(cx + radius * 0.08f, cy + radius * 0.58f, cx + radius * 0.34f, cy + radius * 0.14f + bob, stroke)
+            }
+            GameKind.RIVER_KAYAK -> {
+                // Rapids wave arcs + cyan kayak bow + diagonal yellow paddle
+                stroke.color = 0xFF38BDF8.toInt()
+                stroke.strokeWidth = 6f
+                canvas.drawArc(cx - radius * 0.62f, cy - radius * 0.05f, cx - radius * 0.05f, cy + radius * 0.35f, 180f, 180f, false, stroke)
+                canvas.drawArc(cx + radius * 0.05f, cy - radius * 0.05f, cx + radius * 0.62f, cy + radius * 0.35f, 180f, 180f, false, stroke)
+                fill.color = 0xFF22D3EE.toInt()
+                path.rewind()
+                path.moveTo(cx - radius * 0.24f, cy + radius * 0.56f)
+                path.quadTo(cx, cy - radius * 0.22f + bob, cx + radius * 0.24f, cy + radius * 0.56f)
+                path.close()
+                canvas.drawPath(path, fill)
+                stroke.color = 0xFFFACC15.toInt()
+                stroke.strokeWidth = 6f
+                canvas.drawLine(cx - radius * 0.46f, cy - radius * 0.26f - bob, cx + radius * 0.46f, cy + radius * 0.22f + bob, stroke)
+            }
+            GameKind.COASTER_RUSH -> {
+                // Steel orange coaster track arc + front coaster car + hands raised icon
+                stroke.color = 0xFFFB923C.toInt()
+                stroke.strokeWidth = 8f
+                canvas.drawArc(cx - radius * 0.66f, cy - radius * 0.10f, cx + radius * 0.66f, cy + radius * 0.72f, 195f, 150f, false, stroke)
+                fill.color = 0xFFFACC15.toInt()
+                rect.set(cx - radius * 0.26f, cy - radius * 0.24f + bob, cx + radius * 0.26f, cy + radius * 0.08f + bob)
+                canvas.drawRoundRect(rect, 10f, 10f, fill)
+                stroke.color = Color.WHITE
+                stroke.strokeWidth = 5f
+                canvas.drawLine(cx - radius * 0.16f, cy - radius * 0.24f + bob, cx - radius * 0.28f, cy - radius * 0.48f + bob, stroke)
+                canvas.drawLine(cx + radius * 0.16f, cy - radius * 0.24f + bob, cx + radius * 0.28f, cy - radius * 0.48f + bob, stroke)
+            }
+            GameKind.REEF_DIVE -> {
+                // Ocean teal badge + golden starfish + iridescent pearl + rising bubbles
+                fill.color = 0xFF0F766E.toInt()
+                rect.set(cx - radius * 0.68f, cy + radius * 0.10f, cx + radius * 0.68f, cy + radius * 0.68f)
+                canvas.drawArc(rect, 180f, 180f, true, fill)
+                ArcadeArt.drawStar(canvas, cx - radius * 0.24f, cy - radius * 0.10f + bob, radius * 0.26f, radius * 0.12f, 0xFFFACC15.toInt(), Color.WHITE, 3f)
+                fill.color = 0xFFE0F2FE.toInt()
+                canvas.drawCircle(cx + radius * 0.28f, cy - radius * 0.22f - bob, radius * 0.18f, fill)
+                stroke.color = 0xFF5EEAD4.toInt()
+                stroke.strokeWidth = 4f
+                canvas.drawCircle(cx + radius * 0.42f, cy + radius * 0.16f, radius * 0.09f, stroke)
+            }
             GameKind.FREEZE_DANCE -> {
                 fill.color = 0xFFCBD5E1.toInt()
                 canvas.drawCircle(cx, cy - radius * 0.22f + bob, radius * 0.32f, fill)

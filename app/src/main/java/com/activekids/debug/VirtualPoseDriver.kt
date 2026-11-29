@@ -15,17 +15,26 @@ import com.activekids.game.GameSpace
 import com.activekids.game.ObjectiveGame
 import com.activekids.game.bubblepop.BubbleKind
 import com.activekids.game.bubblepop.BubblePopGame
+import com.activekids.game.motion.AlpineSkiGame
 import com.activekids.game.motion.ArmPattern
 import com.activekids.game.motion.BeatStudioGame
+import com.activekids.game.motion.CoasterAction
+import com.activekids.game.motion.CoasterRushGame
 import com.activekids.game.motion.FreezeDanceGame
 import com.activekids.game.motion.HorseJumpGame
+import com.activekids.game.motion.KayakFeatureKind
 import com.activekids.game.motion.MeteorShieldGame
 import com.activekids.game.motion.MorningWorkoutGame
 import com.activekids.game.motion.PenguinParadeGame
 import com.activekids.game.motion.Point
 import com.activekids.game.motion.PoseGuide
 import com.activekids.game.motion.PoseMatchGame
+import com.activekids.game.motion.ReefDiveGame
+import com.activekids.game.motion.ReefItemKind
+import com.activekids.game.motion.RiverKayakGame
 import com.activekids.game.motion.ShapeGateGame
+import com.activekids.game.motion.SkiFeatureKind
+import com.activekids.game.motion.SkyGliderGame
 import com.activekids.game.motion.StarReachGame
 import com.activekids.game.motion.StudioInstrument
 import com.activekids.game.motion.StudioStage
@@ -299,6 +308,104 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                     torso,
                     Point(baseCx - torso * 0.52f, hipY - torso * 0.1f),
                     Point(baseCx + torso * 0.52f, hipY - torso * 0.1f),
+                    mirror,
+                )
+            }
+            is SkyGliderGame -> {
+                val target = game.nextRingForSim
+                val dx = (target?.x ?: 0f) - game.gliderXForSim
+                val tilt = (dx * 0.65f).coerceIn(-0.42f, 0.42f)
+                val targetY = (target?.y ?: 0f).coerceIn(-0.80f, 0.72f)
+                val shoulderY = baseHipY - torso
+                val wristBaseY = shoulderY + targetY * torso * 0.65f
+                buildStandingPose(
+                    baseCx,
+                    baseHipY,
+                    torso,
+                    Point(baseCx - torso * 0.95f, wristBaseY - tilt * torso),
+                    Point(baseCx + torso * 0.95f, wristBaseY + tilt * torso),
+                    mirror,
+                    shoulderShiftX = tilt * torso * 0.25f,
+                )
+            }
+            is AlpineSkiGame -> {
+                val feat = game.nextFeatureForSim
+                val desiredX = when (feat?.kind) {
+                    SkiFeatureKind.SLALOM_GATE -> feat.x
+                    SkiFeatureKind.ICE_HAZARD -> if (feat.x >= 0f) -0.6f else 0.6f
+                    else -> 0f
+                }
+                val err = (desiredX - game.skierXForSim).coerceIn(-0.9f, 0.9f)
+                val hipY = when {
+                    feat?.kind == SkiFeatureKind.SNOW_RAMP && feat.progress > 0.72f -> baseHipY - torso * 0.36f
+                    feat?.kind == SkiFeatureKind.TUCK_ZONE && feat.progress > 0.45f -> baseHipY + torso * 0.22f
+                    else -> baseHipY
+                }
+                buildStandingPose(
+                    baseCx,
+                    hipY,
+                    torso,
+                    Point(baseCx - torso * 0.52f, hipY - torso * 0.12f),
+                    Point(baseCx + torso * 0.52f, hipY - torso * 0.12f),
+                    mirror,
+                    shoulderShiftX = err * torso * 0.35f,
+                )
+            }
+            is RiverKayakGame -> {
+                val feat = game.nextFeatureForSim
+                val desiredX = if (feat?.kind == KayakFeatureKind.RIVER_BOULDER) {
+                    if (feat.x >= 0f) -0.62f else 0.62f
+                } else {
+                    feat?.x ?: 0f
+                }
+                val err = (desiredX - game.boatXForSim).coerceIn(-0.9f, 0.9f)
+                val wave = ((sin((t * 9f).toDouble()).toFloat() + 1f) * 0.5f)
+                val leftDip = if (err >= 0f) wave * torso * 0.65f else 0f
+                val rightDip = if (err < 0f) wave * torso * 0.65f else 0f
+                buildStandingPose(
+                    baseCx,
+                    baseHipY,
+                    torso,
+                    Point(baseCx - torso * 0.60f, baseHipY - torso * 0.85f + leftDip),
+                    Point(baseCx + torso * 0.60f, baseHipY - torso * 0.85f + rightDip),
+                    mirror,
+                    shoulderShiftX = err * torso * 0.34f,
+                )
+            }
+            is CoasterRushGame -> {
+                val cue = game.activeCueForSim
+                val action = if (cue != null && cue.msUntilTarget <= 650L) cue.cue.action else null
+                val hipY = if (action == CoasterAction.DUCK) baseHipY + torso * 0.24f else baseHipY
+                val shiftX = when (action) {
+                    CoasterAction.LEAN_LEFT -> -torso * 0.22f
+                    CoasterAction.LEAN_RIGHT -> torso * 0.22f
+                    else -> 0f
+                }
+                val wristY = if (action == CoasterAction.HANDS_UP) hipY - torso * 1.48f else hipY - torso * 0.15f
+                buildStandingPose(
+                    baseCx,
+                    hipY,
+                    torso,
+                    Point(baseCx + shiftX - torso * 0.45f, wristY),
+                    Point(baseCx + shiftX + torso * 0.45f, wristY),
+                    mirror,
+                    shoulderShiftX = shiftX,
+                )
+            }
+            is ReefDiveGame -> {
+                val target = game.activeItemsForSim
+                    .filter { it.kind != ReefItemKind.JELLYFISH }
+                    .minByOrNull { kotlin.math.abs(it.x - baseCx) }
+                val lx = target?.takeIf { it.x <= baseCx }?.x ?: (baseCx - torso * 0.6f)
+                val ly = target?.takeIf { it.x <= baseCx }?.y ?: (baseHipY - torso * 0.9f)
+                val rx = target?.takeIf { it.x > baseCx }?.x ?: (baseCx + torso * 0.6f)
+                val ry = target?.takeIf { it.x > baseCx }?.y ?: (baseHipY - torso * 0.9f)
+                buildStandingPose(
+                    baseCx,
+                    baseHipY,
+                    torso,
+                    smoothHand(slot, 0, lx, ly, 48f),
+                    smoothHand(slot, 1, rx, ry, 48f),
                     mirror,
                 )
             }

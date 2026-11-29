@@ -1,0 +1,162 @@
+package com.activekids.game.motion
+
+import com.activekids.settings.GameDifficulty
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PovAdventuresLogicTest {
+    private val neutralPose = MotionPose(
+        left = Arm(Point(860f, 450f), Point(720f, 450f)),
+        right = Arm(Point(1060f, 450f), Point(1200f, 450f)),
+        hipCenter = Point(960f, 690f),
+        torsoHeight = 240f,
+    )
+
+    @Test
+    fun skyGliderSteersWithWingTiltLiftsWithArmsAndHealsOnStreak() {
+        val logic = SkyGliderLogic(GameDifficulty.MEDIUM)
+        logic.calibrate(neutralPose)
+
+        // Bank right (right wrist lower than left wrist -> ry > ly)
+        val bankRight = neutralPose.copy(
+            left = Arm(Point(860f, 450f), Point(700f, 390f)),
+            right = Arm(Point(1060f, 450f), Point(1220f, 540f)),
+        )
+        repeat(20) { logic.advance(33L, bankRight) }
+        assertTrue("Expected gliderX > 0.25 when banking right, got ${logic.gliderX}", logic.gliderX > 0.25f)
+
+        // Raise both wings overhead -> glider climbs toward top (-y)
+        val climbPose = neutralPose.copy(
+            left = Arm(Point(860f, 450f), Point(740f, 260f)),
+            right = Arm(Point(1060f, 450f), Point(1180f, 260f)),
+        )
+        repeat(15) { logic.advance(33L, climbPose) }
+        assertTrue("Expected gliderY < -0.25 when hands raised, got ${logic.gliderY}", logic.gliderY < -0.25f)
+
+        // Snap wrists downward -> wing flap boost triggers WHOOSH
+        val flapPose = neutralPose.copy(
+            left = Arm(Point(860f, 450f), Point(740f, 520f)),
+            right = Arm(Point(1060f, 450f), Point(1180f, 520f)),
+        )
+        logic.advance(40L, flapPose)
+        assertTrue(logic.didFlapThisStep)
+        assertTrue(logic.flapBoostMs > 0L)
+    }
+
+    @Test
+    fun alpineSkiCarvesCrouchesInTuckAndJumpsOverRamps() {
+        val logic = AlpineSkiLogic(jumpFraction = 0.28f, jumpMs = 620L, difficulty = GameDifficulty.MEDIUM)
+        logic.calibrate(neutralPose)
+
+        // Lean left -> carves negative skierX
+        val leanLeft = MotionPose(
+            left = Arm(Point(790f, 450f), Point(700f, 560f)),
+            right = Arm(Point(990f, 450f), Point(1080f, 560f)),
+            hipCenter = Point(960f, 690f),
+            torsoHeight = 240f,
+        )
+        repeat(15) { logic.advance(33L, leanLeft) }
+        assertTrue("Expected skierX < -0.25, got ${logic.skierX}", logic.skierX < -0.25f)
+
+        // Squat down -> enters speed tuck
+        val tuckPose = neutralPose.copy(hipCenter = Point(960f, 750f))
+        logic.advance(33L, tuckPose)
+        assertTrue(logic.tucking)
+
+        // Hop upward -> goes airborne and leaves tuck
+        val jumpPose = neutralPose.copy(hipCenter = Point(960f, 610f))
+        logic.advance(33L, jumpPose)
+        assertTrue(logic.airborne)
+        assertFalse(logic.tucking)
+    }
+
+    @Test
+    fun riverKayakSteersFromLeftAndRightStrokesAndRewardsTandemSync() {
+        val logic = RiverKayakLogic(playerCount = 2, difficulty = GameDifficulty.MEDIUM)
+        val highPaddlePose = neutralPose.copy(
+            left = Arm(Point(860f, 450f), Point(740f, 380f)),
+            right = Arm(Point(1060f, 450f), Point(1180f, 380f)),
+        )
+        logic.advance(33L, mapOf(0 to highPaddlePose, 1 to highPaddlePose))
+
+        // Both players dip left paddles simultaneously -> boat steers right + SYNC PADDLE bonus
+        val leftDipPose = neutralPose.copy(
+            left = Arm(Point(860f, 450f), Point(740f, 560f)),
+            right = Arm(Point(1060f, 450f), Point(1180f, 380f)),
+        )
+        val pts = logic.advance(40L, mapOf(0 to leftDipPose, 1 to leftDipPose))
+        assertTrue("Expected tandem sync bonus points >= 2, got $pts", pts >= 2)
+        assertTrue(logic.events.any { it.type == KayakEventType.SYNC_PADDLE })
+        assertTrue("Expected left strokes to steer boat right (> 0), got ${logic.boatX}", logic.boatX > 0.1f)
+        assertTrue(logic.surgeMs > 0L)
+    }
+
+    @Test
+    fun coasterRushGradesAllActionsAwardsDoubleThrillAndChargesMisses() {
+        val logic = CoasterRushLogic(playerCount = 2, difficulty = GameDifficulty.MEDIUM)
+        logic.calibrate(0, neutralPose)
+        logic.calibrate(1, neutralPose)
+
+        // Advance to Cue 1 (HANDS_UP at 4200ms) -> both raise hands for Double Thrill
+        val handsUp = neutralPose.copy(
+            left = Arm(Point(860f, 450f), Point(770f, 290f)),
+            right = Arm(Point(1060f, 450f), Point(1150f, 290f)),
+        )
+        var t = 0L
+        var gotDoubleThrill = false
+        while (t < 5_000L) {
+            val cue = logic.activeCue()
+            val pose = if (cue != null && cue.inActionWindow) handsUp else neutralPose
+            logic.advance(100L, mapOf(0 to pose, 1 to pose))
+            t += 100L
+            if (logic.events.any { it.type == CoasterEventType.DOUBLE_THRILL }) gotDoubleThrill = true
+        }
+        assertTrue("Expected DOUBLE_THRILL when both players raise hands on cue 1", gotDoubleThrill)
+        assertEquals(0, logic.collisions)
+
+        // Ignore Cue 2 (LEAN_LEFT around 8700ms) -> charges 1 miss
+        var gotMiss = false
+        while (t < 11_000L) {
+            logic.advance(100L, mapOf(0 to neutralPose, 1 to neutralPose))
+            t += 100L
+            if (logic.events.any { it.type == CoasterEventType.MISSED }) gotMiss = true
+        }
+        assertTrue("Expected missed cue after 8700ms + late window", gotMiss)
+        assertEquals(1, logic.collisions)
+    }
+
+    @Test
+    fun reefDiveCollectsPearlsClamsAndZapsOnJellyfish() {
+        val logic = ReefDiveLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
+        val handsIdle = neutralPose.copy(
+            left = Arm(Point(860f, 450f), Point(50f, 50f)),
+            right = Arm(Point(1060f, 450f), Point(1870f, 50f)),
+        )
+        // Step 1 spawns initial pearls without accidental touch
+        logic.advance(33L, mapOf(0 to handsIdle))
+        val target = logic.items.first { it.kind != ReefItemKind.JELLYFISH }
+
+        val reachPose = handsIdle.copy(
+            right = Arm(Point(1060f, 450f), Point(target.x, target.y)),
+        )
+        val pts = logic.advance(33L, mapOf(0 to reachPose))
+        assertTrue("Expected points > 0 when hand touches reef pearl/clam", pts[0] > 0)
+        assertEquals(1, logic.treasuresCollected)
+
+        // Advance until a jellyfish is active on screen, then touch it
+        var jelly: ReefItem? = null
+        var steps = 0
+        while (jelly == null && steps < 80) {
+            logic.advance(100L, mapOf(0 to handsIdle))
+            jelly = logic.items.firstOrNull { it.kind == ReefItemKind.JELLYFISH }
+            steps++
+        }
+        val j = checkNotNull(jelly)
+        val zapPose = handsIdle.copy(left = Arm(Point(860f, 450f), Point(j.x, j.y)))
+        logic.advance(16L, mapOf(0 to zapPose))
+        assertEquals(1, logic.collisions)
+        assertEquals(0, logic.streak)
+    }
+}

@@ -29,3 +29,15 @@ This project incorporates third-party visual assets under the following license:
 | --- | --- | --- |
 | `app/src/main/assets/horse_jump/course_meadow.mp4` | `Preliminary_Cross_Country_at_Stuart_HT_on_Helmet_Cam.webm` | Modified (CC BY 3.0): trimmed to `0:08.5–5:26.5` (318.0s), cropped `768×520` at `(192, 92)` to remove the helmet brim while preserving wide horizon depth, scaled to `768×432` 24fps H.264 MP4 (`yuv420p`, `+faststart`), audio track removed |
 
+## Wikimedia Commons POV Adventure Courses (`app/src/main/assets/pov_adventures/`)
+
+All files below were trimmed/cropped, scaled to `768×432` at `24 fps` H.264 Main (`yuv420p`, `+faststart`) with original audio removed:
+
+| Local Path | Upstream Source | Creator & License | Modifications |
+| --- | --- | --- | --- |
+| `app/src/main/assets/pov_adventures/sky_glider.mp4` | [`File:Aerial imagery of Sommarøy and surrounding islands, Norway.webm`](https://commons.wikimedia.org/wiki/File:Aerial_imagery_of_Sommar%C3%B8y_and_surrounding_islands%2C_Norway.webm) | anotherview • CC BY 3.0 (<https://creativecommons.org/licenses/by/3.0>) | Trimmed `0:06.0–1:42.0` (96.0s), scaled `768×432`, audio removed |
+| `app/src/main/assets/pov_adventures/alpine_ski.mp4` | [`File:Rogla, Slovenia - Ostruščica 1 4K POV Snowboard Run.webm`](https://commons.wikimedia.org/wiki/File:Rogla%2C_Slovenia_-_Ostru%C5%A1%C4%8Dica_1_4K_POV_Snowboard_Run.webm) | Ride With R • CC BY 4.0 (<https://creativecommons.org/licenses/by/4.0>) | Trimmed `0:20.0–1:29.0` (69.0s), scaled `768×432`, audio removed |
+| `app/src/main/assets/pov_adventures/river_kayak.mp4` | [`File:Rafting the Klamath River- Stage Line (Class III, Mile 5 9) (29352605180).webm`](https://commons.wikimedia.org/wiki/File:Rafting_the_Klamath_River-_Stage_Line_%28Class_III%2C_Mile_5_9%29_%2829352605180%29.webm) | BLM Oregon & Washington • Public Domain | Trimmed `0:02.0–1:46.0` (104.0s), cropped `640×360` at `(0, 95)`, scaled `768×432`, audio removed |
+| `app/src/main/assets/pov_adventures/coaster_rush.mp4` | [`File:Reptilian Bobsled Kings Dominion POV.webm`](https://commons.wikimedia.org/wiki/File:Reptilian_Bobsled_Kings_Dominion_POV.webm) | The Coaster Scoop • CC BY 3.0 (<https://creativecommons.org/licenses/by/3.0>) | Trimmed `0:23.0–1:22.0` (59.0s), scaled `768×432`, audio removed |
+| `app/src/main/assets/pov_adventures/reef_dive.mp4` | [`File:Blaupunktrochen (Taeniura lymma). Сине-пятнистый скат-хвостокол DSCF1121.webm`](https://commons.wikimedia.org/wiki/File:Blaupunktrochen_%28Taeniura_lymma%29._%D0%A1%D0%B8%D0%BD%D0%B5-%D0%BF%D1%8F%D1%82%D0%BD%D0%B8%D1%81%D1%82%D1%8B%D0%B9_%D1%81%D0%BA%D0%B0%D1%82-%D1%85%D0%B2%D0%BE%D1%81%D1%82%D0%BE%D0%BA%D0%BE%D0%BB_DSCF1121.webm) | Kora27 • CC BY-SA 4.0 (<https://creativecommons.org/licenses/by-sa/4.0>) | Trimmed `0:02.0–1:08.0` (66.0s), scaled `768×432`, audio removed |
+

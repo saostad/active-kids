@@ -74,7 +74,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         DANCE_BASS, DANCE_CHORD, DANCE_HIGH, BACKBEAT,
         COMBO_UP, POWERUP, FEVER, BOMB, PERFECT, STAR_AWARD, CLAP, WARNING,
         STUDIO_KICK, STUDIO_SNARE, STUDIO_BASS, STUDIO_SYNTH, STUDIO_LEAD, STUDIO_BELL,
-        BOING, HOOFBEAT, WATER_SPLASH,
+        BOING, HOOFBEAT, WATER_SPLASH, WHOOSH, PADDLE,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -434,6 +434,39 @@ internal object SoundSamples {
         SoundFx.Sfx.BOING -> boing(230)
         SoundFx.Sfx.HOOFBEAT -> hoofbeat(165)
         SoundFx.Sfx.WATER_SPLASH -> waterSplash(260)
+        SoundFx.Sfx.WHOOSH -> whoosh(190)
+        SoundFx.Sfx.PADDLE -> paddle(175)
+    }
+
+    private fun whoosh(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var seed = 0x7E3A1B95L
+        var lp = 0.0
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val white = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            val cutoff = 0.08 + 0.35 * sin(PI * t)
+            lp += cutoff * (white - lp)
+            val env = sin(PI * t) * exp(-1.2 * t)
+            (lp * env * 0.85 * AMPLITUDE).toInt().toShort()
+        }
+    }
+
+    private fun paddle(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        var seed = 0x4D2C8A17L
+        var lp = 0.0
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val white = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            lp += 0.24 * (white - lp)
+            phase += 2 * PI * (280.0 - 110.0 * t) / SAMPLE_RATE
+            val env = minOf(1.0, t * 40.0) * (1.0 - t) * exp(-4.2 * t)
+            ((0.58 * lp + 0.42 * sin(phase)) * env * AMPLITUDE).toInt().toShort()
+        }
     }
 
     private fun hoofbeat(ms: Int): ShortArray {

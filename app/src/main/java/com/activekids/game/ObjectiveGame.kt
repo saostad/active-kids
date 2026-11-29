@@ -116,6 +116,11 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
         GameKind.POSE_MATCH -> opportunities(ms(tuned.poseHoldSeconds), tuned.posePromptSeconds * 1000L)
         GameKind.TRAIL_DASH -> opportunities(ms(tuned.runnerApproachSeconds), ms(tuned.runnerSpacingSeconds + tuned.runnerCrossTrackExtraSeconds))
         GameKind.HORSE_JUMP -> (HorseJumpCourse.fencesWithin(duration).size * 3).coerceAtLeast(1)
+        GameKind.SKY_GLIDER -> opportunities(3_200L, 1_450L) * 4
+        GameKind.ALPINE_SKI -> opportunities(3_100L, 1_450L) * 4
+        GameKind.RIVER_KAYAK -> opportunities(3_200L, 1_500L) * 4
+        GameKind.COASTER_RUSH -> opportunities(4_200L, 3_700L) * 6
+        GameKind.REEF_DIVE -> opportunities(950L, 900L) * 4
         GameKind.FREEZE_DANCE -> (duration / ms(tuned.danceSeconds + tuned.freezeSeconds)).toInt()
         GameKind.PENGUIN_PARADE -> {
             val travel = ms(tuned.penguinTravelSeconds)
@@ -130,17 +135,28 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
     val scaledTarget = ceil(GoalSetting.valueOf(name).target(tuned) * diff.goalMultiplier * durationFraction).toInt().coerceAtLeast(1)
     return RoundGoal(
         target = minOf(scaledTarget, limit.coerceAtLeast(1)),
-        shared = this == GameKind.METEOR_SHIELD,
+        shared = this == GameKind.METEOR_SHIELD || this == GameKind.RIVER_KAYAK,
         mistakeLimit = when (this) {
-            GameKind.TRAIL_DASH, GameKind.HORSE_JUMP, GameKind.PENGUIN_PARADE, GameKind.METEOR_SHIELD -> tuned.mistakeLimit
+            GameKind.TRAIL_DASH, GameKind.HORSE_JUMP,
+            GameKind.SKY_GLIDER, GameKind.ALPINE_SKI, GameKind.RIVER_KAYAK, GameKind.COASTER_RUSH, GameKind.REEF_DIVE,
+            GameKind.PENGUIN_PARADE, GameKind.METEOR_SHIELD -> tuned.mistakeLimit
             else -> null
         },
         returnMs = tuned.playerReturnSeconds * 1000L,
         earliestWinMs = if (tuned.playFullRound) duration else minOf(tuned.minimumWinSeconds * 1000L, duration),
-        practiceMs = if (this == GameKind.HORSE_JUMP) 0L else minOf(tuned.hazardPracticeSeconds * 1000L, duration / 2),
+        practiceMs = if (this in POV_NO_PRACTICE_GAMES) 0L else minOf(tuned.hazardPracticeSeconds * 1000L, duration / 2),
         playFullRound = tuned.playFullRound,
     )
 }
+
+private val POV_NO_PRACTICE_GAMES = setOf(
+    GameKind.HORSE_JUMP,
+    GameKind.SKY_GLIDER,
+    GameKind.ALPINE_SKI,
+    GameKind.RIVER_KAYAK,
+    GameKind.COASTER_RUSH,
+    GameKind.REEF_DIVE,
+)
 
 internal class ObjectiveGame(
     val innerGame: Game,

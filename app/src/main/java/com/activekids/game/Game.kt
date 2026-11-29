@@ -5,7 +5,9 @@ import android.graphics.Canvas
 import com.activekids.audio.SoundFx
 import com.activekids.game.bubblepop.BubblePopGame
 import com.activekids.game.bubblepop.HandPoint
+import com.activekids.game.motion.AlpineSkiGame
 import com.activekids.game.motion.BeatStudioGame
+import com.activekids.game.motion.CoasterRushGame
 import com.activekids.game.motion.FreezeDanceGame
 import com.activekids.game.motion.HorseJumpCourse
 import com.activekids.game.motion.HorseJumpGame
@@ -13,7 +15,10 @@ import com.activekids.game.motion.MeteorShieldGame
 import com.activekids.game.motion.MorningWorkoutGame
 import com.activekids.game.motion.PenguinParadeGame
 import com.activekids.game.motion.PoseMatchGame
+import com.activekids.game.motion.ReefDiveGame
+import com.activekids.game.motion.RiverKayakGame
 import com.activekids.game.motion.ShapeGateGame
+import com.activekids.game.motion.SkyGliderGame
 import com.activekids.game.motion.StarReachGame
 import com.activekids.game.motion.TaekwondoDojoGame
 import com.activekids.game.motion.TrailCharacter
@@ -93,6 +98,26 @@ enum class GameKind(
         "Horse Jump", "Ride a real cross-country horse trail! Watch over the horse's ears and jump at every fence & water splash before losing your hearts!",
         "RIDING", "Solo", 0xFF4ADE80.toInt(), 0xFFFBBF24.toInt(),
     ),
+    SKY_GLIDER(
+        "Sky Glider", "Spread your arms like wings and soar over coastal fjords! Tilt left or right to bank through sky rings & dodge storms!",
+        "FLIGHT", "Solo", 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(),
+    ),
+    ALPINE_SKI(
+        "Alpine Ski", "Carve real mountain snow! Lean through slalom gates, crouch into a speed tuck & hop off snow jump ramps!",
+        "WINTER POV", "Solo", 0xFF60A5FA.toInt(), 0xFFE0F2FE.toInt(),
+    ),
+    RIVER_KAYAK(
+        "River Kayak", "Paddle real whitewater rapids solo or with a friend! Dip left & right arms to steer through river gates & dodge boulders!",
+        "CO-OP POV", "1–2 Players", 0xFF22D3EE.toInt(), 0xFF34D399.toInt(),
+    ),
+    COASTER_RUSH(
+        "Coaster Rush", "Ride a real bobsled coaster solo or duo! Throw hands up on big drops, lean into turns & duck low on cue!",
+        "THRILL POV", "1–2 Players", 0xFFFB923C.toInt(), 0xFFFACC15.toInt(),
+    ),
+    REEF_DIVE(
+        "Reef Dive", "Dive above real coral sands! Swim with your hands to collect pearls & golden clams while dodging jellyfish!",
+        "OCEAN POV", "1–2 Players", 0xFF2DD4BF.toInt(), 0xFF38BDF8.toInt(),
+    ),
     FREEZE_DANCE(
         "Freeze Dance", "Groove to charge your Dance Meter, then freeze like a statue when music stops!",
         "PARTY", "1–4 Players", 0xFFF472B6.toInt(), 0xFF38BDF8.toInt(),
@@ -143,8 +168,9 @@ enum class GameKind(
     internal val backgroundMusic: SoundFx.Music?
         get() = when (this) {
             BUBBLE_POP, STAR_REACH, METEOR_SHIELD -> SoundFx.Music.ARCADE
-            TRAIL_DASH, HORSE_JUMP, PENGUIN_PARADE -> SoundFx.Music.TRAIL
-            POSE_MATCH, SHAPE_GATE -> SoundFx.Music.DREAM
+            SKY_GLIDER -> SoundFx.Music.SKY_GLIDER
+            TRAIL_DASH, HORSE_JUMP, ALPINE_SKI, RIVER_KAYAK, COASTER_RUSH, PENGUIN_PARADE -> SoundFx.Music.TRAIL
+            POSE_MATCH, SHAPE_GATE, REEF_DIVE -> SoundFx.Music.DREAM
             YOGA_TRAINER, YOGA_FLOW -> SoundFx.Music.YOGA_ZEN
             BEAT_STUDIO, TAEKWONDO_DOJO -> SoundFx.Music.STUDIO_GROOVE
             MORNING_WORKOUT -> SoundFx.Music.DANCE_TROPICAL
@@ -154,9 +180,9 @@ enum class GameKind(
     internal val backgroundPlaylist: List<SoundFx.Music>
         get() = when (this) {
             BUBBLE_POP, STAR_REACH, METEOR_SHIELD -> SoundFx.Music.ARCADE_PLAYLIST
-            TRAIL_DASH, HORSE_JUMP, PENGUIN_PARADE -> SoundFx.Music.RUNNER_PLAYLIST
+            TRAIL_DASH, HORSE_JUMP, SKY_GLIDER, ALPINE_SKI, RIVER_KAYAK, COASTER_RUSH, PENGUIN_PARADE -> SoundFx.Music.RUNNER_PLAYLIST
             POSE_MATCH, SHAPE_GATE -> SoundFx.Music.PARTY_PLAYLIST
-            YOGA_TRAINER, YOGA_FLOW -> SoundFx.Music.ZEN_PLAYLIST
+            YOGA_TRAINER, YOGA_FLOW, REEF_DIVE -> SoundFx.Music.ZEN_PLAYLIST
             BEAT_STUDIO, TAEKWONDO_DOJO -> SoundFx.Music.GROOVE_PLAYLIST
             MORNING_WORKOUT -> SoundFx.Music.WORKOUT_WARMUP_PLAYLIST
             FREEZE_DANCE -> emptyList()
@@ -196,6 +222,11 @@ enum class GameKind(
             POSE_MATCH -> PoseMatchGame(tuned, sound)
             TRAIL_DASH -> TrailDashGame(tuned, sound, context, trailCharacter, campaign, trailStartZone, playableMs)
             HORSE_JUMP -> HorseJumpGame(tuned, sound, context, playableMs)
+            SKY_GLIDER -> SkyGliderGame(tuned, sound, context)
+            ALPINE_SKI -> AlpineSkiGame(tuned, sound, context)
+            RIVER_KAYAK -> RiverKayakGame(tuned, sound, context)
+            COASTER_RUSH -> CoasterRushGame(tuned, sound, context)
+            REEF_DIVE -> ReefDiveGame(tuned, sound, context)
             FREEZE_DANCE -> FreezeDanceGame(tuned, sound)
             PENGUIN_PARADE -> PenguinParadeGame(tuned, sound, context)
             METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context)
@@ -250,6 +281,16 @@ fun AppSettings.effectiveFor(kind: GameKind): AppSettings {
             mistakeLimit = sShift("mistakeLimit", 3f, -3f).roundToInt(),
         )
         GameKind.HORSE_JUMP -> copy(
+            runnerJumpPercent = sScale("runnerJumpPercent", 0.80f, 1.15f),
+            mistakeLimit = sShift("mistakeLimit", 2f, -3f).roundToInt(),
+        )
+        GameKind.SKY_GLIDER,
+        GameKind.RIVER_KAYAK,
+        GameKind.COASTER_RUSH,
+        GameKind.REEF_DIVE -> copy(
+            mistakeLimit = sShift("mistakeLimit", 2f, -3f).roundToInt(),
+        )
+        GameKind.ALPINE_SKI -> copy(
             runnerJumpPercent = sScale("runnerJumpPercent", 0.80f, 1.15f),
             mistakeLimit = sShift("mistakeLimit", 2f, -3f).roundToInt(),
         )
