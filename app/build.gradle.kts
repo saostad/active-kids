@@ -2,7 +2,6 @@ import java.net.URI
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -13,17 +12,23 @@ val poseModels = mapOf(
         "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
     "pose_landmarker_full.task" to
         "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task",
+    "pose_landmarker_heavy.task" to
+        "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task",
 )
-val modelAssetsDir = layout.buildDirectory.dir("generated/poseModels")
 val unsignedRelease = providers.gradleProperty("unsignedRelease").map(String::toBoolean).orElse(false)
+val emulatorBuild = providers.gradleProperty("emulatorBuild").map(String::toBoolean).orElse(false)
 
-val downloadPoseModels by tasks.registering {
-    description = "Downloads the MediaPipe pose landmarker models into generated assets."
-    val outDir = modelAssetsDir
-    outputs.dir(outDir)
-    doLast {
-        val dir = outDir.get().asFile.apply { mkdirs() }
-        poseModels.forEach { (name, url) ->
+abstract class DownloadPoseModelsTask : DefaultTask() {
+    @get:Input
+    abstract val modelUrls: MapProperty<String, String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun download() {
+        val dir = outputDir.get().asFile.apply { mkdirs() }
+        modelUrls.get().forEach { (name, url) ->
             val target = File(dir, name)
             if (target.exists() && target.length() > 0) return@forEach
             val partial = File(dir, "$name.part")
@@ -39,18 +44,29 @@ val downloadPoseModels by tasks.registering {
     }
 }
 
+val downloadPoseModels = tasks.register("downloadPoseModels", DownloadPoseModelsTask::class.java) {
+    description = "Downloads the MediaPipe pose landmarker models into generated assets."
+    modelUrls.set(poseModels)
+}
+
 android {
     namespace = "com.activekids"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.activekids"
         minSdk = 31
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 2
         versionName = "0.1.1"
-        // Pixel 8 Pro (and every modern phone) is arm64; dropping other ABIs shrinks MediaPipe's native libs.
-        ndk { abiFilters += "arm64-v8a" }
+        // Pixel devices (and modern phones) are arm64; emulatorBuild switches to x86_64 for local AVD testing.
+        ndk {
+            abiFilters += if (emulatorBuild.get()) "x86_64" else "arm64-v8a"
+        }
     }
 
     buildTypes {
@@ -61,37 +77,48 @@ android {
         }
     }
 
-    sourceSets["main"].assets.srcDir(modelAssetsDir)
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
-    androidResources { noCompress += "task" }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    androidResources { noCompress += listOf("task", "tflite", "mp4") }
     testOptions { unitTests.isReturnDefaultValues = true }
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(downloadPoseModels, DownloadPoseModelsTask::outputDir)
+    }
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
-tasks.named("preBuild") { dependsOn(downloadPoseModels) }
-
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2025.09.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.activity:activity-compose:1.10.1")
-    implementation("androidx.core:core-ktx:1.16.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.2")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.2")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.fragment:fragment-ktx:1.9.1")
+    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
 
-    val camerax = "1.4.2"
+    val camerax = "1.7.0"
     implementation("androidx.camera:camera-core:$camerax")
     implementation("androidx.camera:camera-camera2:$camerax")
     implementation("androidx.camera:camera-lifecycle:$camerax")
 
-    implementation("com.google.mediapipe:tasks-vision:0.10.26")
+    implementation("com.google.mediapipe:tasks-vision:1.2.3")
+
+    val litert = "2.4.0"
+    implementation("com.google.ai.edge.litert:litert:$litert")
+    implementation("com.google.ai.edge.litert:litert-gpu:$litert")
+    implementation("com.google.ai.edge.litert:litert-npu-runtime-google-tensor:$litert")
 
     testImplementation("junit:junit:4.13.2")
 }

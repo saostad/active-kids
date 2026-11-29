@@ -1,5 +1,6 @@
 package com.activekids.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,23 +26,34 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.activekids.game.GameKind
+import com.activekids.game.difficultyFor
+import com.activekids.game.withDifficulty
 import com.activekids.settings.AnalysisResolution
 import com.activekids.settings.AppSettings
 import com.activekids.settings.CameraChoice
+import com.activekids.settings.GameDifficulty
+import com.activekids.settings.LimbInputMode
 import com.activekids.settings.NumberSpec
+import com.activekids.settings.PoseBackend
 import com.activekids.settings.PoseModel
 import com.activekids.settings.Processor
 import com.activekids.settings.SettingSpecs
 import com.activekids.settings.SettingsRepository
+import com.activekids.settings.TaekwondoBelt
+import com.activekids.settings.WorkoutDuration
+import com.activekids.settings.YogaDuration
 
 private val SettingsBackground = Color(0xFF0D182A)
 private val SettingsCard = Color(0xFF20324D)
@@ -50,54 +62,203 @@ private val SettingsHelp = Color(0xFFDAE6F8)
 private val SettingsAccent = Color(0xFF9ED4FF)
 private val SettingsControl = Color(0xFF405A7E)
 
+private enum class SettingsCategory(val title: String, val description: String) {
+    GESTURES("Hands-free game menu", "Arm reach, gesture hold time, and how to exit"),
+    GAMES("Game rules", "Difficulty, round length, goals, and individual games"),
+    CAMERA("Camera & tracking", "Play zone, camera, and body detection"),
+    DISPLAY("Display & sound", "Camera picture, skeletons, music, and effects"),
+}
+
 @Composable
 fun SettingsScreen(repo: SettingsRepository, onBack: () -> Unit) {
     val s by repo.settings.collectAsStateWithLifecycle()
+    var category by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val update: ((AppSettings) -> AppSettings) -> Unit = { error = repo.update(it) }
+    val back = { if (category == null) onBack() else category = null }
+    BackHandler(onBack = back)
 
-    LazyColumn(
-        Modifier.fillMaxSize().background(SettingsBackground),
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = onBack) { Text("← Back") }
-                Spacer(Modifier.width(16.dp))
-                Text("Settings", color = SettingsText, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                OutlinedButton(onClick = { error = repo.resetToDefaults() }) { Text("Reset to defaults") }
+    Column(Modifier.fillMaxSize().background(SettingsBackground).padding(horizontal = 24.dp, vertical = 12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = back) { Text("← Back") }
+            Spacer(Modifier.width(16.dp))
+            Text(category?.title ?: "Settings", color = SettingsText,
+                style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        key(category) {
+            LazyColumn(
+                Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (category == null) {
+                    SettingsCategory.entries.forEach { choice ->
+                        item(choice.name) {
+                            Surface(
+                                onClick = { category = choice },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                color = SettingsCard,
+                                contentColor = SettingsText,
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(choice.title, style = MaterialTheme.typography.titleMedium)
+                                        Text(choice.description, color = SettingsText.copy(alpha = 0.78f))
+                                    }
+                                    Text("›", color = SettingsAccent, style = MaterialTheme.typography.headlineSmall)
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        OutlinedButton(onClick = { error = repo.resetToDefaults() }) { Text("Reset to defaults") }
+                    }
+                }
+                if (category == SettingsCategory.CAMERA) {
+                    item { Section("Camera") }
+                    item { ChoiceRow("Camera", CameraChoice.entries, s.camera, { it.label }) { v -> update { it.copy(camera = v) } } }
+                    item { ChoiceRow("Resolution", AnalysisResolution.entries, s.resolution, { it.label }) { v -> update { it.copy(resolution = v) } } }
+                    SettingSpecs.power.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
+
+                    item { Section("Play zone & eye safety") }
+                    item("pauseWhenTooClose") {
+                        SwitchRow(
+                            label = "Eye-safety pause when too close",
+                            checked = s.pauseWhenTooClose,
+                            help = if (s.closestDepthPercent > 0) {
+                                "Pauses the game with a step-back warning whenever a kid gets too close to the TV/camera, then resumes automatically once they step back."
+                            } else {
+                                "Pauses the game with a step-back warning whenever a kid gets too close to the TV/camera, then resumes automatically once they step back. (Currently inactive while Closest distance limit is Off.)"
+                            },
+                        ) { v -> update { it.copy(pauseWhenTooClose = v) } }
+                    }
+                    item("showPlayerDividerLines") {
+                        SwitchRow(
+                            label = "Show player divider lines",
+                            checked = s.showPlayerDividerLines,
+                            help = "Draws virtual separating lines between players in all games so each player knows their play area.",
+                        ) { v -> update { it.copy(showPlayerDividerLines = v) } }
+                    }
+                    item("showDepthZoneGuides") {
+                        SwitchRow(
+                            label = "Show depth & play-zone lines",
+                            checked = s.showDepthZoneGuides,
+                            help = "Draws the play-zone floor mat, far detection limit, closest-distance line, side edges, and live step-back alerts.",
+                        ) { v -> update { it.copy(showDepthZoneGuides = v) } }
+                    }
+                    SettingSpecs.playZone.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
+
+                    item { Section("Body tracking") }
+                    item { ChoiceRow("Tracking engine", PoseBackend.entries, s.poseBackend, { it.label }) { v -> update { it.copy(poseBackend = v) } } }
+                    if (s.poseBackend == PoseBackend.MEDIAPIPE) {
+                        item { ChoiceRow("Model", PoseModel.entries, s.model, { it.label }) { v -> update { it.copy(model = v) } } }
+                    }
+                    item { ChoiceRow("Run on", Processor.entries, s.processor, { it.label }) { v -> update { it.copy(processor = v) } } }
+                    SettingSpecs.tracking.forEach { spec ->
+                        item(spec.key) { NumberRow(spec, s, update) }
+                        if (spec.key == "maxPlayers") {
+                            item("prioritizeSmallerBodies") {
+                                SwitchRow(
+                                    label = "Prioritize kids (smaller bodies)",
+                                    checked = s.prioritizeSmallerBodies,
+                                    help = "Prefer players in the center play zone, giving smaller bodies (kids) priority first.",
+                                ) { v -> update { it.copy(prioritizeSmallerBodies = v) } }
+                            }
+                        }
+                    }
+                    item {
+                        ChoiceRow("Play with (hands, feet & butt)", LimbInputMode.entries, s.limbInputMode, { it.label }) { v ->
+                            update { it.copy(limbInputMode = v) }
+                        }
+                    }
+                }
+                if (category == SettingsCategory.GAMES) {
+                    item { Section("Game difficulty") }
+                    item {
+                        ChoiceRow(
+                            "Set all games",
+                            GameDifficulty.entries,
+                            null,
+                            { it.label },
+                        ) { v -> update { it.withAllDifficulties(v) } }
+                    }
+                    GameKind.entries.forEach { kind ->
+                        item("diff_${kind.name}") {
+                            ChoiceRow(kind.title, GameDifficulty.entries, s.difficultyFor(kind), { it.label }) { v ->
+                                update { it.withDifficulty(kind, v) }
+                            }
+                        }
+                    }
+                }
+                if (category == SettingsCategory.GESTURES || category == SettingsCategory.GAMES) {
+                    val sections = if (category == SettingsCategory.GESTURES) {
+                        listOf("Hands-free game menu" to SettingSpecs.gestureMenu)
+                    } else listOf(
+                        "All games" to SettingSpecs.round,
+                        "Round goals" to SettingSpecs.goals,
+                        "Bubble Pop" to SettingSpecs.bubblePop,
+                        "Star Reach" to SettingSpecs.starReach,
+                        "Pose Match" to SettingSpecs.poseMatch,
+                        "Trail Dash" to SettingSpecs.trailDash,
+                    ) + SettingSpecs.partyGames
+                    for ((title, specs) in sections) {
+                        if (category == SettingsCategory.GAMES) item { Section(title) }
+                        specs.forEach { spec ->
+                            if (spec.key == "exitHoldSeconds") {
+                                item("exitGestureEnabled") {
+                                    SwitchRow("Cross arms (X) to exit game", s.exitGestureEnabled) { v ->
+                                        update { it.copy(exitGestureEnabled = v) }
+                                    }
+                                }
+                            }
+                            if (spec.key == "minimumWinSeconds") {
+                                item("playFullRound") {
+                                    SwitchRow(
+                                        label = "Play full round after goal",
+                                        checked = s.playFullRound,
+                                        help = "Keep playing until the round timer finishes even after reaching the goal, so kids can enjoy the whole game and chase 3 stars.",
+                                    ) { v ->
+                                        update { it.copy(playFullRound = v) }
+                                    }
+                                }
+                            }
+                            if (spec.key != "minimumWinSeconds" || !s.playFullRound) {
+                                item(spec.key) { NumberRow(spec, s, update) }
+                            }
+                        }
+                    }
+                }
+                if (category == SettingsCategory.GAMES) {
+                    item { Section("Yoga sessions") }
+                    item { ChoiceRow("Yoga Flow duration", YogaDuration.entries, s.yogaSessionDuration, { it.label }) { v -> update { it.copy(yogaSessionDuration = v) } } }
+                    SettingSpecs.yogaSessions.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
+
+                    item { Section("Morning Workout") }
+                    item { ChoiceRow("Workout duration", WorkoutDuration.entries, s.workoutDuration, { it.label }) { v -> update { it.copy(workoutDuration = v) } } }
+                    SettingSpecs.morningWorkout.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
+
+                    item { Section("Taekwondo Dojo") }
+                    item { ChoiceRow("Belt curriculum", TaekwondoBelt.entries, s.taekwondoBelt, { it.label }) { v -> update { it.copy(taekwondoBelt = v) } } }
+                    SettingSpecs.taekwondo.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
+                }
+                if (category == SettingsCategory.DISPLAY) {
+                    item { SwitchRow("Show camera picture", s.showCameraPicture) { v -> update { it.copy(showCameraPicture = v) } } }
+                    if (s.showCameraPicture) {
+                        SettingSpecs.display.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
+                    }
+                    item { SwitchRow("Show skeletons", s.showSkeleton) { v -> update { it.copy(showSkeleton = v) } } }
+                    item { SwitchRow("Mirror picture (like a mirror)", s.mirrorView) { v -> update { it.copy(mirrorView = v) } } }
+                    item { SwitchRow("Sound effects", s.soundOn) { v -> update { it.copy(soundOn = v) } } }
+                    item { SwitchRow("Background music", s.musicOn) { v -> update { it.copy(musicOn = v) } } }
+                    SettingSpecs.audio.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
+                }
             }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-
-        item { Section("Camera") }
-        item { ChoiceRow("Camera", CameraChoice.entries, s.camera, { it.label }) { v -> update { it.copy(camera = v) } } }
-        item { ChoiceRow("Resolution", AnalysisResolution.entries, s.resolution, { it.label }) { v -> update { it.copy(resolution = v) } } }
-
-        item { Section("Body tracking") }
-        item { ChoiceRow("Model", PoseModel.entries, s.model, { it.label }) { v -> update { it.copy(model = v) } } }
-        item { ChoiceRow("Run on", Processor.entries, s.processor, { it.label }) { v -> update { it.copy(processor = v) } } }
-        SettingSpecs.tracking.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
-
-        for ((title, specs) in listOf(
-            "All games" to SettingSpecs.round,
-            "Round goals" to SettingSpecs.goals,
-            "Bubble Pop" to SettingSpecs.bubblePop,
-            "Star Reach" to SettingSpecs.starReach,
-            "Pose Match" to SettingSpecs.poseMatch,
-            "Trail Dash" to SettingSpecs.trailDash,
-        ) + SettingSpecs.partyGames) {
-            item { Section(title) }
-            specs.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
-        }
-
-        item { Section("Display & sound") }
-        SettingSpecs.display.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
-        item { SwitchRow("Show skeletons", s.showSkeleton) { v -> update { it.copy(showSkeleton = v) } } }
-        item { SwitchRow("Mirror picture (like a mirror)", s.mirrorView) { v -> update { it.copy(mirrorView = v) } } }
-        item { SwitchRow("Sound effects", s.soundOn) { v -> update { it.copy(soundOn = v) } } }
-        item { Spacer(Modifier.padding(16.dp)) }
     }
 }
 
@@ -120,7 +281,7 @@ private fun SettingCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun <T> ChoiceRow(label: String, options: List<T>, selected: T, name: (T) -> String, onSelect: (T) -> Unit) {
+private fun <T> ChoiceRow(label: String, options: List<T>, selected: T?, name: (T) -> String, onSelect: (T) -> Unit) {
     SettingCard {
         Text(label, fontWeight = FontWeight.SemiBold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -147,7 +308,7 @@ private fun NumberRow(spec: NumberSpec, s: AppSettings, update: ((AppSettings) -
     SettingCard {
         Row {
             Text(spec.label, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-            Text(spec.format(dragging) + spec.unit, color = SettingsAccent, fontWeight = FontWeight.SemiBold)
+            Text(spec.display(dragging), color = SettingsAccent, fontWeight = FontWeight.SemiBold)
         }
         Text(spec.help, color = SettingsHelp, style = MaterialTheme.typography.bodyMedium)
         Slider(
@@ -165,7 +326,7 @@ private fun NumberRow(spec: NumberSpec, s: AppSettings, update: ((AppSettings) -
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(label: String, checked: Boolean, help: String? = null, onChange: (Boolean) -> Unit) {
     SettingCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
@@ -176,6 +337,9 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
                     uncheckedTrackColor = SettingsControl, uncheckedThumbColor = SettingsHelp, uncheckedBorderColor = SettingsHelp,
                 ),
             )
+        }
+        if (help != null) {
+            Text(help, color = SettingsHelp, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

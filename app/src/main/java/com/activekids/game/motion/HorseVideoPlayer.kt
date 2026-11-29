@@ -1,0 +1,286 @@
+package com.activekids.game.motion
+
+import android.content.Context
+import android.content.res.AssetFileDescriptor
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.media.Image
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+
+/**
+ * Decodes an MP4 asset into swappable ARGB [Bitmap] frames synchronized to game elapsed time.
+ * Drawing to any [Canvas] allows both the phone screen and HDMI TV presentation to display
+ * identical real-video frames simultaneously.
+ */
+internal class HorseVideoPlayer(
+    context: Context?,
+    private val assetPath: String = HorseJumpCourse.VIDEO_ASSET,
+) {
+    private val clockLock = ReentrantLock()
+    private val clockChanged = clockLock.newCondition()
+    @Volatile
+    private var released = false
+    @Volatile
+    private var targetTimeUs = 0L
+    @Volatile
+    private var latestBitmap: Bitmap? = null
+
+    private var workerThread: Thread? = null
+
+    init {
+        val appContext = context?.applicationContext
+        if (appContext != null) {
+            workerThread = Thread({ runDecoderLoop(appContext) }, "horse-video-decoder").apply {
+                isDaemon = true
+                start()
+            }
+        }
+    }
+
+    fun setTargetTimeMs(timeMs: Long) {
+        if (released) return
+        val nextUs = (timeMs.coerceAtLeast(0L)) * 1000L
+        if (nextUs == targetTimeUs) return
+        clockLock.withLock {
+            targetTimeUs = nextUs
+            clockChanged.signalAll()
+        }
+    }
+
+    fun drawFrame(canvas: Canvas, dest: RectF, paint: Paint): Boolean {
+        val bmp = latestBitmap ?: return false
+        canvas.drawBitmap(bmp, null, dest, paint)
+        return true
+    }
+
+    fun release() {
+        released = true
+        clockLock.withLock { clockChanged.signalAll() }
+        val thread = workerThread
+        workerThread = null
+        if (thread != null && thread !== Thread.currentThread()) {
+            try {
+                thread.join(400L)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+        latestBitmap = null
+    }
+
+    private fun runDecoderLoop(context: Context) {
+        var afd: AssetFileDescriptor? = null
+        var extractor: MediaExtractor? = null
+        var codec: MediaCodec? = null
+        try {
+            afd = context.assets.openFd(assetPath)
+            extractor = MediaExtractor().apply {
+                setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            }
+            val videoTrackIndex = (0 until extractor.trackCount).firstOrNull { idx ->
+                extractor.getTrackFormat(idx).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+            } ?: return
+            extractor.selectTrack(videoTrackIndex)
+            val format = extractor.getTrackFormat(videoTrackIndex)
+            val mime = format.getString(MediaFormat.KEY_MIME) ?: return
+            format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+
+            codec = MediaCodec.createDecoderByType(mime).also { mc ->
+                try {
+                    mc.configure(format, null, null, 0)
+                } catch (_: RuntimeException) {
+                    val fallbackFormat = extractor.getTrackFormat(videoTrackIndex)
+                    mc.configure(fallbackFormat, null, null, 0)
+                }
+                mc.start()
+            }
+
+            val info = MediaCodec.BufferInfo()
+            var inputDone = false
+            var outputDone = false
+            val ringBitmaps = arrayOfNulls<Bitmap>(RING_SIZE)
+            var ringIndex = 0
+            var argbScratch = IntArray(0)
+            var rowY = ByteArray(0)
+            var rowU = ByteArray(0)
+            var rowV = ByteArray(0)
+
+            while (!released && !outputDone) {
+                if (!inputDone) {
+                    val inIdx = codec.dequeueInputBuffer(4_000L)
+                    if (inIdx >= 0) {
+                        val buf = codec.getInputBuffer(inIdx)
+                        val sampleSize = if (buf != null) extractor.readSampleData(buf, 0) else -1
+                        if (sampleSize < 0) {
+                            codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            codec.queueInputBuffer(inIdx, 0, sampleSize, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+
+                val outIdx = codec.dequeueOutputBuffer(info, 8_000L)
+                when {
+                    outIdx >= 0 -> {
+                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            outputDone = true
+                        }
+                        val ptsUs = info.presentationTimeUs
+                        val waitUs = ptsUs - targetTimeUs
+                        if (waitUs > 8_000L) {
+                            clockLock.withLock {
+                                while (!released && ptsUs - targetTimeUs > 8_000L) {
+                                    clockChanged.await(25L, TimeUnit.MILLISECONDS)
+                                }
+                            }
+                        }
+                        if (!released) {
+                            val catchUpLagUs = targetTimeUs - ptsUs
+                            val shouldRender = latestBitmap == null || catchUpLagUs <= CATCH_UP_SKIP_US
+                            if (shouldRender && info.size > 0) {
+                                val image = codec.getOutputImage(outIdx)
+                                if (image != null) {
+                                    try {
+                                        val w = image.cropRect.width()
+                                        val h = image.cropRect.height()
+                                        if (w > 0 && h > 0) {
+                                            if (argbScratch.size < w * h) argbScratch = IntArray(w * h)
+                                            val bmp = ensureRingBitmap(ringBitmaps, ringIndex, w, h)
+                                            ringIndex = (ringIndex + 1) % RING_SIZE
+                                            val neededY = w * 2
+                                            if (rowY.size < neededY) rowY = ByteArray(neededY)
+                                            if (rowU.size < neededY) rowU = ByteArray(neededY)
+                                            if (rowV.size < neededY) rowV = ByteArray(neededY)
+                                            yuv420ImageToArgb(image, argbScratch, rowY, rowU, rowV)
+                                            bmp.setPixels(argbScratch, 0, w, 0, 0, w, h)
+                                            latestBitmap = bmp
+                                        }
+                                    } finally {
+                                        image.close()
+                                    }
+                                }
+                            }
+                        }
+                        codec.releaseOutputBuffer(outIdx, false)
+                    }
+                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
+                    outIdx == MediaCodec.INFO_TRY_AGAIN_LATER && inputDone -> Unit
+                }
+            }
+        } catch (_: Throwable) {
+            // Leave fallback scenery active if video playback is unavailable on this host.
+        } finally {
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { extractor?.release() }
+            runCatching { afd?.close() }
+        }
+    }
+
+    private fun ensureRingBitmap(ring: Array<Bitmap?>, index: Int, width: Int, height: Int): Bitmap {
+        val current = ring[index]
+        if (current != null && current.width == width && current.height == height) return current
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { ring[index] = it }
+    }
+
+    private fun yuv420ImageToArgb(
+        image: Image,
+        out: IntArray,
+        rowY: ByteArray,
+        rowU: ByteArray,
+        rowV: ByteArray,
+    ) {
+        val planes = image.planes
+        if (planes.size < 3) return
+        val crop = image.cropRect
+        val width = crop.width()
+        val height = crop.height()
+        val cropLeft = crop.left
+        val cropTop = crop.top
+
+        val yPlane = planes[0]
+        val uPlane = planes[1]
+        val vPlane = planes[2]
+        val yBuf = yPlane.buffer
+        val uBuf = uPlane.buffer
+        val vBuf = vPlane.buffer
+
+        val yRowStride = yPlane.rowStride
+        val yPixStride = yPlane.pixelStride
+        val uRowStride = uPlane.rowStride
+        val uPixStride = uPlane.pixelStride
+        val vRowStride = vPlane.rowStride
+        val vPixStride = vPlane.pixelStride
+
+        val yCap = yBuf.limit()
+        val uCap = uBuf.limit()
+        val vCap = vBuf.limit()
+        val chromaW = (width + 1) shr 1
+        val neededYBytes = (width - 1) * yPixStride + 1
+        val neededUBytes = (chromaW - 1) * uPixStride + 1
+        val neededVBytes = (chromaW - 1) * vPixStride + 1
+
+        for (r in 0 until height) {
+            val srcRow = cropTop + r
+            val yStart = srcRow * yRowStride + cropLeft * yPixStride
+            val yLen = minOf(neededYBytes, yCap - yStart).coerceAtLeast(0)
+            if (yLen > 0) {
+                yBuf.position(yStart)
+                yBuf.get(rowY, 0, minOf(yLen, rowY.size))
+            }
+
+            val chromaRow = srcRow shr 1
+            val chromaLeft = cropLeft shr 1
+            val uStart = chromaRow * uRowStride + chromaLeft * uPixStride
+            val vStart = chromaRow * vRowStride + chromaLeft * vPixStride
+            val uLen = minOf(neededUBytes, uCap - uStart).coerceAtLeast(0)
+            val vLen = minOf(neededVBytes, vCap - vStart).coerceAtLeast(0)
+            if (uLen > 0) {
+                uBuf.position(uStart)
+                uBuf.get(rowU, 0, minOf(uLen, rowU.size))
+            }
+            if (vLen > 0) {
+                vBuf.position(vStart)
+                vBuf.get(rowV, 0, minOf(vLen, rowV.size))
+            }
+
+            val outRow = r * width
+            for (c in 0 until width) {
+                val yIdx = c * yPixStride
+                val uvIdx = (c shr 1) * uPixStride
+                val vvIdx = (c shr 1) * vPixStride
+                val yVal = if (yIdx < yLen) (rowY[yIdx].toInt() and 0xFF) else 16
+                val uVal = if (uvIdx < uLen) (rowU[uvIdx].toInt() and 0xFF) else 128
+                val vVal = if (vvIdx < vLen) (rowV[vvIdx].toInt() and 0xFF) else 128
+
+                val yAdjusted = yVal - 16
+                val d = uVal - 128
+                val e = vVal - 128
+                val yTerm = if (yAdjusted > 0) 298 * yAdjusted else 0
+                val rRaw = (yTerm + 409 * e + 128) shr 8
+                val gRaw = (yTerm - 100 * d - 208 * e + 128) shr 8
+                val bRaw = (yTerm + 516 * d + 128) shr 8
+
+                val rr = if (rRaw < 0) 0 else if (rRaw > 255) 255 else rRaw
+                val gg = if (gRaw < 0) 0 else if (gRaw > 255) 255 else gRaw
+                val bb = if (bRaw < 0) 0 else if (bRaw > 255) 255 else bRaw
+                out[outRow + c] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
+            }
+        }
+    }
+
+    private companion object {
+        const val RING_SIZE = 3
+        const val CATCH_UP_SKIP_US = 60_000L
+    }
+}

@@ -15,26 +15,25 @@ Everything runs on the phone. Video is never saved or uploaded.
 - **Ultrawide camera**: "Rear, widest" picks the shortest-focal-length rear camera and zooms to its
   minimum (below 1× on Pixels). If the phone doesn't offer that to apps, a visible notice says so.
 - **TV output**: when an external display appears, the game opens full screen on it (Android
-  `Presentation`) and the phone shows controls plus a live preview. Without a TV, the game runs on
-  the phone, with a "Full screen" button.
+  `Presentation`) and the phone shows settings, touch controls, and a live preview. The game opens
+  full screen on the phone when using it by itself or mirroring it. Tap **Phone controls** for Settings.
 - **Bubble Pop**: a countdown, then bubbles float up for players to pop with their hands. Per-player
   scores, a timer, a results screen and synthesized sound effects.
 - **Star Reach**: touch stars in your player color. Targets move to a new spot after each hit and
   are scaled to each player's body.
 - **Pose Match**: copy the pose shown on screen and hold it until your progress bar fills. Each
   player can score once per prompt.
-- **Trail Dash**: a solo three-lane runner. Stand centered during the countdown, then step sideways
-  to change lanes or hop over logs. Dodge boulders by changing lanes. Each obstacle cleared earns a
-  point.
+- **Trail Dash**: choose Dash, Volt, Nova, or Blaze, then race through eight levels. Lean or step
+  sideways to change lanes, hop over hurdles, and duck under gates. The default course lasts
+  2 minutes 56 seconds if you stay in the race. Adjust **Time per level** in Trail Dash settings.
+  On the TV, reach left or right to browse runners and raise one hand to confirm.
 - **Freeze Dance**: dance to a synthesized beat, then hold still when the music stops. Up to four players.
 - **Penguin Parade**: lean with both feet planted to collect fish and avoid snowbanks. Solo.
 - **Meteor Shield**: block meteors with your hands. Two players each defend a side of the moon base.
-- **Robot Orchestra**: tap drums and melody pads in time with falling notes. Play solo or as a duet.
 - **Shape Gate**: fit the pose outline before the gate arrives. In co-op, both players must fit their halves.
-- **Treasure Team**: hold the lever while a teammate grabs the treasure, then swap roles. Two players.
-- **Mirror Leader**: record and copy three poses to a beat, then rotate the leader. Two to four players.
 - **Round goals**: every game has a visible score target, a timer, and win and loss screens.
-  Trail Dash, Penguin Parade, and Meteor Shield also end when the mistake limit is reached.
+  New installs have a two-minute time limit and an earliest win of 45 seconds. Trail Dash,
+  Penguin Parade, and Meteor Shield have a 30-second practice period before mistakes count.
 - **Settings page**: every tunable (camera, model, confidences, players, round length, bubble
   rate/size/speed, hand reach, brightness, skeleton, mirror, sound) with ranges and validation.
 - **Visible errors and fallbacks**: problems show as notices on the phone, and fallbacks also show as
@@ -74,6 +73,15 @@ original sideloaded builds so it can update them in place. GitHub Actions uses t
    tracking keeps it busy.
 3. If the TV shows nothing, update the phone. Some builds also need a display-output toggle under
    Developer options.
+
+The game screen opens with a hands-free picker. Stand in view and lower your hands to arm the menu.
+Hold a reach to the left or right to browse, then raise one hand to start. At the end of a round,
+raise a hand to replay or reach sideways to return to the picker. Lower your hands between actions.
+The same menu works on the phone screen when mirroring. Settings and touch controls are on the phone.
+
+Games have original looping music and distinct cues for countdowns, actions, and results.
+Freeze Dance uses music tied to its game timing. The music and effects
+switches and volume sliders are under **Settings → Display & sound**.
 
 ## Code map
 

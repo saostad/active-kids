@@ -5,12 +5,15 @@ import android.content.Context
 import com.activekids.audio.SoundFx
 import com.activekids.core.NoticeCenter
 import com.activekids.game.GameEngine
+import com.activekids.game.GameProgressRepository
 import com.activekids.settings.SettingsRepository
 
 class ActiveKidsApp : Application() {
     lateinit var notices: NoticeCenter
         private set
     lateinit var settings: SettingsRepository
+        private set
+    lateinit var progress: GameProgressRepository
         private set
     lateinit var sound: SoundFx
         private set
@@ -21,8 +24,9 @@ class ActiveKidsApp : Application() {
         super.onCreate()
         notices = NoticeCenter()
         settings = SettingsRepository(this, notices)
-        sound = SoundFx(notices)
-        engine = GameEngine(settings, sound, notices)
+        progress = GameProgressRepository(this)
+        sound = SoundFx(this, notices)
+        engine = GameEngine(settings, sound, notices, progress, this)
     }
 }
 

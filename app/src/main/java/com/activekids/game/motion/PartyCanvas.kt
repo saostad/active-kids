@@ -1,22 +1,65 @@
 package com.activekids.game.motion
 
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import com.activekids.game.ArcadeArt
 import com.activekids.game.GameSpace
 
 internal class PartyCanvas {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val rectF = RectF()
+    private val gradPaint = Paint()
+    private var lastGradKey = ""
 
     fun rect(canvas: Canvas, color: Int, l: Float, t: Float, r: Float, b: Float, corner: Float = 0f) {
         paint.color = color
-        canvas.drawRoundRect(l, t, r, b, corner, corner, paint)
+        rectF.set(l, t, r, b)
+        canvas.drawRoundRect(rectF, corner, corner, paint)
     }
 
     fun shade(canvas: Canvas, color: Int) = rect(canvas, color, 0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)
 
+    fun gradientRect(canvas: Canvas, l: Float, t: Float, r: Float, b: Float, topColor: Int, bottomColor: Int, corner: Float = 0f) {
+        val key = "$t:$b:$topColor:$bottomColor"
+        if (key != lastGradKey) {
+            lastGradKey = key
+            gradPaint.shader = LinearGradient(0f, t, 0f, b, topColor, bottomColor, Shader.TileMode.CLAMP)
+        }
+        rectF.set(l, t, r, b)
+        canvas.drawRoundRect(rectF, corner, corner, gradPaint)
+    }
+
     fun circle(canvas: Canvas, color: Int, point: Point, radius: Float) {
         paint.color = color
         canvas.drawCircle(point.x, point.y, radius, paint)
+    }
+
+    fun ring(canvas: Canvas, color: Int, point: Point, radius: Float, width: Float) {
+        stroke.color = color
+        stroke.strokeWidth = width
+        canvas.drawCircle(point.x, point.y, radius, stroke)
+    }
+
+    fun glowCircle(canvas: Canvas, color: Int, glowColor: Int, point: Point, radius: Float) {
+        paint.color = glowColor
+        canvas.drawCircle(point.x, point.y, radius * 1.45f, paint)
+        paint.color = color
+        canvas.drawCircle(point.x, point.y, radius, paint)
+    }
+
+    fun star(canvas: Canvas, cx: Float, cy: Float, outerR: Float, innerR: Float, fillColor: Int, strokeColor: Int? = null) {
+        ArcadeArt.drawStar(canvas, cx, cy, outerR, innerR, fillColor, strokeColor)
+    }
+
+    fun pill(canvas: Canvas, l: Float, t: Float, r: Float, b: Float, bgColor: Int, borderColor: Int, corner: Float = 26f) {
+        ArcadeArt.drawGlassPill(canvas, l, t, r, b, corner, bgColor, borderColor)
     }
 
     fun line(canvas: Canvas, color: Int, a: Point, b: Point, width: Float) {
@@ -27,8 +70,8 @@ internal class PartyCanvas {
     }
 
     fun bar(canvas: Canvas, left: Float, top: Float, width: Float, fraction: Float, color: Int) {
-        rect(canvas, 0xB7182538.toInt(), left, top, left + width, top + 22f, 11f)
-        if (fraction > 0f) rect(canvas, color, left, top, left + width * fraction.coerceAtMost(1f), top + 22f, 11f)
+        rect(canvas, 0xB7182538.toInt(), left, top, left + width, top + 24f, 12f)
+        if (fraction > 0f) rect(canvas, color, left + 2f, top + 2f, left + (width - 2f) * fraction.coerceIn(0f, 1f), top + 22f, 10f)
     }
 
     fun poseGuide(canvas: Canvas, pattern: ArmPattern, hip: Point, scale: Float, color: Int) {

@@ -43,4 +43,112 @@ class AppSettingsTest {
             assertEquals(spec.key, spec.max, spec.read(written), 1e-4f)
         }
     }
+
+    @Test
+    fun poseMatchTimingSettingsSupportExtendedWindows() {
+        assertEquals(12, AppSettings().posePromptSeconds)
+        assertNull(SettingSpecs.posePromptSeconds.validate(30f))
+        assertNotNull(SettingSpecs.posePromptSeconds.validate(31f))
+        assertNull(SettingSpecs.poseHoldSeconds.validate(5f))
+        assertNotNull(SettingSpecs.poseHoldSeconds.validate(5.5f))
+    }
+
+    @Test
+    fun freezeDanceSensitivitySettingsAreForgivingAndWide() {
+        val defaults = AppSettings()
+        assertEquals(40f, defaults.freezeTolerancePercent, 1e-4f)
+        assertEquals(0.75f, defaults.freezeReactionSeconds, 1e-4f)
+        assertEquals(0.35f, defaults.freezeTrackingGraceSeconds, 1e-4f)
+        assertEquals(2.5f, defaults.freezeSeconds, 1e-4f)
+
+        val toleranceSpec = SettingSpecs.all.first { it.key == "freezeTolerancePercent" }
+        assertNull(toleranceSpec.validate(22f))
+        assertNull(toleranceSpec.validate(85f))
+        assertNotNull(toleranceSpec.validate(90f))
+
+        val reactionSpec = SettingSpecs.all.first { it.key == "freezeReactionSeconds" }
+        assertNull(reactionSpec.validate(0f))
+        assertNull(reactionSpec.validate(1.5f))
+        assertNotNull(reactionSpec.validate(2f))
+    }
+
+    @Test
+    fun poseBackendAndHeavyModelAndNpuOptionsExist() {
+        val defaults = AppSettings()
+        assertEquals(PoseBackend.MEDIAPIPE, defaults.poseBackend)
+        assertTrue(PoseModel.entries.contains(PoseModel.HEAVY))
+        assertTrue(Processor.entries.contains(Processor.NPU))
+        assertEquals(
+            setOf(PoseBackend.MEDIAPIPE, PoseBackend.YOLO26_LITERT),
+            PoseBackend.entries.toSet(),
+        )
+    }
+
+    @Test
+    fun idleAutoCloseDefaultsToTenMinutesAndSupportsOffToThirtyMinutes() {
+        val defaults = AppSettings()
+        assertEquals(10, defaults.idleAutoCloseMinutes)
+        assertEquals("Off", SettingSpecs.idleAutoCloseMinutes.display(0f))
+        assertEquals("10 min", SettingSpecs.idleAutoCloseMinutes.display(10f))
+        assertNull(SettingSpecs.idleAutoCloseMinutes.validate(0f))
+        assertNull(SettingSpecs.idleAutoCloseMinutes.validate(30f))
+        assertNotNull(SettingSpecs.idleAutoCloseMinutes.validate(-1f))
+        assertNotNull(SettingSpecs.idleAutoCloseMinutes.validate(31f))
+    }
+
+    @Test
+    fun detectionDepthDefaultsTo65AndMapsToMonotonicTorsoThreshold() {
+        val defaults = AppSettings()
+        assertEquals(65, defaults.detectionDepthPercent)
+        assertEquals(0f, defaults.copy(detectionDepthPercent = 100).minPlayerTorsoHeight, 1e-4f)
+        assertTrue(defaults.minPlayerTorsoHeight > 0.10f)
+        assertTrue(
+            defaults.copy(detectionDepthPercent = 35).minPlayerTorsoHeight >
+                defaults.copy(detectionDepthPercent = 80).minPlayerTorsoHeight,
+        )
+        assertNull(SettingSpecs.detectionDepthPercent.validate(15f))
+        assertNull(SettingSpecs.detectionDepthPercent.validate(100f))
+        assertNotNull(SettingSpecs.detectionDepthPercent.validate(10f))
+        assertNotNull(SettingSpecs.detectionDepthPercent.validate(105f))
+    }
+
+    @Test
+    fun prioritizeSmallerBodiesDefaultsToTrue() {
+        assertTrue(AppSettings().prioritizeSmallerBodies)
+    }
+
+    @Test
+    fun playZoneGuidesAreActiveByDefaultAndClosestLimitValidatesCorrectly() {
+        val defaults = AppSettings()
+        assertTrue(defaults.showPlayerDividerLines)
+        assertTrue(defaults.showDepthZoneGuides)
+        assertEquals(20, defaults.closestDepthPercent)
+        assertEquals("Off", SettingSpecs.closestDepthPercent.display(0f))
+        assertEquals("20 %", SettingSpecs.closestDepthPercent.display(20f))
+
+        assertEquals(Float.POSITIVE_INFINITY, defaults.copy(closestDepthPercent = 0).maxPlayerTorsoHeight)
+        assertTrue(defaults.maxPlayerTorsoHeight > defaults.minPlayerTorsoHeight + 0.05f)
+        assertTrue(
+            defaults.copy(closestDepthPercent = 40).maxPlayerTorsoHeight <
+                defaults.copy(closestDepthPercent = 15).maxPlayerTorsoHeight,
+        )
+
+        val extremeTight = defaults.copy(detectionDepthPercent = 15, closestDepthPercent = 50)
+        assertTrue(extremeTight.maxPlayerTorsoHeight >= extremeTight.minPlayerTorsoHeight + 0.06f - 1e-4f)
+
+        assertNull(SettingSpecs.closestDepthPercent.validate(0f))
+        assertNull(SettingSpecs.closestDepthPercent.validate(50f))
+        assertNotNull(SettingSpecs.closestDepthPercent.validate(-5f))
+        assertNotNull(SettingSpecs.closestDepthPercent.validate(55f))
+    }
+
+    @Test
+    fun playFullRoundDefaultsToTrue() {
+        assertTrue(AppSettings().playFullRound)
+    }
+
+    @Test
+    fun pauseWhenTooCloseDefaultsToTrue() {
+        assertTrue(AppSettings().pauseWhenTooClose)
+    }
 }

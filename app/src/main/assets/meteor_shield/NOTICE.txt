@@ -1,0 +1,14 @@
+Third-Party Assets in app/src/main/assets/meteor_shield/
+
+Source project: nexu-io/opengame (https://github.com/nexu-io/opengame)
+License: Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0)
+
+Files included:
+- meteor.webp      <- templates/games/comet-guard/assets/meteor.webp (unmodified)
+- station.webp     <- templates/games/comet-guard/assets/station.webp (unmodified)
+- nebula.webp      <- templates/games/comet-guard/assets/nebula.webp (unmodified)
+- interceptor.webp <- templates/games/comet-guard/assets/interceptor.webp (unmodified)
+- crystal.webp     <- templates/games/starlight-bastion/assets/crystal.webp
+                      Modification notice (Apache-2.0 §4(b)): Trimmed the bottom
+                      metallic turret pedestal and removed isolated stray pixels
+                      to form a floating repair-crystal sprite.

@@ -3,8 +3,10 @@ package com.activekids.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -17,12 +19,22 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.activekids.BuildConfig
 import com.activekids.app
+import com.activekids.debug.VirtualPoseDriver
 import com.activekids.display.TvDisplayController
+import com.activekids.game.GameKind
+import com.activekids.game.IdleTimeoutTracker
+import com.activekids.game.withDifficulty
 import com.activekids.pose.CameraController
 import com.activekids.pose.PoseTracker
+import com.activekids.settings.GameDifficulty
+import com.activekids.settings.LimbInputMode
+import com.activekids.settings.YogaDuration
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -34,6 +46,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var camera: CameraController
     private lateinit var tracker: PoseTracker
     private lateinit var tv: TvDisplayController
+    private var virtualPose: VirtualPoseDriver? = null
+    private val idleTracker = IdleTimeoutTracker()
+    private var lastObservedEngineInteractionMs = 0L
     private val permission = MutableStateFlow(CameraPermission.UNKNOWN)
 
     private val requestCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -42,6 +57,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        volumeControlStream = AudioManager.STREAM_MUSIC
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -53,11 +69,12 @@ class MainActivity : ComponentActivity() {
         analysisExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "camera-analysis") }
         tracker = PoseTracker(this, app.notices, app.engine::submitFrame)
         // Runs on the analysis thread: (re)configure the tracker from current settings, then track.
-        camera = CameraController(this, app.notices, analysisExecutor) { bitmap ->
+        camera = CameraController(this, app.notices, analysisExecutor, shouldProcess = { !tracker.isBusy() }) { bitmap, rotationDegrees ->
             tracker.ensureConfigured(PoseTracker.Config.from(app.settings.settings.value))
-            tracker.process(bitmap)
+            tracker.process(bitmap, rotationDegrees)
         }
         tv = TvDisplayController(this, app.engine, app.notices)
+        val simDriver = if (BuildConfig.DEBUG) VirtualPoseDriver(app.engine).also { virtualPose = it } else null
 
         setContent {
             ActiveKidsTheme {
@@ -68,6 +85,12 @@ class MainActivity : ComponentActivity() {
                     trackerStatus = tracker.status,
                     tvState = tv.state,
                     onRequestPermission = ::requestOrOpenSettings,
+                    simStatus = simDriver?.running,
+                    onToggleSim = {
+                        if (simDriver != null) {
+                            if (simDriver.running.value) simDriver.stop() else simDriver.start(1)
+                        }
+                    },
                 )
             }
         }
@@ -76,15 +99,128 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 combine(permission, app.settings.settings) { p, s -> p to s }.collect { (p, s) ->
-                    if (p == CameraPermission.GRANTED) camera.bind(s.camera, s.resolution)
+                    if (p == CameraPermission.GRANTED && hasCameraPermission()) camera.bind(s.camera, s.resolution)
                 }
             }
         }
 
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (isActive) {
+                    val now = SystemClock.uptimeMillis()
+                    val engineTouch = app.engine.lastInteractionMs
+                    if (engineTouch != lastObservedEngineInteractionMs) {
+                        lastObservedEngineInteractionMs = engineTouch
+                        idleTracker.recordActivity(now)
+                    }
+                    val result = idleTracker.evaluate(
+                        nowMs = now,
+                        isPlayingGame = app.engine.isActivelyPlaying,
+                        timeoutMinutes = app.settings.settings.value.idleAutoCloseMinutes,
+                    )
+                    app.engine.setIdleCloseSecondsLeft(result.warningSecondsLeft)
+                    if (result.shouldClose) {
+                        app.engine.setIdleCloseSecondsLeft(null)
+                        app.engine.stopGame()
+                        camera.unbind()
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        finishAndRemoveTask()
+                        break
+                    }
+                    delay(1_000L)
+                }
+            }
+        }
+
+        if (BuildConfig.DEBUG && intent != null) {
+            applyDebugIntent(intent)
+        }
+
         if (hasCameraPermission()) {
             permission.value = CameraPermission.GRANTED
-        } else {
+        } else if (!BuildConfig.DEBUG || !intent.getBooleanExtra("sim_players", false)) {
             requestCamera.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (BuildConfig.DEBUG) applyDebugIntent(intent)
+    }
+
+    private fun applyDebugIntent(intent: Intent) {
+        val sim = virtualPose ?: return
+        val app = app
+        if (intent.hasExtra("sim_players")) {
+            val enable = intent.getBooleanExtra("sim_players", false)
+            val count = intent.getIntExtra("sim_count", 1)
+            if (enable) {
+                permission.value = CameraPermission.GRANTED
+                sim.start(count)
+            } else {
+                sim.stop()
+            }
+        } else if (intent.hasExtra("sim_count")) {
+            sim.setPlayerCount(intent.getIntExtra("sim_count", 1))
+        }
+        if (intent.hasExtra("sim_exit_gesture")) {
+            sim.setExitGesture(intent.getBooleanExtra("sim_exit_gesture", false))
+        }
+
+        val simLimbMode = intent.getStringExtra("sim_limb_mode")?.let { m ->
+            LimbInputMode.entries.firstOrNull { it.name.equals(m, ignoreCase = true) }
+        }
+        val simDiff = intent.getStringExtra("sim_difficulty")?.let { d ->
+            GameDifficulty.entries.firstOrNull { it.name.equals(d, ignoreCase = true) }
+        }
+        if (simLimbMode != null || simDiff != null) {
+            app.settings.update { cur ->
+                var next = if (simLimbMode != null) cur.copy(limbInputMode = simLimbMode) else cur
+                if (simDiff != null) {
+                    val targetGame = intent.getStringExtra("auto_select")
+                        ?.let { sel -> GameKind.entries.firstOrNull { it.name.equals(sel, ignoreCase = true) } }
+                        ?: intent.getStringExtra("auto_game")
+                            ?.let { g -> GameKind.entries.firstOrNull { it.name.equals(g, ignoreCase = true) } }
+                    next = if (targetGame != null) next.withDifficulty(targetGame, simDiff) else next.withAllDifficulties(simDiff)
+                }
+                next
+            }
+        }
+
+        val autoGame = intent.getStringExtra("auto_game")
+        if (autoGame != null) {
+            if (autoGame.equals("MENU", ignoreCase = true)) {
+                app.engine.stopGame()
+                intent.getStringExtra("auto_select")?.let { sel ->
+                    GameKind.entries.firstOrNull { it.name.equals(sel, ignoreCase = true) }?.let(app.engine::selectGame)
+                }
+            } else {
+                GameKind.entries.firstOrNull { it.name.equals(autoGame, ignoreCase = true) }?.let { kind ->
+                    val roundOverride = if (intent.hasExtra("sim_round_seconds")) intent.getIntExtra("sim_round_seconds", 120) else null
+                    val countdownOverride = if (intent.hasExtra("sim_countdown")) intent.getIntExtra("sim_countdown", 3) else null
+                    val playersOverride = if (intent.hasExtra("sim_count")) intent.getIntExtra("sim_count", 1) else null
+                    val yogaMinutes = if (intent.hasExtra("sim_yoga_minutes")) intent.getIntExtra("sim_yoga_minutes", 15) else null
+                    val yogaDuration = yogaMinutes?.let { mins -> YogaDuration.entries.firstOrNull { it.minutes == mins } }
+                    app.engine.startDebugGame(kind, roundOverride, countdownOverride, playersOverride, yogaDuration, simDiff, simLimbMode)
+                }
+            }
+        }
+
+        if (intent.hasExtra("sim_workout_jump") || intent.hasExtra("sim_workout_rest")) {
+            app.engine.debugJumpMorningWorkout(
+                intent.getStringExtra("sim_workout_jump"),
+                intent.getBooleanExtra("sim_workout_rest", false),
+            )
+        }
+        if (intent.hasExtra("sim_tkd_move") || intent.hasExtra("sim_tkd_stage")) {
+            app.engine.debugJumpTaekwondo(
+                intent.getStringExtra("sim_tkd_move"),
+                intent.getStringExtra("sim_tkd_stage"),
+            )
+        }
+        if (intent.hasExtra("sim_trail_zone")) {
+            app.engine.debugJumpTrailZone(intent.getIntExtra("sim_trail_zone", 1))
         }
     }
 
@@ -100,15 +236,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        idleTracker.recordActivity(SystemClock.uptimeMillis())
+        app.engine.setIdleCloseSecondsLeft(null)
+    }
+
     override fun onStart() {
         super.onStart()
+        idleTracker.recordActivity(SystemClock.uptimeMillis())
+        app.engine.setIdleCloseSecondsLeft(null)
         tv.start()
     }
 
     override fun onResume() {
         super.onResume()
+        app.sound.setForeground(true)
         // Returning from the system settings page after granting the camera there.
         if (permission.value == CameraPermission.DENIED && hasCameraPermission()) permission.value = CameraPermission.GRANTED
+    }
+
+    override fun onPause() {
+        app.sound.setForeground(false)
+        super.onPause()
     }
 
     override fun onStop() {
@@ -117,6 +267,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        virtualPose?.stop()
         analysisExecutor.execute { tracker.close() }
         analysisExecutor.shutdown()
         super.onDestroy()

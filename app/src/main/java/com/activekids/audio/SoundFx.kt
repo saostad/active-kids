@@ -1,101 +1,539 @@
 package com.activekids.audio
 
+import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
+import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
+import com.activekids.R
 import com.activekids.core.NoticeCenter
+import com.activekids.settings.AppSettings
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlin.random.Random
 
-/** Small synthesized sound effects (no audio files needed). Audio follows HDMI to the TV automatically. */
-class SoundFx(private val notices: NoticeCenter) {
-    enum class Sfx { POP, TICK, GO, FINISH, LOSS, DRUM, NOTE_LOW, NOTE_HIGH, FREEZE }
+/** Shuffled bag player for multi-track background music without back-to-back repeats. */
+internal class MusicJukebox(private val random: Random = Random.Default) {
+    var activePlaylist: List<SoundFx.Music> = emptyList()
+        private set
+    var currentTrack: SoundFx.Music? = null
+        private set
+    private var lastPlayed: SoundFx.Music? = null
+    private val bag = ArrayDeque<SoundFx.Music>()
+    private var completedLoops = 0
 
-    private val tracks = HashMap<Sfx, AudioTrack>()
-    private var broken = false
+    /** Switches playlist when it changed; returns true when playback should load a new track. */
+    fun setPlaylist(playlist: List<SoundFx.Music>): Boolean {
+        if (playlist == activePlaylist) return false
+        activePlaylist = playlist
+        bag.clear()
+        completedLoops = 0
+        if (playlist.isEmpty()) {
+            currentTrack = null
+            return true
+        }
+        drawNext(playlist)
+        return true
+    }
 
-    fun play(sfx: Sfx) {
-        if (broken) return
-        try {
-            val track = tracks.getOrPut(sfx) { build(synth(sfx)) }
-            track.stop()
-            track.reloadStaticData()
-            track.play()
-        } catch (e: Exception) {
-            broken = true
-            notices.error("sound", "Game sounds stopped working. Games keep running without sound.", "audio", "play $sfx failed", e)
+    /** Records completion of the current track; returns true when it rotates to a new song. */
+    fun onTrackCompleted(durationMs: Int): Boolean {
+        if (activePlaylist.size <= 1) return false
+        val targetLoops = if (durationMs in 1..19_999) 2 else 1
+        completedLoops++
+        if (completedLoops < targetLoops) return false
+        completedLoops = 0
+        drawNext(activePlaylist)
+        return true
+    }
+
+    private fun drawNext(playlist: List<SoundFx.Music>) {
+        if (bag.isEmpty()) {
+            val fresh = playlist.shuffled(random).toMutableList()
+            if (playlist.size > 1 && fresh.first() == lastPlayed) {
+                fresh.add(fresh.removeAt(0))
+            }
+            bag.addAll(fresh)
+        }
+        val next = bag.removeFirst()
+        currentTrack = next
+        lastPlayed = next
+    }
+}
+
+/** Game audio shares Android's media volume and output route. All calls run on the main thread. */
+class SoundFx(context: Context, private val notices: NoticeCenter) {
+    enum class Sfx {
+        POP, TICK, GO, FINISH, LOSS, FREEZE,
+        BROWSE, SELECT, SPARKLE, MATCH, CLEAR, COLLECT, SHIELD, UNLOCK, HIT, JUMP, MOVE,
+        DANCE_BASS, DANCE_CHORD, DANCE_HIGH, BACKBEAT,
+        COMBO_UP, POWERUP, FEVER, BOMB, PERFECT, STAR_AWARD, CLAP, WARNING,
+        STUDIO_KICK, STUDIO_SNARE, STUDIO_BASS, STUDIO_SYNTH, STUDIO_LEAD, STUDIO_BELL,
+        BOING, HOOFBEAT, WATER_SPLASH,
+    }
+
+    enum class Music(internal val resource: Int, val title: String = "") {
+        ARCADE(R.raw.music_arcade, "Arcade"),
+        TRAIL(R.raw.music_trail, "Trail"),
+        DREAM(R.raw.music_dream, "Dream"),
+        YOGA_ZEN(R.raw.music_yoga_zen, "Zen Garden"),
+        STUDIO_GROOVE(R.raw.music_studio_groove, "Studio Groove"),
+        DANCE_DISCO(R.raw.music_dance_disco, "Disco Boogie"),
+        DANCE_POP(R.raw.music_dance_pop, "Bubblegum Pop"),
+        DANCE_TROPICAL(R.raw.music_dance_tropical, "Tropical Bounce"),
+        DANCE_ROBOT(R.raw.music_dance_robot, "Robot Funk"),
+        DANCE_FIESTA(R.raw.music_dance_fiesta, "Carnival Fiesta"),
+        SONIC_RUSH(R.raw.music_sonic_rush, "Sonic Rush"),
+        SKY_GLIDER(R.raw.music_sky_glider, "Sky Glider"),
+        PIXEL_BOUNCE(R.raw.music_pixel_bounce, "Pixel Bounce"),
+        STARLIGHT_HOP(R.raw.music_starlight_hop, "Starlight Hop"),
+        DOJO_PULSE(R.raw.music_dojo_pulse, "Dojo Pulse"),
+        ZEN_BREEZE(R.raw.music_zen_breeze, "Zen Breeze");
+
+        companion object {
+            val FREEZE_DANCE_PLAYLIST = listOf(
+                DANCE_DISCO, DANCE_POP, DANCE_TROPICAL, DANCE_ROBOT, DANCE_FIESTA,
+            )
+            val RUNNER_PLAYLIST = listOf(
+                SONIC_RUSH, SKY_GLIDER, TRAIL, DANCE_POP, DANCE_ROBOT, PIXEL_BOUNCE, DANCE_DISCO,
+            )
+            val ARCADE_PLAYLIST = listOf(
+                PIXEL_BOUNCE, ARCADE, SKY_GLIDER, DANCE_POP, DANCE_TROPICAL, DANCE_FIESTA, STARLIGHT_HOP,
+            )
+            val PARTY_PLAYLIST = listOf(
+                STARLIGHT_HOP, DREAM, DANCE_TROPICAL, PIXEL_BOUNCE, DANCE_DISCO, SKY_GLIDER,
+            )
+            val GROOVE_PLAYLIST = listOf(
+                DOJO_PULSE, STUDIO_GROOVE, SONIC_RUSH, DANCE_ROBOT, DANCE_DISCO, DANCE_FIESTA,
+            )
+            val ZEN_PLAYLIST = listOf(
+                YOGA_ZEN, ZEN_BREEZE, STARLIGHT_HOP, DREAM,
+            )
+            val WORKOUT_WARMUP_PLAYLIST = listOf(
+                DANCE_TROPICAL, PIXEL_BOUNCE, DANCE_FIESTA, SKY_GLIDER,
+            )
+            val WORKOUT_CARDIO_PLAYLIST = listOf(
+                SONIC_RUSH, DANCE_POP, DANCE_DISCO, DANCE_ROBOT, TRAIL,
+            )
+            val WORKOUT_STRENGTH_PLAYLIST = listOf(
+                DOJO_PULSE, STUDIO_GROOVE, SONIC_RUSH, DANCE_ROBOT,
+            )
         }
     }
 
-    fun release() {
-        tracks.values.forEach { it.release() }
-        tracks.clear()
+    private enum class Channel { EFFECT, MUSIC }
+    private data class Cue(val sound: Sfx, val channel: Channel)
+
+    private val app = context.applicationContext
+    private val manager = app.getSystemService(AudioManager::class.java)
+    private val musicAttributes = attributes(AudioAttributes.CONTENT_TYPE_MUSIC)
+    private val effectsAttributes = attributes(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+    private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        .setAudioAttributes(musicAttributes)
+        .setAcceptsDelayedFocusGain(true)
+        .setWillPauseWhenDucked(true)
+        .setOnAudioFocusChangeListener(::focusChanged, Handler(Looper.getMainLooper()))
+        .build()
+
+    private val cues = mutableMapOf<Cue, AudioTrack>()
+    private val failedCues = mutableSetOf<Cue>()
+    private var foreground = false
+    private var focusRequested = false
+    private var focused = false
+    private var effectsGain = 0f
+    private var musicGain = 0f
+    private val jukebox = MusicJukebox()
+    private var musicPlayer: MediaPlayer? = null
+    private var musicRunning = false
+    private var musicFailed = false
+    private var musicPausedByGuard = false
+
+    fun configure(settings: AppSettings) {
+        val newEffectsGain = if (settings.soundOn) settings.effectsVolumePercent / 100f else 0f
+        val newMusicGain = if (settings.musicOn) settings.musicVolumePercent / 100f else 0f
+        if (newEffectsGain == effectsGain && newMusicGain == musicGain) return
+        if ((newEffectsGain > 0f && effectsGain == 0f) || (newMusicGain > 0f && musicGain == 0f)) {
+            failedCues.clear()
+            musicFailed = false
+        }
+        effectsGain = newEffectsGain
+        musicGain = newMusicGain
+        cues.keys.toList().forEach { cue ->
+            useCue(cue) { track ->
+                if (gain(cue.channel) == 0f) stop(track)
+                else check(track.setVolume(gain(cue.channel)) == AudioTrack.SUCCESS) { "Could not set cue volume" }
+            }
+        }
+        if (musicGain == 0f) pauseMusic() else {
+            withMusic { it.setVolume(musicGain, musicGain) }
+            refreshMusic()
+        }
+        if (musicGain == 0f && effectsGain == 0f) abandonFocus()
     }
 
-    private fun build(samples: ShortArray): AudioTrack {
+    fun setForeground(active: Boolean) {
+        if (foreground == active) return
+        foreground = active
+        if (!active) {
+            pauseMusic()
+            stopCues()
+            abandonFocus()
+        }
+    }
+
+    fun play(sfx: Sfx) = playCue(Cue(sfx, Channel.EFFECT))
+    fun playMusicCue(sfx: Sfx) = playCue(Cue(sfx, Channel.MUSIC))
+    fun stopMusicCues() = stopCues(Channel.MUSIC)
+
+    fun setMusicPaused(paused: Boolean) {
+        if (musicPausedByGuard == paused) return
+        musicPausedByGuard = paused
+        if (paused) pauseMusic() else refreshMusic()
+    }
+
+    fun setBackgroundPlaylist(playlist: List<Music>) {
+        if (jukebox.setPlaylist(playlist)) {
+            disposeMusic()
+            musicFailed = false
+        }
+        refreshMusic()
+    }
+
+    fun setBackgroundMusic(theme: Music?) = setBackgroundPlaylist(theme?.let(::listOf).orEmpty())
+
+    fun stopRound() {
+        musicPausedByGuard = false
+        setBackgroundMusic(null)
+        cues.values.forEach(AudioTrack::release)
+        cues.clear()
+        failedCues.clear()
+    }
+
+    fun release() {
+        stopRound()
+        abandonFocus()
+    }
+
+    private fun playCue(cue: Cue) {
+        if (gain(cue.channel) <= 0f || cue in failedCues || !ensureFocus()) return
+        try {
+            val track = cues.getOrPut(cue) { buildCue(cue) }
+            stop(track)
+            check(track.reloadStaticData() == AudioTrack.SUCCESS) { "Could not rewind cue" }
+            check(track.setVolume(gain(cue.channel)) == AudioTrack.SUCCESS) { "Could not set cue volume" }
+            track.play()
+            notices.clear(cueKey(cue))
+        } catch (e: RuntimeException) {
+            cueFailed(cue, e)
+        }
+    }
+
+    private fun refreshMusic() {
+        val theme = jukebox.currentTrack ?: return
+        if (musicRunning || musicFailed || musicPausedByGuard || musicGain <= 0f || !ensureFocus()) return
+        try {
+            val player = musicPlayer ?: checkNotNull(MediaPlayer.create(app, theme.resource, musicAttributes,
+                AudioManager.AUDIO_SESSION_ID_GENERATE)) { "Could not open background track" }.also { created ->
+                musicPlayer = created
+                created.isLooping = jukebox.activePlaylist.size <= 1
+                created.setOnCompletionListener { source ->
+                    if (source !== musicPlayer) return@setOnCompletionListener
+                    val dur = runCatching { source.duration }.getOrDefault(0)
+                    if (jukebox.onTrackCompleted(dur)) {
+                        disposeMusic()
+                        refreshMusic()
+                    } else if (musicRunning && musicGain > 0f) {
+                        withMusic {
+                            it.seekTo(0)
+                            it.start()
+                        }
+                    }
+                }
+                created.setOnErrorListener { source, what, extra ->
+                    if (source === musicPlayer) musicFailed("Android playback error $what/$extra")
+                    true
+                }
+            }
+            player.setVolume(musicGain, musicGain)
+            player.start()
+            musicRunning = true
+            notices.clear(MUSIC_ERROR)
+        } catch (e: RuntimeException) {
+            musicFailed("Could not start ${theme.name}", e)
+        }
+    }
+
+    private fun ensureFocus(): Boolean {
+        if (!foreground) return false
+        if (focusRequested) return focused
+        focusRequested = true
+        try {
+            focused = manager.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            if (focused) notices.clear(FOCUS_NOTICE)
+            else focusNotice("Android did not grant audio focus")
+        } catch (e: RuntimeException) {
+            notices.error(FOCUS_NOTICE, "Game audio couldn't start. Reopen Active Kids to retry.",
+                "audio", "requestAudioFocus failed", e)
+        }
+        return focused
+    }
+
+    private fun focusChanged(change: Int) {
+        if (!foreground || !focusRequested) return
+        if (change == AudioManager.AUDIOFOCUS_GAIN) {
+            focused = true
+            notices.clear(FOCUS_NOTICE)
+            refreshMusic()
+        } else {
+            focused = false
+            pauseMusic()
+            stopCues()
+            focusNotice("Android audio focus changed ($change)")
+        }
+    }
+
+    private fun focusNotice(reason: String) {
+        notices.fallback(FOCUS_NOTICE, "Game audio is paused. Return to Active Kids when other audio has finished.",
+            "audio", "play game audio", reason, "paused audio")
+    }
+
+    private fun abandonFocus() {
+        val requested = focusRequested
+        focusRequested = false
+        focused = false
+        if (requested) manager.abandonAudioFocusRequest(focusRequest)
+    }
+
+    private fun pauseMusic() {
+        if (musicRunning) withMusic(MediaPlayer::pause)
+        musicRunning = false
+    }
+
+    private fun disposeMusic() {
+        val player = musicPlayer
+        musicPlayer = null
+        musicRunning = false
+        player?.release()
+    }
+
+    private fun withMusic(action: (MediaPlayer) -> Unit) {
+        val player = musicPlayer ?: return
+        try {
+            action(player)
+        } catch (e: RuntimeException) {
+            musicFailed("Could not update background playback", e)
+        }
+    }
+
+    private fun musicFailed(detail: String, error: RuntimeException? = null) {
+        disposeMusic()
+        musicFailed = true
+        notices.error(MUSIC_ERROR, "Background music stopped. Start another round to retry.", "audio", detail, error)
+    }
+
+    private fun stopCues(channel: Channel? = null) {
+        cues.keys.filter { channel == null || it.channel == channel }.forEach { cue -> useCue(cue, ::stop) }
+    }
+
+    private fun useCue(cue: Cue, action: (AudioTrack) -> Unit) {
+        val track = cues[cue] ?: return
+        try {
+            action(track)
+        } catch (e: RuntimeException) {
+            cueFailed(cue, e)
+        }
+    }
+
+    private fun cueFailed(cue: Cue, error: RuntimeException) {
+        cues.remove(cue)?.release()
+        failedCues += cue
+        notices.error(cueKey(cue), "A game sound couldn't play. Toggle its audio setting to retry.",
+            "audio", "Cue ${cue.sound.name} failed", error, mapOf("channel" to cue.channel.name))
+    }
+
+    private fun stop(track: AudioTrack) {
+        if (track.playState != AudioTrack.PLAYSTATE_STOPPED) track.stop()
+    }
+
+    private fun buildCue(cue: Cue): AudioTrack {
+        val samples = SoundSamples.render(cue.sound)
         val track = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_GAME)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build(),
-            )
+            .setAudioAttributes(if (cue.channel == Channel.MUSIC) musicAttributes else effectsAttributes)
             .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(SAMPLE_RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build(),
+                AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(SoundSamples.SAMPLE_RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
             )
             .setTransferMode(AudioTrack.MODE_STATIC)
-            .setBufferSizeInBytes(samples.size * 2)
+            .setBufferSizeInBytes(samples.size * Short.SIZE_BYTES)
             .build()
         val written = track.write(samples, 0, samples.size)
         if (written != samples.size) {
             track.release()
-            throw IllegalStateException("AudioTrack.write wrote $written of ${samples.size} samples")
+            error("AudioTrack wrote $written of ${samples.size} samples")
         }
         return track
     }
 
-    private fun synth(sfx: Sfx): ShortArray = when (sfx) {
-        Sfx.POP -> chirp(900.0, 280.0, 90)
-        Sfx.TICK -> tones(listOf(660.0 to 120))
-        Sfx.GO -> tones(listOf(990.0 to 320))
-        Sfx.FINISH -> tones(listOf(523.0 to 140, 659.0 to 140, 784.0 to 140, 1047.0 to 360))
-        Sfx.LOSS -> tones(listOf(440.0 to 160, 330.0 to 220))
-        Sfx.DRUM -> chirp(170.0, 48.0, 135)
-        Sfx.NOTE_LOW -> tones(listOf(523.25 to 150))
-        Sfx.NOTE_HIGH -> tones(listOf(783.99 to 150))
-        Sfx.FREEZE -> chirp(830.0, 430.0, 190)
+    private fun gain(channel: Channel) = if (channel == Channel.MUSIC) musicGain else effectsGain
+    private fun cueKey(cue: Cue) = "audio-${cue.channel.name}-${cue.sound.name}"
+
+    private companion object {
+        const val MUSIC_ERROR = "background-music"
+        const val FOCUS_NOTICE = "audio-focus"
+
+        fun attributes(contentType: Int) = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_GAME).setContentType(contentType).build()
+    }
+}
+
+internal object SoundSamples {
+    const val SAMPLE_RATE = 22050
+    private const val AMPLITUDE = 20000.0
+
+    fun render(sfx: SoundFx.Sfx): ShortArray = when (sfx) {
+        SoundFx.Sfx.POP -> chirp(1240.0, 310.0, 140)
+        SoundFx.Sfx.TICK -> chord(125, 740.0, 1480.0)
+        SoundFx.Sfx.GO -> sequence(659.25 to 95, 830.61 to 95, 1108.73 to 240)
+        SoundFx.Sfx.FINISH -> sequence(523.25 to 110, 659.25 to 110, 783.99 to 110, 1046.50 to 420)
+        SoundFx.Sfx.LOSS -> sequence(523.25 to 150, 440.0 to 160, 349.23 to 290)
+        SoundFx.Sfx.FREEZE -> chirp(1080.0, 330.0, 260)
+        SoundFx.Sfx.BROWSE -> chord(90, 540.0, 1080.0)
+        SoundFx.Sfx.SELECT -> sequence(523.25 to 75, 783.99 to 125)
+        SoundFx.Sfx.SPARKLE -> sequence(880.0 to 55, 1174.66 to 70, 1567.98 to 115)
+        SoundFx.Sfx.MATCH -> chord(250, 587.33, 739.99, 880.0, 1174.66)
+        SoundFx.Sfx.CLEAR -> chirp(590.0, 990.0, 155)
+        SoundFx.Sfx.COLLECT -> sequence(650.0 to 60, 1070.0 to 110)
+        SoundFx.Sfx.SHIELD -> chirp(1420.0, 250.0, 175)
+        SoundFx.Sfx.UNLOCK -> sequence(430.0 to 75, 670.0 to 100)
+        SoundFx.Sfx.HIT -> chirp(280.0, 79.0, 200)
+        SoundFx.Sfx.JUMP -> chirp(350.0, 960.0, 160)
+        SoundFx.Sfx.MOVE -> chirp(530.0, 385.0, 100)
+        SoundFx.Sfx.DANCE_BASS -> chord(195, 130.81, 261.63, 523.25)
+        SoundFx.Sfx.DANCE_CHORD -> chord(215, 392.0, 523.25, 659.25)
+        SoundFx.Sfx.DANCE_HIGH -> chord(215, 440.0, 587.33, 783.99)
+        SoundFx.Sfx.BACKBEAT -> chirp(190.0, 51.0, 95)
+        SoundFx.Sfx.COMBO_UP -> sequence(587.33 to 55, 783.99 to 55, 1174.66 to 110)
+        SoundFx.Sfx.POWERUP -> sequence(523.25 to 60, 659.25 to 60, 783.99 to 60, 1046.50 to 60, 1567.98 to 150)
+        SoundFx.Sfx.FEVER -> sequence(659.25 to 65, 987.77 to 65, 1318.51 to 65, 1975.53 to 190)
+        SoundFx.Sfx.BOMB -> chirp(210.0, 42.0, 240)
+        SoundFx.Sfx.PERFECT -> chord(220, 783.99, 987.77, 1174.66, 1567.98)
+        SoundFx.Sfx.STAR_AWARD -> sequence(783.99 to 80, 1046.50 to 80, 1567.98 to 200)
+        SoundFx.Sfx.CLAP -> chirp(1800.0, 680.0, 95)
+        SoundFx.Sfx.WARNING -> sequence(880.0 to 70, 659.25 to 70)
+        SoundFx.Sfx.STUDIO_KICK -> chirp(155.0, 40.0, 185)
+        SoundFx.Sfx.STUDIO_SNARE -> snare(165)
+        SoundFx.Sfx.STUDIO_BASS -> chord(250, 130.81, 196.00, 261.63)
+        SoundFx.Sfx.STUDIO_SYNTH -> chord(320, 261.63, 329.63, 392.00, 523.25)
+        SoundFx.Sfx.STUDIO_LEAD -> sequence(392.00 to 90, 523.25 to 150)
+        SoundFx.Sfx.STUDIO_BELL -> chord(290, 880.00, 1318.51, 1760.00)
+        SoundFx.Sfx.BOING -> boing(230)
+        SoundFx.Sfx.HOOFBEAT -> hoofbeat(165)
+        SoundFx.Sfx.WATER_SPLASH -> waterSplash(260)
+    }
+
+    private fun hoofbeat(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phaseA = 0.0
+        var phaseB = 0.0
+        var seed = 0x51A7F3C9L
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val clickNoise = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            val tap1 = if (t < 0.42) {
+                val u = t / 0.42
+                val freq = 320.0 - 175.0 * u
+                phaseA += 2 * PI * freq / SAMPLE_RATE
+                val env = minOf(1.0, u * 55.0) * (1.0 - u) * exp(-5.0 * u)
+                (0.78 * sin(phaseA) + 0.22 * clickNoise * exp(-9.0 * u)) * env
+            } else 0.0
+            val tap2 = if (t >= 0.46) {
+                val u = (t - 0.46) / 0.54
+                val freq = 390.0 - 210.0 * u
+                phaseB += 2 * PI * freq / SAMPLE_RATE
+                val env = minOf(1.0, u * 55.0) * (1.0 - u) * exp(-5.2 * u)
+                (0.76 * sin(phaseB) + 0.24 * clickNoise * exp(-9.0 * u)) * env
+            } else 0.0
+            ((tap1 * 0.92 + tap2 * 0.78) * AMPLITUDE).toInt().toShort()
+        }
+    }
+
+    private fun waterSplash(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        var seed = 0x2468ACE1L
+        var lp = 0.0
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val white = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            lp += 0.34 * (white - lp)
+            val spray = white - lp * 0.45
+            val bubbleFreq = 460.0 + 980.0 * t + 140.0 * sin(2 * PI * 18.0 * t)
+            phase += 2 * PI * bubbleFreq / SAMPLE_RATE
+            val env = minOf(1.0, t * 42.0) * (1.0 - t) * exp(-2.9 * t)
+            ((0.68 * spray + 0.32 * sin(phase)) * env * AMPLITUDE).toInt().toShort()
+        }
+    }
+
+    private fun boing(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            val freq = 195.0 + 360.0 * t + 75.0 * sin(2 * PI * 14.0 * t) * (1.0 - t)
+            val env = minOf(1.0, t * 40.0) * (1.0 - t) * exp(-2.6 * t)
+            val sample = (sin(phase) * env * AMPLITUDE).toInt().toShort()
+            phase += 2 * PI * freq / SAMPLE_RATE
+            sample
+        }
+    }
+
+    private fun snare(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var seed = 0x13572468L
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = (seed * 6364136223846793005L + 1442695040888963407L)
+            val noise = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            val body = sin(2 * PI * 185.0 * index / SAMPLE_RATE) * exp(-10.0 * t)
+            val snap = minOf(1.0, t * 50.0) * (1.0 - t) * exp(-5.0 * t)
+            ((0.55 * noise + 0.45 * body) * snap * AMPLITUDE).toInt().toShort()
+        }
     }
 
     private fun chirp(from: Double, to: Double, ms: Int): ShortArray {
-        val n = SAMPLE_RATE * ms / 1000
+        val length = SAMPLE_RATE * ms / 1000
         var phase = 0.0
-        return ShortArray(n) { i ->
-            val t = i / n.toDouble()
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
             phase += 2 * PI * (from + (to - from) * t) / SAMPLE_RATE
-            (sin(phase) * exp(-4 * t) * AMPLITUDE).toInt().toShort()
+            (sin(phase) * minOf(1.0, t * 45) * (1 - t) * exp(-3 * t) * AMPLITUDE).toInt().toShort()
         }
     }
 
-    private fun tones(notes: List<Pair<Double, Int>>): ShortArray {
-        val out = ArrayList<Short>()
-        for ((freq, ms) in notes) {
-            val n = SAMPLE_RATE * ms / 1000
-            for (i in 0 until n) {
-                val t = i / n.toDouble()
-                val envelope = minOf(1.0, t * 20) * (1 - t)
-                out += (sin(2 * PI * freq * i / SAMPLE_RATE) * envelope * AMPLITUDE).toInt().toShort()
-            }
+    private fun chord(ms: Int, vararg frequencies: Double): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            val tone = frequencies.sumOf { sin(2 * PI * it * index / SAMPLE_RATE) } / frequencies.size
+            (tone * minOf(1.0, t * 35) * (1 - t) * AMPLITUDE).toInt().toShort()
         }
-        return out.toShortArray()
     }
 
-    private companion object {
-        const val SAMPLE_RATE = 22050
-        const val AMPLITUDE = 12000.0
+    private fun sequence(vararg notes: Pair<Double, Int>): ShortArray {
+        val clips = notes.map { (frequency, ms) -> chord(ms, frequency, frequency * 2) }
+        val result = ShortArray(clips.sumOf { it.size })
+        var offset = 0
+        for (clip in clips) {
+            clip.copyInto(result, offset)
+            offset += clip.size
+        }
+        return result
     }
 }

@@ -3,6 +3,7 @@ package com.activekids.game.bubblepop
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.hypot
 import kotlin.random.Random
 
 class BubblePopLogicTest {
@@ -85,5 +86,50 @@ class BubblePopLogicTest {
         repeat(20) { game.update(100, emptyList()) }
         assertTrue(game.bubbles.isEmpty())
         assertEquals(0, game.secondsLeft)
+    }
+
+    @Test
+    fun buttPointPopsBubblesAndRespectsButtHitsSpikyConfig() {
+        val forgiving = logic(config().copy(buttHitsSpiky = false))
+        repeat(6) { forgiving.update(100, emptyList()) }
+        val bubble = forgiving.bubbles.single()
+
+        forgiving.update(1, listOf(HandPoint(slot = 0, x = bubble.x, y = bubble.y, isButt = true)))
+        assertEquals(1, forgiving.scores[0])
+        assertTrue(forgiving.lastPopDetails.single().byButt)
+
+        // Ensure default buttHitsSpiky = false doesn't penalize butt over spiky, while true does.
+        for (strictSpiky in listOf(false, true)) {
+            val game = logic(
+                BubblePopConfig(
+                    roundMs = 60_000, countdownMs = 0, spawnPerSecond = 2.5f,
+                    bubbleRadius = 50f, handRadius = 25f, riseMs = 40_000, players = 1,
+                    buttHitsSpiky = strictSpiky,
+                ),
+            )
+            // Advance into wave 2 (>23s) and find an isolated SPIKY bubble so no overlapping bubble steals the hit.
+            repeat(24) { game.update(1000L, emptyList()) }
+            var spiky: Bubble? = null
+            repeat(40) {
+                if (spiky == null) {
+                    game.update(500L, emptyList())
+                    spiky = game.bubbles.firstOrNull { candidate ->
+                        candidate.kind == BubbleKind.SPIKY &&
+                            game.bubbles.none { other ->
+                                other !== candidate && hypot(other.x - candidate.x, other.y - candidate.y) <= other.radius + 26f
+                            }
+                    }
+                }
+            }
+            val target = requireNotNull(spiky) { "Expected an isolated spiky bubble in wave 2/3" }
+            val beforeCount = game.bubbles.size
+            game.update(1L, listOf(HandPoint(slot = 0, x = target.x, y = target.y, isButt = true)))
+            if (strictSpiky) {
+                assertTrue(game.bubbles.size < beforeCount)
+                assertTrue(game.lastPopDetails.any { it.kind == BubbleKind.SPIKY && it.byButt })
+            } else {
+                assertTrue(target in game.bubbles)
+            }
+        }
     }
 }

@@ -1,0 +1,13 @@
+Third-Party Asset Notice — `app/src/main/assets/horse_jump/`
+
+File: `course_meadow.mp4`
+- Source: `File:Preliminary Cross Country at Stuart HT on Helmet Cam.webm`
+  https://commons.wikimedia.org/wiki/File:Preliminary_Cross_Country_at_Stuart_HT_on_Helmet_Cam.webm
+- Author: Pete Landon
+- License: Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+  https://creativecommons.org/licenses/by/3.0
+- Modifications:
+  - Trimmed to 0:08.5–5:26.5 (318.0 seconds)
+  - Cropped 784x440 at (176, 248) to remove the helmet visor
+  - Scaled to 768x432 at 24 fps H.264 Main (yuv420p) MP4 with `+faststart`
+  - Original wind/microphone audio track stripped

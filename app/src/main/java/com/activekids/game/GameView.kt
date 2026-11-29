@@ -5,36 +5,143 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
+import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import com.activekids.core.NoticeLevel
+import com.activekids.pose.FrameTransform
 import com.activekids.pose.PoseLandmarks
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.sin
 
 /** Draws the camera picture, skeletons and the current game, scaled to fit any screen. */
 @SuppressLint("ViewConstructor")
 class GameView(context: Context, private val engine: GameEngine) : View(context) {
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val boneAura = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 22f
+        strokeCap = Paint.Cap.ROUND
+    }
     private val bone = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 10f
         strokeCap = Paint.Cap.ROUND
     }
     private val joint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+    private val tagText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        setShadowLayer(8f, 0f, 3f, Color.argb(160, 0, 0, 0))
+        typeface = Typeface.DEFAULT_BOLD
+        textSize = 26f
     }
+    private val menu = GameMenuOverlay(context)
+    private val playZone = PlayZoneOverlay()
+    private val playerMarkers = ArrayList<PlayZonePlayerMarker>(4)
     private val badge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 30f
         color = Color.rgb(253, 224, 71)
     }
     private val dest = RectF()
+    private val proxRect = RectF()
+    private val proxPath = Path()
+    private val proxFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val proxStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
     private val backgroundPaint = Paint().apply { color = Color.BLACK }
+    private var touchDownX = 0f
+    private var touchDownY = 0f
+    private var touchTracking = false
+
+    override fun performClick(): Boolean = super.performClick()
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!engine.menuVisible || engine.menuSuspended || width <= 0 || height <= 0) {
+            return super.onTouchEvent(event)
+        }
+        val scale = min(width / GameSpace.WIDTH, height / GameSpace.HEIGHT)
+        if (scale <= 0f) return false
+        val offsetX = (width - GameSpace.WIDTH * scale) / 2f
+        val offsetY = (height - GameSpace.HEIGHT * scale) / 2f
+        val gx = (event.x - offsetX) / scale
+        val gy = (event.y - offsetY) / scale
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                touchDownX = gx
+                touchDownY = gy
+                touchTracking = true
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                touchTracking = false
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!touchTracking) return true
+                touchTracking = false
+                val dx = gx - touchDownX
+                val dy = gy - touchDownY
+                when {
+                    abs(dx) >= 90f && abs(dx) > abs(dy) * 1.2f -> {
+                        engine.browseGames(if (dx < 0f) 1 else -1)
+                        performClick()
+                    }
+                    hypot(dx, dy) < 60f -> {
+                        when {
+                            engine.menuPage == ArcadePage.MAIN -> {
+                                when {
+                                    GameMenuOverlay.MAIN_PLAY_CTRL.contains(gx, gy) -> engine.openGamesMenu()
+                                    GameMenuOverlay.MAIN_SETTINGS_CTRL.contains(gx, gy) -> engine.openSettings()
+                                    else -> return true
+                                }
+                                performClick()
+                            }
+                            engine.retryTrailZone != null && GameMenuOverlay.RESTART_CTRL.contains(gx, gy) -> {
+                                engine.restartTrailFromBeginning()
+                                performClick()
+                            }
+                            engine.trailCharacterSelection != null && GameMenuOverlay.BACK_CTRL.contains(gx, gy) -> {
+                                engine.cancelTrailCharacterSelection()
+                                performClick()
+                            }
+                            engine.trailCharacterSelection == null && GameMenuOverlay.MENU_BACK_CTRL.contains(gx, gy) -> {
+                                engine.openMainMenu()
+                                performClick()
+                            }
+                            GameMenuOverlay.PREV_CTRL.contains(gx, gy) ||
+                                (engine.trailCharacterSelection != null && GameMenuOverlay.PREV_CARD.contains(gx, gy)) -> {
+                                engine.browseGames(-1)
+                                performClick()
+                            }
+                            GameMenuOverlay.NEXT_CTRL.contains(gx, gy) ||
+                                (engine.trailCharacterSelection != null && GameMenuOverlay.NEXT_CARD.contains(gx, gy)) -> {
+                                engine.browseGames(1)
+                                performClick()
+                            }
+                            GameMenuOverlay.START_CTRL.contains(gx, gy) ||
+                                (engine.game == null && GameMenuOverlay.GAME_CARD.contains(gx, gy)) -> {
+                                engine.startGame(engine.selectedGame)
+                                performClick()
+                            }
+                        }
+                    }
+                }
+                return true
+            }
+        }
+        return true
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -56,51 +163,462 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
 
         val s = engine.settings
         val frame = engine.currentFrame
+        val activePlayerLimit = if (!engine.menuVisible) {
+            engine.game?.summary()?.scores?.size?.takeIf { it > 0 }
+        } else {
+            null
+        }
+        val zonePlayerCount = activePlayerLimit ?: s.maxPlayers
+        val guidesEnabled = s.showPlayerDividerLines || s.showDepthZoneGuides
+        val calibrationPreview = engine.menuVisible && engine.menuSuspended && guidesEnabled
+
+        var transform: FrameTransform? = null
         if (frame != null) {
             val t = engine.transformFor(frame)
-            bitmapPaint.alpha = s.cameraBrightnessPercent * 255 / 100
-            dest.set(t.destLeft, t.destTop, t.destRight, t.destBottom)
-            canvas.withSave {
-                if (t.mirror) scale(-1f, 1f, GameSpace.WIDTH / 2f, 0f)
-                drawBitmap(frame.bitmap, null, dest, bitmapPaint)
-            }
-
-            if (s.showSkeleton) {
-                for (p in engine.players) {
-                    val color = Palette.player(p.slot)
-                    bone.color = color
-                    joint.color = color
-                    val lm = p.landmarks
-                    for ((a, b) in PoseLandmarks.CONNECTIONS) {
-                        val la = lm.getOrNull(a) ?: continue
-                        val lb = lm.getOrNull(b) ?: continue
-                        if (la.visibility < s.landmarkVisibility || lb.visibility < s.landmarkVisibility) continue
-                        canvas.drawLine(t.mapX(la.x), t.mapY(la.y), t.mapX(lb.x), t.mapY(lb.y), bone)
-                    }
-                    lm.getOrNull(PoseLandmarks.NOSE)?.takeIf { it.visibility >= s.landmarkVisibility }?.let {
-                        canvas.drawCircle(t.mapX(it.x), t.mapY(it.y), 26f, joint)
+            transform = t
+            if (s.showCameraPicture && (s.cameraBrightnessPercent > 0 || calibrationPreview)) {
+                val effectiveBrightness = if (calibrationPreview) maxOf(s.cameraBrightnessPercent, 70) else s.cameraBrightnessPercent
+                bitmapPaint.alpha = effectiveBrightness * 255 / 100
+                dest.set(t.destLeft, t.destTop, t.destRight, t.destBottom)
+                canvas.withSave {
+                    if (t.mirror) scale(-1f, 1f, GameSpace.WIDTH / 2f, 0f)
+                    if (frame.rotationDegrees == 0) {
+                        drawBitmap(frame.bitmap, null, dest, bitmapPaint)
+                    } else {
+                        translate(dest.centerX(), dest.centerY())
+                        rotate(frame.rotationDegrees.toFloat())
+                        val halfW = frame.bitmap.width * t.scale / 2f
+                        val halfH = frame.bitmap.height * t.scale / 2f
+                        dest.set(-halfW, -halfH, halfW, halfH)
+                        drawBitmap(frame.bitmap, null, dest, bitmapPaint)
                     }
                 }
             }
         }
 
-        val game = engine.game
-        if (game != null) game.draw(canvas) else drawIdle(canvas, frame != null)
-        drawFallbackBadges(canvas)
+        playerMarkers.clear()
+        val zoneLayout = if (guidesEnabled) {
+            PlayZoneGeometry.computeLayout(s, zonePlayerCount, transform).also { layout ->
+                if (frame != null && transform != null) {
+                    val aspect = frame.width.toFloat() / frame.height.coerceAtLeast(1)
+                    for (p in engine.players) {
+                        if (activePlayerLimit == null || p.slot < activePlayerLimit) {
+                            playerMarkers += PlayZoneGeometry.evaluatePlayer(p, layout, s, transform, aspect)
+                        }
+                    }
+                }
+                playZone.drawBaseLayer(canvas, layout, playerMarkers, calibrationMode = calibrationPreview)
+            }
+        } else {
+            null
+        }
+
+        if (frame != null && transform != null && s.showSkeleton) {
+            val t = transform
+            for (p in engine.players) {
+                val color = Palette.player(p.slot)
+                val isActivePlayer = activePlayerLimit == null || p.slot < activePlayerLimit
+                val soloRoomActive = isActivePlayer && activePlayerLimit == 1 && engine.players.size > 1
+                boneAura.color = ColorUtils.setAlphaComponent(color, if (isActivePlayer) 72 else 22)
+                bone.color = if (isActivePlayer) color else ColorUtils.setAlphaComponent(color, 70)
+                val lm = p.landmarks
+                for ((a, b) in PoseLandmarks.CONNECTIONS) {
+                    val la = lm.getOrNull(a) ?: continue
+                    val lb = lm.getOrNull(b) ?: continue
+                    if (la.visibility < s.landmarkVisibility || lb.visibility < s.landmarkVisibility) continue
+                    val ax = t.mapX(la.x)
+                    val ay = t.mapY(la.y)
+                    val bx = t.mapX(lb.x)
+                    val by = t.mapY(lb.y)
+                    canvas.drawLine(ax, ay, bx, by, boneAura)
+                    canvas.drawLine(ax, ay, bx, by, bone)
+                }
+                val jointFill = if (isActivePlayer) color else ColorUtils.setAlphaComponent(color, 80)
+                val jointCore = if (isActivePlayer) Color.WHITE else ColorUtils.setAlphaComponent(Color.WHITE, 90)
+                for (idx in KEY_JOINTS) {
+                    val pt = lm.getOrNull(idx)?.takeIf { it.visibility >= s.landmarkVisibility } ?: continue
+                    val jx = t.mapX(pt.x)
+                    val jy = t.mapY(pt.y)
+                    joint.color = jointFill
+                    canvas.drawCircle(jx, jy, 11f, joint)
+                    joint.color = jointCore
+                    canvas.drawCircle(jx, jy, 5f, joint)
+                }
+                lm.getOrNull(PoseLandmarks.NOSE)?.takeIf { it.visibility >= s.landmarkVisibility }?.let {
+                    val nx = t.mapX(it.x)
+                    val ny = t.mapY(it.y)
+                    joint.color = ColorUtils.setAlphaComponent(color, if (isActivePlayer) 95 else 35)
+                    canvas.drawCircle(nx, ny, 34f, joint)
+                    if (soloRoomActive) {
+                        bone.strokeWidth = 4f
+                        bone.color = Color.WHITE
+                        canvas.drawCircle(nx, ny, 40f, bone)
+                        bone.strokeWidth = 10f
+                        bone.color = color
+                    }
+                    joint.color = if (isActivePlayer) color else ColorUtils.setAlphaComponent(color, 90)
+                    canvas.drawCircle(nx, ny, 22f, joint)
+                    if (engine.players.size > 1) {
+                        val pillY = (ny - 44f).coerceIn(132f, GameSpace.HEIGHT - 60f)
+                        if (soloRoomActive) {
+                            val badgeX = nx.coerceIn(110f, GameSpace.WIDTH - 110f)
+                            ArcadeArt.drawGlassPill(canvas, badgeX - 102f, pillY - 28f, badgeX + 102f, pillY + 10f, 16f, 0xE60D182A.toInt(), color, 3f)
+                            tagText.color = Color.WHITE
+                            canvas.drawText("P1 • PLAYING", badgeX, pillY, tagText)
+                        } else {
+                            val tagAlpha = if (isActivePlayer) 255 else 135
+                            val bg = if (isActivePlayer) 0xD80D182A.toInt() else 0x880D182A.toInt()
+                            val border = if (isActivePlayer) color else ColorUtils.setAlphaComponent(color, 135)
+                            ArcadeArt.drawGlassPill(canvas, nx - 34f, pillY - 26f, nx + 34f, pillY + 8f, 14f, bg, border, 2f)
+                            tagText.color = ColorUtils.setAlphaComponent(color, tagAlpha)
+                            canvas.drawText("P${p.slot + 1}", nx, pillY, tagText)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!calibrationPreview) {
+            engine.game?.draw(canvas)
+        }
+        when {
+            calibrationPreview && zoneLayout != null -> {
+                val untracked = if (frame != null && transform != null) {
+                    val aspect = frame.width.toFloat() / frame.height.coerceAtLeast(1)
+                    PlayZoneGeometry.evaluateUntrackedPoses(frame.poses, engine.players, s, transform, aspect)
+                } else {
+                    emptyList()
+                }
+                playZone.drawCalibrationOverlay(canvas, zoneLayout, playerMarkers, untracked)
+                menu.drawSettingsNotice(canvas, calibration = true)
+            }
+            engine.menuVisible -> {
+                menu.draw(canvas, engine)
+                if (engine.exitTracker.isOverlayVisible) drawExitOverlay(canvas, engine)
+                if (engine.proximity.state == ProximityState.WARNING) {
+                    drawProximityWarningBanner(canvas, engine.proximity, zoneLayout)
+                }
+            }
+            else -> {
+                val prox = engine.proximity
+                if (prox.state == ProximityState.CLEAR) {
+                    if (s.showDepthZoneGuides && zoneLayout != null) {
+                        playZone.drawForegroundAlerts(canvas, zoneLayout, playerMarkers)
+                    }
+                } else {
+                    drawProximityOverlay(canvas, prox, zoneLayout, zonePlayerCount)
+                }
+                if (engine.exitTracker.isOverlayVisible) drawExitOverlay(canvas, engine)
+                drawRosterOverlays(canvas, engine)
+            }
+        }
+        val idleSecs = engine.idleCloseSecondsLeft
+        if (idleSecs != null && !engine.exitTracker.isOverlayVisible) {
+            drawIdleCloseBanner(canvas, idleSecs)
+        }
+        if (!engine.simulatedInputActive) drawFallbackBadges(canvas)
         canvas.restore()
     }
 
-    private fun drawIdle(canvas: Canvas, hasCamera: Boolean) {
+    private fun drawIdleCloseBanner(canvas: Canvas, secondsLeft: Int) {
         val cx = GameSpace.WIDTH / 2f
-        text.textSize = 150f
-        canvas.drawText("Active Kids", cx, 430f, text)
-        text.textSize = 64f
-        val line = when {
-            !hasCamera -> "Waiting for the camera…"
-            engine.players.isEmpty() -> "Step in front of the camera!"
-            else -> "${engine.players.size} player${if (engine.players.size == 1) "" else "s"} ready. Pick a game on the phone."
+        ArcadeArt.drawGlassPill(
+            canvas,
+            cx - 430f,
+            988f,
+            cx + 430f,
+            1054f,
+            26f,
+            bgColor = 0xE60B1528.toInt(),
+            borderColor = 0xFFF59E0B.toInt(),
+            borderWidth = 3f,
+        )
+        ArcadeArt.drawOutlinedText(
+            canvas,
+            "Closing in ${secondsLeft}s to save battery • Tap or gesture to stay open",
+            cx,
+            1031f,
+            24f,
+            0xFFFDE68A.toInt(),
+            outlineWidth = 4f,
+        )
+    }
+
+    private fun drawExitOverlay(canvas: Canvas, engine: GameEngine) {
+        val tracker = engine.exitTracker
+        val cx = GameSpace.WIDTH / 2f
+        val cy = 340f
+        ArcadeArt.drawGlassPill(
+            canvas,
+            cx - 310f,
+            cy - 135f,
+            cx + 310f,
+            cy + 145f,
+            38f,
+            bgColor = 0xE60B1528.toInt(),
+            borderColor = 0xFFFFB703.toInt(),
+            borderWidth = 4f,
+        )
+        ArcadeArt.drawArcRing(
+            canvas,
+            cx,
+            cy - 28f,
+            radius = 54f,
+            thickness = 12f,
+            progress = tracker.progress,
+            bgColor = 0x44FFFFFF,
+            fgColor = 0xFFFFD166.toInt(),
+        )
+        ArcadeArt.drawOutlinedText(canvas, "X", cx, cy - 12f, 40f, 0xFFFFD166.toInt(), outlineWidth = 4f)
+        val title = when {
+            !engine.menuVisible -> "EXITING TO GAMES..."
+            engine.trailCharacterSelection != null -> "BACK TO GAMES..."
+            else -> "BACK TO MAIN MENU..."
         }
-        canvas.drawText(line, cx, 560f, text)
+        ArcadeArt.drawOutlinedText(canvas, title, cx, cy + 72f, 38f, Color.WHITE, outlineWidth = 5f)
+        ArcadeArt.drawOutlinedText(
+            canvas,
+            "Keep arms crossed • Lower hands to cancel",
+            cx,
+            cy + 114f,
+            23f,
+            0xFFB8D4F5.toInt(),
+            outlineWidth = 3f,
+        )
+    }
+
+    private fun drawProximityOverlay(
+        canvas: Canvas,
+        prox: ProximitySnapshot,
+        zoneLayout: PlayZoneLayout?,
+        zonePlayerCount: Int,
+    ) {
+        when (prox.state) {
+            ProximityState.WARNING -> drawProximityWarningBanner(canvas, prox, zoneLayout)
+            ProximityState.PAUSED -> drawProximityPausedOverlay(canvas, prox, zonePlayerCount)
+            ProximityState.RESUMING -> drawProximityResumingOverlay(canvas, prox)
+            ProximityState.CLEAR -> Unit
+        }
+    }
+
+    private fun drawProximityWarningBanner(
+        canvas: Canvas,
+        prox: ProximitySnapshot,
+        zoneLayout: PlayZoneLayout?,
+    ) {
+        val cx = GameSpace.WIDTH / 2f
+        val cy = (zoneLayout?.nearLineY?.minus(76f) ?: 820f).coerceIn(720f, 940f)
+        val halfW = 305f
+        val pulse = 0.5f + 0.5f * sin((SystemClock.uptimeMillis() % 800L) / 800f * (2f * PI.toFloat()))
+        val borderColor = ColorUtils.setAlphaComponent(0xFFFB7185.toInt(), (180 + pulse * 75).toInt())
+        ArcadeArt.drawGlassPill(canvas, cx - halfW, cy - 30f, cx + halfW, cy + 32f, 22f, 0xEC3B0C18.toInt(), borderColor, 3.5f)
+        ArcadeArt.drawOutlinedText(canvas, "⚠ TOO CLOSE TO TV — STEP BACK!", cx, cy + 8f, 27f, 0xFFFFE4E6.toInt(), outlineWidth = 4f)
+        if (prox.progress > 0f) {
+            val barL = cx - halfW + 24f
+            val barR = cx + halfW - 24f
+            proxFillPaint.color = 0x55000000
+            proxRect.set(barL, cy + 19f, barR, cy + 25f)
+            canvas.drawRoundRect(proxRect, 3f, 3f, proxFillPaint)
+            proxFillPaint.color = 0xFFFB7185.toInt()
+            proxRect.set(barL, cy + 19f, barL + (barR - barL) * prox.progress.coerceIn(0f, 1f), cy + 25f)
+            canvas.drawRoundRect(proxRect, 3f, 3f, proxFillPaint)
+        }
+    }
+
+    private fun drawProximityPausedOverlay(
+        canvas: Canvas,
+        prox: ProximitySnapshot,
+        zonePlayerCount: Int,
+    ) {
+        val pulse = 0.5f + 0.5f * sin((SystemClock.uptimeMillis() % 900L) / 900f * (2f * PI.toFloat()))
+        proxFillPaint.color = 0x920A0E1C.toInt()
+        canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, proxFillPaint)
+
+        proxStrokePaint.strokeWidth = 14f
+        proxStrokePaint.color = ColorUtils.setAlphaComponent(0xFFFB7185.toInt(), (140 + pulse * 105).toInt())
+        proxRect.set(7f, 7f, GameSpace.WIDTH - 7f, GameSpace.HEIGHT - 7f)
+        canvas.drawRect(proxRect, proxStrokePaint)
+
+        val cx = GameSpace.WIDTH / 2f
+        val borderCol = ColorUtils.setAlphaComponent(0xFFFB7185.toInt(), (210 + pulse * 45).toInt())
+        ArcadeArt.drawGlassPill(canvas, 400f, 96f, 1520f, 636f, 40f, 0xEE1A0B14.toInt(), borderCol, 5f)
+        ArcadeArt.drawGlassPill(canvas, cx - 250f, 118f, cx + 250f, 162f, 22f, 0xFF3F1221.toInt(), 0xFFFDA4AF.toInt(), 2.5f)
+        ArcadeArt.drawOutlinedText(canvas, "EYE PROTECTION  •  GAME PAUSED", cx, 149f, 24f, 0xFFFFE4E6.toInt(), outlineWidth = 3f)
+
+        // Shield + Eye icon
+        val iconCy = 236f
+        ArcadeArt.drawShield(canvas, cx, iconCy, 54f, 0xFF7F1D1D.toInt(), 0xFFFFB4C0.toInt())
+        proxPath.rewind()
+        proxPath.moveTo(cx - 28f, iconCy - 4f)
+        proxPath.cubicTo(cx - 12f, iconCy - 22f, cx + 12f, iconCy - 22f, cx + 28f, iconCy - 4f)
+        proxPath.cubicTo(cx + 12f, iconCy + 14f, cx - 12f, iconCy + 14f, cx - 28f, iconCy - 4f)
+        proxPath.close()
+        proxFillPaint.color = Color.WHITE
+        canvas.drawPath(proxPath, proxFillPaint)
+        proxFillPaint.color = 0xFF1E3A8A.toInt()
+        canvas.drawCircle(cx, iconCy - 4f, 9f, proxFillPaint)
+        proxFillPaint.color = Color.WHITE
+        canvas.drawCircle(cx + 3f, iconCy - 7f, 3f, proxFillPaint)
+
+        // Animated downward step-back chevrons beside shield
+        val chevShift = pulse * 10f
+        proxStrokePaint.strokeWidth = 5f
+        proxStrokePaint.color = 0xFFFDE047.toInt()
+        for (side in -1..1 step 2) {
+            val sx = cx + side * 96f
+            for (row in 0..1) {
+                val sy = iconCy - 10f + row * 18f + chevShift
+                canvas.drawLine(sx - 16f, sy - 8f, sx, sy + 6f, proxStrokePaint)
+                canvas.drawLine(sx, sy + 6f, sx + 16f, sy - 8f, proxStrokePaint)
+            }
+        }
+
+        ArcadeArt.drawOutlinedText(canvas, "TOO CLOSE TO THE TV!", cx, 356f, 64f, 0xFFFFE4E6.toInt(), outlineWidth = 8f)
+        val whoMsg = when {
+            prox.tooCloseSlots.size == 1 && zonePlayerCount > 1 ->
+                "Player ${prox.tooCloseSlots[0] + 1}: take 2 steps back to protect your eyes!"
+            prox.tooCloseSlots.size > 1 ->
+                "Players ${prox.tooCloseSlots.joinToString(" & ") { "P${it + 1}" }}: take 2 steps back to protect your eyes!"
+            else ->
+                "Take 2 steps back to protect your eyes!"
+        }
+        ArcadeArt.drawOutlinedText(canvas, whoMsg, cx, 412f, 31f, 0xFFFDA4AF.toInt(), outlineWidth = 4f)
+
+        // Live distance meter bar: left 64% green safe zone, right 36% red danger zone
+        val barL = 500f
+        val barR = 1420f
+        val barW = barR - barL
+        val barT = 486f
+        val barB = 528f
+        val safeFraction = 0.64f
+        val threshX = barL + barW * safeFraction
+
+        ArcadeArt.drawOutlinedText(canvas, "SAFE ZONE", (barL + threshX) * 0.5f, barT - 12f, 20f, 0xFF86EFAC.toInt(), outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, "TOO CLOSE", (threshX + barR) * 0.5f, barT - 12f, 20f, 0xFFFDA4AF.toInt(), outlineWidth = 3f)
+
+        proxFillPaint.color = 0xAA14532D.toInt()
+        proxRect.set(barL, barT, threshX, barB)
+        canvas.drawRect(proxRect, proxFillPaint)
+
+        proxFillPaint.color = 0xAA7F1D1D.toInt()
+        proxRect.set(threshX, barT, barR, barB)
+        canvas.drawRect(proxRect, proxFillPaint)
+
+        proxStrokePaint.strokeWidth = 3f
+        proxStrokePaint.color = 0xCC94A3B8.toInt()
+        proxRect.set(barL, barT, barR, barB)
+        canvas.drawRoundRect(proxRect, 14f, 14f, proxStrokePaint)
+
+        proxStrokePaint.strokeWidth = 4.5f
+        proxStrokePaint.color = Color.WHITE
+        canvas.drawLine(threshX, barT - 5f, threshX, barB + 5f, proxStrokePaint)
+
+        val normPos = if (prox.closestRatio <= 1f) {
+            ((prox.closestRatio - 0.4f) / 0.6f).coerceIn(0f, 1f) * safeFraction
+        } else {
+            safeFraction + ((prox.closestRatio - 1f) / 0.5f).coerceIn(0f, 1f) * (1f - safeFraction)
+        }
+        val dotX = barL + barW * normPos.coerceIn(0.03f, 0.97f)
+        val dotY = (barT + barB) * 0.5f
+        proxFillPaint.color = Color.WHITE
+        canvas.drawCircle(dotX, dotY, 17f, proxFillPaint)
+        proxFillPaint.color = if (prox.closestRatio <= ProximityGuard.RESUME_HYSTERESIS_RATIO) 0xFF4ADE80.toInt() else 0xFFFB7185.toInt()
+        canvas.drawCircle(dotX, dotY, 12f, proxFillPaint)
+
+        ArcadeArt.drawOutlinedText(
+            canvas,
+            "Game resumes automatically as soon as you step back",
+            cx,
+            594f,
+            27f,
+            0xFFE2E8F0.toInt(),
+            outlineWidth = 4f,
+        )
+    }
+
+    private fun drawProximityResumingOverlay(canvas: Canvas, prox: ProximitySnapshot) {
+        proxFillPaint.color = 0x66061A14.toInt()
+        canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, proxFillPaint)
+
+        val cx = GameSpace.WIDTH / 2f
+        ArcadeArt.drawGlassPill(canvas, 510f, 180f, 1410f, 580f, 40f, 0xEE09221A.toInt(), 0xFF4ADE80.toInt(), 5f)
+        ArcadeArt.drawArcRing(canvas, cx, 305f, 64f, 13f, prox.progress, 0x44FFFFFF, 0xFF4ADE80.toInt())
+        ArcadeArt.drawOutlinedText(canvas, "${prox.resumeSecondsLeft}", cx, 327f, 64f, 0xFF4ADE80.toInt(), outlineWidth = 6f)
+        ArcadeArt.drawOutlinedText(canvas, "SAFE DISTANCE! ✓", cx, 444f, 56f, 0xFF7BF1A8.toInt(), outlineWidth = 7f)
+        ArcadeArt.drawOutlinedText(canvas, "Great job! Resuming game...", cx, 504f, 30f, Color.WHITE, outlineWidth = 4f)
+    }
+
+    private fun drawRosterOverlays(canvas: Canvas, engine: GameEngine) {
+        if (engine.simulatedInputActive) return
+        val roster = engine.roster
+
+        if (roster.waitingForFirstPlayer) {
+            val cx = GameSpace.WIDTH / 2f
+            ArcadeArt.drawGlassPill(canvas, 330f, 325f, 1590f, 705f, 44f, 0xE6101C32.toInt(), 0xFF38BDF8.toInt(), 4f)
+            ArcadeArt.drawOutlinedText(canvas, "PLAYER 1: RAISE ONE HAND", cx, 470f, 76f, Color.WHITE, outlineWidth = 7f)
+            ArcadeArt.drawOutlinedText(
+                canvas,
+                "Raise one hand to join as Player 1 • Other players can raise a hand anytime to join!",
+                cx,
+                575f,
+                34f,
+                0xFFBAE6FD.toInt(),
+                outlineWidth = 4f,
+            )
+        }
+
+        for (cand in roster.joinCandidates) {
+            val pColor = Palette.player(cand.targetSlot)
+            val rx = cand.headX.coerceIn(190f, GameSpace.WIDTH - 190f)
+            val ry = (cand.headY - 82f).coerceIn(130f, GameSpace.HEIGHT - 160f)
+            ArcadeArt.drawGlassPill(canvas, rx - 160f, ry - 64f, rx + 160f, ry + 78f, 28f, 0xE80D182A.toInt(), pColor, 3.5f)
+            ArcadeArt.drawArcRing(canvas, rx, ry - 12f, 36f, 9f, cand.progress, 0x44FFFFFF, pColor)
+            ArcadeArt.drawOutlinedText(canvas, "P${cand.targetSlot + 1}", rx, ry - 1f, 26f, Color.WHITE, outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, "JOINING P${cand.targetSlot + 1}...", rx, ry + 56f, 25f, pColor, outlineWidth = 3.5f)
+        }
+
+        val nextSlot = roster.nextOpenSlot
+        if (roster.hasActivePlayers && nextSlot != null && roster.hasUnenrolledSpectator &&
+            roster.joinCandidates.isEmpty() && !engine.exitTracker.isOverlayVisible
+        ) {
+            ArcadeArt.drawGlassPill(canvas, 1320f, 996f, 1894f, 1056f, 22f, 0xD80D182A.toInt(), Palette.player(nextSlot), 2.5f)
+            ArcadeArt.drawOutlinedText(
+                canvas,
+                "✋ Raise hand to join as P${nextSlot + 1}",
+                1607f,
+                1036f,
+                25f,
+                Color.WHITE,
+                outlineWidth = 3.5f,
+            )
+        }
+
+        val toast = engine.rosterToastText
+        val toastMs = engine.rosterToastMs
+        if (toast != null && toastMs > 0L) {
+            val alpha = ((toastMs / 450f).coerceIn(0f, 1f) * 255f).toInt()
+            val cx = GameSpace.WIDTH / 2f
+            ArcadeArt.drawGlassPill(
+                canvas,
+                cx - 255f,
+                186f,
+                cx + 255f,
+                242f,
+                24f,
+                ColorUtils.setAlphaComponent(0xFF0E1D38.toInt(), (alpha * 228) / 255),
+                ColorUtils.setAlphaComponent(engine.rosterToastColor, alpha),
+                3f,
+            )
+            ArcadeArt.drawOutlinedText(
+                canvas,
+                toast,
+                cx,
+                223f,
+                28f,
+                ColorUtils.setAlphaComponent(engine.rosterToastColor, alpha),
+                outlineWidth = 4f,
+            )
+        }
     }
 
     /** Degraded modes are always visible on the play screen, not only on the phone. */
@@ -109,5 +627,16 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
         fallbacks.take(3).forEachIndexed { i, n ->
             canvas.drawText("⚠ ${n.message}", 24f, GameSpace.HEIGHT - 24f - i * 40f, badge)
         }
+    }
+
+    private companion object {
+        val KEY_JOINTS = intArrayOf(
+            PoseLandmarks.LEFT_SHOULDER, PoseLandmarks.RIGHT_SHOULDER,
+            PoseLandmarks.LEFT_ELBOW, PoseLandmarks.RIGHT_ELBOW,
+            PoseLandmarks.LEFT_WRIST, PoseLandmarks.RIGHT_WRIST,
+            PoseLandmarks.LEFT_HIP, PoseLandmarks.RIGHT_HIP,
+            PoseLandmarks.LEFT_KNEE, PoseLandmarks.RIGHT_KNEE,
+            PoseLandmarks.LEFT_ANKLE, PoseLandmarks.RIGHT_ANKLE,
+        )
     }
 }

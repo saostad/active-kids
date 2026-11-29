@@ -20,7 +20,7 @@ import kotlin.math.sign
 import kotlin.random.Random
 
 class PlayabilitySimulationTest {
-    private val settings = AppSettings(roundSeconds = 30)
+    private val settings = AppSettings(roundSeconds = 30, minimumWinSeconds = 0, hazardPracticeSeconds = 0)
     private val frames = longArrayOf(16, 33, 50, 24)
     private val body = MotionPose(
         Arm(Point(847f, 450f), Point(816f, 670f)),
@@ -86,6 +86,7 @@ class PlayabilitySimulationTest {
         val scores = IntArray(1)
         val calls = PoseMatchLogic(
             settings.posePromptSeconds * 1000L, ms(settings.poseHoldSeconds), settings.poseTolerancePercent / 100f, scores,
+            advanceEarlyOnAllScored = true,
         )
         runToGoal(GameKind.POSE_MATCH) { time, dt ->
             val promptMs = settings.posePromptSeconds * 1000L
@@ -93,6 +94,7 @@ class PlayabilitySimulationTest {
                 PosePrompt.HANDS_UP -> poseWith(GateShape.ARCH.pose)
                 PosePrompt.ARMS_OUT -> poseWith(GateShape.WINGS.pose)
                 PosePrompt.HANDS_LOW -> body
+                else -> calls.prompt.guide.toTestPose()
             }
             val reacting = time % promptMs < 420 || time / promptMs == 1L
             calls.update(dt, if (reacting) emptyMap() else mapOf(0 to pose))
@@ -183,21 +185,7 @@ class PlayabilitySimulationTest {
     }
 
     @Test
-    fun orchestraCanBeWonWithReactionDelayAndMissedNotes() {
-        val music = RobotOrchestraLogic(ms(settings.orchestraBeatSeconds), ms(settings.orchestraWindowSeconds))
-        val scores = IntArray(2)
-        runToGoal(GameKind.ROBOT_ORCHESTRA) { time, dt ->
-            val press = List(2) { pad ->
-                music.notes.any { it.pad == pad && it.beat % 3 != 1 && time - it.arrives in 215..310 }
-            }
-            music.advance(dt, press).forEach { scores[it.pad]++ }
-            scores.toList() to 0
-        }
-        assertTrue(scores.all { it > 0 })
-    }
-
-    @Test
-    fun shapeGateAndTreasureTeamCanRecoverAfterAPartnerMisses() {
+    fun shapeGateCanRecoverAfterAPartnerMisses() {
         var gatesCleared = 0
         val gateMs = ms(settings.gateTravelSeconds)
         val gate = ShapeGateLogic(gateMs, settings.gateTolerancePercent / 100f)
@@ -208,30 +196,6 @@ class PlayabilitySimulationTest {
             val both = ready && gatesCleared > 0 || time > gateMs + 600
             if (gate.advance(dt, listOf(first.takeIf { ready }, second.takeIf { both }))) gatesCleared++
             listOf(gatesCleared, gatesCleared) to 0
-        }
-        val hunt = TreasureTeamLogic(ms(settings.treasureHoldSeconds))
-        runToGoal(GameKind.TREASURE_TEAM) { time, dt ->
-            val cycle = time % 2300
-            val held = cycle in 450..1900 && (time > 2300 || cycle < 800)
-            val grab = cycle in 1550..1750
-            hunt.advance(dt, held, grab)
-            listOf(hunt.finds, hunt.finds) to 0
-        }
-        assertEquals(hunt.finds % 2, hunt.leverPlayer)
-    }
-
-    @Test
-    fun mirrorLeaderCanWinAShortRoundWithTheLongestBeatSetting() {
-        val custom = settings.copy(roundSeconds = 15, mirrorBeatSeconds = 4f)
-        val mirror = MirrorLeaderLogic(MirrorLeaderLogic.playableBeatMs(custom), custom.mirrorMatchPercent / 100f)
-        val scores = IntArray(2)
-        runToGoal(GameKind.MIRROR_LEADER, custom) { time, dt ->
-            val reference = mirror.reference?.let { it.copy(left = it.left.copy(y = it.left.y + 0.07f)) }
-            val gesture = GateShape.entries[mirror.step].pose
-            val posing = time % MirrorLeaderLogic.playableBeatMs(custom) > 400 || mirror.remaining < 0.1f
-            val observed = if (mirror.copying && posing) reference else null
-            mirror.advance(dt, mapOf(0 to gesture.takeUnless { mirror.copying }, 1 to observed)).forEach { scores[it]++ }
-            scores.toList() to 0
         }
     }
 
@@ -244,7 +208,7 @@ class PlayabilitySimulationTest {
             objective.advance(GameSummary("Finished", 0, listOf(0)), 33)
             assertEquals(kind.name, RoundResult.TIME_OUT, objective.result)
         }
-        for (kind in listOf(GameKind.TRAIL_DASH, GameKind.PENGUIN_PARADE, GameKind.METEOR_SHIELD)) {
+        for (kind in listOf(GameKind.TRAIL_DASH, GameKind.HORSE_JUMP, GameKind.PENGUIN_PARADE, GameKind.METEOR_SHIELD)) {
             val objective = ObjectiveLogic(kind.roundGoal(settings))
             objective.advance(GameSummary("Playing", 20, listOf(0), settings.mistakeLimit - 1), 33)
             assertNull(kind.name, objective.result)
@@ -254,8 +218,29 @@ class PlayabilitySimulationTest {
     }
 
     @Test
+    fun horseJumpCanWinCourseAndChargesMissedFencesImmediately() {
+        val jump = HorseJumpLogic(
+            settings.runnerJumpPercent / 100f,
+            ms(settings.runnerJumpSeconds),
+            fences = HorseJumpCourse.fencesWithin(settings.roundSeconds * 1000L),
+        )
+        val standing = MotionPose(body.left, body.right, Point(960f, 690f), 240f)
+        val jumped = MotionPose(body.left, body.right, Point(960f, 610f), 240f)
+        jump.calibrate(standing)
+        var score = 0
+        runToGoal(GameKind.HORSE_JUMP) { _, dt ->
+            val cue = jump.activeCueFence()
+            val shouldJump = cue != null && cue.msUntilTakeoff in -100L..120L
+            score += jump.advance(dt, if (shouldJump) jumped else standing)
+            listOf(score) to jump.collisions
+        }
+        assertEquals(0, jump.collisions)
+        assertTrue(jump.clearedCount >= 2)
+    }
+
+    @Test
     fun setupWaitDoesNotLoseButMidGameWaitHasAReturnDeadline() {
-        val objective = ObjectiveLogic(GameKind.TREASURE_TEAM.roundGoal(settings))
+        val objective = ObjectiveLogic(GameKind.SHAPE_GATE.roundGoal(settings))
         val waiting = GameSummary("Waiting for player", 24, listOf(0, 0))
         objective.advance(waiting, 30_000)
         assertNull(objective.result)

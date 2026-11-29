@@ -1,0 +1,578 @@
+package com.activekids.debug
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import com.activekids.game.GameEngine
+import com.activekids.game.GameKind
+import com.activekids.game.GameSpace
+import com.activekids.game.ObjectiveGame
+import com.activekids.game.bubblepop.BubbleKind
+import com.activekids.game.bubblepop.BubblePopGame
+import com.activekids.game.motion.ArmPattern
+import com.activekids.game.motion.BeatStudioGame
+import com.activekids.game.motion.FreezeDanceGame
+import com.activekids.game.motion.HorseJumpGame
+import com.activekids.game.motion.MeteorShieldGame
+import com.activekids.game.motion.MorningWorkoutGame
+import com.activekids.game.motion.PenguinParadeGame
+import com.activekids.game.motion.Point
+import com.activekids.game.motion.PoseGuide
+import com.activekids.game.motion.PoseMatchGame
+import com.activekids.game.motion.ShapeGateGame
+import com.activekids.game.motion.StarReachGame
+import com.activekids.game.motion.StudioInstrument
+import com.activekids.game.motion.StudioStage
+import com.activekids.game.motion.TaekwondoDojoGame
+import com.activekids.game.motion.TrailDashGame
+import com.activekids.game.motion.TrailLane
+import com.activekids.game.motion.TrailObstacleKind
+import com.activekids.game.motion.YogaFlowGame
+import com.activekids.game.motion.YogaTrainerGame
+import com.activekids.pose.Landmark
+import com.activekids.pose.PoseFrame
+import com.activekids.pose.PoseLandmarks
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.PI
+import kotlin.math.sin
+
+/**
+ * Debug-only virtual player generator that produces smooth 30 FPS articulated BlazePose frames
+ * and plays every game autonomously so we can visually inspect and verify everything on an emulator.
+ */
+class VirtualPoseDriver(private val engine: GameEngine) {
+    private val handler = Handler(Looper.getMainLooper())
+    private val _running = MutableStateFlow(false)
+    val running: StateFlow<Boolean> = _running
+
+    private var playerCount = 1
+    private var simulateExitGesture = false
+    private var startMs = 0L
+    private val smoothedHands = Array(4) { arrayOf(Point(820f, 650f), Point(1100f, 650f)) }
+    private val lastDanceHands = Array(4) { Point(820f, 520f) to Point(1100f, 520f) }
+    private val frozenDanceHands = arrayOfNulls<Pair<Point, Point>>(4)
+    private val lastDanceCx = FloatArray(4) { GameSpace.WIDTH / 2f }
+    private val frozenDanceCx = arrayOfNulls<Float>(4)
+    private val meteorBodyCx = FloatArray(4) { GameSpace.WIDTH / 2f }
+
+    private val backdrop: Bitmap by lazy { createLivingRoomBackdrop() }
+
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!_running.value) return
+            emitFrame()
+            handler.postDelayed(this, FRAME_INTERVAL_MS)
+        }
+    }
+
+    fun start(players: Int = 1) {
+        playerCount = players.coerceIn(1, 2)
+        engine.simulatedInputActive = true
+        if (!_running.value) {
+            startMs = SystemClock.uptimeMillis()
+            _running.value = true
+            handler.post(tick)
+        }
+    }
+
+    fun stop() {
+        _running.value = false
+        simulateExitGesture = false
+        handler.removeCallbacks(tick)
+        engine.simulatedInputActive = false
+    }
+
+    fun setPlayerCount(count: Int) {
+        playerCount = count.coerceIn(1, 2)
+    }
+
+    fun setExitGesture(enabled: Boolean) {
+        simulateExitGesture = enabled
+    }
+
+    private fun emitFrame() {
+        val now = SystemClock.uptimeMillis()
+        val elapsedSec = (now - startMs) / 1000f
+        val mirror = engine.settings.mirrorView
+        val activeGame = (engine.game as? ObjectiveGame)?.innerGame ?: engine.game
+        val drivingGame = if (engine.game?.roundFinished == true) null else activeGame
+
+        val poses = (0 until playerCount).map { slot ->
+            buildPlayerPose(slot, playerCount, elapsedSec, mirror, drivingGame)
+        }
+        engine.submitSimulatedFrame(PoseFrame(backdrop, poses, now, 8L))
+    }
+
+    private fun buildPlayerPose(
+        slot: Int,
+        totalPlayers: Int,
+        t: Float,
+        mirror: Boolean,
+        game: com.activekids.game.Game?,
+    ): List<Landmark> {
+        val baseCx = when {
+            totalPlayers == 1 -> GameSpace.WIDTH / 2f
+            slot == 0 -> GameSpace.WIDTH * 0.30f
+            else -> GameSpace.WIDTH * 0.70f
+        }
+        val torso = 225f
+        val baseHipY = 695f
+
+        if (simulateExitGesture && game != null && slot == 0) {
+            return buildStandingPose(
+                baseCx,
+                baseHipY,
+                torso,
+                Point(baseCx + torso * 0.34f, baseHipY - torso * 0.62f),
+                Point(baseCx - torso * 0.34f, baseHipY - torso * 0.62f),
+                mirror,
+            )
+        }
+
+        val limbMode = engine.settings.limbInputMode
+        val feetOnly = limbMode == com.activekids.settings.LimbInputMode.FEET_ONLY
+        val buttOnly = limbMode == com.activekids.settings.LimbInputMode.BUTT_ONLY
+
+        return when (game) {
+            is PoseMatchGame -> {
+                val guide = game.currentPrompt.guide
+                buildPoseFromGuide(baseCx, baseHipY, torso, guide, mirror)
+            }
+            is YogaTrainerGame -> {
+                buildPoseFromGuide(baseCx, baseHipY, torso, game.currentYogaPose.guide, mirror)
+            }
+            is YogaFlowGame -> {
+                buildPoseFromGuide(baseCx, baseHipY, torso, game.currentYogaPose.guide, mirror)
+            }
+            is MorningWorkoutGame -> {
+                buildPoseFromGuide(baseCx, baseHipY, torso, game.activeGuide, mirror)
+            }
+            is TaekwondoDojoGame -> {
+                buildPoseFromGuide(baseCx, baseHipY, torso, game.activeGuide, mirror)
+            }
+            is BubblePopGame -> {
+                val safeBubbles = game.activeBubbles.filter { it.kind != BubbleKind.SPIKY && it.y in 210f..920f }
+                val leftTarget = safeBubbles.filter { it.x <= baseCx + 90f }.minByOrNull { Point(it.x, it.y).distanceTo(smoothedHands[slot][0]) }
+                val rightTarget = safeBubbles.filter { it.x >= baseCx - 90f && it.id != leftTarget?.id }.minByOrNull { Point(it.x, it.y).distanceTo(smoothedHands[slot][1]) }
+                when {
+                    buttOnly -> {
+                        val bTarget = safeBubbles.filter { it.y in 440f..880f }
+                            .minByOrNull { Point(it.x, it.y).distanceTo(Point(baseCx, baseHipY)) }
+                            ?: safeBubbles.firstOrNull()
+                        val targetCx = bTarget?.x ?: (baseCx + sin(t * 2.1f) * 140f)
+                        val targetHipY = bTarget?.y?.coerceIn(470f, 860f) ?: baseHipY
+                        val hipPt = smoothHand(slot, 0, targetCx, targetHipY, 45f)
+                        buildStandingPose(
+                            hipPt.x, hipPt.y, torso,
+                            Point(hipPt.x - torso * 0.55f, hipPt.y - torso * 0.05f),
+                            Point(hipPt.x + torso * 0.55f, hipPt.y - torso * 0.05f),
+                            mirror,
+                        )
+                    }
+                    feetOnly -> {
+                        val lowTarget = safeBubbles.filter { it.y >= baseHipY - 30f }.minByOrNull { it.y } ?: leftTarget ?: rightTarget
+                        val lf = lowTarget?.takeIf { it.x <= baseCx }?.let { Point(it.x, it.y) }
+                        val rf = lowTarget?.takeIf { it.x > baseCx }?.let { Point(it.x, it.y) }
+                        buildStandingPose(
+                            baseCx, baseHipY, torso,
+                            Point(baseCx - torso * 0.55f, baseHipY - torso * 0.05f),
+                            Point(baseCx + torso * 0.55f, baseHipY - torso * 0.05f),
+                            mirror, leftFootTarget = lf, rightFootTarget = rf,
+                        )
+                    }
+                    else -> {
+                        val lx = leftTarget?.x ?: (baseCx - torso * 0.72f + sin(t * 2.3f) * 80f)
+                        val ly = leftTarget?.y ?: (baseHipY - torso * 0.9f)
+                        val rx = rightTarget?.x ?: (baseCx + torso * 0.72f + sin(t * 2.1f + 1f) * 80f)
+                        val ry = rightTarget?.y ?: (baseHipY - torso * 0.9f)
+                        val lh = smoothHand(slot, 0, lx, ly, 42f)
+                        val rh = smoothHand(slot, 1, rx, ry, 42f)
+                        buildStandingPose(baseCx, baseHipY, torso, lh, rh, mirror)
+                    }
+                }
+            }
+            is StarReachGame -> {
+                val target = game.debugActiveTarget(slot)
+                when {
+                    buttOnly -> {
+                        val tx = target?.center?.x ?: baseCx
+                        val ty = target?.center?.y?.coerceIn(450f, 890f) ?: baseHipY
+                        val hipPt = smoothHand(slot, 0, tx, ty, 52f)
+                        buildStandingPose(
+                            hipPt.x, hipPt.y, torso,
+                            Point(hipPt.x - torso * 0.55f, hipPt.y - torso * 0.05f),
+                            Point(hipPt.x + torso * 0.55f, hipPt.y - torso * 0.05f),
+                            mirror,
+                        )
+                    }
+                    feetOnly -> {
+                        val lf = target?.takeIf { it.center.x <= baseCx }?.center
+                        val rf = target?.takeIf { it.center.x > baseCx }?.center
+                        buildStandingPose(
+                            baseCx, baseHipY, torso,
+                            Point(baseCx - torso * 0.55f, baseHipY - torso * 0.05f),
+                            Point(baseCx + torso * 0.55f, baseHipY - torso * 0.05f),
+                            mirror, leftFootTarget = lf, rightFootTarget = rf,
+                        )
+                    }
+                    else -> {
+                        var lx = baseCx - torso * 0.6f
+                        var ly = baseHipY - torso * 0.2f
+                        var rx = baseCx + torso * 0.6f
+                        var ry = baseHipY - torso * 0.2f
+                        if (target != null) {
+                            if (target.center.x <= baseCx) {
+                                lx = target.center.x
+                                ly = target.center.y
+                            } else {
+                                rx = target.center.x
+                                ry = target.center.y
+                            }
+                        }
+                        val lh = smoothHand(slot, 0, lx, ly, 55f)
+                        val rh = smoothHand(slot, 1, rx, ry, 55f)
+                        buildStandingPose(baseCx, baseHipY, torso, lh, rh, mirror)
+                    }
+                }
+            }
+            is TrailDashGame -> {
+                var cx = baseCx
+                var hipY = baseHipY
+                val laneNow = game.currentLane(slot)
+                val powerUpNow = game.heldPowerUp(slot)
+                val approaching = game.activeObstacles.filter { game.debugObstacleProgress(it) in 0.48f..0.96f }
+                val blockingHere = approaching.firstOrNull { it.lane == laneNow }
+                val laneX = { targetLane: TrailLane ->
+                    when (targetLane) {
+                        TrailLane.LEFT -> baseCx - torso * 0.74f
+                        TrailLane.RIGHT -> baseCx + torso * 0.74f
+                        TrailLane.CENTER -> baseCx
+                    }
+                }
+                if (blockingHere != null) {
+                    val prog = game.debugObstacleProgress(blockingHere)
+                    when (blockingHere.kind) {
+                        TrailObstacleKind.LOG -> if (prog in 0.72f..0.95f) hipY -= torso * 0.34f
+                        TrailObstacleKind.VINE -> if (prog > 0.66f) hipY += torso * 0.24f
+                        TrailObstacleKind.BOULDER -> {
+                            val open = TrailLane.entries.firstOrNull { cand ->
+                                approaching.none { it.lane == cand && it.kind != TrailObstacleKind.LOG }
+                            } ?: TrailLane.entries.first { it != blockingHere.lane }
+                            cx = laneX(open)
+                        }
+                    }
+                } else {
+                    val safeItem = game.activeTrackItems.firstOrNull { item ->
+                        game.debugItemProgress(item) in 0.35f..0.90f &&
+                            approaching.none { it.lane == item.lane && it.kind != TrailObstacleKind.LOG }
+                    }
+                    val safeRing = game.activeCoins.firstOrNull { coin ->
+                        !coin.elevated && approaching.none { it.lane == coin.lane }
+                    }
+                    when {
+                        safeItem != null -> cx = laneX(safeItem.lane)
+                        safeRing != null -> cx = laneX(safeRing.lane)
+                    }
+                }
+                val lh = Point(cx - torso * 0.55f, hipY - torso * 0.1f)
+                val rh = if (powerUpNow != null) {
+                    Point(cx + torso * 0.38f, hipY - torso * 1.48f)
+                } else {
+                    Point(cx + torso * 0.55f, hipY - torso * 0.1f)
+                }
+                buildStandingPose(cx, hipY, torso, lh, rh, mirror)
+            }
+            is HorseJumpGame -> {
+                val cue = game.activeCueForSim
+                val shouldHop = cue != null && cue.msUntilTakeoff in -100L..250L
+                val hipY = if (shouldHop) baseHipY - torso * 0.34f else baseHipY
+                buildStandingPose(
+                    baseCx,
+                    hipY,
+                    torso,
+                    Point(baseCx - torso * 0.52f, hipY - torso * 0.1f),
+                    Point(baseCx + torso * 0.52f, hipY - torso * 0.1f),
+                    mirror,
+                )
+            }
+            is FreezeDanceGame -> {
+                if (game.isFreezing) {
+                    // Hold exact pose from the instant FREEZE starts so FreezeDanceLogic sees zero twitch!
+                    val frozen = frozenDanceHands[slot] ?: lastDanceHands[slot].also { frozenDanceHands[slot] = it }
+                    val fcx = frozenDanceCx[slot] ?: lastDanceCx[slot].also { frozenDanceCx[slot] = it }
+                    buildStandingPose(fcx, baseHipY, torso, frozen.first, frozen.second, mirror)
+                } else {
+                    frozenDanceHands[slot] = null
+                    frozenDanceCx[slot] = null
+                    val wave = sin(t * 7.5f)
+                    val cx = baseCx + wave * 35f
+                    val lh = Point(cx - torso * (0.75f + 0.35f * wave), baseHipY - torso * (0.9f + 0.55f * sin(t * 6f)))
+                    val rh = Point(cx + torso * (0.75f - 0.35f * wave), baseHipY - torso * (0.9f - 0.55f * sin(t * 6f)))
+                    lastDanceHands[slot] = lh to rh
+                    lastDanceCx[slot] = cx
+                    buildStandingPose(cx, baseHipY, torso, lh, rh, mirror)
+                }
+            }
+            is PenguinParadeGame -> {
+                val nextRow = game.pendingRows.firstOrNull()
+                val desiredX = nextRow?.fish?.toFloat() ?: 0f
+                val err = (desiredX - game.penguinPosition).coerceIn(-1f, 1f)
+                val leanShift = err * torso * 0.28f
+                val lh = Point(baseCx + leanShift - torso * 0.75f, baseHipY - torso * 0.65f)
+                val rh = Point(baseCx + leanShift + torso * 0.75f, baseHipY - torso * 0.65f)
+                buildStandingPose(baseCx, baseHipY, torso, lh, rh, mirror, shoulderShiftX = leanShift)
+            }
+            is MeteorShieldGame -> {
+                val visibleMeteors = game.pendingMeteors.filter { it.slot == slot }.map { game.meteorPoint(it) }.filter { it.y >= 0f }
+                val target = visibleMeteors.maxByOrNull { it.y }
+                val bounds = when {
+                    totalPlayers == 1 -> 260f..1660f
+                    slot == 0 -> 220f..780f
+                    else -> 1140f..1700f
+                }
+                if (target != null) {
+                    val step = (target.x.coerceIn(bounds) - meteorBodyCx[slot]).coerceIn(-36f, 36f)
+                    meteorBodyCx[slot] = (meteorBodyCx[slot] + step).coerceIn(bounds)
+                }
+                val cx = meteorBodyCx[slot]
+                when {
+                    buttOnly -> {
+                        val hipY = target?.y?.coerceIn(470f, 890f) ?: baseHipY
+                        buildStandingPose(
+                            cx, hipY, torso,
+                            Point(cx - torso * 0.55f, hipY - torso * 0.05f),
+                            Point(cx + torso * 0.55f, hipY - torso * 0.05f),
+                            mirror,
+                        )
+                    }
+                    feetOnly -> {
+                        val lf = target?.takeIf { it.x <= cx }
+                        val rf = target?.takeIf { it.x > cx }
+                        buildStandingPose(
+                            cx, baseHipY, torso,
+                            Point(cx - torso * 0.55f, baseHipY - torso * 0.05f),
+                            Point(cx + torso * 0.55f, baseHipY - torso * 0.05f),
+                            mirror, leftFootTarget = lf, rightFootTarget = rf,
+                        )
+                    }
+                    else -> {
+                        val lx = target?.takeIf { it.x <= cx }?.x ?: (cx - torso * 0.7f)
+                        val ly = target?.takeIf { it.x <= cx }?.y ?: (baseHipY - torso * 1.1f)
+                        val rx = target?.takeIf { it.x > cx }?.x ?: (cx + torso * 0.7f)
+                        val ry = target?.takeIf { it.x > cx }?.y ?: (baseHipY - torso * 1.1f)
+                        val lh = smoothHand(slot, 0, lx, ly, 58f)
+                        val rh = smoothHand(slot, 1, rx, ry, 58f)
+                        buildStandingPose(cx, baseHipY, torso, lh, rh, mirror)
+                    }
+                }
+            }
+            is ShapeGateGame -> {
+                val pattern = game.debugExpectedPattern(slot)
+                buildArmPatternPose(baseCx, baseHipY, torso, pattern, mirror)
+            }
+            is BeatStudioGame -> {
+                var lh = Point(baseCx - torso * 0.48f, baseHipY - torso * 0.1f)
+                var rh = Point(baseCx + torso * 0.48f, baseHipY - torso * 0.1f)
+                var lf: Point? = null
+                var rf: Point? = null
+                var hipCx = baseCx
+                var hipY = baseHipY
+                when (game.debugStage) {
+                    StudioStage.GUIDED -> {
+                        val guided = game.debugGuidedTarget
+                        val strike = (t % 0.65f) < 0.38f
+                        if (guided != null && strike) {
+                            val (inst, pt) = guided
+                            when {
+                                buttOnly -> {
+                                    val hp = smoothHand(slot, 0, pt.x, pt.y, 85f)
+                                    hipCx = hp.x
+                                    hipY = hp.y
+                                    lh = Point(hipCx - torso * 0.48f, hipY - torso * 0.1f)
+                                    rh = Point(hipCx + torso * 0.48f, hipY - torso * 0.1f)
+                                }
+                                feetOnly -> if (inst.ordinal < 3) lf = pt else rf = pt
+                                else -> when (inst) {
+                                    StudioInstrument.SYNTH, StudioInstrument.SNARE -> lh = pt
+                                    StudioInstrument.BELL, StudioInstrument.LEAD -> rh = pt
+                                    StudioInstrument.KICK -> lf = pt
+                                    StudioInstrument.BASS -> rf = pt
+                                }
+                            }
+                        }
+                    }
+                    StudioStage.JAM -> {
+                        val centers = game.debugPadCenters
+                        val inst = StudioInstrument.entries[((t / 0.65f).toInt()) % StudioInstrument.entries.size]
+                        val strike = (t % 0.65f) < 0.36f
+                        val pt = centers[inst]
+                        if (pt != null && strike) {
+                            when {
+                                buttOnly -> {
+                                    val hp = smoothHand(slot, 0, pt.x, pt.y, 85f)
+                                    hipCx = hp.x
+                                    hipY = hp.y
+                                    lh = Point(hipCx - torso * 0.48f, hipY - torso * 0.1f)
+                                    rh = Point(hipCx + torso * 0.48f, hipY - torso * 0.1f)
+                                }
+                                feetOnly -> if (inst.ordinal < 3) lf = pt else rf = pt
+                                else -> when (inst) {
+                                    StudioInstrument.SYNTH, StudioInstrument.SNARE -> lh = pt
+                                    StudioInstrument.BELL, StudioInstrument.LEAD -> rh = pt
+                                    StudioInstrument.KICK -> lf = pt
+                                    StudioInstrument.BASS -> rf = pt
+                                }
+                            }
+                        }
+                    }
+                    StudioStage.PLAYBACK, StudioStage.COMPLETE -> Unit
+                }
+                buildStandingPose(
+                    hipCx, hipY, torso,
+                    smoothHand(slot, 0, lh.x, lh.y, 85f),
+                    smoothHand(slot, 1, rh.x, rh.y, 85f),
+                    mirror,
+                    leftFootTarget = lf,
+                    rightFootTarget = rf,
+                )
+            }
+            else -> {
+                // Menu / Neutral standing pose with subtle natural breathing
+                val breathe = sin(t * 2f) * 8f
+                val lh = Point(baseCx - torso * 0.56f, baseHipY - torso * 0.05f + breathe)
+                val rh = Point(baseCx + torso * 0.56f, baseHipY - torso * 0.05f + breathe)
+                buildStandingPose(baseCx, baseHipY, torso, lh, rh, mirror)
+            }
+        }
+    }
+
+    private fun smoothHand(slot: Int, handIdx: Int, tx: Float, ty: Float, maxStep: Float): Point {
+        val cur = smoothedHands[slot.coerceIn(0, 3)][handIdx]
+        val dx = (tx - cur.x).coerceIn(-maxStep, maxStep)
+        val dy = (ty - cur.y).coerceIn(-maxStep, maxStep)
+        val next = Point(cur.x + dx, cur.y + dy)
+        smoothedHands[slot.coerceIn(0, 3)][handIdx] = next
+        return next
+    }
+
+    private fun buildArmPatternPose(cx: Float, hipY: Float, torso: Float, pattern: ArmPattern, mirror: Boolean): List<Landmark> {
+        val shoulderY = hipY - torso
+        val sx = cx + pattern.lean * torso
+        val lh = Point(sx + pattern.left.x * torso, shoulderY + pattern.left.y * torso)
+        val rh = Point(sx + pattern.right.x * torso, shoulderY + pattern.right.y * torso)
+        return buildStandingPose(cx, hipY, torso, lh, rh, mirror, shoulderShiftX = pattern.lean * torso)
+    }
+
+    private fun buildStandingPose(
+        cx: Float,
+        hipY: Float,
+        torso: Float,
+        leftHand: Point,
+        rightHand: Point,
+        mirror: Boolean,
+        shoulderShiftX: Float = 0f,
+        leftFootTarget: Point? = null,
+        rightFootTarget: Point? = null,
+    ): List<Landmark> {
+        val ls = Point(cx + shoulderShiftX - torso * 0.36f, hipY - torso)
+        val rs = Point(cx + shoulderShiftX + torso * 0.36f, hipY - torso)
+        val le = Point((ls.x + leftHand.x) / 2f - 18f, (ls.y + leftHand.y) / 2f + 18f)
+        val re = Point((rs.x + rightHand.x) / 2f + 18f, (rs.y + rightHand.y) / 2f + 18f)
+        val lHip = Point(cx - torso * 0.22f, hipY)
+        val rHip = Point(cx + torso * 0.22f, hipY)
+        val lAnkle = leftFootTarget?.let { Point(it.x + 18f, it.y - 12f) } ?: Point(cx - torso * 0.28f, hipY + torso * 1.28f)
+        val rAnkle = rightFootTarget?.let { Point(it.x - 18f, it.y - 12f) } ?: Point(cx + torso * 0.28f, hipY + torso * 1.28f)
+        val lKnee = if (leftFootTarget != null) Point((lHip.x + lAnkle.x) * 0.5f - 24f, (lHip.y + lAnkle.y) * 0.5f - 18f) else Point(cx - torso * 0.25f, hipY + torso * 0.65f)
+        val rKnee = if (rightFootTarget != null) Point((rHip.x + rAnkle.x) * 0.5f + 24f, (rHip.y + rAnkle.y) * 0.5f - 18f) else Point(cx + torso * 0.25f, hipY + torso * 0.65f)
+        val nose = Point(cx + shoulderShiftX, hipY - torso - torso * 0.35f)
+        return packLandmarks(nose, ls, rs, le, re, leftHand, rightHand, lHip, rHip, lKnee, rKnee, lAnkle, rAnkle, mirror)
+    }
+
+    private fun buildPoseFromGuide(cx: Float, hipY: Float, torso: Float, guide: PoseGuide, mirror: Boolean): List<Landmark> {
+        fun place(p: Point) = Point(cx + p.x * torso, hipY + p.y * torso)
+        val ls = place(guide.leftArm.start)
+        val le = place(guide.leftArm.joint)
+        val lw = place(guide.leftArm.end)
+        val rs = place(guide.rightArm.start)
+        val re = place(guide.rightArm.joint)
+        val rw = place(guide.rightArm.end)
+        val lHip = place(guide.leftLeg.start)
+        val lKnee = place(guide.leftLeg.joint)
+        val lAnkle = place(guide.leftLeg.end)
+        val rHip = place(guide.rightLeg.start)
+        val rKnee = place(guide.rightLeg.joint)
+        val rAnkle = place(guide.rightLeg.end)
+        val neckX = (ls.x + rs.x) / 2f
+        val neckY = (ls.y + rs.y) / 2f
+        val nose = Point(neckX, neckY - torso * 0.35f)
+        return packLandmarks(nose, ls, rs, le, re, lw, rw, lHip, rHip, lKnee, rKnee, lAnkle, rAnkle, mirror)
+    }
+
+    private fun packLandmarks(
+        nose: Point,
+        ls: Point, rs: Point,
+        le: Point, re: Point,
+        lw: Point, rw: Point,
+        lh: Point, rh: Point,
+        lk: Point, rk: Point,
+        la: Point, ra: Point,
+        mirror: Boolean,
+    ): List<Landmark> {
+        fun lm(p: Point): Landmark {
+            val px = if (mirror) GameSpace.WIDTH - p.x else p.x
+            return Landmark((px / GameSpace.WIDTH).coerceIn(0.01f, 0.99f), (p.y / GameSpace.HEIGHT).coerceIn(0.01f, 0.99f), 0.99f)
+        }
+        return MutableList(33) { Landmark(0.5f, 0.5f, 0f) }.apply {
+            set(PoseLandmarks.NOSE, lm(nose))
+            set(PoseLandmarks.LEFT_SHOULDER, lm(ls))
+            set(PoseLandmarks.RIGHT_SHOULDER, lm(rs))
+            set(PoseLandmarks.LEFT_ELBOW, lm(le))
+            set(PoseLandmarks.RIGHT_ELBOW, lm(re))
+            set(PoseLandmarks.LEFT_WRIST, lm(lw))
+            set(PoseLandmarks.RIGHT_WRIST, lm(rw))
+            set(PoseLandmarks.LEFT_INDEX, lm(lw))
+            set(PoseLandmarks.RIGHT_INDEX, lm(rw))
+            set(PoseLandmarks.LEFT_HIP, lm(lh))
+            set(PoseLandmarks.RIGHT_HIP, lm(rh))
+            set(PoseLandmarks.LEFT_KNEE, lm(lk))
+            set(PoseLandmarks.RIGHT_KNEE, lm(rk))
+            set(PoseLandmarks.LEFT_ANKLE, lm(la))
+            set(PoseLandmarks.RIGHT_ANKLE, lm(ra))
+            set(PoseLandmarks.LEFT_FOOT_INDEX, lm(Point(la.x - 18f, la.y + 12f)))
+            set(PoseLandmarks.RIGHT_FOOT_INDEX, lm(Point(ra.x + 18f, ra.y + 12f)))
+        }
+    }
+
+    private fun createLivingRoomBackdrop(): Bitmap {
+        val bmp = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = LinearGradient(0f, 0f, 0f, 520f, 0xFF1F2B42.toInt(), 0xFF2D3F5E.toInt(), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, 1280f, 520f, p)
+        p.shader = null
+        // Warm wood floor
+        p.color = 0xFF473328.toInt()
+        c.drawRect(0f, 520f, 1280f, 720f, p)
+        p.color = 0xFF5A4132.toInt()
+        c.drawRect(0f, 520f, 1280f, 535f, p)
+        // Subtle play mat
+        p.color = 0xFF29435C.toInt()
+        c.drawRoundRect(RectF(260f, 560f, 1020f, 695f), 28f, 28f, p)
+        // Wall window glow
+        p.color = 0x337DD3FC
+        c.drawRoundRect(RectF(80f, 80f, 270f, 340f), 16f, 16f, p)
+        c.drawRoundRect(RectF(1010f, 80f, 1200f, 340f), 16f, 16f, p)
+        return bmp
+    }
+
+    private companion object {
+        const val FRAME_INTERVAL_MS = 33L
+    }
+}

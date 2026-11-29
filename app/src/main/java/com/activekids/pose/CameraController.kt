@@ -1,13 +1,11 @@
 package com.activekids.pose
 
 import android.graphics.Bitmap
-import android.graphics.Matrix
 import android.hardware.camera2.CameraCharacteristics
 import android.util.Size
 import android.view.Surface
 import androidx.activity.ComponentActivity
-import androidx.camera.camera2.interop.Camera2CameraInfo
-import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
@@ -22,14 +20,16 @@ import com.activekids.settings.AnalysisResolution
 import com.activekids.settings.CameraChoice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.nio.ByteBuffer
 import java.util.concurrent.Executor
 
-/** Opens the chosen camera with CameraX and hands upright RGBA bitmaps to [onBitmap] on [analysisExecutor]. */
+/** Opens the chosen camera with CameraX and hands RGBA bitmaps + rotationDegrees to [onBitmap] on [analysisExecutor]. */
 class CameraController(
     private val activity: ComponentActivity,
     private val notices: NoticeCenter,
     private val analysisExecutor: Executor,
-    private val onBitmap: (Bitmap) -> Unit,
+    private val shouldProcess: () -> Boolean = { true },
+    private val onBitmap: (Bitmap, Int) -> Unit,
 ) {
     data class Status(
         val active: Boolean = false,
@@ -43,6 +43,11 @@ class CameraController(
 
     private var bound: Pair<CameraChoice, AnalysisResolution>? = null
     private var frameErrorReported = false
+    // Ring of reusable RGBA bitmaps touched strictly on analysisExecutor to avoid 3.7 MB LOS allocations per frame.
+    private val bitmapRing = arrayOfNulls<Bitmap>(BITMAP_RING_SIZE)
+    private var ringIndex = 0
+    private var tightRowBuffer: ByteBuffer? = null
+    private var rowScratch = ByteArray(0)
 
     fun bind(choice: CameraChoice, resolution: AnalysisResolution) {
         if (bound == choice to resolution) return
@@ -64,6 +69,18 @@ class CameraController(
                     e,
                     mapOf("choice" to choice.name, "resolution" to resolution.name),
                 )
+            }
+        }, ContextCompat.getMainExecutor(activity))
+    }
+
+    fun unbind() {
+        bound = null
+        _status.value = Status(active = false, label = "Camera stopped")
+        val future = ProcessCameraProvider.getInstance(activity)
+        future.addListener({
+            try {
+                future.get().unbindAll()
+            } catch (_: Exception) {
             }
         }, ContextCompat.getMainExecutor(activity))
     }
@@ -96,7 +113,6 @@ class CameraController(
     }
 
     /** Picks the camera; for "widest", the rear camera with the shortest focal length. */
-    @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
     private fun chooseCamera(provider: ProcessCameraProvider, choice: CameraChoice): Pair<CameraSelector, String> {
         val wantFront = choice == CameraChoice.FRONT
         val primary = if (wantFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
@@ -114,8 +130,8 @@ class CameraController(
 
         val backCameras = provider.availableCameraInfos.filter { it.lensFacing == CameraSelector.LENS_FACING_BACK }
         val widest: CameraInfo? = backCameras.minByOrNull { info ->
-            Camera2CameraInfo.from(info)
-                .getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+            Camera2Interop.getCameraCharacteristics(info)
+                .get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
                 ?.minOrNull() ?: Float.MAX_VALUE
         }
         if (widest == null) return primary to "Rear camera"
@@ -154,15 +170,11 @@ class CameraController(
 
     private fun analyze(proxy: ImageProxy) {
         try {
-            val raw = proxy.toBitmap()
+            if (!shouldProcess()) return
+            val raw = copyToReusableBitmap(proxy)
             val degrees = proxy.imageInfo.rotationDegrees
-            val upright = if (degrees == 0) {
-                raw
-            } else {
-                Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postRotate(degrees.toFloat()) }, true)
-            }
             frameErrorReported = false
-            onBitmap(upright)
+            onBitmap(raw, degrees)
         } catch (e: Exception) {
             if (!frameErrorReported) {
                 frameErrorReported = true
@@ -173,10 +185,56 @@ class CameraController(
         }
     }
 
+    private fun copyToReusableBitmap(proxy: ImageProxy): Bitmap {
+        val plane = proxy.planes.firstOrNull()
+        val w = proxy.width
+        val h = proxy.height
+        if (plane == null || plane.pixelStride != 4 || w <= 0 || h <= 0) {
+            return proxy.toBitmap()
+        }
+        return try {
+            var bmp = bitmapRing[ringIndex]
+            if (bmp == null || bmp.isRecycled || bmp.width != w || bmp.height != h) {
+                bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                bitmapRing[ringIndex] = bmp
+            }
+            ringIndex = (ringIndex + 1) % BITMAP_RING_SIZE
+
+            val src = plane.buffer.duplicate()
+            src.clear()
+            val tightRowBytes = w * 4
+            val neededBytes = tightRowBytes * h
+            val rowStride = plane.rowStride
+
+            if (rowStride == tightRowBytes && src.remaining() >= neededBytes) {
+                bmp.copyPixelsFromBuffer(src)
+                return bmp
+            }
+            if (rowStride > tightRowBytes && src.remaining() >= (h - 1) * rowStride + tightRowBytes) {
+                val tight = tightRowBuffer?.takeIf { it.capacity() >= neededBytes }
+                    ?: ByteBuffer.allocateDirect(neededBytes).also { tightRowBuffer = it }
+                if (rowScratch.size != tightRowBytes) rowScratch = ByteArray(tightRowBytes)
+                tight.clear()
+                for (row in 0 until h) {
+                    src.position(row * rowStride)
+                    src.get(rowScratch, 0, tightRowBytes)
+                    tight.put(rowScratch)
+                }
+                tight.flip()
+                bmp.copyPixelsFromBuffer(tight)
+                return bmp
+            }
+            proxy.toBitmap()
+        } catch (_: RuntimeException) {
+            proxy.toBitmap()
+        }
+    }
+
     private companion object {
         const val KEY_START = "camera-start"
         const val KEY_CHOICE = "camera-choice"
         const val KEY_ZOOM = "camera-zoom"
         const val KEY_FRAME = "camera-frame"
+        const val BITMAP_RING_SIZE = 5
     }
 }

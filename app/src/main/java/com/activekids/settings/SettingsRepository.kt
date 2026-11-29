@@ -24,14 +24,51 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
     fun resetToDefaults(): String? = update { AppSettings() }
 
     private fun load(): AppSettings {
+        val rawLimbMode = if (prefs.contains(KEY_LIMB_INPUT_MODE)) {
+            readEnum(KEY_LIMB_INPUT_MODE, AppSettings().limbInputMode)
+        } else {
+            if (readBool(KEY_USE_FEET, true)) LimbInputMode.HANDS_FEET_BUTT else LimbInputMode.HANDS_ONLY
+        }
+        val buttModePromoted = prefs.getBoolean(KEY_BUTT_MODE_PROMOTED, false)
+        val loadedLimbMode = if (!buttModePromoted && rawLimbMode == LimbInputMode.HANDS_AND_FEET) {
+            prefs.edit()
+                .putString(KEY_LIMB_INPUT_MODE, LimbInputMode.HANDS_FEET_BUTT.name)
+                .putBoolean(KEY_BUTT_MODE_PROMOTED, true)
+                .apply()
+            LimbInputMode.HANDS_FEET_BUTT
+        } else {
+            rawLimbMode
+        }
+        val difficulties = buildMap {
+            for (g in GoalSetting.entries) {
+                val key = "$KEY_DIFFICULTY_PREFIX${g.name}"
+                if (prefs.contains(key)) {
+                    put(g.name, readEnum(key, GameDifficulty.MEDIUM))
+                }
+            }
+        }
         var s = AppSettings(
             camera = readEnum(KEY_CAMERA, AppSettings().camera),
             resolution = readEnum(KEY_RESOLUTION, AppSettings().resolution),
+            poseBackend = readEnum(KEY_POSE_BACKEND, AppSettings().poseBackend),
             model = readEnum(KEY_MODEL, AppSettings().model),
             processor = readEnum(KEY_PROCESSOR, AppSettings().processor),
+            yogaSessionDuration = readEnum(KEY_YOGA_DURATION, AppSettings().yogaSessionDuration),
+            workoutDuration = readEnum(KEY_WORKOUT_DURATION, AppSettings().workoutDuration),
+            taekwondoBelt = readEnum(KEY_TAEKWONDO_BELT, AppSettings().taekwondoBelt),
+            showCameraPicture = readBool(KEY_CAMERA_PICTURE, AppSettings().showCameraPicture),
             showSkeleton = readBool(KEY_SKELETON, AppSettings().showSkeleton),
+            prioritizeSmallerBodies = readBool(KEY_PRIORITIZE_SMALLER_BODIES, AppSettings().prioritizeSmallerBodies),
+            showPlayerDividerLines = readBool(KEY_SHOW_PLAYER_DIVIDER_LINES, AppSettings().showPlayerDividerLines),
+            showDepthZoneGuides = readBool(KEY_SHOW_DEPTH_ZONE_GUIDES, AppSettings().showDepthZoneGuides),
+            pauseWhenTooClose = readBool(KEY_PAUSE_WHEN_TOO_CLOSE, AppSettings().pauseWhenTooClose),
             mirrorView = readBool(KEY_MIRROR, AppSettings().mirrorView),
+            limbInputMode = loadedLimbMode,
+            gameDifficulties = difficulties,
             soundOn = readBool(KEY_SOUND, AppSettings().soundOn),
+            musicOn = readBool(KEY_MUSIC, AppSettings().musicOn),
+            exitGestureEnabled = readBool(KEY_EXIT_GESTURE_ENABLED, AppSettings().exitGestureEnabled),
+            playFullRound = readBool(KEY_PLAY_FULL_ROUND, AppSettings().playFullRound),
         )
         for (spec in SettingSpecs.all) {
             if (!prefs.contains(spec.key)) continue
@@ -54,6 +91,13 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
                 )
             }
         }
+        // Seed new arm settings from the former shared reach on existing installs.
+        if (!prefs.contains(SettingSpecs.menuLeftReach.key)) {
+            s = s.copy(menuLeftReachPercent = s.menuReachPercent)
+        }
+        if (!prefs.contains(SettingSpecs.menuRightReach.key)) {
+            s = s.copy(menuRightReachPercent = s.menuReachPercent)
+        }
         return s
     }
 
@@ -61,11 +105,29 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
         val editor = prefs.edit()
             .putString(KEY_CAMERA, s.camera.name)
             .putString(KEY_RESOLUTION, s.resolution.name)
+            .putString(KEY_POSE_BACKEND, s.poseBackend.name)
             .putString(KEY_MODEL, s.model.name)
             .putString(KEY_PROCESSOR, s.processor.name)
+            .putString(KEY_YOGA_DURATION, s.yogaSessionDuration.name)
+            .putString(KEY_WORKOUT_DURATION, s.workoutDuration.name)
+            .putString(KEY_TAEKWONDO_BELT, s.taekwondoBelt.name)
+            .putBoolean(KEY_CAMERA_PICTURE, s.showCameraPicture)
             .putBoolean(KEY_SKELETON, s.showSkeleton)
+            .putBoolean(KEY_PRIORITIZE_SMALLER_BODIES, s.prioritizeSmallerBodies)
+            .putBoolean(KEY_SHOW_PLAYER_DIVIDER_LINES, s.showPlayerDividerLines)
+            .putBoolean(KEY_SHOW_DEPTH_ZONE_GUIDES, s.showDepthZoneGuides)
+            .putBoolean(KEY_PAUSE_WHEN_TOO_CLOSE, s.pauseWhenTooClose)
             .putBoolean(KEY_MIRROR, s.mirrorView)
+            .putBoolean(KEY_USE_FEET, s.useFeet)
+            .putString(KEY_LIMB_INPUT_MODE, s.limbInputMode.name)
+            .putBoolean(KEY_BUTT_MODE_PROMOTED, true)
             .putBoolean(KEY_SOUND, s.soundOn)
+            .putBoolean(KEY_MUSIC, s.musicOn)
+            .putBoolean(KEY_EXIT_GESTURE_ENABLED, s.exitGestureEnabled)
+            .putBoolean(KEY_PLAY_FULL_ROUND, s.playFullRound)
+        for (g in GoalSetting.entries) {
+            editor.putString("$KEY_DIFFICULTY_PREFIX${g.name}", s.difficultyFor(g.name).name)
+        }
         SettingSpecs.all.forEach { editor.putFloat(it.key, it.read(s)) }
         val ok = editor.commit()
         if (!ok) {
@@ -105,10 +167,26 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
         const val PREFS = "active_kids_settings"
         const val KEY_CAMERA = "camera"
         const val KEY_RESOLUTION = "resolution"
+        const val KEY_POSE_BACKEND = "poseBackend"
         const val KEY_MODEL = "model"
         const val KEY_PROCESSOR = "processor"
+        const val KEY_YOGA_DURATION = "yogaSessionDuration"
+        const val KEY_WORKOUT_DURATION = "workoutDuration"
+        const val KEY_TAEKWONDO_BELT = "taekwondoBelt"
+        const val KEY_CAMERA_PICTURE = "showCameraPicture"
         const val KEY_SKELETON = "showSkeleton"
+        const val KEY_PRIORITIZE_SMALLER_BODIES = "prioritizeSmallerBodies"
+        const val KEY_SHOW_PLAYER_DIVIDER_LINES = "showPlayerDividerLines"
+        const val KEY_SHOW_DEPTH_ZONE_GUIDES = "showDepthZoneGuides"
+        const val KEY_PAUSE_WHEN_TOO_CLOSE = "pauseWhenTooClose"
         const val KEY_MIRROR = "mirrorView"
+        const val KEY_USE_FEET = "useFeet"
+        const val KEY_LIMB_INPUT_MODE = "limbInputMode"
+        const val KEY_BUTT_MODE_PROMOTED = "buttModePromoted"
+        const val KEY_DIFFICULTY_PREFIX = "difficulty_"
         const val KEY_SOUND = "soundOn"
+        const val KEY_MUSIC = "musicOn"
+        const val KEY_EXIT_GESTURE_ENABLED = "exitGestureEnabled"
+        const val KEY_PLAY_FULL_ROUND = "playFullRound"
     }
 }

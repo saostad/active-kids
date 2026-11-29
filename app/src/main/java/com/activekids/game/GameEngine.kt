@@ -1,18 +1,34 @@
 package com.activekids.game
 
+import android.content.Context
+import android.graphics.Color
 import android.os.SystemClock
 import android.view.Choreographer
 import com.activekids.audio.SoundFx
 import com.activekids.core.NoticeCenter
+import com.activekids.game.motion.MorningWorkoutGame
+import com.activekids.game.motion.TaekwondoDojoGame
+import com.activekids.game.motion.TrailCharacter
+import com.activekids.game.motion.TrailDashGame
+import com.activekids.game.motion.TrailZone
+import com.activekids.game.motion.shoulderCenter
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.PlayerTracker
 import com.activekids.pose.PoseFrame
 import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
+import com.activekids.settings.GameDifficulty
+import com.activekids.settings.LimbInputMode
 import com.activekids.settings.SettingsRepository
+import com.activekids.settings.YogaDuration
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
+
+enum class ArcadePage { MAIN, GAMES, SETTINGS }
+
+internal enum class MainMenuOption { PLAY, SETTINGS }
 
 data class EngineStatus(
     val trackingFps: Float = 0f,
@@ -20,6 +36,11 @@ data class EngineStatus(
     val playersSeen: Int = 0,
     val game: GameKind? = null,
     val summary: GameSummary? = null,
+    val selectedGame: GameKind = GameKind.BUBBLE_POP,
+    val proximityPaused: Boolean = false,
+    val trailCharacterSelection: TrailCharacter? = null,
+    val retryTrailZone: TrailZone? = null,
+    val menuPage: ArcadePage = ArcadePage.MAIN,
 )
 
 /**
@@ -30,6 +51,8 @@ class GameEngine(
     private val settingsRepo: SettingsRepository,
     private val sound: SoundFx,
     val notices: NoticeCenter,
+    val progress: GameProgressRepository = GameProgressRepository(),
+    private val appContext: Context? = null,
 ) : Choreographer.FrameCallback {
     private val latest = AtomicReference<PoseFrame?>(null)
     private val tracker = PlayerTracker()
@@ -37,14 +60,63 @@ class GameEngine(
     private var running = false
     private var lastFrameNanos = 0L
     private var lastFrameTs = Long.MIN_VALUE
+    private var lastFrameReceivedMs = 0L
 
     var currentFrame: PoseFrame? = null
         private set
     var players: List<TrackedPlayer> = emptyList()
         private set
+    private var roomPlayers: List<TrackedPlayer> = emptyList()
+    internal val roster = GameRoster()
+    internal var rosterToastText: String? = null
+        private set
+    internal var rosterToastColor: Int = Color.WHITE
+        private set
+    internal var rosterToastMs: Long = 0L
+        private set
     var game: Game? = null
         private set
-    val settings: AppSettings get() = settingsRepo.settings.value
+    internal var selectedGame = GameKind.BUBBLE_POP
+        private set
+    internal val menuGestures = MenuGestures()
+    internal val exitTracker = ExitGestureTracker()
+    private val proximityGuard = ProximityGuard()
+    internal val proximity: ProximitySnapshot get() = proximityGuard.snapshot
+    internal var trailCharacterSelection: TrailCharacter? = null
+        private set
+    private var lastTrailCharacter = TrailCharacter.DASH
+    internal val retryTrailZone get() = (game as? ObjectiveGame)?.retryTrailZone
+    internal var menuPage = ArcadePage.MAIN
+        private set
+    internal var mainMenuOption = MainMenuOption.PLAY
+        private set
+    private var pageBeforeSettings = ArcadePage.MAIN
+    internal val menuSuspended get() = menuPage == ArcadePage.SETTINGS
+    internal val menuVisible get() = menuSuspended || game?.roundFinished != false
+    internal var simulatedInputActive = false
+    private var roundSettingsOverride: AppSettings? = null
+    val settings: AppSettings get() = roundSettingsOverride ?: settingsRepo.settings.value
+
+    val isActivelyPlaying: Boolean
+        get() = !menuVisible && (players.isNotEmpty() || game?.summary()?.phase != "Waiting for player")
+
+    @Volatile
+    var lastInteractionMs: Long = 0L
+        private set
+
+    var idleCloseSecondsLeft: Int? = null
+        private set
+
+    fun setIdleCloseSecondsLeft(seconds: Int?) {
+        if (idleCloseSecondsLeft != seconds) {
+            idleCloseSecondsLeft = seconds
+            views.forEach { it.invalidate() }
+        }
+    }
+
+    private fun touchInteraction() {
+        lastInteractionMs = SystemClock.uptimeMillis()
+    }
 
     private val _status = MutableStateFlow(EngineStatus())
     val status: StateFlow<EngineStatus> = _status
@@ -52,17 +124,205 @@ class GameEngine(
     private var statsFrames = 0
 
     /** Thread-safe; called from the tracking thread. */
-    fun submitFrame(frame: PoseFrame) = latest.set(frame)
+    fun submitFrame(frame: PoseFrame) {
+        if (!simulatedInputActive) latest.set(frame)
+    }
+
+    /** Thread-safe; called from the debug virtual pose driver. */
+    internal fun submitSimulatedFrame(frame: PoseFrame) {
+        latest.set(frame)
+    }
 
     fun startGame(kind: GameKind) {
-        tracker.reset()
-        game = kind.create(settings, sound)
+        roundSettingsOverride = null
+        requestStart(kind)
+    }
+
+    internal fun restartTrailFromBeginning() {
+        if (retryTrailZone == null) return
+        roundSettingsOverride = null
+        requestStart(GameKind.TRAIL_DASH, retryCheckpoint = false)
+    }
+
+    private fun requestStart(kind: GameKind, starterTrackId: Int? = null, retryCheckpoint: Boolean = true) {
+        if (kind == GameKind.TRAIL_DASH && retryCheckpoint) {
+            retryTrailZone?.let { zone ->
+                startGameInternal(kind, settings, starterTrackId, trailStartZone = zone)
+                return
+            }
+        }
+        if (kind == GameKind.TRAIL_DASH && trailCharacterSelection == null) {
+            game?.release()
+            menuPage = ArcadePage.GAMES
+            game = null
+            selectedGame = kind
+            trailCharacterSelection = lastTrailCharacter
+            menuGestures.reset()
+            sound.stopRound()
+            touchInteraction()
+            publishStatus(_status.value.trackingFps)
+            return
+        }
+        startGameInternal(kind, settings, starterTrackId)
+    }
+
+    internal fun cancelTrailCharacterSelection() {
+        trailCharacterSelection = null
+        menuGestures.reset()
+        touchInteraction()
+        publishStatus(_status.value.trackingFps)
+    }
+
+    internal fun startDebugGame(
+        kind: GameKind,
+        roundSecondsOverride: Int? = null,
+        countdownOverride: Int? = null,
+        maxPlayersOverride: Int? = null,
+        yogaDurationOverride: YogaDuration? = null,
+        difficultyOverride: GameDifficulty? = null,
+        limbModeOverride: LimbInputMode? = null,
+    ) {
+        val base = settingsRepo.settings.value
+        var overridden = base.copy(
+            roundSeconds = roundSecondsOverride ?: base.roundSeconds,
+            countdownSeconds = countdownOverride ?: base.countdownSeconds,
+            maxPlayers = maxPlayersOverride ?: base.maxPlayers,
+            yogaSessionDuration = yogaDurationOverride ?: base.yogaSessionDuration,
+            limbInputMode = limbModeOverride ?: base.limbInputMode,
+        )
+        if (difficultyOverride != null) {
+            overridden = overridden.withDifficulty(kind, difficultyOverride)
+        }
+        roundSettingsOverride = overridden
+        startGameInternal(
+            kind,
+            overridden,
+            trailCampaign = roundSecondsOverride == null,
+            horseFullCourse = roundSecondsOverride == null,
+        )
+    }
+
+    internal fun debugJumpMorningWorkout(exerciseName: String?, restStage: Boolean) {
+        (game as? MorningWorkoutGame)?.debugJumpTo(exerciseName, restStage)
+    }
+
+    internal fun debugJumpTaekwondo(moveName: String?, stageName: String?) {
+        (game as? TaekwondoDojoGame)?.debugJumpTo(moveName, stageName)
+    }
+
+    internal fun debugJumpTrailZone(zone: Int) {
+        val target = ((game as? ObjectiveGame)?.innerGame ?: game) as? TrailDashGame
+        target?.debugJumpZone(zone)
+    }
+
+    private fun startGameInternal(
+        kind: GameKind, effectiveSettings: AppSettings, starterTrackId: Int? = null, trailCampaign: Boolean = true,
+        trailStartZone: TrailZone = TrailZone.EMERALD_COAST, horseFullCourse: Boolean = true,
+    ) {
+        game?.release()
+        val character = trailCharacterSelection ?: lastTrailCharacter
+        val next = try {
+            kind.create(effectiveSettings, sound, progress, appContext, character, trailCampaign, trailStartZone, horseFullCourse)
+        } catch (e: RuntimeException) {
+            notices.error("game-start", "${kind.title} could not start. Try selecting it again.", "game", "start failed", e,
+                mapOf("game" to kind.name))
+            return
+        }
+        if (simulatedInputActive) {
+            tracker.reset()
+            roster.reset()
+        } else {
+            val maxGameSlots = effectiveTrackerMaxSlots(effectiveSettings.maxPlayers, next)
+            val starter = starterTrackId?.let { id -> roomPlayers.firstOrNull { it.slot == id } }
+            val aspectRatio = currentFrame?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: (16f / 9f)
+            roster.startRound(maxGameSlots, starter, currentFrame?.timestampMs ?: 0L, aspectRatio)
+        }
+        if (kind == GameKind.TRAIL_DASH) lastTrailCharacter = character
+        trailCharacterSelection = null
+        rosterToastMs = 0L
+        rosterToastText = null
+        menuGestures.reset()
+        exitTracker.reset()
+        proximityGuard.reset()
+        sound.stopRound()
+        sound.configure(effectiveSettings)
+        sound.play(SoundFx.Sfx.SELECT)
+        selectedGame = kind
+        menuPage = ArcadePage.GAMES
+        game = next
+        touchInteraction()
+        notices.clear("game-start")
         publishStatus(_status.value.trackingFps)
     }
 
     fun stopGame() {
+        game?.release()
+        trailCharacterSelection = null
+        roundSettingsOverride = null
         game = null
+        roster.reset()
+        rosterToastMs = 0L
+        rosterToastText = null
+        touchInteraction()
+        proximityGuard.reset()
+        sound.stopRound()
+        menuGestures.reset()
+        exitTracker.reset()
         publishStatus(_status.value.trackingFps)
+    }
+
+    fun selectGame(kind: GameKind) {
+        menuPage = ArcadePage.GAMES
+        trailCharacterSelection = null
+        selectedGame = kind
+        if (game?.roundFinished == true) {
+            game?.release()
+            game = null
+        }
+        touchInteraction()
+        menuGestures.reset()
+        sound.configure(settings)
+        sound.play(SoundFx.Sfx.BROWSE)
+        publishStatus(_status.value.trackingFps)
+    }
+
+    internal fun openGamesMenu() {
+        if (!menuVisible || menuSuspended) return
+        changePage(ArcadePage.GAMES)
+    }
+
+    internal fun openMainMenu() {
+        if (!menuVisible || menuSuspended) return
+        mainMenuOption = MainMenuOption.PLAY
+        menuPage = ArcadePage.MAIN
+        stopGame()
+    }
+
+    internal fun openSettings() {
+        if (menuSuspended) return
+        pageBeforeSettings = menuPage
+        changePage(ArcadePage.SETTINGS)
+    }
+
+    internal fun closeSettings() {
+        if (menuSuspended) changePage(pageBeforeSettings)
+    }
+
+    internal fun goBackInMenu() {
+        when {
+            menuSuspended -> closeSettings()
+            trailCharacterSelection != null -> cancelTrailCharacterSelection()
+            menuPage == ArcadePage.GAMES -> openMainMenu()
+        }
+    }
+
+    private fun changePage(page: ArcadePage) {
+        menuPage = page
+        menuGestures.reset()
+        exitTracker.reset()
+        touchInteraction()
+        publishStatus(_status.value.trackingFps)
+        views.forEach { it.invalidate() }
     }
 
     fun transformFor(frame: PoseFrame) =
@@ -81,6 +341,14 @@ class GameEngine(
         views -= view
         if (views.isEmpty() && running) {
             running = false
+            lastFrameReceivedMs = 0L
+            roster.reset()
+            rosterToastMs = 0L
+            rosterToastText = null
+            menuGestures.reset()
+            exitTracker.reset()
+            proximityGuard.reset()
+            sound.stopRound()
             Choreographer.getInstance().removeFrameCallback(this)
         }
     }
@@ -90,27 +358,117 @@ class GameEngine(
         val dtMs = if (lastFrameNanos == 0L) 16L else ((frameTimeNanos - lastFrameNanos) / 1_000_000L).coerceIn(0L, MAX_STEP_MS)
         lastFrameNanos = frameTimeNanos
         val s = settings
+        sound.configure(s)
+        val now = SystemClock.uptimeMillis()
+        if (rosterToastMs > 0L) {
+            rosterToastMs = (rosterToastMs - dtMs).coerceAtLeast(0L)
+            if (rosterToastMs == 0L) rosterToastText = null
+        }
 
         val frame = latest.get()
-        if (frame != null && frame.timestampMs != lastFrameTs) {
+        val freshFrame = frame != null && frame.timestampMs != lastFrameTs
+        if (frame != null && freshFrame) {
             lastFrameTs = frame.timestampMs
+            lastFrameReceivedMs = now
             currentFrame = frame
-            players = tracker.assign(frame.poses, s.maxPlayers)
+            val trackerMax = if (simulatedInputActive) {
+                effectiveTrackerMaxSlots(s.maxPlayers, game)
+            } else {
+                maxOf(s.maxPlayers, ROOM_TRACKER_SLOTS)
+            }
+            roomPlayers = tracker.assign(
+                poses = frame.poses,
+                maxSlots = trackerMax,
+                minTorsoHeight = s.minPlayerTorsoHeight,
+                maxTorsoHeight = s.maxPlayerTorsoHeight,
+                aspectRatio = frame.width.toFloat() / frame.height.coerceAtLeast(1),
+                timestampMs = frame.timestampMs,
+                preferSmallerBodies = s.prioritizeSmallerBodies,
+            )
             statsFrames++
         }
 
+        val currentGame = game
+        val aspectRatio = currentFrame?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: (16f / 9f)
+        if (currentGame == null || currentGame.roundFinished || simulatedInputActive || menuSuspended) {
+            players = roomPlayers
+        } else {
+            val eliminated = (currentGame as? ObjectiveGame)?.eliminatedSlots ?: emptySet()
+            val rosterUpdate = roster.update(
+                dtMs = dtMs,
+                timestampMs = currentFrame?.timestampMs ?: now,
+                roomPlayers = roomPlayers,
+                transform = currentFrame?.let(::transformFor),
+                landmarkVisibility = s.landmarkVisibility,
+                eliminatedGameSlots = eliminated,
+                aspectRatio = aspectRatio,
+            )
+            players = rosterUpdate.activePlayers
+            for (ev in rosterUpdate.events) {
+                when (ev.type) {
+                    RosterEventType.JOINED -> {
+                        if (s.soundOn) sound.play(SoundFx.Sfx.POWERUP)
+                        rosterToastText = "★ PLAYER ${ev.gameSlot + 1} JOINED! ★"
+                        rosterToastColor = Palette.player(ev.gameSlot)
+                        rosterToastMs = 2_000L
+                    }
+                    RosterEventType.LEFT -> {
+                        rosterToastText = "PLAYER ${ev.gameSlot + 1} LEFT"
+                        rosterToastColor = 0xFFCBD5E1.toInt()
+                        rosterToastMs = 2_000L
+                    }
+                }
+            }
+        }
+
         val g = game
-        if (g != null) {
+        val finishedBeforeUpdate = g?.roundFinished == true
+        val inActiveGame = g != null && !finishedBeforeUpdate && !menuSuspended
+        val wasPaused = proximityGuard.snapshot.isGamePaused
+        val prox = proximityGuard.evaluate(
+            dtMs = dtMs,
+            enabled = s.pauseWhenTooClose && s.closestDepthPercent > 0 && s.maxPlayerTorsoHeight.isFinite(),
+            inActiveGame = inActiveGame,
+            players = players,
+            rawPoses = currentFrame?.poses.orEmpty(),
+            maxTorsoHeight = s.maxPlayerTorsoHeight,
+            aspectRatio = aspectRatio,
+        )
+        if (s.soundOn) {
+            if (prox.playWarningCue) sound.play(SoundFx.Sfx.WARNING)
+            if (prox.playResumeCue) sound.play(SoundFx.Sfx.GO)
+        }
+        val waitingForFirstJoin = !simulatedInputActive && !menuVisible && roster.waitingForFirstPlayer
+        if (g != null && !finishedBeforeUpdate && !prox.isGamePaused && !waitingForFirstJoin && !menuSuspended) {
             try {
                 g.update(dtMs, players, currentFrame?.let(::transformFor), s)
             } catch (e: RuntimeException) {
-                game = null
                 notices.error("game-crash", "${g.kind.title} hit a problem and was stopped.", "game", "update failed", e, mapOf("game" to g.kind.name))
+                stopGame()
+            }
+            if (g.roundFinished) {
+                roster.reset()
+                menuGestures.reset()
+                exitTracker.reset()
+                publishStatus(_status.value.trackingFps)
             }
         }
+        if (wasPaused != prox.isGamePaused) {
+            publishStatus(_status.value.trackingFps)
+        }
+        if (menuVisible) {
+            if (!menuSuspended) {
+                if (menuPage == ArcadePage.GAMES) updateExitGesture(frame, freshFrame, now, s, fromMenu = true)
+                if (!exitTracker.isOverlayVisible) updateMenu(frame, freshFrame, now, s)
+            }
+        } else {
+            updateExitGesture(frame, freshFrame, now, s)
+        }
+        val activeGame = game
+        sound.setMusicPaused(prox.isGamePaused || menuSuspended)
+        sound.setBackgroundPlaylist(activeGame?.currentMusicPlaylist.orEmpty())
         views.forEach { it.invalidate() }
 
-        val now = SystemClock.uptimeMillis()
         if (statsStartMs == 0L) statsStartMs = now
         if (now - statsStartMs >= STATS_WINDOW_MS) {
             publishStatus(statsFrames * 1000f / (now - statsStartMs))
@@ -118,6 +476,64 @@ class GameEngine(
             statsStartMs = now
         }
         Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    private fun updateMenu(frame: PoseFrame?, fresh: Boolean, now: Long, settings: AppSettings) {
+        val gapMs = (settings.menuTrackingGraceSeconds * 1000).toLong()
+        if (frame == null || lastFrameReceivedMs == 0L || now - lastFrameReceivedMs > gapMs) {
+            menuGestures.reset()
+            return
+        }
+        if (!fresh) return
+
+        // Menu directions follow the player's own hands even when the picture isn't mirrored.
+        val transform = FrameTransform(GameSpace.WIDTH, GameSpace.HEIGHT, frame.width.toFloat(), frame.height.toFloat(), mirror = true)
+        val reach = settings.menuReachPercent / 100f
+        val candidates = players.mapNotNull { player ->
+            val pose = player.menuMotionPose(transform, settings.landmarkVisibility) ?: return@mapNotNull null
+            val gesture = pose.menuGesture(
+                reach,
+                currentActive = if (player.slot == menuGestures.playerSlot) menuGestures.active else null,
+                leftReachFraction = settings.menuLeftReachPercent / 100f,
+                rightReachFraction = settings.menuRightReachPercent / 100f,
+            ) ?: return@mapNotNull null
+            MenuCandidate(player.slot, gesture, abs(pose.shoulderCenter.x - GameSpace.WIDTH / 2f))
+        }
+        val (slot, command) = menuGestures.advanceCandidates(
+            candidates, frame.timestampMs, (settings.menuHoldSeconds * 1000).toLong(), gapMs,
+            centerRadius = GameSpace.WIDTH * settings.menuCenterWidthPercent / 200f,
+        ) ?: return
+        when (command) {
+            MenuGesture.CONFIRM -> when (menuPage) {
+                ArcadePage.MAIN -> when (mainMenuOption) {
+                    MainMenuOption.PLAY -> openGamesMenu()
+                    MainMenuOption.SETTINGS -> openSettings()
+                }
+                ArcadePage.GAMES -> requestStart(selectedGame, starterTrackId = slot)
+                ArcadePage.SETTINGS -> Unit
+            }
+            MenuGesture.PREVIOUS -> browseGames(-1)
+            MenuGesture.NEXT -> browseGames(1)
+            else -> Unit
+        }
+    }
+
+    internal fun browseGames(direction: Int) {
+        if (menuPage == ArcadePage.MAIN) {
+            mainMenuOption = if (direction < 0) MainMenuOption.PLAY else MainMenuOption.SETTINGS
+            touchInteraction()
+            sound.play(SoundFx.Sfx.BROWSE)
+            views.forEach { it.invalidate() }
+            return
+        }
+        val character = trailCharacterSelection
+        if (character != null) trailCharacterSelection = character.offset(direction)
+        else selectedGame = selectedGame.offset(direction)
+        game?.release()
+        game = null
+        touchInteraction()
+        sound.play(SoundFx.Sfx.BROWSE)
+        publishStatus(_status.value.trackingFps)
     }
 
     private fun publishStatus(fps: Float) {
@@ -128,12 +544,53 @@ class GameEngine(
             playersSeen = players.size,
             game = g?.kind,
             summary = g?.summary(),
+            selectedGame = selectedGame,
+            proximityPaused = proximity.isGamePaused,
+            trailCharacterSelection = trailCharacterSelection,
+            retryTrailZone = retryTrailZone,
+            menuPage = menuPage,
         )
+    }
+
+    private fun updateExitGesture(frame: PoseFrame?, fresh: Boolean, now: Long, settings: AppSettings, fromMenu: Boolean = false) {
+        if (!settings.exitGestureEnabled || menuSuspended) {
+            exitTracker.reset()
+            return
+        }
+        val gapMs = ExitGestureTracker.DROPOUT_TOLERANCE_MS
+        if (frame == null || lastFrameReceivedMs == 0L || now - lastFrameReceivedMs > gapMs) {
+            exitTracker.reset()
+            return
+        }
+        if (!fresh) return
+
+        val transform = transformFor(frame)
+        val matched = players.filter { player ->
+            player.menuMotionPose(transform, settings.landmarkVisibility)
+                ?.let { pose ->
+                    (!fromMenu || abs(pose.shoulderCenter.x - GameSpace.WIDTH / 2f) <= GameSpace.WIDTH * settings.menuCenterWidthPercent / 200f) &&
+                        pose.isCrossedArmsExit(settings.exitPoseTolerancePercent / 100f)
+                } == true
+        }
+        val preferredSlot = matched.firstOrNull { it.slot == exitTracker.playerSlot }?.slot
+            ?: matched.minByOrNull { it.slot }?.slot
+        if (exitTracker.advance(preferredSlot, frame.timestampMs, (settings.exitHoldSeconds * 1000).toLong())) {
+            sound.play(SoundFx.Sfx.SELECT)
+            if (fromMenu) goBackInMenu() else stopGame()
+        }
     }
 
     private companion object {
         /** Cap on one simulation step so a stalled frame doesn't teleport bubbles. */
         const val MAX_STEP_MS = 100L
         const val STATS_WINDOW_MS = 500L
+        const val ROOM_TRACKER_SLOTS = 6
     }
+}
+
+/** Clamps tracker slots during an active game so players never land on an ignored slot. */
+internal fun effectiveTrackerMaxSlots(settingsMaxPlayers: Int, activeGame: Game?): Int {
+    if (activeGame == null || activeGame.roundFinished) return settingsMaxPlayers
+    val gameSlots = activeGame.summary().scores.size
+    return if (gameSlots > 0) minOf(settingsMaxPlayers, gameSlots) else settingsMaxPlayers
 }

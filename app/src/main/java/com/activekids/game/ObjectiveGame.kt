@@ -3,152 +3,548 @@ package com.activekids.game
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
+import androidx.core.graphics.ColorUtils
 import com.activekids.audio.SoundFx
-import com.activekids.game.motion.MirrorLeaderLogic
+import com.activekids.game.motion.HorseJumpCourse
+import com.activekids.game.motion.TrailDashGame
 import com.activekids.game.motion.PenguinParadeLogic
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
 import com.activekids.settings.GoalSetting
+import kotlin.math.ceil
+import kotlin.math.sin
 
 internal enum class RoundResult(val title: String, val reason: String) {
-    WON("Goal reached!", "You won this round."),
-    TIME_OUT("Round lost", "Time ran out before you reached the goal."),
-    TOO_MANY_MISTAKES("Round lost", "You reached the mistake limit."),
-    PLAYER_LEFT("Round lost", "A player stayed out of view too long."),
+    WON("Goal reached!", "You won this round!"),
+    TIME_OUT("Time's up!", "Almost there — try again to reach the goal!"),
+    TOO_MANY_MISTAKES("Out of hearts!", "You reached the mistake limit."),
+    PLAYER_LEFT("Round paused out", "A player stayed out of view too long."),
 }
 
-internal data class RoundGoal(val target: Int, val shared: Boolean, val mistakeLimit: Int?, val returnMs: Long)
+internal data class RoundGoal(
+    val target: Int, val shared: Boolean, val mistakeLimit: Int?, val returnMs: Long,
+    val earliestWinMs: Long, val practiceMs: Long,
+    val playFullRound: Boolean = true,
+)
 
 internal class ObjectiveLogic(private val goal: RoundGoal) {
     var points = 0
         private set
     var remainingMistakes = goal.mistakeLimit
         private set
+    private val perPlayerRemaining = LinkedHashMap<Int, Int>()
+    private val lastPlayerMistakes = LinkedHashMap<Int, Int>()
+    private val _eliminatedSlots = LinkedHashSet<Int>()
+    val playerRemainingMistakes: Map<Int, Int> get() = perPlayerRemaining
+    val eliminatedSlots: Set<Int> get() = _eliminatedSlots
     var result: RoundResult? = null
         private set
     private var started = false
     private var waitingMs = 0L
+    private var playedMs = 0L
+    private var lastMistakes = 0
+    val winSecondsLeft: Long get() = if (goal.playFullRound) 0L else seconds(goal.earliestWinMs - playedMs)
+    val practiceSecondsLeft: Long get() = if (goal.mistakeLimit == null) 0 else seconds(goal.practiceMs - playedMs)
+    val goalMet get() = points >= goal.target
     val returnSecondsLeft: Long? get() = if (waitingMs == 0L) null else (goal.returnMs - waitingMs + 999L) / 1000L
 
     fun advance(summary: GameSummary, dtMs: Long) {
         if (result != null) return
-        if (summary.phase == "Playing") started = true
+        if (summary.phase == "Playing") {
+            started = true
+            playedMs += dtMs
+        }
         waitingMs = if (started && summary.phase == "Waiting for player") {
             (waitingMs + dtMs).coerceAtMost(goal.returnMs)
         } else 0L
         points = if (goal.shared) summary.scores.sum() else summary.scores.maxOrNull() ?: 0
-        remainingMistakes = goal.mistakeLimit?.let { (it - summary.mistakes).coerceAtLeast(0) }
+        if (goal.mistakeLimit != null && summary.playerMistakes.isNotEmpty()) {
+            for ((slot, count) in summary.playerMistakes) {
+                if (slot !in perPlayerRemaining) {
+                    val initialRem = if (practiceSecondsLeft == 0L) (goal.mistakeLimit - count).coerceAtLeast(0) else goal.mistakeLimit
+                    perPlayerRemaining[slot] = initialRem
+                    if (initialRem == 0) _eliminatedSlots += slot
+                    lastPlayerMistakes[slot] = count
+                } else {
+                    val prev = lastPlayerMistakes[slot] ?: count
+                    if (practiceSecondsLeft == 0L) {
+                        val currentRem = perPlayerRemaining[slot] ?: goal.mistakeLimit
+                        if (currentRem > 0) {
+                            if (count > prev) {
+                                val nextRem = (currentRem - (count - prev)).coerceAtLeast(0)
+                                perPlayerRemaining[slot] = nextRem
+                                if (nextRem == 0) _eliminatedSlots += slot
+                            } else if (count < prev) {
+                                perPlayerRemaining[slot] = (currentRem + (prev - count)).coerceAtMost(goal.mistakeLimit)
+                            }
+                        }
+                    }
+                    lastPlayerMistakes[slot] = count
+                }
+            }
+            remainingMistakes = summary.playerMistakes.keys.mapNotNull { perPlayerRemaining[it] }.maxOrNull()
+                ?: goal.mistakeLimit
+        } else if (practiceSecondsLeft == 0L) {
+            val newMistakes = (summary.mistakes - lastMistakes).coerceAtLeast(0)
+            remainingMistakes = remainingMistakes?.let { (it - newMistakes).coerceAtLeast(0) }
+        }
+        lastMistakes = summary.mistakes
+        val canWinEarly = !goal.playFullRound && winSecondsLeft == 0L
         result = when {
             remainingMistakes == 0 -> RoundResult.TOO_MANY_MISTAKES
-            points >= goal.target -> RoundResult.WON
+            goalMet && (canWinEarly || summary.secondsLeft == 0) -> RoundResult.WON
             waitingMs >= goal.returnMs -> RoundResult.PLAYER_LEFT
             summary.secondsLeft == 0 -> RoundResult.TIME_OUT
             else -> null
         }
     }
+
+    private fun seconds(ms: Long) = (ms.coerceAtLeast(0) + 999L) / 1000L
 }
 
-internal fun GameKind.roundGoal(settings: AppSettings): RoundGoal {
-    val duration = settings.roundSeconds * 1000L
+internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settings.roundSeconds * 1000L): RoundGoal {
+    val diff = settings.difficultyFor(this)
+    val tuned = settings.effectiveFor(this)
+    val duration = playableMs
     fun ms(seconds: Float) = (seconds * 1000).toLong()
     fun opportunities(first: Long, gap: Long) = if (first > duration) 1 else (1 + (duration - first) / gap).toInt()
     val limit = when (this) {
-        GameKind.BUBBLE_POP -> ((settings.roundSeconds - settings.bubbleRiseSeconds / 2) * settings.bubblesPerSecond).toInt()
-        GameKind.POSE_MATCH -> opportunities(ms(settings.poseHoldSeconds), settings.posePromptSeconds * 1000L)
-        GameKind.TRAIL_DASH -> opportunities(ms(settings.runnerApproachSeconds), ms(settings.runnerSpacingSeconds))
-        GameKind.FREEZE_DANCE -> (duration / ms(settings.danceSeconds + settings.freezeSeconds)).toInt()
+        GameKind.BUBBLE_POP -> ((tuned.roundSeconds - tuned.bubbleRiseSeconds / 2) * tuned.bubblesPerSecond).toInt()
+        GameKind.POSE_MATCH -> opportunities(ms(tuned.poseHoldSeconds), tuned.posePromptSeconds * 1000L)
+        GameKind.TRAIL_DASH -> opportunities(ms(tuned.runnerApproachSeconds), ms(tuned.runnerSpacingSeconds + tuned.runnerCrossTrackExtraSeconds))
+        GameKind.HORSE_JUMP -> (HorseJumpCourse.fencesWithin(duration).size * 3).coerceAtLeast(1)
+        GameKind.FREEZE_DANCE -> (duration / ms(tuned.danceSeconds + tuned.freezeSeconds)).toInt()
         GameKind.PENGUIN_PARADE -> {
-            val travel = ms(settings.penguinTravelSeconds)
-            opportunities(travel, PenguinParadeLogic.rowSpacingMs(travel, settings.penguinSteerSpeed))
+            val travel = ms(tuned.penguinTravelSeconds)
+            opportunities(travel, PenguinParadeLogic.rowSpacingMs(travel, tuned.penguinSteerSpeed))
         }
-        GameKind.METEOR_SHIELD -> opportunities(ms(settings.meteorTravelSeconds), ms(settings.meteorSpacingSeconds))
-        GameKind.ROBOT_ORCHESTRA -> opportunities(ms(settings.orchestraBeatSeconds) * 2, ms(settings.orchestraBeatSeconds))
-        GameKind.SHAPE_GATE -> (duration / ms(settings.gateTravelSeconds)).toInt()
-        GameKind.TREASURE_TEAM -> (duration / ms(settings.treasureHoldSeconds)).toInt()
-        GameKind.MIRROR_LEADER -> {
-            val beats = duration / MirrorLeaderLogic.playableBeatMs(settings)
-            val moves = MirrorLeaderLogic.MOVES
-            (beats / (2 * moves) * moves + (beats % (2 * moves) - moves).coerceAtLeast(0)).toInt()
-        }
+        GameKind.METEOR_SHIELD -> opportunities(ms(tuned.meteorTravelSeconds), ms(tuned.meteorSpacingSeconds))
+        GameKind.SHAPE_GATE -> (duration / ms(tuned.gateTravelSeconds)).toInt()
+        GameKind.YOGA_TRAINER, GameKind.YOGA_FLOW, GameKind.BEAT_STUDIO, GameKind.MORNING_WORKOUT, GameKind.TAEKWONDO_DOJO -> Int.MAX_VALUE
         GameKind.STAR_REACH -> Int.MAX_VALUE
     }
+    val durationFraction = duration.toDouble() / (tuned.roundSeconds * 1000L)
+    val scaledTarget = ceil(GoalSetting.valueOf(name).target(tuned) * diff.goalMultiplier * durationFraction).toInt().coerceAtLeast(1)
     return RoundGoal(
-        target = minOf(GoalSetting.valueOf(name).target(settings), limit.coerceAtLeast(1)),
-        shared = this == GameKind.METEOR_SHIELD || this == GameKind.ROBOT_ORCHESTRA || this == GameKind.MIRROR_LEADER,
+        target = minOf(scaledTarget, limit.coerceAtLeast(1)),
+        shared = this == GameKind.METEOR_SHIELD,
         mistakeLimit = when (this) {
-            GameKind.TRAIL_DASH, GameKind.PENGUIN_PARADE, GameKind.METEOR_SHIELD -> settings.mistakeLimit
+            GameKind.TRAIL_DASH, GameKind.HORSE_JUMP, GameKind.PENGUIN_PARADE, GameKind.METEOR_SHIELD -> tuned.mistakeLimit
             else -> null
         },
-        returnMs = settings.playerReturnSeconds * 1000L,
+        returnMs = tuned.playerReturnSeconds * 1000L,
+        earliestWinMs = if (tuned.playFullRound) duration else minOf(tuned.minimumWinSeconds * 1000L, duration),
+        practiceMs = if (this == GameKind.HORSE_JUMP) 0L else minOf(tuned.hazardPracticeSeconds * 1000L, duration / 2),
+        playFullRound = tuned.playFullRound,
     )
 }
 
-internal class ObjectiveGame(private val game: Game, settings: AppSettings, private val sound: SoundFx) : Game {
-    override val kind get() = game.kind
-    private val goal = kind.roundGoal(settings)
+internal class ObjectiveGame(
+    val innerGame: Game,
+    settings: AppSettings,
+    private val sound: SoundFx,
+    private val progressRepo: GameProgressRepository? = null,
+    playableMs: Long = settings.roundSeconds * 1000L,
+) : Game {
+    override val kind get() = innerGame.kind
+    private val goal = kind.roundGoal(settings, playableMs)
     private val objective = ObjectiveLogic(goal)
-    private var current = game.summary()
-    private val panel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF142238.toInt() }
+    internal val eliminatedSlots: Set<Int> get() = objective.eliminatedSlots
+    override val roundFinished get() = objective.result != null
+    val retryTrailZone
+        get() = if (objective.result == RoundResult.TOO_MANY_MISTAKES) (innerGame as? TrailDashGame)?.retryZone else null
+    override val musicActive get() = !roundFinished && innerGame.musicActive
+    override val currentMusic get() = if (roundFinished) null else innerGame.currentMusic
+    override val currentMusicPlaylist get() = if (roundFinished) emptyList() else innerGame.currentMusicPlaylist
+    private var current = innerGame.summary()
+    private var maxStreak = 0
+    private var outcomeRecord: RoundOutcomeRecord? = null
+    private var resultElapsedMs = 0L
+    private var celebratedGoal = false
+    private var goalBannerMs = 0L
+    private var eliminatedBannerMs = 0L
+    private var eliminatedBannerText: String? = null
+    private val celebrationFx = GameEffects()
+
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
+    private val rect = RectF()
+
+    override fun release() {
+        innerGame.release()
+    }
 
     override fun update(dtMs: Long, players: List<TrackedPlayer>, transform: FrameTransform?, settings: AppSettings) {
-        if (objective.result != null) return
-        game.update(dtMs, players, transform, settings)
-        current = game.summary()
+        if (objective.result != null) {
+            resultElapsedMs += dtMs
+            celebrationFx.update(dtMs)
+            return
+        }
+        celebrationFx.update(dtMs)
+        goalBannerMs = (goalBannerMs - dtMs).coerceAtLeast(0L)
+        eliminatedBannerMs = (eliminatedBannerMs - dtMs).coerceAtLeast(0L)
+        val previousMistakes = current.mistakes
+        val prevPlayerMistakes = current.playerMistakes
+        val prevEliminated = objective.eliminatedSlots.toSet()
+        if (innerGame is TrailDashGame) {
+            val limit = goal.mistakeLimit
+            innerGame.updateHeartEligibility(objective.playerRemainingMistakes.filterValues { limit != null && it in 1 until limit }.keys)
+        }
+        innerGame.update(dtMs, players, transform, settings)
+        current = innerGame.summary()
+        maxStreak = maxOf(maxStreak, current.streak)
         objective.advance(current, dtMs)
+        (innerGame as? EliminationAwareGame)?.setEliminatedPlayers(objective.eliminatedSlots)
+        val newlyEliminated = objective.eliminatedSlots - prevEliminated
         val result = objective.result
-        if (result != null && settings.soundOn) {
-            sound.play(if (result == RoundResult.WON) SoundFx.Sfx.FINISH else SoundFx.Sfx.LOSS)
+        if (result != null) {
+            sound.stopRound()
+            innerGame.release()
+            val won = result == RoundResult.WON
+            outcomeRecord = progressRepo?.recordRound(kind, objective.points, goal.target, won, maxStreak)
+            if (won) {
+                celebrationFx.confettiShower(GameSpace.WIDTH, 55)
+                if (settings.soundOn) {
+                    sound.play(if ((outcomeRecord?.starsEarned ?: 1) >= 2) SoundFx.Sfx.STAR_AWARD else SoundFx.Sfx.FINISH)
+                }
+            } else if (settings.soundOn) {
+                sound.play(SoundFx.Sfx.LOSS)
+            }
+        } else {
+            if (objective.goalMet && !celebratedGoal) {
+                celebratedGoal = true
+                goalBannerMs = 2_400L
+                celebrationFx.confettiShower(GameSpace.WIDTH, 32)
+                if (settings.soundOn) sound.play(SoundFx.Sfx.STAR_AWARD)
+            }
+            if (newlyEliminated.isNotEmpty()) {
+                val who = newlyEliminated.sorted().joinToString(" & ") { "P${it + 1}" }
+                eliminatedBannerText = "💔 $who OUT OF HEARTS!  KEEP GOING!"
+                eliminatedBannerMs = 2_600L
+                if (settings.soundOn) sound.play(SoundFx.Sfx.LOSS)
+            } else {
+                val playerHit = current.playerMistakes.any { (slot, m) -> m > (prevPlayerMistakes[slot] ?: m) }
+                if ((current.mistakes > previousMistakes || playerHit) && settings.soundOn) {
+                    sound.play(SoundFx.Sfx.HIT)
+                }
+            }
         }
     }
 
-    private val progress get() = "${if (goal.shared) "Team goal" else "Goal"}: ${objective.points} / ${goal.target}"
-    private val lives get() = objective.remainingMistakes?.let { "Mistakes left: $it" }
+    private val progressLabel: String
+        get() = when {
+            objective.goalMet && objective.result == null && !goal.playFullRound && objective.winSecondsLeft > 0 ->
+                "Goal met · ${objective.winSecondsLeft}s"
+            objective.goalMet && objective.result == null && StarRating.compute(objective.points, goal.target, true) >= 3 ->
+                "3★ MAX!  ${objective.points}"
+            objective.goalMet && objective.result == null ->
+                "3★ Chase: ${objective.points}"
+            else ->
+                "${if (goal.shared) "Team" else "Goal"}: ${objective.points} / ${goal.target}"
+        }
+
+    private val livesSummaryText: String?
+        get() = objective.remainingMistakes?.let {
+            when {
+                objective.practiceSecondsLeft > 0 && objective.result == null -> "Practice: ${objective.practiceSecondsLeft}s"
+                objective.playerRemainingMistakes.size >= 2 -> objective.playerRemainingMistakes.entries
+                    .sortedBy { entry -> entry.key }
+                    .joinToString("  ·  ") { (slot, rem) -> if (rem == 0) "P${slot + 1}: OUT" else "P${slot + 1}: $rem♥" }
+                else -> "Mistakes left: $it"
+            }
+        }
 
     override fun summary() = current.copy(
         phase = objective.result?.title ?: current.phase,
         secondsLeft = if (objective.result == null) current.secondsLeft else 0,
-        goal = listOfNotNull(progress, lives, returnPrompt).joinToString("  •  "),
+        goal = listOfNotNull(progressLabel, livesSummaryText, returnPrompt).joinToString("  •  "),
     )
 
     override fun draw(canvas: Canvas) {
         val result = objective.result
         if (result == null) {
-            game.draw(canvas)
-            canvas.drawRoundRect(27f, 30f, 520f, 107f, 28f, 28f, panel)
-            label(canvas, progress, 52f, 83f, 43f, Paint.Align.LEFT)
-            lives?.let {
-                canvas.drawRoundRect(1480f, 30f, 1890f, 107f, 28f, 28f, panel)
-                label(canvas, it, 1865f, 83f, 43f, Paint.Align.RIGHT)
+            innerGame.draw(canvas)
+            celebrationFx.draw(canvas)
+            drawLiveGoalPill(canvas)
+            drawGoalMetToast(canvas)
+            drawLiveRightPill(canvas)
+            drawPlayerEliminatedToast(canvas)
+            returnPrompt?.let {
+                ArcadeArt.drawGlassPill(canvas, 560f, 755f, 1360f, 845f, 32f, 0xEC1A142E.toInt(), 0xFFFFB86C.toInt(), 4f)
+                ArcadeArt.drawOutlinedText(canvas, it, GameSpace.WIDTH / 2f, 818f, 52f, 0xFFFFE082.toInt())
             }
-            returnPrompt?.let { label(canvas, it, GameSpace.WIDTH / 2f, 815f, 65f) }
+            return
+        }
+        drawResultsScreen(canvas, result)
+    }
+
+    private fun drawPlayerEliminatedToast(canvas: Canvas) {
+        if (eliminatedBannerMs <= 0L) return
+        val msg = eliminatedBannerText ?: return
+        val alpha = ((eliminatedBannerMs / 500f).coerceIn(0f, 1f) * 255f).toInt()
+        val cx = GameSpace.WIDTH / 2f
+        ArcadeArt.drawGlassPill(
+            canvas,
+            cx - 320f,
+            246f,
+            cx + 320f,
+            302f,
+            24f,
+            ColorUtils.setAlphaComponent(0xFF33111E.toInt(), (alpha * 228) / 255),
+            ColorUtils.setAlphaComponent(0xFFFB7185.toInt(), alpha),
+            3f,
+        )
+        ArcadeArt.drawOutlinedText(
+            canvas,
+            msg,
+            cx,
+            283f,
+            27f,
+            ColorUtils.setAlphaComponent(0xFFFFE4E6.toInt(), alpha),
+            outlineWidth = 4f,
+        )
+    }
+
+    private fun drawGoalMetToast(canvas: Canvas) {
+        if (goalBannerMs <= 0L) return
+        val alpha = ((goalBannerMs / 500f).coerceIn(0f, 1f) * 255f).toInt()
+        ArcadeArt.drawGlassPill(
+            canvas,
+            24f,
+            114f,
+            560f,
+            160f,
+            20f,
+            ColorUtils.setAlphaComponent(0xFF0E2B1E.toInt(), (alpha * 224) / 255),
+            ColorUtils.setAlphaComponent(0xFF4ADE80.toInt(), alpha),
+            2.5f,
+        )
+        ArcadeArt.drawOutlinedText(
+            canvas,
+            "★ GOAL MET! CHASE 3★! ★",
+            292f,
+            146f,
+            25f,
+            ColorUtils.setAlphaComponent(0xFFFFF3B0.toInt(), alpha),
+            outlineWidth = 3.5f,
+        )
+    }
+
+    private fun drawLiveGoalPill(canvas: Canvas) {
+        val left = 24f
+        val top = 18f
+        val right = 560f
+        val bottom = 106f
+        val accent = if (objective.goalMet) 0xFF4ADE80.toInt() else kind.accentColor
+        ArcadeArt.drawGlassPill(canvas, left, top, right, bottom, 28f, 0xD8111D32.toInt(), accent, 3f)
+
+        val starCount = StarRating.compute(objective.points, goal.target, objective.goalMet)
+        val threeStarTarget = maxOf(goal.target + 2, ceil(goal.target * 1.85).toInt())
+        val barLeft = left + 22f
+        val barRight = right - 22f
+        val barTop = top + 64f
+        val barBottom = bottom - 14f
+        val fillFrac = (objective.points.toFloat() / threeStarTarget.coerceAtLeast(1)).coerceIn(0f, 1f)
+
+        fillPaint.color = 0xAA0A1120.toInt()
+        rect.set(barLeft, barTop, barRight, barBottom)
+        canvas.drawRoundRect(rect, 10f, 10f, fillPaint)
+
+        if (fillFrac > 0f) {
+            fillPaint.color = accent
+            rect.set(barLeft, barTop, barLeft + (barRight - barLeft) * fillFrac, barBottom)
+            canvas.drawRoundRect(rect, 10f, 10f, fillPaint)
+        }
+
+        // Goal tier marker at 1 star
+        val oneStarX = barLeft + (barRight - barLeft) * (goal.target.toFloat() / threeStarTarget).coerceIn(0.15f, 0.9f)
+        fillPaint.color = 0xCCFFFFFF.toInt()
+        canvas.drawRect(oneStarX - 2f, barTop - 3f, oneStarX + 2f, barBottom + 3f, fillPaint)
+
+        ArcadeArt.drawOutlinedText(canvas, progressLabel, left + 24f, top + 50f, 34f, Color.WHITE, Paint.Align.LEFT, outlineWidth = 4f)
+        for (i in 0 until 3) {
+            val sx = right - 118f + i * 38f
+            val sy = top + 36f
+            val lit = i < starCount
+            ArcadeArt.drawStar(
+                canvas, sx, sy, 15f, 7f,
+                fillColor = if (lit) 0xFFFFD166.toInt() else 0x55334866,
+                strokeColor = if (lit) 0xFFFFF3C4.toInt() else 0x88647D9E.toInt(),
+                strokeWidth = 2f,
+            )
+        }
+    }
+
+    private fun drawLiveRightPill(canvas: Canvas) {
+        val left = 1360f
+        val top = 18f
+        val right = 1896f
+        val bottom = 106f
+        val remaining = objective.remainingMistakes
+        val activeHeartEntries = if (remaining != null) {
+            objective.playerRemainingMistakes.entries
+                .filter { it.key in current.playerMistakes || it.key in objective.eliminatedSlots }
+                .sortedBy { it.key }
+        } else {
+            emptyList()
+        }
+        if (remaining != null) {
+            val practice = objective.practiceSecondsLeft
+            if (practice > 0) {
+                ArcadeArt.drawGlassPill(canvas, left, top, right, bottom, 28f, 0xD812273A.toInt(), 0xFF38BDF8.toInt(), 3f)
+                ArcadeArt.drawShield(canvas, left + 46f, (top + bottom) / 2f, 24f, 0xFF38BDF8.toInt(), Color.WHITE)
+                ArcadeArt.drawOutlinedText(canvas, "WARM-UP  ${practice}s", left + 86f, top + 64f, 36f, 0xFFBAE6FD.toInt(), Paint.Align.LEFT, outlineWidth = 4f)
+            } else if (activeHeartEntries.size >= 2) {
+                val limit = goal.mistakeLimit ?: remaining
+                val gap = 10f
+                val cardW = ((right - left) - gap * (activeHeartEntries.size - 1)) / activeHeartEntries.size
+                activeHeartEntries.forEachIndexed { idx, (slot, rem) ->
+                    val cl = left + idx * (cardW + gap)
+                    val cr = cl + cardW
+                    val pColor = Palette.player(slot)
+                    val out = rem == 0
+                    val bg = if (out) 0xCC1B1520.toInt() else 0xD81A1428.toInt()
+                    val border = when {
+                        out -> 0xFF64748B.toInt()
+                        rem <= 1 -> 0xFFFB7185.toInt()
+                        else -> pColor
+                    }
+                    ArcadeArt.drawGlassPill(canvas, cl, top, cr, bottom, 24f, bg, border, 3f)
+                    val titleCol = if (out) ColorUtils.setAlphaComponent(pColor, 140) else pColor
+                    ArcadeArt.drawOutlinedText(canvas, "P${slot + 1}", cl + 16f, top + 36f, 25f, titleCol, Paint.Align.LEFT, outlineWidth = 3f)
+                    val remLabel = if (out) "OUT" else "$rem ♥"
+                    val remColor = if (out) 0xFFFB7185.toInt() else Color.WHITE
+                    ArcadeArt.drawOutlinedText(canvas, remLabel, cr - 16f, top + 36f, 25f, remColor, Paint.Align.RIGHT, outlineWidth = 3f)
+                    val maxIcons = limit.coerceAtMost(5)
+                    val shownHearts = if (out) 0 else if (limit <= 5) rem else ceil((rem.toFloat() / limit) * maxIcons).toInt().coerceIn(1, maxIcons)
+                    val iconStep = ((cardW - 36f) / maxIcons.coerceAtLeast(1)).coerceAtMost(32f)
+                    val iconsWidth = (maxIcons - 1) * iconStep
+                    val startHx = (cl + cr - iconsWidth) * 0.5f
+                    for (i in 0 until maxIcons) {
+                        val hx = startHx + i * iconStep
+                        val alive = i < shownHearts
+                        ArcadeArt.drawHeart(
+                            canvas, hx, top + 72f, 11.5f,
+                            if (alive) 0xFFFF5C8A.toInt() else 0x444B5563,
+                            if (alive) 0xFFFFD6E3.toInt() else 0x666B7280,
+                        )
+                    }
+                }
+            } else {
+                val border = if (remaining <= 2) 0xFFFB7185.toInt() else 0xFFF472B6.toInt()
+                ArcadeArt.drawGlassPill(canvas, left, top, right, bottom, 28f, 0xD8221329.toInt(), border, 3f)
+                val limit = goal.mistakeLimit ?: remaining
+                val maxIcons = limit.coerceAtMost(5)
+                val shownHearts = if (limit <= 5) remaining else ((remaining.toFloat() / limit) * maxIcons).toInt().coerceIn(0, maxIcons)
+                for (i in 0 until maxIcons) {
+                    val hx = left + 44f + i * 44f
+                    val alive = i < shownHearts
+                    ArcadeArt.drawHeart(
+                        canvas, hx, (top + bottom) / 2f, 18f,
+                        if (alive) 0xFFFF5C8A.toInt() else 0x444B5563,
+                        if (alive) 0xFFFFD6E3.toInt() else 0x666B7280,
+                    )
+                }
+                ArcadeArt.drawOutlinedText(canvas, "$remaining left", right - 24f, top + 64f, 36f, Color.WHITE, Paint.Align.RIGHT, outlineWidth = 4f)
+            }
             return
         }
 
-        val center = GameSpace.WIDTH / 2f
-        canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, panel)
-        label(canvas, kind.title, center, 204f, 58f)
-        val color = if (result == RoundResult.WON) 0xFF91F8C0.toInt() else 0xFFFFBD82.toInt()
-        label(canvas, result.title, center, 390f, 132f, color = color)
-        label(canvas, result.reason, center, 510f, 65f)
-        label(canvas, progress, center, 625f, 72f)
-        current.scores.forEachIndexed { slot, score ->
-            val x = GameSpace.WIDTH * (slot + 1) / (current.scores.size + 1)
-            label(canvas, "P${slot + 1}: $score", x, 845f, 62f, color = Palette.player(slot))
+        if (current.streak >= 2) {
+            val hotColor = if (current.streak >= 5) 0xFFFF9F43.toInt() else 0xFFFACC15.toInt()
+            ArcadeArt.drawGlassPill(canvas, left, top, right, bottom, 28f, 0xD8291B0E.toInt(), hotColor, 3f)
+            ArcadeArt.drawStar(canvas, left + 46f, (top + bottom) / 2f, 18f, 8f, hotColor, Color.WHITE, 2f)
+            ArcadeArt.drawOutlinedText(canvas, "STREAK  ×${current.streak}", left + 84f, top + 64f, 38f, hotColor, Paint.Align.LEFT, outlineWidth = 4f)
+        } else if (current.statusBadge != null) {
+            ArcadeArt.drawGlassPill(canvas, left, top, right, bottom, 28f, 0xD8111D32.toInt(), kind.secondaryColor, 3f)
+            ArcadeArt.drawOutlinedText(canvas, current.statusBadge!!, (left + right) / 2f, top + 64f, 34f, Color.WHITE, Paint.Align.CENTER, outlineWidth = 4f)
         }
     }
 
-    private val returnPrompt get() = objective.returnSecondsLeft?.let { "Return to the camera in ${it}s" }
+    private fun drawResultsScreen(canvas: Canvas, result: RoundResult) {
+        val center = GameSpace.WIDTH / 2f
+        val won = result == RoundResult.WON
+        ArcadeArt.drawGradientBackdrop(
+            canvas,
+            if (won) 0xFF0E1D3B.toInt() else 0xFF1F1630.toInt(),
+            if (won) 0xFF1B3A5C.toInt() else 0xFF2D1E3E.toInt(),
+        )
+        celebrationFx.draw(canvas)
 
-    private fun label(
-        canvas: Canvas, value: String, x: Float, y: Float, size: Float,
-        align: Paint.Align = Paint.Align.CENTER, color: Int = Color.WHITE,
-    ) {
-        text.textAlign = align
-        text.textSize = size
-        text.color = color
-        canvas.drawText(value, x, y, text)
+        // Main results showcase card sized cleanly between side preview cards (x=38..330, 1590..1882) and dock (y>=805)
+        val borderColor = if (won) 0xFF6EE7B7.toInt() else 0xFFFBBF24.toInt()
+        ArcadeArt.drawGlassPill(canvas, 368f, 44f, 1552f, 772f, 44f, 0xE8132038.toInt(), borderColor, 5f)
+
+        // Category & game badge
+        ArcadeArt.drawGlassPill(canvas, center - 240f, 74f, center + 240f, 134f, 26f, 0xFF1E3256.toInt(), kind.accentColor, 3f)
+        ArcadeArt.drawOutlinedText(canvas, kind.title.uppercase(), center, 117f, 36f, Color.WHITE, outlineWidth = 4f)
+
+        // Big celebratory banner
+        val headline = if (won) "VICTORY!" else result.title.uppercase()
+        val headlineColor = if (won) 0xFF7BF1A8.toInt() else 0xFFFFCA80.toInt()
+        val headlineSize = if (headline.length > 12) 92f else 110f
+        ArcadeArt.drawOutlinedText(canvas, headline, center, 245f, headlineSize, headlineColor, outlineWidth = 9f)
+        val retryZone = retryTrailZone
+        val reason = if (retryZone != null) "${retryZone.title} · Retry with full hearts" else result.reason
+        ArcadeArt.drawOutlinedText(canvas, reason, center, 308f, 38f, 0xFFDCE8FA.toInt(), outlineWidth = 4f)
+
+        // 3 Star Medals
+        val starsEarned = outcomeRecord?.starsEarned ?: StarRating.compute(objective.points, goal.target, won)
+        for (i in 0 until 3) {
+            val sx = center + (i - 1) * 140f
+            val sy = if (i == 1) 412f else 428f
+            val delayMs = i * 220L
+            val anim = ((resultElapsedMs - delayMs).coerceAtLeast(0L) / 260f).coerceIn(0f, 1f)
+            val earned = i < starsEarned
+            val scale = if (earned) 0.7f + 0.35f * sin(anim * Math.PI * 0.5).toFloat() else 0.9f
+            val outer = (if (i == 1) 62f else 52f) * scale
+            ArcadeArt.drawStar(
+                canvas, sx, sy, outer, outer * 0.45f,
+                fillColor = if (earned) 0xFFFFD166.toInt() else 0x44364B6B,
+                strokeColor = if (earned) 0xFFFFF7D6.toInt() else 0x88647E9E.toInt(),
+                strokeWidth = 4f,
+            )
+        }
+
+        // Score + Goal + New High Score Ribbon
+        val scoreLine = "${if (goal.shared) "Team Score" else "Best Score"}: ${objective.points}   •   Goal: ${goal.target}"
+        ArcadeArt.drawOutlinedText(canvas, scoreLine, center, 535f, 44f, Color.WHITE, outlineWidth = 5f)
+
+        if (outcomeRecord?.isNewBest == true) {
+            ArcadeArt.drawGlassPill(canvas, center - 245f, 558f, center + 245f, 610f, 24f, 0xFF4B3000.toInt(), 0xFFFFD166.toInt(), 3f)
+            ArcadeArt.drawOutlinedText(canvas, "★ NEW HIGH SCORE! ★", center, 597f, 33f, 0xFFFFE066.toInt(), outlineWidth = 4f)
+        } else if (maxStreak >= 3) {
+            ArcadeArt.drawOutlinedText(canvas, "Best Streak: ×$maxStreak", center, 595f, 34f, 0xFF93C5FD.toInt(), outlineWidth = 4f)
+        }
+
+        // Player podium chips
+        val scores = current.scores
+        val bestScore = scores.maxOrNull() ?: 0
+        val cardW = if (scores.size >= 4) 256f else 280f
+        val gap = if (scores.size >= 4) 18f else 26f
+        val totalW = scores.size * cardW + (scores.size - 1).coerceAtLeast(0) * gap
+        val startX = center - totalW / 2f
+        scores.forEachIndexed { slot, score ->
+            val l = startX + slot * (cardW + gap)
+            val r = l + cardW
+            val pColor = Palette.player(slot)
+            val eliminated = slot in objective.eliminatedSlots && objective.playerRemainingMistakes.size >= 2
+            val isMvp = !eliminated && bestScore > 0 && score == bestScore
+            val chipBg = if (eliminated) 0xCC181824.toInt() else 0xEE182947.toInt()
+            val chipBorder = if (eliminated) 0xFF64748B.toInt() else pColor
+            ArcadeArt.drawGlassPill(canvas, l, 624f, r, 748f, 26f, chipBg, chipBorder, if (isMvp) 4f else 2.5f)
+            if (isMvp) {
+                ArcadeArt.drawCrown(canvas, (l + r) / 2f, 646f, 16f, 0xFFFFD166.toInt())
+            }
+            val playerTitle = if (eliminated) "Player ${slot + 1} · OUT" else "Player ${slot + 1}"
+            val titleColor = if (eliminated) 0xFFFCA5A5.toInt() else pColor
+            ArcadeArt.drawOutlinedText(canvas, playerTitle, (l + r) / 2f, 694f, if (eliminated) 24f else 30f, titleColor, outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, "$score", (l + r) / 2f, 734f, 38f, Color.WHITE, outlineWidth = 4f)
+        }
     }
+
+    private val returnPrompt get() = objective.returnSecondsLeft?.let { "Return to the camera in ${it}s!" }
 }

@@ -8,13 +8,16 @@ enum class GoalSetting(val title: String, private val defaultRate: Int) {
     STAR_REACH("Star Reach", 8),
     POSE_MATCH("Pose Match", 5),
     TRAIL_DASH("Trail Dash", 11),
+    HORSE_JUMP("Horse Jump", 5),
     FREEZE_DANCE("Freeze Dance", 4),
     PENGUIN_PARADE("Penguin Parade", 10),
     METEOR_SHIELD("Meteor Shield", 10),
-    ROBOT_ORCHESTRA("Robot Orchestra", 16),
     SHAPE_GATE("Shape Gate", 5),
-    TREASURE_TEAM("Treasure Team", 4),
-    MIRROR_LEADER("Mirror Leader", 6);
+    YOGA_TRAINER("Yoga Trainer", 6),
+    YOGA_FLOW("Yoga Flow", 4),
+    BEAT_STUDIO("Beat Studio", 8),
+    MORNING_WORKOUT("Morning Workout", 10),
+    TAEKWONDO_DOJO("Taekwondo Dojo", 8);
 
     fun target(settings: AppSettings): Int = ceil(rate(settings) * settings.roundSeconds / 60.0).toInt()
 

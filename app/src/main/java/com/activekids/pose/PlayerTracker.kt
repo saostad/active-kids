@@ -1,51 +1,604 @@
 package com.activekids.pose
 
+import kotlin.math.abs
 import kotlin.math.hypot
 
 data class TrackedPlayer(val slot: Int, val landmarks: List<Landmark>)
 
 /**
- * MediaPipe does not give people stable IDs, and its result order changes from frame to frame.
- * This keeps each person on the same "player slot" (colour and score) by matching body centres
- * to where each slot was last seen. Slots are remembered while a person steps out of view, so a
- * child who walks back in near the same spot gets their score back.
+ * Keeps each person on a consistent "player slot" (colour, character, and score) across frames.
+ * Combines bounded scale-aware matching, overlapping-duplicate collapse, brief dropout coasting,
+ * depth filtering, and smaller-body (kid-first) slot prioritization.
  */
 class PlayerTracker {
-    private val lastSeen = HashMap<Int, Pair<Float, Float>>()
+    private data class SlotState(
+        var x: Float,
+        var y: Float,
+        var size: Float,
+        var lastSeenMs: Long,
+        var lastLandmarks: List<Landmark>,
+    )
 
-    fun reset() = lastSeen.clear()
+    private data class PendingEntry(
+        var x: Float,
+        var y: Float,
+        var size: Float,
+        val firstSeenMs: Long,
+        var lastSeenMs: Long,
+        var framesSeen: Int,
+    )
 
-    fun assign(poses: List<List<Landmark>>, maxSlots: Int): List<TrackedPlayer> {
-        lastSeen.keys.removeAll { it >= maxSlots }
-        val centres = poses.map(::centre)
+    private val slots = HashMap<Int, SlotState>()
+    private val pendingEntries = mutableListOf<PendingEntry>()
+
+    fun reset() {
+        slots.clear()
+        pendingEntries.clear()
+    }
+
+    fun assign(
+        poses: List<List<Landmark>>,
+        maxSlots: Int,
+        minTorsoHeight: Float = 0f,
+        maxTorsoHeight: Float = Float.POSITIVE_INFINITY,
+        aspectRatio: Float = 16f / 9f,
+        timestampMs: Long = 0L,
+        preferSmallerBodies: Boolean = true,
+    ): List<TrackedPlayer> {
+        slots.keys.removeAll { it >= maxSlots }
+        if (timestampMs > 0L) {
+            slots.entries.removeIf { (_, s) -> s.lastSeenMs > 0L && timestampMs - s.lastSeenMs > SLOT_EXPIRE_MS }
+            pendingEntries.removeAll { timestampMs - it.lastSeenMs > PENDING_EXPIRE_MS }
+        }
+        if (maxSlots <= 0) return emptyList()
+
+        val activePoses = deduplicatePoses(poses, aspectRatio)
+        val centres = activePoses.map(::centre)
+        val sizes = activePoses.map { apparentTorsoHeight(it, aspectRatio) }
 
         val poseToSlot = HashMap<Int, Int>()
         val usedSlots = HashSet<Int>()
+        val walkedOutOfDepthSlots = HashSet<Int>()
+        val reassignedSlots = HashSet<Int>()
+
+        // Stage B: Bounded, scale-aware matching to existing active or recently seen slots.
         val candidates = buildList {
             centres.forEachIndexed { pose, c ->
-                lastSeen.forEach { (slot, seen) -> add(Triple(pose, slot, hypot(c.first - seen.first, c.second - seen.second))) }
+                val size = sizes[pose]
+                slots.forEach { (slotId, seen) ->
+                    val dist = hypot(c.first - seen.x, c.second - seen.y)
+                    val missingMs = if (timestampMs > 0L && seen.lastSeenMs > 0L) {
+                        (timestampMs - seen.lastSeenMs).coerceAtLeast(0L)
+                    } else {
+                        0L
+                    }
+                    val soloQuickDash = slots.size == 1 && activePoses.size == 1 && missingMs <= VACATE_RECLAIM_MS
+                    val maxDist = when {
+                        soloQuickDash -> SOLO_MATCH_DIST
+                        missingMs > ACTIVE_DROP_THRESHOLD_MS -> RETURN_MATCH_DIST
+                        else -> ACTIVE_MATCH_DIST
+                    }
+                    if (dist > maxDist) return@forEach
+
+                    val withinDepth = minTorsoHeight <= 0f ||
+                        size >= minTorsoHeight ||
+                        (dist <= DEPTH_HYSTERESIS_DIST && size >= minTorsoHeight * DEPTH_HYSTERESIS_FACTOR)
+                    if (!withinDepth) {
+                        if (dist <= DEPTH_HYSTERESIS_DIST) walkedOutOfDepthSlots += slotId
+                        return@forEach
+                    }
+
+                    val sizePenalty = if (seen.size > MIN_COMPARABLE_SIZE && size > MIN_COMPARABLE_SIZE) {
+                        val ratio = maxOf(size, seen.size) / minOf(size, seen.size)
+                        if (ratio > MAX_SIZE_SWAP_RATIO && dist > CLOSE_OVERLAP_DIST) return@forEach
+                        abs(size - seen.size) * SIZE_PENALTY_WEIGHT
+                    } else {
+                        0f
+                    }
+                    add(Triple(pose, slotId, dist + sizePenalty))
+                }
             }
         }.sortedBy { it.third }
-        for ((pose, slot, _) in candidates) {
-            if (pose !in poseToSlot && slot !in usedSlots) {
-                poseToSlot[pose] = slot
-                usedSlots += slot
+
+        for ((pose, slotId, _) in candidates) {
+            if (pose !in poseToSlot && slotId !in usedSlots) {
+                poseToSlot[pose] = slotId
+                usedSlots += slotId
             }
         }
 
-        // Anyone left over takes a never-used slot, left to right.
-        val newPoses = poses.indices.filter { it !in poseToSlot }.sortedBy { centres[it].first }
-        val freshSlots = (0 until maxSlots).filter { it !in usedSlots && it !in lastSeen }
-        newPoses.zip(freshSlots).forEach { (pose, slot) -> poseToSlot[pose] = slot }
+        // Stage C: Track and confirm newcomers before handing out slots (blocks 1-frame ghost glitches).
+        val eligibleNew = activePoses.indices.filter { pose ->
+            pose !in poseToSlot && (minTorsoHeight <= 0f || sizes[pose] >= minTorsoHeight)
+        }
+        val poseToPending = HashMap<Int, PendingEntry>()
+        val confirmedNew = if (timestampMs <= 0L) {
+            eligibleNew
+        } else {
+            matchPendingEntries(eligibleNew, centres, sizes, timestampMs, poseToPending)
+            val instantEmptyRoom = slots.isEmpty()
+            eligibleNew.filter { pose ->
+                val entry = poseToPending[pose]!!
+                instantEmptyRoom || entry.framesSeen >= NEW_PLAYER_CONFIRM_FRAMES
+            }
+        }
 
-        poseToSlot.forEach { (pose, slot) -> lastSeen[slot] = centres[pose] }
-        return poseToSlot.entries.sortedBy { it.value }.map { TrackedPlayer(it.value, poses[it.key]) }
+        // Stage D: Assign available fresh slots (or long-vacated slots) honoring kid-first size priority.
+        val freshSlots = (0 until maxSlots).filter { it !in usedSlots && it !in slots }
+        val reclaimableSlots = if (timestampMs > 0L) {
+            (0 until maxSlots)
+                .filter {
+                    it !in usedSlots &&
+                        it in slots &&
+                        slots[it]!!.lastSeenMs > 0L &&
+                        timestampMs - slots[it]!!.lastSeenMs >= VACATE_RECLAIM_MS
+                }
+                .sortedByDescending { timestampMs - slots[it]!!.lastSeenMs }
+        } else {
+            emptyList()
+        }
+        val availableSlots = freshSlots + reclaimableSlots
+        val orderedNew = orderByPriority(confirmedNew, sizes, centres, preferSmallerBodies, availableSlots.size, maxTorsoHeight)
+        orderedNew.take(availableSlots.size).zip(availableSlots).forEach { (pose, slotId) ->
+            poseToSlot[pose] = slotId
+            usedSlots += slotId
+            if (slotId in slots) reassignedSlots += slotId
+            poseToPending[pose]?.let { pendingEntries.remove(it) }
+        }
+
+        // Stage E: Preempt corner/sofa occupants for center players, or adults for waiting kids when all slots are full.
+        if (timestampMs > 0L && orderedNew.size > availableSlots.size) {
+            val waiting = orderedNew.drop(availableSlots.size)
+            for (newPose in waiting) {
+                val entry = poseToPending[newPose] ?: continue
+                if (entry.framesSeen < PREEMPT_MIN_FRAMES || timestampMs - entry.firstSeenMs < KID_PREEMPT_MS) continue
+                val newCentre = centres[newPose]
+                val newSize = sizes[newPose]
+
+                val victimSlot = findPreemptibleSlot(
+                    newCentre = newCentre,
+                    newSize = newSize,
+                    preferSmallerBodies = preferSmallerBodies,
+                    maxTorsoHeight = maxTorsoHeight,
+                    maxSlots = maxSlots,
+                    poseToSlot = poseToSlot,
+                    centres = centres,
+                    sizes = sizes,
+                    timestampMs = timestampMs,
+                ) ?: continue
+                poseToSlot.entries.removeIf { it.value == victimSlot }
+                poseToSlot[newPose] = victimSlot
+                usedSlots += victimSlot
+                reassignedSlots += victimSlot
+                pendingEntries.remove(entry)
+            }
+        }
+
+        // Stage F: Update slot states and emit active + briefly coasting players ordered by slot.
+        poseToSlot.forEach { (pose, slotId) ->
+            val c = centres[pose]
+            val size = sizes[pose]
+            val prev = slots[slotId]
+            val smoothedSize = if (
+                prev != null &&
+                slotId !in reassignedSlots &&
+                prev.size > MIN_COMPARABLE_SIZE &&
+                size > MIN_COMPARABLE_SIZE
+            ) {
+                prev.size * 0.7f + size * 0.3f
+            } else {
+                size
+            }
+            slots[slotId] = SlotState(c.first, c.second, smoothedSize, timestampMs, activePoses[pose])
+        }
+
+        val result = ArrayList<TrackedPlayer>(poseToSlot.size + slots.size)
+        poseToSlot.forEach { (pose, slotId) ->
+            result += TrackedPlayer(slotId, activePoses[pose])
+        }
+        if (timestampMs > 0L) {
+            slots.forEach { (slotId, state) ->
+                if (
+                    slotId !in usedSlots &&
+                    slotId !in walkedOutOfDepthSlots &&
+                    state.lastSeenMs > 0L &&
+                    (timestampMs - state.lastSeenMs) in 1L..COAST_MS
+                ) {
+                    result += TrackedPlayer(slotId, state.lastLandmarks)
+                }
+            }
+        }
+        result.sortBy { it.slot }
+        return result
     }
 
-    private fun centre(pose: List<Landmark>): Pair<Float, Float> {
-        val torso = PoseLandmarks.TORSO.mapNotNull { pose.getOrNull(it) }
-        val points = torso.ifEmpty { pose }
-        if (points.isEmpty()) return 0.5f to 0.5f
-        return points.map { it.x }.average().toFloat() to points.map { it.y }.average().toFloat()
+    private fun matchPendingEntries(
+        eligibleNew: List<Int>,
+        centres: List<Pair<Float, Float>>,
+        sizes: List<Float>,
+        timestampMs: Long,
+        outPoseToPending: MutableMap<Int, PendingEntry>,
+    ) {
+        val usedPending = HashSet<PendingEntry>()
+        val pairs = buildList {
+            for (pose in eligibleNew) {
+                val c = centres[pose]
+                val size = sizes[pose]
+                for (entry in pendingEntries) {
+                    val dist = hypot(c.first - entry.x, c.second - entry.y)
+                    if (dist > PENDING_MATCH_DIST) continue
+                    if (entry.size > MIN_COMPARABLE_SIZE && size > MIN_COMPARABLE_SIZE) {
+                        val ratio = maxOf(size, entry.size) / minOf(size, entry.size)
+                        if (ratio > MAX_SIZE_SWAP_RATIO) continue
+                    }
+                    add(Triple(pose, entry, dist + abs(size - entry.size) * 0.6f))
+                }
+            }
+        }.sortedBy { it.third }
+
+        for ((pose, entry, _) in pairs) {
+            if (pose !in outPoseToPending && entry !in usedPending) {
+                usedPending += entry
+                outPoseToPending[pose] = entry
+                val c = centres[pose]
+                val size = sizes[pose]
+                entry.x = c.first
+                entry.y = c.second
+                entry.size = if (entry.size > MIN_COMPARABLE_SIZE && size > MIN_COMPARABLE_SIZE) {
+                    entry.size * 0.6f + size * 0.4f
+                } else {
+                    size
+                }
+                entry.lastSeenMs = timestampMs
+                entry.framesSeen += 1
+            }
+        }
+
+        for (pose in eligibleNew) {
+            if (pose !in outPoseToPending) {
+                val c = centres[pose]
+                val entry = PendingEntry(
+                    x = c.first,
+                    y = c.second,
+                    size = sizes[pose],
+                    firstSeenMs = timestampMs,
+                    lastSeenMs = timestampMs,
+                    framesSeen = 1,
+                )
+                pendingEntries += entry
+                outPoseToPending[pose] = entry
+            }
+        }
+    }
+
+    private fun findPreemptibleSlot(
+        newCentre: Pair<Float, Float>,
+        newSize: Float,
+        preferSmallerBodies: Boolean,
+        maxTorsoHeight: Float,
+        maxSlots: Int,
+        poseToSlot: Map<Int, Int>,
+        centres: List<Pair<Float, Float>>,
+        sizes: List<Float>,
+        timestampMs: Long,
+    ): Int? {
+        val slotToPose = HashMap<Int, Int>(poseToSlot.size)
+        poseToSlot.forEach { (pose, slotId) -> slotToPose[slotId] = pose }
+
+        val newInCenter = isInCenterZone(newCentre)
+        val newTooClose = isTooClose(newSize, maxTorsoHeight)
+        val newCenterDist = centerDist(newCentre)
+
+        // Priority 1: A steady in-band center-zone player preempts outer corner/sofa spectators or too-close passersby.
+        if (newInCenter && !newTooClose) {
+            for (slotId in 0 until maxSlots) {
+                val holder = activeOrCoastingHolder(slotId, slotToPose, centres, sizes, timestampMs) ?: continue
+                val holderOutsideCenter = !isInCenterZone(holder.centre) && holder.centerDist > newCenterDist + CENTER_PREEMPT_MARGIN
+                val holderTooClose = isTooClose(holder.size, maxTorsoHeight)
+                if (holderOutsideCenter || holderTooClose) {
+                    return slotId
+                }
+            }
+        }
+
+        // Priority 2: Inside the same zone, a smaller kid preempts a much larger adult (never let a corner or too-close person preempt an ideal center player).
+        if (!preferSmallerBodies || newSize <= MIN_COMPARABLE_SIZE) return null
+        var bestSlot: Int? = null
+        var largestHolderSize = newSize * KID_PREEMPT_RATIO
+        for (slotId in 0 until maxSlots) {
+            val holder = activeOrCoastingHolder(slotId, slotToPose, centres, sizes, timestampMs) ?: continue
+            val holderInCenter = isInCenterZone(holder.centre)
+            val holderTooClose = isTooClose(holder.size, maxTorsoHeight)
+            if (!newInCenter && holderInCenter) continue
+            if (newTooClose && !holderTooClose && holderInCenter) continue
+            if (holder.size > largestHolderSize) {
+                largestHolderSize = holder.size
+                bestSlot = slotId
+            }
+        }
+        return bestSlot
+    }
+
+    private data class HolderInfo(val centre: Pair<Float, Float>, val centerDist: Float, val size: Float)
+
+    private fun activeOrCoastingHolder(
+        slotId: Int,
+        slotToPose: Map<Int, Int>,
+        centres: List<Pair<Float, Float>>,
+        sizes: List<Float>,
+        timestampMs: Long,
+    ): HolderInfo? {
+        val poseIdx = slotToPose[slotId]
+        if (poseIdx != null) {
+            val c = centres[poseIdx]
+            return HolderInfo(c, centerDist(c), sizes[poseIdx])
+        }
+        val coasting = slots[slotId] ?: return null
+        if (coasting.lastSeenMs <= 0L || (timestampMs - coasting.lastSeenMs) !in 1L..COAST_MS) return null
+        val c = coasting.x to coasting.y
+        return HolderInfo(c, centerDist(c), coasting.size)
+    }
+
+    /**
+     * Orders candidate poses for slot assignment:
+     * 1. Ideal in-band center play-zone players beat too-close passersby and outer corner/sofa spectators.
+     * 2. Inside the center play zone, smaller bodies (kids) beat larger adults when [preferSmallerBodies] is true,
+     *    choosing the closest-to-center players when a size band exceeds remaining [selectLimit], then ordering selected
+     *    players cleanly left-to-right.
+     */
+    private fun orderByPriority(
+        indices: List<Int>,
+        sizes: List<Float>,
+        centres: List<Pair<Float, Float>>,
+        preferSmallerBodies: Boolean,
+        selectLimit: Int,
+        maxTorsoHeight: Float = Float.POSITIVE_INFINITY,
+    ): List<Int> {
+        if (indices.size <= 1) return indices
+
+        val idealCenterTier = indices.filter { isInCenterZone(centres[it]) && !isTooClose(sizes[it], maxTorsoHeight) }
+        val closeCenterTier = indices.filter { isInCenterZone(centres[it]) && isTooClose(sizes[it], maxTorsoHeight) }
+        val edgeTier = indices.filter { !isInCenterZone(centres[it]) }
+
+        val selected = ArrayList<Int>(indices.size)
+        val overflow = ArrayList<Int>(indices.size)
+        var remaining = selectLimit.coerceAtLeast(0)
+
+        fun takeOrderedBucket(bucket: List<Int>) {
+            if (bucket.isEmpty()) return
+            val sorted = bucket.sortedWith(
+                compareBy<Int> { centerDist(centres[it]) }
+                    .thenBy { if (preferSmallerBodies) sizes[it] else -sizes[it] }
+                    .thenBy { centres[it].first },
+            )
+            if (remaining > 0) {
+                val pickCount = minOf(remaining, sorted.size)
+                selected += sorted.take(pickCount).sortedBy { centres[it].first }
+                overflow += sorted.drop(pickCount)
+                remaining -= pickCount
+            } else {
+                overflow += sorted
+            }
+        }
+
+        fun takeCenterTier() {
+            if (idealCenterTier.isEmpty()) return
+            if (!preferSmallerBodies) {
+                val sorted = idealCenterTier.sortedWith(
+                    compareByDescending<Int> { sizes[it] }.thenBy { centerDist(centres[it]) }.thenBy { centres[it].first },
+                )
+                val pickCount = minOf(remaining, sorted.size)
+                selected += sorted.take(pickCount).sortedBy { centres[it].first }
+                overflow += sorted.drop(pickCount)
+                remaining -= pickCount
+                return
+            }
+
+            val bySize = idealCenterTier.sortedWith(
+                compareBy<Int> { sizes[it] }.thenBy { centerDist(centres[it]) }.thenBy { centres[it].first },
+            )
+            val bands = ArrayList<MutableList<Int>>()
+            var bandAnchor = sizes[bySize[0]]
+            var curBand = ArrayList<Int>()
+            for (idx in bySize) {
+                val s = sizes[idx]
+                val startsNewBand = if (bandAnchor <= MIN_COMPARABLE_SIZE) {
+                    s > MIN_COMPARABLE_SIZE
+                } else {
+                    s > bandAnchor * SIMILAR_SIZE_BAND_RATIO
+                }
+                if (curBand.isNotEmpty() && startsNewBand) {
+                    bands += curBand
+                    curBand = ArrayList()
+                    bandAnchor = s
+                }
+                curBand += idx
+            }
+            if (curBand.isNotEmpty()) bands += curBand
+
+            for (band in bands) {
+                if (remaining <= 0) {
+                    overflow += band.sortedWith(compareBy<Int> { centerDist(centres[it]) }.thenBy { sizes[it] }.thenBy { centres[it].first })
+                } else if (band.size <= remaining) {
+                    selected += band.sortedBy { centres[it].first }
+                    remaining -= band.size
+                } else {
+                    val closest = band.sortedWith(compareBy<Int> { centerDist(centres[it]) }.thenBy { centres[it].first })
+                    selected += closest.take(remaining).sortedBy { centres[it].first }
+                    overflow += closest.drop(remaining)
+                    remaining = 0
+                }
+            }
+        }
+
+        takeCenterTier()
+        takeOrderedBucket(closeCenterTier)
+        takeOrderedBucket(edgeTier)
+
+        return selected + overflow
+    }
+
+    private fun deduplicatePoses(poses: List<List<Landmark>>, aspectRatio: Float): List<List<Landmark>> {
+        val usable = poses.filter { pose ->
+            pose.count { it.visibility > VISIBILITY_THRESHOLD && it.x.isFinite() && it.y.isFinite() } >= 2
+        }
+        if (usable.size <= 1) return usable
+
+        val centres = usable.map(::centre)
+        val sizes = usable.map { apparentTorsoHeight(it, aspectRatio) }
+        val qualities = usable.map(::poseQuality)
+        val order = usable.indices.sortedByDescending { qualities[it] }
+        val kept = ArrayList<Int>(usable.size)
+
+        for (idx in order) {
+            val c = centres[idx]
+            val s = sizes[idx]
+            val isDuplicate = kept.any { prevIdx ->
+                val pc = centres[prevIdx]
+                val ps = sizes[prevIdx]
+                val dist = hypot(c.first - pc.first, c.second - pc.second)
+                if (dist > DUPLICATE_DIST) return@any false
+                if (s <= MIN_COMPARABLE_SIZE && ps <= MIN_COMPARABLE_SIZE) return@any true
+                if (s <= MIN_COMPARABLE_SIZE || ps <= MIN_COMPARABLE_SIZE) return@any false
+                maxOf(s, ps) / minOf(s, ps) <= DUPLICATE_SIZE_RATIO
+            }
+            if (!isDuplicate) kept += idx
+        }
+        return kept.map { usable[it] }
+    }
+
+    private fun poseQuality(pose: List<Landmark>): Float {
+        var score = 0f
+        for (idx in PoseLandmarks.TORSO) {
+            val lm = pose.getOrNull(idx)
+            if (lm != null && lm.x.isFinite() && lm.y.isFinite()) {
+                score += lm.visibility.coerceIn(0f, 1f) * 2f
+            }
+        }
+        for (lm in pose) {
+            if (lm.visibility > VISIBILITY_THRESHOLD && lm.x.isFinite() && lm.y.isFinite()) {
+                score += 0.25f + lm.visibility.coerceIn(0f, 1f) * 0.25f
+            }
+        }
+        return score
+    }
+
+    private fun isInCenterZone(centre: Pair<Float, Float>): Boolean =
+        abs(centre.first - 0.5f) <= CENTER_ZONE_HALF_WIDTH
+
+    private fun isTooClose(size: Float, maxTorsoHeight: Float): Boolean =
+        maxTorsoHeight.isFinite() && size > maxTorsoHeight
+
+    private fun centerDist(centre: Pair<Float, Float>): Float =
+        hypot(centre.first - 0.5f, (centre.second - 0.52f) * 0.45f)
+
+    internal fun apparentTorsoHeight(pose: List<Landmark>, aspectRatio: Float = 16f / 9f): Float =
+        Companion.apparentTorsoHeight(pose, aspectRatio)
+
+    private fun centre(pose: List<Landmark>): Pair<Float, Float> =
+        Companion.poseCentre(pose)
+
+    companion object {
+        private const val VISIBILITY_THRESHOLD = 0.15f
+        private const val MIN_COMPARABLE_SIZE = 0.01f
+        private const val ACTIVE_MATCH_DIST = 0.26f
+        private const val SOLO_MATCH_DIST = 0.65f
+        private const val RETURN_MATCH_DIST = 0.30f
+        private const val ACTIVE_DROP_THRESHOLD_MS = 400L
+        private const val DEPTH_HYSTERESIS_DIST = 0.25f
+        private const val DEPTH_HYSTERESIS_FACTOR = 0.85f
+        private const val MAX_SIZE_SWAP_RATIO = 1.75f
+        private const val CLOSE_OVERLAP_DIST = 0.10f
+        private const val SIZE_PENALTY_WEIGHT = 0.8f
+        private const val DUPLICATE_DIST = 0.065f
+        private const val DUPLICATE_SIZE_RATIO = 1.45f
+        private const val SIMILAR_SIZE_BAND_RATIO = 1.22f
+        private const val COAST_MS = 320L
+        private const val VACATE_RECLAIM_MS = 1200L
+        private const val SLOT_EXPIRE_MS = 4000L
+        private const val PENDING_EXPIRE_MS = 600L
+        private const val PENDING_MATCH_DIST = 0.14f
+        private const val NEW_PLAYER_CONFIRM_FRAMES = 2
+        private const val PREEMPT_MIN_FRAMES = 3
+        private const val KID_PREEMPT_MS = 450L
+        private const val KID_PREEMPT_RATIO = 1.28f
+        internal const val CENTER_ZONE_HALF_WIDTH = 0.32f
+        private const val CENTER_PREEMPT_MARGIN = 0.18f
+
+        internal fun poseCentre(pose: List<Landmark>): Pair<Float, Float> {
+            val visibleTorso = PoseLandmarks.TORSO.mapNotNull {
+                pose.getOrNull(it)?.takeIf { lm -> lm.visibility > VISIBILITY_THRESHOLD && lm.x.isFinite() && lm.y.isFinite() }
+            }
+            val points = visibleTorso.ifEmpty {
+                pose.filter { it.visibility > VISIBILITY_THRESHOLD && it.x.isFinite() && it.y.isFinite() }
+            }.ifEmpty {
+                pose.filter { it.x.isFinite() && it.y.isFinite() }
+            }
+            if (points.isEmpty()) return 0.5f to 0.5f
+            return points.map { it.x }.average().toFloat() to points.map { it.y }.average().toFloat()
+        }
+
+        internal fun apparentTorsoHeight(pose: List<Landmark>, aspectRatio: Float = 16f / 9f): Float {
+            fun valid(idx: Int): Landmark? = pose.getOrNull(idx)
+                ?.takeIf { it.visibility > VISIBILITY_THRESHOLD && it.x.isFinite() && it.y.isFinite() }
+
+            val ls = valid(PoseLandmarks.LEFT_SHOULDER)
+            val rs = valid(PoseLandmarks.RIGHT_SHOULDER)
+            val lh = valid(PoseLandmarks.LEFT_HIP)
+            val rh = valid(PoseLandmarks.RIGHT_HIP)
+
+            val shoulderSpan = if (ls != null && rs != null) {
+                hypot((ls.x - rs.x) * aspectRatio, ls.y - rs.y)
+            } else {
+                0f
+            }
+
+            val shoulders = listOfNotNull(ls, rs)
+            val hips = listOfNotNull(lh, rh)
+            val torsoSpan = if (shoulders.isNotEmpty() && hips.isNotEmpty()) {
+                val sx = shoulders.map { it.x }.average().toFloat()
+                val sy = shoulders.map { it.y }.average().toFloat()
+                val hx = hips.map { it.x }.average().toFloat()
+                val hy = hips.map { it.y }.average().toFloat()
+                hypot((hx - sx) * aspectRatio, hy - sy)
+            } else {
+                0f
+            }
+
+            if (torsoSpan > 0f || shoulderSpan > 0f) {
+                return maxOf(torsoSpan, shoulderSpan * 1.25f)
+            }
+
+            // Close-up fallback when hips/shoulders clip off-frame as a kid steps right up to the lens.
+            val leftEar = valid(PoseLandmarks.LEFT_EAR)
+            val rightEar = valid(PoseLandmarks.RIGHT_EAR)
+            val leftEye = valid(PoseLandmarks.LEFT_EYE)
+            val rightEye = valid(PoseLandmarks.RIGHT_EYE)
+            val nose = valid(PoseLandmarks.NOSE)
+            val earSpan = if (leftEar != null && rightEar != null) {
+                hypot((leftEar.x - rightEar.x) * aspectRatio, leftEar.y - rightEar.y) * 2.6f
+            } else 0f
+            val eyeSpan = if (leftEye != null && rightEye != null) {
+                hypot((leftEye.x - rightEye.x) * aspectRatio, leftEye.y - rightEye.y) * 5.5f
+            } else 0f
+            val oneShoulder = ls ?: rs
+            val headToShoulder = if (nose != null && oneShoulder != null) {
+                hypot((nose.x - oneShoulder.x) * aspectRatio, nose.y - oneShoulder.y) * 1.9f
+            } else 0f
+            val closeUpEstimate = maxOf(earSpan, eyeSpan, headToShoulder)
+            if (closeUpEstimate > 0f) {
+                return closeUpEstimate
+            }
+
+            var minY = Float.POSITIVE_INFINITY
+            var maxY = Float.NEGATIVE_INFINITY
+            for (lm in pose) {
+                if (lm.visibility > VISIBILITY_THRESHOLD && lm.y.isFinite()) {
+                    if (lm.y < minY) minY = lm.y
+                    if (lm.y > maxY) maxY = lm.y
+                }
+            }
+            return if (maxY > minY) (maxY - minY) * 0.33f else 0f
+        }
     }
 }
