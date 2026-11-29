@@ -121,6 +121,12 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
         GameKind.RIVER_KAYAK -> opportunities(3_200L, 1_500L) * 4
         GameKind.COASTER_RUSH -> opportunities(4_200L, 3_700L) * 6
         GameKind.REEF_DIVE -> opportunities(950L, 900L) * 4
+        GameKind.FRUIT_NINJA -> opportunities(900L, 820L) * 4
+        GameKind.SOCCER_GOALIE -> opportunities(1_800L, 1_450L) * 4
+        GameKind.FLOOR_IS_LAVA -> opportunities(4_000L, 4_000L) * 4
+        GameKind.DINO_STOMP -> opportunities(1_120L, 1_120L) * 4
+        GameKind.BALLOON_VOLLEY -> opportunities(1_000L, 800L) * 4
+        GameKind.ANIMAL_SAFARI -> opportunities(700L, 2_500L) * 4
         GameKind.FREEZE_DANCE -> (duration / ms(tuned.danceSeconds + tuned.freezeSeconds)).toInt()
         GameKind.PENGUIN_PARADE -> {
             val travel = ms(tuned.penguinTravelSeconds)
@@ -135,10 +141,11 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
     val scaledTarget = ceil(GoalSetting.valueOf(name).target(tuned) * diff.goalMultiplier * durationFraction).toInt().coerceAtLeast(1)
     return RoundGoal(
         target = minOf(scaledTarget, limit.coerceAtLeast(1)),
-        shared = this == GameKind.METEOR_SHIELD || this == GameKind.RIVER_KAYAK,
+        shared = this == GameKind.METEOR_SHIELD || this == GameKind.RIVER_KAYAK || this == GameKind.SOCCER_GOALIE,
         mistakeLimit = when (this) {
             GameKind.TRAIL_DASH, GameKind.HORSE_JUMP,
             GameKind.SKY_GLIDER, GameKind.ALPINE_SKI, GameKind.RIVER_KAYAK, GameKind.COASTER_RUSH, GameKind.REEF_DIVE,
+            GameKind.FRUIT_NINJA, GameKind.SOCCER_GOALIE, GameKind.FLOOR_IS_LAVA, GameKind.DINO_STOMP, GameKind.BALLOON_VOLLEY,
             GameKind.PENGUIN_PARADE, GameKind.METEOR_SHIELD -> tuned.mistakeLimit
             else -> null
         },
@@ -156,6 +163,11 @@ private val POV_NO_PRACTICE_GAMES = setOf(
     GameKind.RIVER_KAYAK,
     GameKind.COASTER_RUSH,
     GameKind.REEF_DIVE,
+    GameKind.FRUIT_NINJA,
+    GameKind.SOCCER_GOALIE,
+    GameKind.FLOOR_IS_LAVA,
+    GameKind.DINO_STOMP,
+    GameKind.BALLOON_VOLLEY,
 )
 
 internal class ObjectiveGame(

@@ -211,6 +211,7 @@ class PlayabilitySimulationTest {
         for (kind in listOf(
             GameKind.TRAIL_DASH, GameKind.HORSE_JUMP,
             GameKind.SKY_GLIDER, GameKind.ALPINE_SKI, GameKind.RIVER_KAYAK, GameKind.COASTER_RUSH, GameKind.REEF_DIVE,
+            GameKind.FRUIT_NINJA, GameKind.SOCCER_GOALIE, GameKind.FLOOR_IS_LAVA, GameKind.DINO_STOMP, GameKind.BALLOON_VOLLEY,
             GameKind.PENGUIN_PARADE, GameKind.METEOR_SHIELD,
         )) {
             val objective = ObjectiveLogic(kind.roundGoal(settings))
@@ -348,6 +349,120 @@ class PlayabilitySimulationTest {
             }
             reefScore += reef.advance(dt, mapOf(0 to pose))[0]
             listOf(reefScore) to reef.collisions
+        }
+    }
+
+    @Test
+    fun arcadePartyGamesCanAllWinRoundGoals() {
+        val fruit = FruitNinjaLogic(playerCount = 1)
+        var fruitScore = 0
+        runToGoal(GameKind.FRUIT_NINJA) { _, dt ->
+            val target = fruit.fruits.firstOrNull { it.kind != FruitKind.BOMB }
+            val pose = if (target != null) {
+                body.copy(right = body.right.copy(hand = Point(target.x, target.y)))
+            } else {
+                body
+            }
+            fruitScore += fruit.advance(dt, mapOf(0 to pose))[0]
+            listOf(fruitScore) to fruit.collisions
+        }
+
+        val goalie = SoccerGoalieLogic(playerCount = 1)
+        var goalieScore = 0
+        runToGoal(GameKind.SOCCER_GOALIE) { _, dt ->
+            val shot = goalie.nextIncomingShot()
+            val pt = shot?.currentPoint()
+            val pose = if (pt != null && shot.progress >= 0.74f) {
+                body.copy(right = body.right.copy(hand = pt))
+            } else {
+                body
+            }
+            goalieScore += goalie.advance(dt, mapOf(0 to pose))[0]
+            listOf(goalieScore) to goalie.collisions
+        }
+
+        val lava = FloorIsLavaLogic(playerCount = 1)
+        lava.calibrate(0, body)
+        var lavaScore = 0
+        runToGoal(GameKind.FLOOR_IS_LAVA) { _, dt ->
+            val targetX = when {
+                lava.phase == LavaPhase.SAFE && lava.gemStoneIndex != null -> lava.stoneXs[lava.gemStoneIndex!!]
+                else -> lava.safeStoneXs().first()
+            }
+            val pose = body.copy(hipCenter = Point(targetX, body.hipCenter.y))
+            lavaScore += lava.advance(dt, mapOf(0 to pose))[0]
+            listOf(lavaScore) to lava.collisions
+        }
+
+        val dino = DinoStompLogic(playerCount = 1)
+        dino.calibrate(0, body)
+        var dinoScore = 0
+        var tick = 0
+        runToGoal(GameKind.DINO_STOMP) { _, dt ->
+            tick++
+            val threat = dino.threats.minByOrNull { abs(it.x - 960f) }
+            val pose = when {
+                dino.roarCharge >= 100 -> body.copy(
+                    left = body.left.copy(hand = Point(820f, 290f)),
+                    right = body.right.copy(hand = Point(1100f, 290f)),
+                )
+                threat?.kind == DinoThreatKind.UFO -> body.copy(
+                    right = body.right.copy(hand = Point(threat.x, threat.y)),
+                )
+                threat != null -> {
+                    val jumpY = if (tick % 2 == 0) body.hipCenter.y - 45f else body.hipCenter.y
+                    body.copy(hipCenter = Point(threat.x, jumpY))
+                }
+                else -> body
+            }
+            dinoScore += dino.advance(dt, mapOf(0 to pose))[0]
+            listOf(dinoScore) to dino.collisions
+        }
+
+        val volley = BalloonVolleyLogic(playerCount = 1)
+        var volleyScore = 0
+        runToGoal(GameKind.BALLOON_VOLLEY) { _, dt ->
+            val balloon = volley.balloons.maxByOrNull { it.y }
+            val pose = if (balloon != null) {
+                body.copy(right = body.right.copy(hand = Point(balloon.x, balloon.y)))
+            } else {
+                body
+            }
+            volleyScore += volley.advance(dt, mapOf(0 to pose))[0]
+            listOf(volleyScore) to volley.collisions
+        }
+
+        val safari = AnimalSafariLogic(playerCount = 1)
+        safari.calibrate(0, body)
+        var safariScore = 0
+        runToGoal(GameKind.ANIMAL_SAFARI) { _, dt ->
+            val shY = body.shoulderCenter.y
+            val pose = when (safari.currentAnimal) {
+                SafariAnimal.EAGLE -> body.copy(
+                    left = body.left.copy(hand = Point(620f, shY)),
+                    right = body.right.copy(hand = Point(1300f, shY)),
+                )
+                SafariAnimal.FROG -> body.copy(hipCenter = Point(body.hipCenter.x, body.hipCenter.y + 55f))
+                SafariAnimal.FLAMINGO -> MotionPose(
+                    Arm(Point(890f, shY), Point(640f, shY)),
+                    Arm(Point(1110f, shY), Point(1340f, shY)),
+                    body.hipCenter, body.torsoHeight,
+                )
+                SafariAnimal.ELEPHANT -> body.copy(
+                    right = body.right.copy(hand = Point(body.shoulderCenter.x, shY + 140f)),
+                )
+                SafariAnimal.GIRAFFE -> body.copy(
+                    left = body.left.copy(hand = Point(820f, shY - 120f)),
+                    right = body.right.copy(hand = Point(1100f, shY - 120f)),
+                )
+                SafariAnimal.CRAB -> body.copy(
+                    left = body.left.copy(hand = Point(640f, shY)),
+                    right = body.right.copy(hand = Point(1280f, shY)),
+                    hipCenter = Point(body.hipCenter.x, body.hipCenter.y + 40f),
+                )
+            }
+            safariScore += safari.advance(dt, mapOf(0 to pose))[0]
+            listOf(safariScore) to 0
         }
     }
 

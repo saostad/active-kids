@@ -74,7 +74,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         DANCE_BASS, DANCE_CHORD, DANCE_HIGH, BACKBEAT,
         COMBO_UP, POWERUP, FEVER, BOMB, PERFECT, STAR_AWARD, CLAP, WARNING,
         STUDIO_KICK, STUDIO_SNARE, STUDIO_BASS, STUDIO_SYNTH, STUDIO_LEAD, STUDIO_BELL,
-        BOING, HOOFBEAT, WATER_SPLASH, WHOOSH, PADDLE,
+        BOING, HOOFBEAT, WATER_SPLASH, WHOOSH, PADDLE, SLICE, ROAR, KICK,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -436,6 +436,54 @@ internal object SoundSamples {
         SoundFx.Sfx.WATER_SPLASH -> waterSplash(260)
         SoundFx.Sfx.WHOOSH -> whoosh(190)
         SoundFx.Sfx.PADDLE -> paddle(175)
+        SoundFx.Sfx.SLICE -> slice(150)
+        SoundFx.Sfx.ROAR -> roar(320)
+        SoundFx.Sfx.KICK -> kick(140)
+    }
+
+    private fun slice(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        var seed = 0x9E3779B9L
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val noise = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            val freq = 1950.0 - 1450.0 * t
+            phase += 2 * PI * freq / SAMPLE_RATE
+            val pop = sin(phase) * exp(-6.5 * t)
+            val env = minOf(1.0, t * 65.0) * (1.0 - t)
+            ((0.45 * pop + 0.55 * noise * exp(-4.0 * t)) * env * AMPLITUDE).toInt().toShort()
+        }
+    }
+
+    private fun roar(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        var seed = 0x41C64E6DL
+        var lp = 0.0
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val white = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            lp += 0.14 * (white - lp)
+            val f = 145.0 - 52.0 * t + 14.0 * sin(2 * PI * 24.0 * t)
+            phase += 2 * PI * f / SAMPLE_RATE
+            val env = minOf(1.0, t * 18.0) * (1.0 - t) * exp(-1.5 * t)
+            ((0.68 * sin(phase) + 0.32 * lp) * env * AMPLITUDE).toInt().toShort()
+        }
+    }
+
+    private fun kick(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            val f = 220.0 * exp(-7.5 * t) + 52.0
+            phase += 2 * PI * f / SAMPLE_RATE
+            val env = minOf(1.0, t * 70.0) * (1.0 - t) * exp(-6.0 * t)
+            (sin(phase) * env * AMPLITUDE).toInt().toShort()
+        }
     }
 
     private fun whoosh(ms: Int): ShortArray {

@@ -16,13 +16,21 @@ import com.activekids.game.ObjectiveGame
 import com.activekids.game.bubblepop.BubbleKind
 import com.activekids.game.bubblepop.BubblePopGame
 import com.activekids.game.motion.AlpineSkiGame
+import com.activekids.game.motion.AnimalSafariGame
 import com.activekids.game.motion.ArmPattern
+import com.activekids.game.motion.BalloonVolleyGame
 import com.activekids.game.motion.BeatStudioGame
 import com.activekids.game.motion.CoasterAction
 import com.activekids.game.motion.CoasterRushGame
+import com.activekids.game.motion.DinoStompGame
+import com.activekids.game.motion.DinoThreatKind
+import com.activekids.game.motion.FloorIsLavaGame
 import com.activekids.game.motion.FreezeDanceGame
+import com.activekids.game.motion.FruitKind
+import com.activekids.game.motion.FruitNinjaGame
 import com.activekids.game.motion.HorseJumpGame
 import com.activekids.game.motion.KayakFeatureKind
+import com.activekids.game.motion.LavaPhase
 import com.activekids.game.motion.MeteorShieldGame
 import com.activekids.game.motion.MorningWorkoutGame
 import com.activekids.game.motion.PenguinParadeGame
@@ -32,9 +40,11 @@ import com.activekids.game.motion.PoseMatchGame
 import com.activekids.game.motion.ReefDiveGame
 import com.activekids.game.motion.ReefItemKind
 import com.activekids.game.motion.RiverKayakGame
+import com.activekids.game.motion.SafariAnimal
 import com.activekids.game.motion.ShapeGateGame
 import com.activekids.game.motion.SkiFeatureKind
 import com.activekids.game.motion.SkyGliderGame
+import com.activekids.game.motion.SoccerGoalieGame
 import com.activekids.game.motion.StarReachGame
 import com.activekids.game.motion.StudioInstrument
 import com.activekids.game.motion.StudioStage
@@ -408,6 +418,102 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                     smoothHand(slot, 1, rx, ry, 48f),
                     mirror,
                 )
+            }
+            is FruitNinjaGame -> {
+                val target = game.activeFruitsForSim
+                    .filter { it.kind != FruitKind.BOMB }
+                    .minByOrNull { kotlin.math.abs(it.x - baseCx) }
+                val lx = target?.takeIf { it.x <= baseCx }?.x ?: (baseCx - torso * 0.6f)
+                val ly = target?.takeIf { it.x <= baseCx }?.y ?: (baseHipY - torso * 0.9f)
+                val rx = target?.takeIf { it.x > baseCx }?.x ?: (baseCx + torso * 0.6f)
+                val ry = target?.takeIf { it.x > baseCx }?.y ?: (baseHipY - torso * 0.9f)
+                buildStandingPose(
+                    baseCx,
+                    baseHipY,
+                    torso,
+                    smoothHand(slot, 0, lx, ly, 65f),
+                    smoothHand(slot, 1, rx, ry, 65f),
+                    mirror,
+                )
+            }
+            is SoccerGoalieGame -> {
+                val shot = game.nextShotForSim
+                val dest = shot?.targetX ?: baseCx
+                val destY = shot?.targetY ?: (baseHipY - torso)
+                val cx = (dest.coerceIn(320f, 1600f))
+                buildStandingPose(
+                    cx,
+                    baseHipY,
+                    torso,
+                    smoothHand(slot, 0, if (dest <= cx) dest else cx - torso * 0.55f, destY, 64f),
+                    smoothHand(slot, 1, if (dest > cx) dest else cx + torso * 0.55f, destY, 64f),
+                    mirror,
+                )
+            }
+            is FloorIsLavaGame -> {
+                val targetX = when {
+                    game.phaseForSim == LavaPhase.SAFE && game.gemStoneXForSim != null -> game.gemStoneXForSim!!
+                    else -> game.safeStoneXsForSim.minByOrNull { kotlin.math.abs(it - baseCx) } ?: baseCx
+                }
+                buildStandingPose(
+                    targetX,
+                    baseHipY,
+                    torso,
+                    Point(targetX - torso * 0.52f, baseHipY - torso * 0.1f),
+                    Point(targetX + torso * 0.52f, baseHipY - torso * 0.1f),
+                    mirror,
+                )
+            }
+            is DinoStompGame -> {
+                val threat = game.activeThreatsForSim.minByOrNull { kotlin.math.abs(it.x - 960f) }
+                when {
+                    game.roarReadyForSim -> buildStandingPose(
+                        baseCx, baseHipY, torso,
+                        Point(baseCx - torso * 0.45f, baseHipY - torso * 1.48f),
+                        Point(baseCx + torso * 0.45f, baseHipY - torso * 1.48f),
+                        mirror,
+                    )
+                    threat?.kind == DinoThreatKind.UFO -> buildStandingPose(
+                        threat.x.coerceIn(360f, 1560f), baseHipY, torso,
+                        smoothHand(slot, 0, threat.x, threat.y, 64f),
+                        smoothHand(slot, 1, threat.x, threat.y, 64f),
+                        mirror,
+                    )
+                    threat != null -> {
+                        val hop = if (sin((t * 14f).toDouble()) > 0.0) torso * 0.34f else 0f
+                        val cx = threat.x.coerceIn(260f, 1660f)
+                        buildStandingPose(
+                            cx, baseHipY - hop, torso,
+                            Point(cx - torso * 0.5f, baseHipY - torso * 0.2f),
+                            Point(cx + torso * 0.5f, baseHipY - torso * 0.2f),
+                            mirror,
+                        )
+                    }
+                    else -> buildStandingPose(baseCx, baseHipY, torso, Point(baseCx - 90f, baseHipY - 60f), Point(baseCx + 90f, baseHipY - 60f), mirror)
+                }
+            }
+            is BalloonVolleyGame -> {
+                val target = game.activeBalloonsForSim.maxByOrNull { it.y }
+                val cx = target?.x?.coerceIn(260f, 1660f) ?: baseCx
+                buildStandingPose(
+                    cx,
+                    baseHipY,
+                    torso,
+                    smoothHand(slot, 0, cx - torso * 0.45f, (target?.y ?: (baseHipY - torso)), 64f),
+                    smoothHand(slot, 1, target?.x ?: (cx + torso * 0.45f), (target?.y ?: (baseHipY - torso)), 64f),
+                    mirror,
+                )
+            }
+            is AnimalSafariGame -> {
+                val shY = baseHipY - torso
+                when (game.activeAnimalForSim) {
+                    SafariAnimal.EAGLE -> buildStandingPose(baseCx, baseHipY, torso, Point(baseCx - torso * 0.95f, shY), Point(baseCx + torso * 0.95f, shY), mirror)
+                    SafariAnimal.FROG -> buildStandingPose(baseCx, baseHipY + torso * 0.24f, torso, Point(baseCx - torso * 0.4f, baseHipY + torso * 0.1f), Point(baseCx + torso * 0.4f, baseHipY + torso * 0.1f), mirror)
+                    SafariAnimal.FLAMINGO -> buildStandingPose(baseCx, baseHipY, torso, Point(baseCx - torso * 0.85f, shY), Point(baseCx + torso * 0.85f, shY), mirror, shoulderShiftX = torso * 0.14f)
+                    SafariAnimal.ELEPHANT -> buildStandingPose(baseCx, baseHipY, torso, Point(baseCx - torso * 0.45f, shY + torso * 0.3f), Point(baseCx, shY + torso * 0.65f), mirror)
+                    SafariAnimal.GIRAFFE -> buildStandingPose(baseCx, baseHipY, torso, Point(baseCx - torso * 0.4f, shY - torso * 0.48f), Point(baseCx + torso * 0.4f, shY - torso * 0.48f), mirror)
+                    SafariAnimal.CRAB -> buildStandingPose(baseCx, baseHipY + torso * 0.16f, torso, Point(baseCx - torso * 0.85f, shY), Point(baseCx + torso * 0.85f, shY), mirror)
+                }
             }
             is FreezeDanceGame -> {
                 if (game.isFreezing) {

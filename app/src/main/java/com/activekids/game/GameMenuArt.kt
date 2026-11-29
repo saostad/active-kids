@@ -216,6 +216,73 @@ internal object GameMenuArt {
                 stroke.strokeWidth = 4f
                 canvas.drawCircle(cx + radius * 0.42f, cy + radius * 0.16f, radius * 0.09f, stroke)
             }
+            GameKind.FRUIT_NINJA -> {
+                // Sliced watermelon half + glowing diagonal katana slash
+                fill.color = 0xFF16A34A.toInt()
+                rect.set(cx - radius * 0.56f, cy - radius * 0.10f + bob, cx + radius * 0.42f, cy + radius * 0.60f + bob)
+                canvas.drawArc(rect, 0f, 180f, true, fill)
+                fill.color = 0xFFEF4444.toInt()
+                rect.set(cx - radius * 0.44f, cy - radius * 0.04f + bob, cx + radius * 0.30f, cy + radius * 0.48f + bob)
+                canvas.drawArc(rect, 0f, 180f, true, fill)
+                stroke.color = 0xFFFACC15.toInt()
+                stroke.strokeWidth = 8f
+                canvas.drawLine(cx - radius * 0.52f, cy - radius * 0.48f, cx + radius * 0.56f, cy + radius * 0.18f, stroke)
+            }
+            GameKind.SOCCER_GOALIE -> {
+                // Goal crossbar + checkered soccer ball + save arc
+                stroke.color = Color.WHITE
+                stroke.strokeWidth = 6f
+                canvas.drawLine(cx - radius * 0.55f, cy - radius * 0.44f, cx + radius * 0.55f, cy - radius * 0.44f, stroke)
+                fill.color = Color.WHITE
+                canvas.drawCircle(cx, cy + radius * 0.06f + bob, radius * 0.34f, fill)
+                fill.color = 0xFF0F172A.toInt()
+                canvas.drawCircle(cx, cy + radius * 0.06f + bob, radius * 0.12f, fill)
+                stroke.color = 0xFF4ADE80.toInt()
+                stroke.strokeWidth = 5f
+                canvas.drawCircle(cx, cy + radius * 0.06f + bob, radius * 0.44f, stroke)
+            }
+            GameKind.FLOOR_IS_LAVA -> {
+                // Glowing molten lava base + elevated emerald safe stone + golden ember star
+                fill.color = 0xFFEA580C.toInt()
+                rect.set(cx - radius * 0.72f, cy + radius * 0.24f, cx + radius * 0.72f, cy + radius * 0.64f)
+                canvas.drawRoundRect(rect, 14f, 14f, fill)
+                fill.color = 0xFF334155.toInt()
+                rect.set(cx - radius * 0.42f, cy + radius * 0.02f + bob, cx + radius * 0.42f, cy + radius * 0.32f + bob)
+                canvas.drawRoundRect(rect, 14f, 14f, fill)
+                stroke.color = 0xFF4ADE80.toInt()
+                stroke.strokeWidth = 5f
+                canvas.drawRoundRect(rect, 14f, 14f, stroke)
+                ArcadeArt.drawStar(canvas, cx, cy - radius * 0.28f - bob, radius * 0.22f, radius * 0.10f, 0xFFFACC15.toInt())
+            }
+            GameKind.DINO_STOMP -> {
+                // Shockwave rings + bold dino footprint + roar sparks
+                stroke.color = 0xFFFACC15.toInt()
+                stroke.strokeWidth = 5f
+                canvas.drawCircle(cx, cy + radius * 0.12f, radius * 0.48f, stroke)
+                fill.color = 0xFF84CC16.toInt()
+                canvas.drawCircle(cx, cy + radius * 0.16f + bob, radius * 0.26f, fill)
+                canvas.drawCircle(cx - radius * 0.22f, cy - radius * 0.16f + bob, radius * 0.11f, fill)
+                canvas.drawCircle(cx, cy - radius * 0.24f + bob, radius * 0.11f, fill)
+                canvas.drawCircle(cx + radius * 0.22f, cy - radius * 0.16f + bob, radius * 0.11f, fill)
+            }
+            GameKind.BALLOON_VOLLEY -> {
+                // Two floating party balloons + string
+                fill.color = 0xFFF472B6.toInt()
+                canvas.drawCircle(cx - radius * 0.20f, cy - radius * 0.18f + bob, radius * 0.28f, fill)
+                fill.color = 0xFF38BDF8.toInt()
+                canvas.drawCircle(cx + radius * 0.24f, cy - radius * 0.04f - bob, radius * 0.24f, fill)
+                stroke.color = Color.WHITE
+                stroke.strokeWidth = 4f
+                canvas.drawLine(cx - radius * 0.20f, cy + radius * 0.10f + bob, cx - radius * 0.26f, cy + radius * 0.46f, stroke)
+                canvas.drawLine(cx + radius * 0.24f, cy + radius * 0.20f - bob, cx + radius * 0.20f, cy + radius * 0.50f, stroke)
+            }
+            GameKind.ANIMAL_SAFARI -> {
+                // Sunlit savanna arch + safari crown star + wing silhouette
+                fill.color = 0xFF15803D.toInt()
+                rect.set(cx - radius * 0.72f, cy + radius * 0.12f, cx + radius * 0.72f, cy + radius * 0.68f)
+                canvas.drawArc(rect, 180f, 180f, true, fill)
+                ArcadeArt.drawStar(canvas, cx, cy - radius * 0.14f + bob, radius * 0.40f, radius * 0.18f, 0xFFFACC15.toInt(), Color.WHITE, 4f)
+            }
             GameKind.FREEZE_DANCE -> {
                 fill.color = 0xFFCBD5E1.toInt()
                 canvas.drawCircle(cx, cy - radius * 0.22f + bob, radius * 0.32f, fill)
