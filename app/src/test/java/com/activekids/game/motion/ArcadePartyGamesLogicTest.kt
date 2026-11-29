@@ -47,6 +47,91 @@ class ArcadePartyGamesLogicTest {
     }
 
     @Test
+    fun fruitPunchFastSwipeTriggersPowerPunchSplatAndSlashFx() {
+        val logic = FruitNinjaLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
+        logic.advance(33L, mapOf(0 to neutralPose))
+        val target = logic.fruits.first { it.kind != FruitKind.BOMB }
+
+        val pre = neutralPose.copy(right = Arm(Point(1060f, 450f), Point(target.x - 160f, target.y)))
+        logic.advance(16L, mapOf(0 to pre))
+        val curr = logic.fruits.first { it.id == target.id }
+        val post = neutralPose.copy(right = Arm(Point(1060f, 450f), Point(curr.x + 160f, curr.y)))
+        val pts = logic.advance(16L, mapOf(0 to post))
+
+        assertTrue("Expected base + power punch bonus >= 2", pts[0] >= 2)
+        assertTrue(logic.events.any { it.type == FruitEventType.POWER_PUNCH })
+        assertTrue(logic.powerPunchCount >= 1)
+        assertTrue(logic.splats.isNotEmpty())
+        assertTrue(logic.slashes.any { it.isPowerPunch })
+        assertTrue(logic.punchCharge > 0)
+    }
+
+    @Test
+    fun fruitPunchMeterFillsAndActivatesBombFreeFrenzy() {
+        val logic = FruitNinjaLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
+        var activated = false
+        var steps = 0
+        while (!activated && steps < 220) {
+            val target = logic.fruits.firstOrNull { it.kind != FruitKind.BOMB }
+            if (target != null) {
+                val pre = neutralPose.copy(right = Arm(Point(1060f, 450f), Point(target.x - 150f, target.y)))
+                logic.advance(16L, mapOf(0 to pre))
+                val curr = logic.fruits.firstOrNull { it.id == target.id }
+                if (curr != null) {
+                    val post = neutralPose.copy(right = Arm(Point(1060f, 450f), Point(curr.x + 150f, curr.y)))
+                    logic.advance(16L, mapOf(0 to post))
+                    if (logic.isFrenzyActive) activated = true
+                }
+            } else {
+                logic.advance(80L, mapOf(0 to neutralPose))
+            }
+            steps++
+        }
+        assertTrue("Expected slicing fruits to activate Punch Frenzy", logic.isFrenzyActive)
+        val maxIdAtActivation = logic.fruits.maxOfOrNull { it.id } ?: 0
+        repeat(20) {
+            logic.advance(80L, mapOf(0 to neutralPose))
+            assertTrue(
+                "No bombs should spawn during Punch Frenzy",
+                logic.fruits.filter { it.id > maxIdAtActivation }.none { it.kind == FruitKind.BOMB },
+            )
+        }
+    }
+
+    @Test
+    fun fruitPunchFreezeBananaAndPinataTriggerSpecialEffects() {
+        val logic = FruitNinjaLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
+        var pinataBurstSeen = false
+        var freezeSeen = false
+        var steps = 0
+        while ((!pinataBurstSeen || !freezeSeen) && steps < 300) {
+            logic.advance(80L, mapOf(0 to neutralPose))
+            val pinata = if (!pinataBurstSeen) logic.fruits.firstOrNull { it.kind == FruitKind.PINATA } else null
+            if (pinata != null) {
+                val idBefore = pinata.id
+                val pose = neutralPose.copy(right = Arm(Point(1060f, 450f), Point(pinata.x, pinata.y)))
+                logic.advance(16L, mapOf(0 to pose))
+                assertTrue(
+                    "Expected Piñata burst to spawn bonus non-bomb fruits",
+                    logic.fruits.any { it.id > idBefore && it.kind != FruitKind.BOMB },
+                )
+                pinataBurstSeen = true
+            }
+            val banana = if (!freezeSeen) logic.fruits.firstOrNull { it.kind == FruitKind.FREEZE_BANANA } else null
+            if (banana != null) {
+                val pose = neutralPose.copy(left = Arm(Point(860f, 450f), Point(banana.x, banana.y)))
+                logic.advance(16L, mapOf(0 to pose))
+                assertTrue(logic.isFreezeActive)
+                assertTrue(logic.events.any { it.type == FruitEventType.FREEZE_ACTIVATED })
+                freezeSeen = true
+            }
+            steps++
+        }
+        assertTrue("Expected Piñata burst during game", pinataBurstSeen)
+        assertTrue("Expected Freeze Banana slow-mo during game", freezeSeen)
+    }
+
+    @Test
     fun soccerGoalieSavesShotAndConcedesGoalWhenMissed() {
         val logic = SoccerGoalieLogic(playerCount = 2, difficulty = GameDifficulty.MEDIUM)
         logic.advance(33L, mapOf(0 to neutralPose, 1 to neutralPose))

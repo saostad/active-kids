@@ -12,6 +12,9 @@ import android.os.Looper
 import com.activekids.R
 import com.activekids.core.NoticeCenter
 import com.activekids.settings.AppSettings
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -74,7 +77,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         DANCE_BASS, DANCE_CHORD, DANCE_HIGH, BACKBEAT,
         COMBO_UP, POWERUP, FEVER, BOMB, PERFECT, STAR_AWARD, CLAP, WARNING,
         STUDIO_KICK, STUDIO_SNARE, STUDIO_BASS, STUDIO_SYNTH, STUDIO_LEAD, STUDIO_BELL,
-        BOING, HOOFBEAT, WATER_SPLASH, WHOOSH, PADDLE, SLICE, ROAR, KICK,
+        BOING, HOOFBEAT, WATER_SPLASH, WHOOSH, PADDLE, SLICE, PUNCH, ROAR, KICK,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -361,7 +364,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     }
 
     private fun buildCue(cue: Cue): AudioTrack {
-        val samples = SoundSamples.render(cue.sound)
+        val samples = assetPcmPath(cue.sound)?.let(::loadAssetPcm) ?: SoundSamples.render(cue.sound)
         val track = AudioTrack.Builder()
             .setAudioAttributes(if (cue.channel == Channel.MUSIC) musicAttributes else effectsAttributes)
             .setAudioFormat(
@@ -377,6 +380,26 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
             error("AudioTrack wrote $written of ${samples.size} samples")
         }
         return track
+    }
+
+    private fun assetPcmPath(sfx: Sfx): String? = when (sfx) {
+        Sfx.SLICE -> "fruit_punch/sfx_slice.pcm"
+        Sfx.PUNCH -> "fruit_punch/sfx_punch.pcm"
+        Sfx.FEVER -> "fruit_punch/sfx_frenzy.pcm"
+        else -> null
+    }
+
+    private fun loadAssetPcm(path: String): ShortArray? = try {
+        app.assets.open(path).use { stream ->
+            val bytes = stream.readBytes()
+            val count = bytes.size / Short.SIZE_BYTES
+            if (count <= 0) return null
+            val out = ShortArray(count)
+            ByteBuffer.wrap(bytes, 0, count * Short.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(out)
+            out
+        }
+    } catch (_: IOException) {
+        null
     }
 
     private fun gain(channel: Channel) = if (channel == Channel.MUSIC) musicGain else effectsGain
@@ -437,6 +460,7 @@ internal object SoundSamples {
         SoundFx.Sfx.WHOOSH -> whoosh(190)
         SoundFx.Sfx.PADDLE -> paddle(175)
         SoundFx.Sfx.SLICE -> slice(150)
+        SoundFx.Sfx.PUNCH -> punch(165)
         SoundFx.Sfx.ROAR -> roar(320)
         SoundFx.Sfx.KICK -> kick(140)
     }
@@ -454,6 +478,23 @@ internal object SoundSamples {
             val pop = sin(phase) * exp(-6.5 * t)
             val env = minOf(1.0, t * 65.0) * (1.0 - t)
             ((0.45 * pop + 0.55 * noise * exp(-4.0 * t)) * env * AMPLITUDE).toInt().toShort()
+        }
+    }
+
+    private fun punch(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        var seed = 0x7A2E9C3DL
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val noise = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            val freq = 340.0 * exp(-6.8 * t) + 72.0
+            phase += 2 * PI * freq / SAMPLE_RATE
+            val thud = sin(phase) * exp(-4.8 * t)
+            val snap = noise * exp(-9.5 * t)
+            val env = minOf(1.0, t * 75.0) * (1.0 - t)
+            ((0.72 * thud + 0.28 * snap) * env * AMPLITUDE).toInt().toShort()
         }
     }
 

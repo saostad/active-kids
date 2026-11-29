@@ -125,7 +125,7 @@ enum class GameKind(
         "OCEAN POV", "1–2 Players", 0xFF2DD4BF.toInt(), 0xFF38BDF8.toInt(),
     ),
     FRUIT_NINJA(
-        "Fruit Ninja", "Swipe & punch flying watermelon, pineapples & candy piñatas for Fruit Punch combos while dodging bombs!",
+        "Fruit Punch", "Swipe & punch flying 3D fruit, freeze bananas & candy piñatas — fill the Punch Meter for Frenzy while dodging bombs!",
         "ARCADE", "1–2 Players", 0xFFEF4444.toInt(), 0xFFFACC15.toInt(),
     ),
     SOCCER_GOALIE(
@@ -257,7 +257,7 @@ enum class GameKind(
             RIVER_KAYAK -> RiverKayakGame(tuned, sound, context)
             COASTER_RUSH -> CoasterRushGame(tuned, sound, context)
             REEF_DIVE -> ReefDiveGame(tuned, sound, context)
-            FRUIT_NINJA -> FruitNinjaGame(tuned, sound)
+            FRUIT_NINJA -> FruitNinjaGame(tuned, sound, context)
             SOCCER_GOALIE -> SoccerGoalieGame(tuned, sound)
             FLOOR_IS_LAVA -> FloorIsLavaGame(tuned, sound)
             DINO_STOMP -> DinoStompGame(tuned, sound)

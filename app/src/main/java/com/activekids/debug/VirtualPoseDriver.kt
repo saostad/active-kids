@@ -420,19 +420,42 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 )
             }
             is FruitNinjaGame -> {
-                val target = game.activeFruitsForSim
-                    .filter { it.kind != FruitKind.BOMB }
+                val fruits = game.activeFruitsForSim
+                val bombs = fruits.filter { it.kind == FruitKind.BOMB }
+                val candidates = fruits.filter { it.kind != FruitKind.BOMB && it.y < 1010f }
+                val primary = candidates
+                    .filter { kotlin.math.abs(it.x - baseCx) < 700f }
+                    .ifEmpty { candidates }
                     .minByOrNull { kotlin.math.abs(it.x - baseCx) }
-                val lx = target?.takeIf { it.x <= baseCx }?.x ?: (baseCx - torso * 0.6f)
-                val ly = target?.takeIf { it.x <= baseCx }?.y ?: (baseHipY - torso * 0.9f)
-                val rx = target?.takeIf { it.x > baseCx }?.x ?: (baseCx + torso * 0.6f)
-                val ry = target?.takeIf { it.x > baseCx }?.y ?: (baseHipY - torso * 0.9f)
+                val sweepX = sin((t * 10f + slot * 1.4f).toDouble()).toFloat() * 110f
+                val sweepY = kotlin.math.cos((t * 8f + slot).toDouble()).toFloat() * 48f
+                fun dodgeBomb(hx: Float, hy: Float, fallbackX: Float, fallbackY: Float): Point {
+                    val b = bombs.minByOrNull { kotlin.math.hypot(hx - it.x, hy - it.y) }
+                        ?: return Point(hx, hy)
+                    return if (kotlin.math.hypot(hx - b.x, hy - b.y) < b.kind.radius + 95f) {
+                        Point(fallbackX, fallbackY)
+                    } else {
+                        Point(hx, hy)
+                    }
+                }
+                val rawL = if (primary != null && primary.x <= baseCx) {
+                    Point((primary.x + sweepX).coerceIn(180f, 1740f), (primary.y + sweepY).coerceIn(180f, 920f))
+                } else {
+                    Point(baseCx - torso * 0.65f, baseHipY - torso * 0.85f)
+                }
+                val rawR = if (primary != null && primary.x > baseCx) {
+                    Point((primary.x + sweepX).coerceIn(180f, 1740f), (primary.y + sweepY).coerceIn(180f, 920f))
+                } else {
+                    Point(baseCx + torso * 0.65f, baseHipY - torso * 0.85f)
+                }
+                val safeL = dodgeBomb(rawL.x, rawL.y, baseCx - torso * 0.65f, baseHipY - torso * 0.25f)
+                val safeR = dodgeBomb(rawR.x, rawR.y, baseCx + torso * 0.65f, baseHipY - torso * 0.25f)
                 buildStandingPose(
                     baseCx,
                     baseHipY,
                     torso,
-                    smoothHand(slot, 0, lx, ly, 65f),
-                    smoothHand(slot, 1, rx, ry, 65f),
+                    smoothHand(slot, 0, safeL.x, safeL.y, 115f),
+                    smoothHand(slot, 1, safeR.x, safeR.y, 115f),
                     mirror,
                 )
             }

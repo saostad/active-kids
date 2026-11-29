@@ -14,7 +14,7 @@ enum class GoalSetting(val title: String, private val defaultRate: Int) {
     RIVER_KAYAK("River Kayak", 8),
     COASTER_RUSH("Coaster Rush", 7),
     REEF_DIVE("Reef Dive", 10),
-    FRUIT_NINJA("Fruit Ninja", 12),
+    FRUIT_NINJA("Fruit Punch", 12),
     SOCCER_GOALIE("Soccer Goalie", 8),
     FLOOR_IS_LAVA("Floor Is Lava", 8),
     DINO_STOMP("Dino Stomp", 10),

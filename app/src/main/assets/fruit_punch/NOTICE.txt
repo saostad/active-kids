@@ -1,0 +1,67 @@
+Third-Party Assets in app/src/main/assets/fruit_punch/
+
+1. Microsoft Fluent UI Emoji 3D Sprites (MIT License)
+Source repository: https://github.com/microsoft/fluentui-emoji
+Included WebP conversions (resized/saved RGBA 256x256):
+- fruit_watermelon.webp <- assets/Watermelon/3D/watermelon_3d.png
+- fruit_orange.webp     <- assets/Tangerine/3D/tangerine_3d.png
+- fruit_apple.webp      <- assets/Red apple/3D/red_apple_3d.png
+- fruit_strawberry.webp <- assets/Strawberry/3D/strawberry_3d.png
+- fruit_kiwi.webp       <- assets/Kiwi fruit/3D/kiwi_fruit_3d.png
+- fruit_mango.webp      <- assets/Mango/3D/mango_3d.png
+- fruit_pineapple.webp  <- assets/Pineapple/3D/pineapple_3d.png
+- fruit_banana.webp     <- assets/Banana/3D/banana_3d.png
+- fruit_pinata.webp     <- assets/Piñata/3D/piñata_3d.png
+- fruit_bomb.webp       <- assets/Bomb/3D/bomb_3d.png
+- boxing_glove.webp     <- assets/Boxing glove/3D/boxing_glove_3d.png
+- punch_cup.webp        <- assets/Tropical drink/3D/tropical_drink_3d.png
+- dojo_lantern.webp     <- assets/Red paper lantern/3D/red_paper_lantern_3d.png
+- blossom_petal.webp    <- assets/Cherry blossom/3D/cherry_blossom_3d.png
+- icon_freeze.webp      <- assets/Snowflake/3D/snowflake_3d.png
+- icon_fire.webp        <- assets/Fire/3D/fire_3d.png
+- fx_collision.webp     <- assets/Collision/3D/collision_3d.png
+- icon_star.webp        <- assets/Glowing star/3D/glowing_star_3d.png
+
+MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+
+2. Kenney Splat Pack, Particle Pack & RPG Audio (CC0 1.0 Universal Public Domain)
+Source: https://kenney.nl / https://github.com/shorepine/kenney / https://github.com/iwenzhou/kenney
+License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+Included conversions:
+- splat_0.webp .. splat_4.webp <- 2d/Splat Pack/Default (256px)/splat{00,04,08,14,19}.png
+- fx_slash_1.webp, fx_slash_2.webp <- 2d/Particle Pack/PNG (Transparent)/slash_{01,03}.png (256x256)
+- fx_spark.webp  <- 2d/Particle Pack/PNG (Transparent)/spark_04.png (192x192)
+- fx_smoke.webp  <- 2d/Particle Pack/PNG (Transparent)/smoke_04.png (256x256)
+- sfx_slice.pcm  <- RPG sounds/knifeSlice.ogg (22050 Hz mono 16-bit LE PCM, silence-trimmed)
+- sfx_punch.pcm  <- RPG sounds/chop.ogg (22050 Hz mono 16-bit LE PCM, silence-trimmed)
+- sfx_frenzy.pcm <- RPG sounds/drawKnife1.ogg (22050 Hz mono 16-bit LE PCM, silence-trimmed)
+
+3. Dojo Wood Texture (Public Domain)
+- dojo_wood.webp <- https://commons.wikimedia.org/wiki/File:Wood_planks.jpg
+  Author: Georges Grondin | License: Public Domain
+  Modifications: Cropped 16:9, scaled to 1280x720, warm dark-cedar color graded WebP.
+
+4. Luckiest Guy Font (Apache License, Version 2.0)
+- LuckiestGuy-Regular.ttf <- https://github.com/google/fonts/tree/main/apache/luckiestguy
+  Author: Astigmatic (Brian J. Bonislawsky)
+  License: Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0)

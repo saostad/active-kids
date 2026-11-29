@@ -5,10 +5,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import android.os.SystemClock
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
+import com.activekids.game.motion.FruitPunchAssets
 import com.activekids.game.motion.MeteorShieldAssets
 import kotlin.math.PI
 import kotlin.math.cos
@@ -22,6 +25,7 @@ internal object GameMenuArt {
         strokeCap = Paint.Cap.ROUND
     }
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val fruitSplatFilter = PorterDuffColorFilter(0xFFEF4444.toInt(), PorterDuff.Mode.SRC_IN)
     private val rect = RectF()
     private val spriteRect = RectF()
     private val path = Path()
@@ -217,16 +221,54 @@ internal object GameMenuArt {
                 canvas.drawCircle(cx + radius * 0.42f, cy + radius * 0.16f, radius * 0.09f, stroke)
             }
             GameKind.FRUIT_NINJA -> {
-                // Sliced watermelon half + glowing diagonal katana slash
-                fill.color = 0xFF16A34A.toInt()
-                rect.set(cx - radius * 0.56f, cy - radius * 0.10f + bob, cx + radius * 0.42f, cy + radius * 0.60f + bob)
-                canvas.drawArc(rect, 0f, 180f, true, fill)
-                fill.color = 0xFFEF4444.toInt()
-                rect.set(cx - radius * 0.44f, cy - radius * 0.04f + bob, cx + radius * 0.30f, cy + radius * 0.48f + bob)
-                canvas.drawArc(rect, 0f, 180f, true, fill)
-                stroke.color = 0xFFFACC15.toInt()
-                stroke.strokeWidth = 8f
-                canvas.drawLine(cx - radius * 0.52f, cy - radius * 0.48f, cx + radius * 0.56f, cy + radius * 0.18f, stroke)
+                val assets = FruitPunchAssets.load(context)
+                val melon = assets.watermelon
+                if (melon != null) {
+                    assets.splats.firstOrNull()?.let { splat ->
+                        bitmapPaint.colorFilter = fruitSplatFilter
+                        bitmapPaint.alpha = 140
+                        spriteRect.set(cx - radius * 0.78f, cy - radius * 0.78f, cx + radius * 0.78f, cy + radius * 0.78f)
+                        canvas.drawBitmap(splat, null, spriteRect, bitmapPaint)
+                        bitmapPaint.colorFilter = null
+                        bitmapPaint.alpha = 255
+                    }
+                    assets.pineapple?.let { pine ->
+                        canvas.withSave {
+                            translate(cx - radius * 0.30f, cy - radius * 0.14f - bob * 0.4f)
+                            rotate(-14f)
+                            spriteRect.set(-radius * 0.42f, -radius * 0.42f, radius * 0.42f, radius * 0.42f)
+                            drawBitmap(pine, null, spriteRect, bitmapPaint)
+                        }
+                    }
+                    canvas.withSave {
+                        translate(cx + radius * 0.22f, cy + radius * 0.08f + bob)
+                        rotate(10f)
+                        spriteRect.set(-radius * 0.46f, -radius * 0.46f, radius * 0.46f, radius * 0.46f)
+                        drawBitmap(melon, null, spriteRect, bitmapPaint)
+                    }
+                    assets.boxingGlove?.let { glove ->
+                        canvas.withSave {
+                            translate(cx - radius * 0.24f, cy + radius * 0.30f - bob * 0.6f)
+                            rotate(22f)
+                            spriteRect.set(-radius * 0.34f, -radius * 0.34f, radius * 0.34f, radius * 0.34f)
+                            drawBitmap(glove, null, spriteRect, bitmapPaint)
+                        }
+                    }
+                    stroke.color = 0xFFFACC15.toInt()
+                    stroke.strokeWidth = 7f
+                    canvas.drawLine(cx - radius * 0.54f, cy - radius * 0.46f, cx + radius * 0.56f, cy + radius * 0.20f, stroke)
+                } else {
+                    // Sliced watermelon half + glowing diagonal katana slash
+                    fill.color = 0xFF16A34A.toInt()
+                    rect.set(cx - radius * 0.56f, cy - radius * 0.10f + bob, cx + radius * 0.42f, cy + radius * 0.60f + bob)
+                    canvas.drawArc(rect, 0f, 180f, true, fill)
+                    fill.color = 0xFFEF4444.toInt()
+                    rect.set(cx - radius * 0.44f, cy - radius * 0.04f + bob, cx + radius * 0.30f, cy + radius * 0.48f + bob)
+                    canvas.drawArc(rect, 0f, 180f, true, fill)
+                    stroke.color = 0xFFFACC15.toInt()
+                    stroke.strokeWidth = 8f
+                    canvas.drawLine(cx - radius * 0.52f, cy - radius * 0.48f, cx + radius * 0.56f, cy + radius * 0.18f, stroke)
+                }
             }
             GameKind.SOCCER_GOALIE -> {
                 // Goal crossbar + checkered soccer ball + save arc
