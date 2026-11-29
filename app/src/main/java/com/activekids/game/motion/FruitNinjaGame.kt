@@ -1,7 +1,6 @@
 package com.activekids.game.motion
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -9,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
-import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -24,9 +22,7 @@ import com.activekids.game.ParticleStyle
 import com.activekids.game.difficultyFor
 import com.activekids.settings.AppSettings
 import kotlin.math.PI
-import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.sin
 
 internal class FruitNinjaGame(
@@ -37,33 +33,23 @@ internal class FruitNinjaGame(
     override val kind = GameKind.FRUIT_NINJA
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
-    override val countdownCaption = "Punch & swipe flying 3D fruit • Fill the Punch Meter • Dodge bombs!"
+    override val countdownCaption = "Swipe through fruit. Let bombs fall."
 
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
-    private val logic = FruitNinjaLogic(playerCount, settings.difficultyFor(GameKind.FRUIT_NINJA))
+    private val logic = FruitNinjaLogic(
+        playerCount, settings.difficultyFor(GameKind.FRUIT_NINJA),
+        protectionMs = settings.fruitHeartProtectionSeconds * 1000L,
+        swipeDistance = settings.fruitSwipeDistance,
+    )
     private val assets = FruitPunchAssets.load(context)
     private val displayTypeface = assets.displayTypeface ?: Typeface.DEFAULT_BOLD
 
     private var hasStartedPlay = false
-    private val lastPoses = arrayOfNulls<MotionPose>(2)
     private var missingMs = 0L
+    private val comboLabel = arrayOfNulls<String>(2)
+    private val comboUntil = LongArray(2)
     private var popupLane = 0
     private val handTrails = Array(2) { Array(2) { ArrayDeque<Point>() } }
-    private val handSpeeds = Array(2) { FloatArray(2) }
-    private val handAngles = Array(2) { FloatArray(2) }
-
-    private val petals = Array(PETAL_COUNT) { i ->
-        BlossomPetal(
-            x = (120f + i * 240f) % GameSpace.WIDTH,
-            y = 140f + (i * 135f) % 860f,
-            vx = 22f + (i % 3) * 14f,
-            vy = 34f + (i % 4) * 10f,
-            size = 16f + (i % 3) * 5f,
-            angle = i * 42f,
-            spin = if (i % 2 == 0) 48f else -42f,
-        )
-    }
-
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val tintedBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -86,7 +72,7 @@ internal class FruitNinjaGame(
 
     private val dojoWash = LinearGradient(
         0f, 0f, 0f, GameSpace.HEIGHT,
-        0x44160C08.toInt(), 0x5C22100A.toInt(), Shader.TileMode.CLAMP,
+        0x661B140E.toInt(), 0x99211117.toInt(), Shader.TileMode.CLAMP,
     )
     private val edgeVignetteLeft = LinearGradient(
         0f, 0f, 220f, 0f,
@@ -96,12 +82,6 @@ internal class FruitNinjaGame(
         GameSpace.WIDTH - 220f, 0f, GameSpace.WIDTH, 0f,
         0x00090504, 0x72090504.toInt(), Shader.TileMode.CLAMP,
     )
-    private val lanternGlow = RadialGradient(
-        0f, 0f, 120f,
-        intArrayOf(0x66FACC15.toInt(), 0x28F97316.toInt(), 0x00F97316),
-        floatArrayOf(0f, 0.5f, 1f),
-        Shader.TileMode.CLAMP,
-    )
     private val punchMeterGradient = LinearGradient(
         1480f, 0f, 1868f, 0f,
         intArrayOf(0xFFEC4899.toInt(), 0xFFF97316.toInt(), 0xFFFACC15.toInt()),
@@ -110,27 +90,20 @@ internal class FruitNinjaGame(
     )
 
     override val mistakes get() = logic.collisions
-    override val playerMistakes get() = (0 until playerCount).associateWith { logic.collisions }
+    override val playerMistakes get() = (0 until playerCount).associateWith { logic.mistakesFor(it) }
     override val streak get() = logic.streak
     override val feverActive get() = logic.isFrenzyActive || logic.streak >= 5
-    override val feverPillLabel
-        get() = when {
-            logic.isFrenzyActive -> "FRENZY ×2"
-            logic.streak >= 5 -> "PUNCH ×${logic.streak}"
-            else -> null
-        }
+    override val feverPillLabel: String? get() = null
 
     internal val activeFruitsForSim: List<FruitEntity> get() = logic.fruits
 
     override fun readyToPlay(poses: Map<Int, MotionPose>, dtMs: Long): Boolean {
         if (!hasStartedPlay) {
             if (poses.isEmpty()) return false
-            for (i in 0 until playerCount) poses[i]?.let { lastPoses[i] = it }
             missingMs = 0L
             return true
         }
         return if (poses.isNotEmpty()) {
-            for (i in 0 until playerCount) poses[i]?.let { lastPoses[i] = it }
             missingMs = 0L
             true
         } else {
@@ -141,43 +114,22 @@ internal class FruitNinjaGame(
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
         hasStartedPlay = true
-        val merged = buildMap {
-            for (i in 0 until playerCount) {
-                (poses[i] ?: lastPoses[i])?.let { put(i, it) }
-            }
-        }
-        val dtSec = (dtMs / 1000f).coerceIn(0.008f, 0.1f)
         for (slot in 0 until playerCount) {
-            val p = merged[slot]
+            val p = poses[slot]
             val hands = arrayOf(p?.left?.hand, p?.right?.hand)
             for (h in 0..1) {
                 val pt = hands[h]
                 val trail = handTrails[slot][h]
                 if (pt != null) {
-                    val prev = trail.lastOrNull()
-                    if (prev != null) {
-                        val dx = pt.x - prev.x
-                        val dy = pt.y - prev.y
-                        val spd = hypot(dx, dy) / dtSec
-                        handSpeeds[slot][h] = handSpeeds[slot][h] * 0.55f + spd * 0.45f
-                        if (hypot(dx, dy) > 4f) {
-                            handAngles[slot][h] = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
-                        }
-                    } else {
-                        handSpeeds[slot][h] *= 0.7f
-                    }
                     trail.addLast(pt)
                     while (trail.size > MAX_TRAIL_POINTS) trail.removeFirst()
                 } else {
-                    handSpeeds[slot][h] *= 0.65f
-                    if (trail.isNotEmpty()) trail.removeFirst()
+                    trail.clear()
                 }
             }
         }
 
-        updatePetals(dtSec)
-
-        val gained = logic.advance(dtMs, merged)
+        val gained = logic.advance(dtMs, poses)
         var anyScored = false
         for (i in 0 until playerCount) {
             if (gained[i] > 0) {
@@ -190,59 +142,19 @@ internal class FruitNinjaGame(
         return anyScored
     }
 
-    private fun updatePetals(dtSec: Float) {
-        val driftScale = if (logic.isFreezeActive) 0.4f else 1.0f
-        for (petal in petals) {
-            petal.x += petal.vx * dtSec * driftScale
-            petal.y += petal.vy * dtSec * driftScale
-            petal.angle = (petal.angle + petal.spin * dtSec * driftScale) % 360f
-            if (petal.y > GameSpace.HEIGHT + 40f || petal.x > GameSpace.WIDTH + 40f) {
-                petal.y = -32f
-                petal.x = (petal.x + 320f) % (GameSpace.WIDTH - 120f) + 60f
-            }
-        }
-    }
-
     private fun emitLogicEvents() {
-        val powerBonusPts = logic.events.filter { it.type == FruitEventType.POWER_PUNCH }.sumOf { it.points }
-        var showedSlicePopup = false
         for (ev in logic.events) {
             when (ev.type) {
                 FruitEventType.FRUIT_SLICED -> {
                     val col = ev.kind?.innerColor ?: 0xFFFACC15.toInt()
                     cue(if (ev.kind == FruitKind.PINATA) SoundFx.Sfx.PERFECT else SoundFx.Sfx.SLICE)
-                    fx.burst(ev.x, ev.y, ParticleStyle.BUBBLE_DROP, 14, col, 360f, 13f, 520L)
-                    fx.burst(ev.x, ev.y, ParticleStyle.SPARKLE, 10, 0xFFFFF8DC.toInt(), 300f, 12f, 380L)
-                    if (ev.kind == FruitKind.PINATA) {
-                        fx.confettiShower(GameSpace.WIDTH, 28)
-                        val laneY = nextPopupY(ev.y - 52f)
-                        fx.popup("PIÑATA! +${ev.points}", ev.x, laneY, 0xFFF472B6.toInt(), 48f, 760L)
-                        showedSlicePopup = true
-                    } else if (ev.kind != FruitKind.FREEZE_BANANA && !showedSlicePopup) {
-                        val hasPower = logic.events.any { it.type == FruitEventType.POWER_PUNCH && hypot(it.x - ev.x, it.y - ev.y) < 40f }
-                        val laneY = nextPopupY(ev.y - 42f)
-                        if (hasPower) {
-                            fx.popup("POWER! +${ev.points + 1}", ev.x, laneY, 0xFFFDE047.toInt(), 40f, 620L)
-                        } else {
-                            fx.popup("+${ev.points}", ev.x, laneY, col, 38f, 480L)
-                        }
-                        showedSlicePopup = true
-                    }
+                    fx.burst(ev.x, ev.y, ParticleStyle.BUBBLE_DROP, 7, col, 260f, 8f, 370L)
                 }
-                FruitEventType.POWER_PUNCH -> {
-                    cue(SoundFx.Sfx.PUNCH)
-                    fx.burst(ev.x, ev.y, ParticleStyle.RING, 1, 0xFFFACC15.toInt(), 0f, 74f, 360L)
-                    fx.burst(ev.x, ev.y, ParticleStyle.SPARKLE, 14, 0xFFFACC15.toInt(), 420f, 14f, 450L)
-                    if (!showedSlicePopup && powerBonusPts > 0) {
-                        fx.popup("POWER! +${ev.points}", ev.x, nextPopupY(ev.y - 56f), 0xFFFDE047.toInt(), 40f, 620L)
-                        showedSlicePopup = true
-                    }
-                }
+                FruitEventType.POWER_PUNCH -> cue(SoundFx.Sfx.PUNCH)
                 FruitEventType.COMBO_BONUS -> {
                     cue(SoundFx.Sfx.COMBO_UP)
-                    val headline = if (ev.comboCount >= 3) "×${ev.comboCount} COMBO +${ev.points}" else "FRUIT PUNCH ×2 +${ev.points}"
-                    val comboY = (ev.y - 110f - popupLane * 48f).coerceIn(300f, 690f)
-                    fx.popup(headline, ev.x, comboY, 0xFFFFD166.toInt(), 42f, 680L)
+                    comboLabel[ev.slot] = "${ev.comboCount} FRUIT COMBO"
+                    comboUntil[ev.slot] = playTimeMs + COMBO_LABEL_MS
                 }
                 FruitEventType.FREEZE_ACTIVATED -> {
                     cue(SoundFx.Sfx.FREEZE)
@@ -254,7 +166,6 @@ internal class FruitNinjaGame(
                 FruitEventType.FRENZY_ACTIVATED -> {
                     cue(SoundFx.Sfx.FEVER)
                     fx.flash(0xFFFACC15.toInt(), 88, 280L)
-                    fx.confettiShower(GameSpace.WIDTH, 32)
                     fx.popup("PUNCH FRENZY!", GameSpace.WIDTH / 2f, 340f, 0xFFFDE047.toInt(), 60f, 950L)
                 }
                 FruitEventType.BOMB_HIT -> {
@@ -279,29 +190,37 @@ internal class FruitNinjaGame(
     }
 
     override fun drawPlay(canvas: Canvas) {
-        drawDojoEnvironment(canvas)
+        drawMarketStand(canvas)
         drawJuiceSplats(canvas)
         drawLaunchTelegraphs(canvas)
         drawSlicedHalves(canvas)
         drawFruits(canvas)
         drawImpactFx(canvas)
-        drawBladeRibbonsAndGloves(canvas)
+        drawSwipeTrails(canvas)
         drawActiveModeBanner(canvas)
         drawBottomHud(canvas)
+        for (slot in 0 until playerCount) {
+            val label = comboLabel[slot] ?: continue
+            if (playTimeMs < comboUntil[slot]) {
+                val x = if (slot == 0) 200f else 540f
+                drawDisplayText(canvas, label, x, 1010f, 34f, Palette.player(slot))
+            }
+        }
     }
 
-    private fun drawDojoEnvironment(canvas: Canvas) {
+    private fun drawMarketStand(canvas: Canvas) {
         val wood = assets.dojoWood
         if (wood != null) {
             bitmapPaint.alpha = when {
-                logic.isFrenzyActive -> 96
-                logic.isFreezeActive -> 74
-                else -> 82
+                logic.isFrenzyActive -> 178
+                logic.isFreezeActive -> 150
+                else -> 164
             }
             rect.set(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)
             canvas.drawBitmap(wood, null, rect, bitmapPaint)
             bitmapPaint.alpha = 255
         }
+        paint.color = Color.WHITE
         paint.shader = dojoWash
         canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
         paint.shader = edgeVignetteLeft
@@ -323,7 +242,7 @@ internal class FruitNinjaGame(
         canvas.drawLine(0f, 1036f, GameSpace.WIDTH, 1036f, strokePaint)
 
         if (logic.isFrenzyActive) {
-            drawFrenzyRays(canvas)
+            drawFrenzyBorder(canvas)
         }
         if (logic.isFreezeActive) {
             drawFreezeBorder(canvas)
@@ -334,27 +253,17 @@ internal class FruitNinjaGame(
             canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
         }
 
-        drawDojoLantern(canvas, 76f, 232f, swayPhase = playTimeMs / 650f)
-        drawDojoLantern(canvas, GameSpace.WIDTH - 76f, 232f, swayPhase = playTimeMs / 650f + 1.4f)
-        drawAmbientPetals(canvas)
+        // Scalloped canvas valance above the fruit stand.
+        val stripeWidth = GameSpace.WIDTH / 20f
+        for (stripe in 0 until 20) {
+            val left = stripe * stripeWidth
+            paint.color = if (stripe % 2 == 0) 0xFF27685D.toInt() else 0xFFDDC8A0.toInt()
+            rect.set(left, -24f, left + stripeWidth, 28f)
+            canvas.drawRoundRect(rect, 12f, 12f, paint)
+        }
     }
 
-    private fun drawFrenzyRays(canvas: Canvas) {
-        val rot = (playTimeMs * 0.025f) % 360f
-        paint.color = Color.argb(34, 250, 204, 21)
-        canvas.withSave {
-            translate(GameSpace.WIDTH / 2f, 440f)
-            rotate(rot)
-            for (i in 0 until 12) {
-                rotate(30f)
-                path.rewind()
-                path.moveTo(0f, 0f)
-                path.lineTo(-95f, -1200f)
-                path.lineTo(95f, -1200f)
-                path.close()
-                drawPath(path, paint)
-            }
-        }
+    private fun drawFrenzyBorder(canvas: Canvas) {
         val pulse = 135 + (sin(playTimeMs * 0.012f) * 75f).toInt()
         strokePaint.color = Color.argb(pulse.coerceIn(70, 220), 250, 204, 21)
         strokePaint.strokeWidth = 10f
@@ -378,47 +287,6 @@ internal class FruitNinjaGame(
             }
             bitmapPaint.alpha = 255
         }
-    }
-
-    private fun drawDojoLantern(canvas: Canvas, cx: Float, cy: Float, swayPhase: Float) {
-        val sway = sin(swayPhase) * 4.5f
-        strokePaint.color = 0xFFD97706.toInt()
-        strokePaint.strokeWidth = 3f
-        canvas.drawLine(cx, 106f, cx + sway * 0.3f, cy - 42f, strokePaint)
-
-        canvas.withSave {
-            translate(cx, cy)
-            rotate(sway)
-            paint.shader = lanternGlow
-            drawCircle(0f, 0f, 110f, paint)
-            paint.shader = null
-            val bm = assets.dojoLantern
-            if (bm != null) {
-                bitmapPaint.alpha = 230
-                rect.set(-46f, -46f, 46f, 46f)
-                drawBitmap(bm, null, rect, bitmapPaint)
-                bitmapPaint.alpha = 255
-            } else {
-                paint.color = 0xFFDC2626.toInt()
-                rect.set(-28f, -38f, 28f, 38f)
-                drawOval(rect, paint)
-            }
-        }
-    }
-
-    private fun drawAmbientPetals(canvas: Canvas) {
-        val bm = assets.blossomPetal ?: return
-        bitmapPaint.alpha = 128
-        for (petal in petals) {
-            canvas.withSave {
-                translate(petal.x, petal.y)
-                rotate(petal.angle)
-                val r = petal.size
-                rect.set(-r, -r, r, r)
-                drawBitmap(bm, null, rect, bitmapPaint)
-            }
-        }
-        bitmapPaint.alpha = 255
     }
 
     private fun drawJuiceSplats(canvas: Canvas) {
@@ -485,17 +353,30 @@ internal class FruitNinjaGame(
                 val r = h.radius
                 if (bm != null) {
                     bitmapPaint.alpha = alpha
+                    save()
                     if (h.side < 0) {
                         clipRect(-r * 1.15f, -r * 1.15f, r * 1.15f, 0f)
                     } else {
                         clipRect(-r * 1.15f, 0f, r * 1.15f, r * 1.15f)
                     }
                     rect.set(-r, -r, r, r)
+                    rotate(h.spriteAngleDeg - h.cutAngleDeg)
                     drawBitmap(bm, null, rect, bitmapPaint)
-
-                    strokePaint.color = ColorUtils.setAlphaComponent(h.innerColor, alpha)
-                    strokePaint.strokeWidth = 7f
-                    drawLine(-r * 0.72f, 0f, r * 0.72f, 0f, strokePaint)
+                    restore()
+                    if (h.kind != FruitKind.PINATA) {
+                        rect.set(-r * 0.69f, -r * 0.15f, r * 0.69f, r * 0.15f)
+                        paint.color = ColorUtils.setAlphaComponent(h.outerColor, alpha)
+                        drawOval(rect, paint)
+                        rect.inset(r * 0.05f, r * 0.035f)
+                        paint.color = ColorUtils.setAlphaComponent(h.innerColor, alpha)
+                        drawOval(rect, paint)
+                        paint.color = Color.argb(alpha, 255, 235, 183)
+                        for (seed in -1..1) {
+                            val x = seed * r * 0.29f
+                            rect.set(x - r * 0.05f, -r * 0.035f, x + r * 0.05f, r * 0.035f)
+                            drawOval(rect, paint)
+                        }
+                    }
                 } else {
                     paint.color = ColorUtils.setAlphaComponent(h.outerColor, alpha)
                     rect.set(-r, -r, r, r)
@@ -598,21 +479,14 @@ internal class FruitNinjaGame(
                     tintedBitmapPaint.colorFilter = tintFilter(if (sl.isPowerPunch) 0xFFFACC15.toInt() else sl.color)
                     tintedBitmapPaint.alpha = alpha
                     val sz = (128f + (1f - t) * 72f) * (if (sl.isPowerPunch) 1.28f else 1.0f)
-                    rect.set(-sz, -sz, sz, sz)
+                    rect.set(-sz, -sz * 0.16f, sz, sz * 0.16f)
                     drawBitmap(slashBm, null, rect, tintedBitmapPaint)
                 } else {
                     strokePaint.color = ColorUtils.setAlphaComponent(sl.color, alpha)
                     strokePaint.strokeWidth = 14f * t
                     drawLine(-110f, 0f, 110f, 0f, strokePaint)
                 }
-                if (sl.isPowerPunch) {
-                    assets.fxCollision?.let { col ->
-                        bitmapPaint.alpha = (t * 215f).toInt().coerceIn(0, 215)
-                        val cr = 68f + (1f - t) * 38f
-                        rect.set(-cr, -cr, cr, cr)
-                        drawBitmap(col, null, rect, bitmapPaint)
-                    }
-                }
+
             }
         }
         tintedBitmapPaint.colorFilter = null
@@ -636,20 +510,14 @@ internal class FruitNinjaGame(
         bitmapPaint.alpha = 255
     }
 
-    private fun drawBladeRibbonsAndGloves(canvas: Canvas) {
+    private fun drawSwipeTrails(canvas: Canvas) {
         val ribbonCore = when {
             logic.isFrenzyActive -> 0xFFFEF08A.toInt()
             logic.isFreezeActive -> 0xFFE0F2FE.toInt()
             else -> Color.WHITE
         }
-        val ribbonEdgeOverride = when {
-            logic.isFrenzyActive -> 0xFFF59E0B.toInt()
-            logic.isFreezeActive -> 0xFF38BDF8.toInt()
-            else -> null
-        }
-
         for (slot in 0 until playerCount) {
-            val col = ribbonEdgeOverride ?: Palette.player(slot)
+            val col = Palette.player(slot)
             for (h in 0..1) {
                 val trail = handTrails[slot][h]
                 if (trail.isEmpty()) continue
@@ -660,41 +528,21 @@ internal class FruitNinjaGame(
                         val prev = trail[i - 1]
                         val curr = trail[i]
                         strokePaint.color = ColorUtils.setAlphaComponent(col, (frac * 220).toInt())
-                        strokePaint.strokeWidth = 8f + frac * 22f
+                        strokePaint.strokeWidth = 3f + frac * 12f
                         canvas.drawLine(prev.x, prev.y, curr.x, curr.y, strokePaint)
                         strokePaint.color = ColorUtils.setAlphaComponent(ribbonCore, (frac * 200).toInt())
-                        strokePaint.strokeWidth = 3f + frac * 9f
+                        strokePaint.strokeWidth = 1f + frac * 5f
                         canvas.drawLine(prev.x, prev.y, curr.x, curr.y, strokePaint)
                     }
                 }
                 val tip = trail.last()
-                val speed = handSpeeds[slot][h]
-                val speedBoost = ((speed - 450f) / 1500f).coerceIn(0f, 0.35f)
-                val gloveSize = 46f * (1f + speedBoost)
-                val playerColor = Palette.player(slot)
-
-                paint.color = ColorUtils.setAlphaComponent(playerColor, 68)
-                canvas.drawCircle(tip.x, tip.y, gloveSize * 1.16f, paint)
-                strokePaint.color = ColorUtils.setAlphaComponent(playerColor, 215)
+                paint.color = 0xD51B1824.toInt()
+                canvas.drawCircle(tip.x, tip.y, 16f, paint)
                 strokePaint.strokeWidth = 4f
-                canvas.drawCircle(tip.x, tip.y, gloveSize * 0.98f, strokePaint)
-
-                val gloveBm = assets.boxingGlove
-                if (gloveBm != null) {
-                    val tilt = ((handAngles[slot][h] * 0.14f)).coerceIn(-22f, 22f)
-                    canvas.withSave {
-                        translate(tip.x, tip.y)
-                        rotate(tilt)
-                        if (h == 1) scale(-1f, 1f)
-                        rect.set(-gloveSize, -gloveSize, gloveSize, gloveSize)
-                        drawBitmap(gloveBm, null, rect, bitmapPaint)
-                    }
-                } else {
-                    paint.color = playerColor
-                    canvas.drawCircle(tip.x, tip.y, 18f, paint)
-                    paint.color = Color.WHITE
-                    canvas.drawCircle(tip.x, tip.y, 9f, paint)
-                }
+                strokePaint.color = Palette.player(slot)
+                canvas.drawCircle(tip.x, tip.y, 15f, strokePaint)
+                paint.color = ribbonCore
+                canvas.drawCircle(tip.x, tip.y, 6f, paint)
             }
         }
     }
@@ -706,7 +554,7 @@ internal class FruitNinjaGame(
         val cx = GameSpace.WIDTH / 2f
         val bgColor = if (frenzy) 0xE83B1D06.toInt() else 0xE80A253D.toInt()
         val borderColor = if (frenzy) 0xFFFACC15.toInt() else 0xFF38BDF8.toInt()
-        val label = if (frenzy) "PUNCH FRENZY!  •  NO BOMBS!" else "FREEZE TIME!  •  SLOW-MO!"
+        val label = if (frenzy) "FRENZY   •   FREE SWIPES" else "FREEZE TIME!  •  SLOW-MO!"
         val icon = if (frenzy) assets.iconFire else assets.iconFreeze
 
         ArcadeArt.drawGlassPill(canvas, cx - 330f, 184f, cx + 330f, 236f, 22f, bgColor, borderColor, 3f)
@@ -720,28 +568,6 @@ internal class FruitNinjaGame(
     }
 
     private fun drawBottomHud(canvas: Canvas) {
-        // Bottom-left arcade stats card
-        ArcadeArt.drawGlassPill(canvas, 28f, 940f, 470f, 1054f, 26f, 0xDC1A1010.toInt(), 0xFFF59E0B.toInt(), 3f)
-        val badge = assets.watermelon
-        if (badge != null) {
-            rect.set(46f, 958f, 122f, 1034f)
-            canvas.drawBitmap(badge, null, rect, bitmapPaint)
-        } else {
-            paint.color = 0xFFEF4444.toInt()
-            canvas.drawCircle(84f, 996f, 30f, paint)
-        }
-        drawDisplayText(canvas, "SLICED ${logic.slicedCount}", 136f, 991f, 34f, Color.WHITE, Paint.Align.LEFT, outlineWidth = 4f)
-        ArcadeArt.drawOutlinedText(
-            canvas,
-            "BEST ×${logic.bestStreak}  •  PUNCHES ${logic.powerPunchCount}",
-            136f,
-            1031f,
-            21f,
-            0xFFFDE68A.toInt(),
-            Paint.Align.LEFT,
-            outlineWidth = 3f,
-        )
-
         // Bottom-right Fruit Punch Meter card
         val frenzy = logic.isFrenzyActive
         val borderCol = if (frenzy) 0xFFFACC15.toInt() else 0xFFEC4899.toInt()
@@ -755,7 +581,7 @@ internal class FruitNinjaGame(
             paint.color = 0xFFEC4899.toInt()
             canvas.drawCircle(1427f, 996f + cupBounce, 28f, paint)
         }
-        val title = if (frenzy) "PUNCH FRENZY!" else "PUNCH METER"
+        val title = if (frenzy) "PUNCH FRENZY!" else "FRENZY METER"
         drawDisplayText(
             canvas,
             title,
@@ -825,19 +651,9 @@ internal class FruitNinjaGame(
     private fun tintFilter(color: Int): PorterDuffColorFilter =
         tintFilters.getOrPut(color) { PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN) }
 
-    private class BlossomPetal(
-        var x: Float,
-        var y: Float,
-        val vx: Float,
-        val vy: Float,
-        val size: Float,
-        var angle: Float,
-        val spin: Float,
-    )
-
     private companion object {
+        const val COMBO_LABEL_MS = 680L
         const val MAX_TRAIL_POINTS = 10
         const val TRACKING_GRACE_MS = 1_500L
-        const val PETAL_COUNT = 8
     }
 }

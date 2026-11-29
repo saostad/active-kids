@@ -125,7 +125,7 @@ enum class GameKind(
         "OCEAN POV", "1–2 Players", 0xFF2DD4BF.toInt(), 0xFF38BDF8.toInt(),
     ),
     FRUIT_NINJA(
-        "Fruit Punch", "Swipe & punch flying 3D fruit, freeze bananas & candy piñatas — fill the Punch Meter for Frenzy while dodging bombs!",
+        "Fruit Punch", "Sweep either hand through flying fruit. Slice a whole bunch for a combo and let the bombs fall.",
         "ARCADE", "1–2 Players", 0xFFEF4444.toInt(), 0xFFFACC15.toInt(),
     ),
     SOCCER_GOALIE(

@@ -15,6 +15,62 @@ class ArcadePartyGamesLogicTest {
     )
 
     @Test
+    fun aSingleSweepCanClearThePairedToss() {
+        val logic = FruitNinjaLogic()
+        while (logic.elapsedMs < 5000 && logic.fruits.none { it.id == 4 }) logic.advance(16, emptyMap())
+        val pair = logic.fruits.filter { it.id == 3 || it.id == 4 }.sortedBy { it.x }
+        assertEquals(2, pair.size)
+        fun swipeAt(x: Float) = mapOf(0 to neutralPose.copy(right = neutralPose.right.copy(hand = Point(x, pair.first().y))))
+        logic.advance(16, swipeAt(pair.first().x - 140f))
+        logic.advance(16, swipeAt(pair.last().x + 140f))
+        assertTrue(logic.fruits.none { it.id == 3 || it.id == 4 })
+        assertTrue(logic.events.any { it.type == FruitEventType.COMBO_BONUS && it.comboCount >= 2 })
+    }
+
+    @Test
+    fun aBombCostsOnlyThePlayerWhoSwipedItAHeart() {
+        val logic = FruitNinjaLogic(playerCount = 2)
+        while (logic.elapsedMs < 10000 && logic.fruits.none { it.kind == FruitKind.BOMB }) {
+            logic.advance(16, mapOf(0 to neutralPose, 1 to neutralPose))
+        }
+        val bomb = logic.fruits.first { it.kind == FruitKind.BOMB }
+        val hitter = neutralPose.copy(right = neutralPose.right.copy(hand = Point(bomb.x, bomb.y)))
+        logic.advance(16, mapOf(0 to neutralPose, 1 to hitter))
+        assertEquals(0, logic.mistakesFor(0))
+        assertEquals(1, logic.mistakesFor(1))
+    }
+
+    @Test
+    fun restingHandAndReacquiredHandDoNotCutFruit() {
+        val logic = FruitNinjaLogic()
+        logic.advance(16, emptyMap())
+        val fruit = logic.fruits.single()
+        val hand = Point(fruit.x, fruit.y)
+        fun pose(x: Float) = neutralPose.copy(right = neutralPose.right.copy(hand = Point(x, hand.y)))
+        repeat(4) { tick ->
+            logic.advance(16, mapOf(0 to pose(hand.x + tick % 2)))
+            assertEquals(0, logic.slicedCount)
+        }
+        logic.advance(16, emptyMap())
+        logic.advance(16, mapOf(0 to pose(hand.x + 32)))
+        assertEquals(0, logic.slicedCount)
+        logic.advance(16, mapOf(0 to pose(hand.x - 32)))
+        assertEquals(1, logic.slicedCount)
+    }
+
+    @Test
+    fun smallMovementsCanBuildASingleSwipe() {
+        val logic = FruitNinjaLogic(swipeDistance = 18f)
+        logic.advance(16, emptyMap())
+        val fruit = logic.fruits.single()
+        for (offset in listOf(0f, 8f, 16f, 24f)) {
+            val pose = neutralPose.copy(right = neutralPose.right.copy(hand = Point(fruit.x + offset, fruit.y)))
+            logic.advance(16, mapOf(0 to pose))
+            assertEquals(if (offset < 18f) 0 else 1, logic.slicedCount)
+        }
+    }
+
+    @Test
     fun fruitNinjaSlicesFruitAwardsPunchComboAndChargesBombs() {
         val logic = FruitNinjaLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
         logic.advance(33L, mapOf(0 to neutralPose))

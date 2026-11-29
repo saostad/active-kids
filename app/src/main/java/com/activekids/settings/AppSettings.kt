@@ -127,6 +127,8 @@ data class AppSettings(
     val freezeSeconds: Float = 2.5f,
     val freezeReactionSeconds: Float = 0.75f,
     val freezeTolerancePercent: Float = 40f,
+    val fruitHeartProtectionSeconds: Int = 3,
+    val fruitSwipeDistance: Float = 18f,
     val freezeTrackingGraceSeconds: Float = 0.35f,
     val penguinLeanPercent: Float = 30f,
     val penguinTravelSeconds: Float = 2.8f,
@@ -390,6 +392,12 @@ object SettingSpecs {
     )
 
     val partyGames = listOf(
+        "Fruit Punch" to listOf(
+            gameNumber("fruitHeartProtectionSeconds", "Protection after a bomb", "Seconds before the same player can lose another heart.", 3f..6f, 1f, " s",
+                { it.fruitHeartProtectionSeconds.toFloat() }, { s, v -> s.copy(fruitHeartProtectionSeconds = v.roundToInt()) }),
+            gameNumber("fruitSwipeDistance", "Swipe distance", "How far a hand must move to slice. Lower this for smaller movements.", 6f..42f, 2f, " px",
+                { it.fruitSwipeDistance }, { s, v -> s.copy(fruitSwipeDistance = v) }),
+        ),
         "Freeze Dance" to listOf(
             gameNumber("freezeTolerancePercent", "Movement tolerance", "How much wiggle is allowed while frozen (% of torso height). Higher is less sensitive and easier.", 10f..85f, 5f, " %",
                 { it.freezeTolerancePercent }, { s, v -> s.copy(freezeTolerancePercent = v) }),

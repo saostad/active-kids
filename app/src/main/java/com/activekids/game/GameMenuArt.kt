@@ -246,14 +246,6 @@ internal object GameMenuArt {
                         spriteRect.set(-radius * 0.46f, -radius * 0.46f, radius * 0.46f, radius * 0.46f)
                         drawBitmap(melon, null, spriteRect, bitmapPaint)
                     }
-                    assets.boxingGlove?.let { glove ->
-                        canvas.withSave {
-                            translate(cx - radius * 0.24f, cy + radius * 0.30f - bob * 0.6f)
-                            rotate(22f)
-                            spriteRect.set(-radius * 0.34f, -radius * 0.34f, radius * 0.34f, radius * 0.34f)
-                            drawBitmap(glove, null, spriteRect, bitmapPaint)
-                        }
-                    }
                     stroke.color = 0xFFFACC15.toInt()
                     stroke.strokeWidth = 7f
                     canvas.drawLine(cx - radius * 0.54f, cy - radius * 0.46f, cx + radius * 0.56f, cy + radius * 0.20f, stroke)
