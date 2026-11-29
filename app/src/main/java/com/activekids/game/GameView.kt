@@ -213,69 +213,9 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
             null
         }
 
-        if (frame != null && transform != null && s.showSkeleton) {
-            val t = transform
-            for (p in engine.players) {
-                val color = Palette.player(p.slot)
-                val isActivePlayer = activePlayerLimit == null || p.slot < activePlayerLimit
-                val soloRoomActive = isActivePlayer && activePlayerLimit == 1 && engine.players.size > 1
-                boneAura.color = ColorUtils.setAlphaComponent(color, if (isActivePlayer) 72 else 22)
-                bone.color = if (isActivePlayer) color else ColorUtils.setAlphaComponent(color, 70)
-                val lm = p.landmarks
-                for ((a, b) in PoseLandmarks.CONNECTIONS) {
-                    val la = lm.getOrNull(a) ?: continue
-                    val lb = lm.getOrNull(b) ?: continue
-                    if (la.visibility < s.landmarkVisibility || lb.visibility < s.landmarkVisibility) continue
-                    val ax = t.mapX(la.x)
-                    val ay = t.mapY(la.y)
-                    val bx = t.mapX(lb.x)
-                    val by = t.mapY(lb.y)
-                    canvas.drawLine(ax, ay, bx, by, boneAura)
-                    canvas.drawLine(ax, ay, bx, by, bone)
-                }
-                val jointFill = if (isActivePlayer) color else ColorUtils.setAlphaComponent(color, 80)
-                val jointCore = if (isActivePlayer) Color.WHITE else ColorUtils.setAlphaComponent(Color.WHITE, 90)
-                for (idx in KEY_JOINTS) {
-                    val pt = lm.getOrNull(idx)?.takeIf { it.visibility >= s.landmarkVisibility } ?: continue
-                    val jx = t.mapX(pt.x)
-                    val jy = t.mapY(pt.y)
-                    joint.color = jointFill
-                    canvas.drawCircle(jx, jy, 11f, joint)
-                    joint.color = jointCore
-                    canvas.drawCircle(jx, jy, 5f, joint)
-                }
-                lm.getOrNull(PoseLandmarks.NOSE)?.takeIf { it.visibility >= s.landmarkVisibility }?.let {
-                    val nx = t.mapX(it.x)
-                    val ny = t.mapY(it.y)
-                    joint.color = ColorUtils.setAlphaComponent(color, if (isActivePlayer) 95 else 35)
-                    canvas.drawCircle(nx, ny, 34f, joint)
-                    if (soloRoomActive) {
-                        bone.strokeWidth = 4f
-                        bone.color = Color.WHITE
-                        canvas.drawCircle(nx, ny, 40f, bone)
-                        bone.strokeWidth = 10f
-                        bone.color = color
-                    }
-                    joint.color = if (isActivePlayer) color else ColorUtils.setAlphaComponent(color, 90)
-                    canvas.drawCircle(nx, ny, 22f, joint)
-                    if (engine.players.size > 1) {
-                        val pillY = (ny - 44f).coerceIn(132f, GameSpace.HEIGHT - 60f)
-                        if (soloRoomActive) {
-                            val badgeX = nx.coerceIn(110f, GameSpace.WIDTH - 110f)
-                            ArcadeArt.drawGlassPill(canvas, badgeX - 102f, pillY - 28f, badgeX + 102f, pillY + 10f, 16f, 0xE60D182A.toInt(), color, 3f)
-                            tagText.color = Color.WHITE
-                            canvas.drawText("P1 • PLAYING", badgeX, pillY, tagText)
-                        } else {
-                            val tagAlpha = if (isActivePlayer) 255 else 135
-                            val bg = if (isActivePlayer) 0xD80D182A.toInt() else 0x880D182A.toInt()
-                            val border = if (isActivePlayer) color else ColorUtils.setAlphaComponent(color, 135)
-                            ArcadeArt.drawGlassPill(canvas, nx - 34f, pillY - 26f, nx + 34f, pillY + 8f, 14f, bg, border, 2f)
-                            tagText.color = ColorUtils.setAlphaComponent(color, tagAlpha)
-                            canvas.drawText("P${p.slot + 1}", nx, pillY, tagText)
-                        }
-                    }
-                }
-            }
+        val drawSkeletonOverMenu = engine.menuVisible && !calibrationPreview
+        if (frame != null && transform != null && s.showSkeleton && !drawSkeletonOverMenu) {
+            drawSkeletons(canvas, transform, activePlayerLimit, menuOverlay = false)
         }
 
         if (!calibrationPreview) {
@@ -294,6 +234,9 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
             }
             engine.menuVisible -> {
                 menu.draw(canvas, engine)
+                if (frame != null && transform != null && s.showSkeleton && drawSkeletonOverMenu) {
+                    drawSkeletons(canvas, transform, activePlayerLimit = null, menuOverlay = true)
+                }
                 if (engine.exitTracker.isOverlayVisible) drawExitOverlay(canvas, engine)
                 if (engine.proximity.state == ProximityState.WARNING) {
                     drawProximityWarningBanner(canvas, engine.proximity, zoneLayout)
@@ -318,6 +261,168 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
         }
         if (!engine.simulatedInputActive) drawFallbackBadges(canvas)
         canvas.restore()
+    }
+
+    private fun drawSkeletons(
+        canvas: Canvas,
+        transform: FrameTransform,
+        activePlayerLimit: Int?,
+        menuOverlay: Boolean,
+    ) {
+        val s = engine.settings
+        val minVis = if (menuOverlay) minOf(s.landmarkVisibility, 0.35f) else s.landmarkVisibility
+        val handVis = if (menuOverlay) minOf(s.landmarkVisibility, 0.30f) else s.landmarkVisibility
+        val controllerSlot = if (menuOverlay) engine.menuGestures.playerSlot else null
+        val activeGesture = if (menuOverlay) {
+            engine.menuGestures.active != null && engine.menuGestures.active != MenuGesture.NEUTRAL
+        } else {
+            false
+        }
+
+        for (p in engine.players) {
+            val color = Palette.player(p.slot)
+            val isActivePlayer = if (menuOverlay) {
+                controllerSlot == null || p.slot == controllerSlot
+            } else {
+                activePlayerLimit == null || p.slot < activePlayerLimit
+            }
+            val soloRoomActive = !menuOverlay && isActivePlayer && activePlayerLimit == 1 && engine.players.size > 1
+            boneAura.color = ColorUtils.setAlphaComponent(
+                color,
+                when {
+                    menuOverlay && isActivePlayer -> 48
+                    menuOverlay -> 20
+                    isActivePlayer -> 72
+                    else -> 22
+                },
+            )
+            bone.color = ColorUtils.setAlphaComponent(
+                color,
+                when {
+                    menuOverlay && isActivePlayer -> 150
+                    menuOverlay -> 68
+                    isActivePlayer -> 255
+                    else -> 70
+                },
+            )
+            val lm = p.landmarks
+            for ((a, b) in PoseLandmarks.CONNECTIONS) {
+                val la = lm.getOrNull(a) ?: continue
+                val lb = lm.getOrNull(b) ?: continue
+                if (la.visibility < minVis || lb.visibility < minVis) continue
+                canvas.drawLine(
+                    transform.mapX(la.x),
+                    transform.mapY(la.y),
+                    transform.mapX(lb.x),
+                    transform.mapY(lb.y),
+                    boneAura,
+                )
+                canvas.drawLine(
+                    transform.mapX(la.x),
+                    transform.mapY(la.y),
+                    transform.mapX(lb.x),
+                    transform.mapY(lb.y),
+                    bone,
+                )
+            }
+            val jointFill = ColorUtils.setAlphaComponent(
+                color,
+                when {
+                    menuOverlay && isActivePlayer -> 165
+                    menuOverlay -> 75
+                    isActivePlayer -> 255
+                    else -> 80
+                },
+            )
+            val jointCore = ColorUtils.setAlphaComponent(
+                Color.WHITE,
+                when {
+                    menuOverlay && isActivePlayer -> 190
+                    menuOverlay -> 85
+                    isActivePlayer -> 255
+                    else -> 90
+                },
+            )
+            for (idx in KEY_JOINTS) {
+                val pt = lm.getOrNull(idx)?.takeIf { it.visibility >= minVis } ?: continue
+                val jx = transform.mapX(pt.x)
+                val jy = transform.mapY(pt.y)
+                joint.color = jointFill
+                canvas.drawCircle(jx, jy, 11f, joint)
+                joint.color = jointCore
+                canvas.drawCircle(jx, jy, 5f, joint)
+            }
+            if (menuOverlay && isActivePlayer) {
+                val showHoldRing = activeGesture && controllerSlot == p.slot
+                for (wristIdx in WRIST_JOINTS) {
+                    val pt = lm.getOrNull(wristIdx)?.takeIf { it.visibility >= handVis } ?: continue
+                    val wx = transform.mapX(pt.x)
+                    val wy = transform.mapY(pt.y)
+                    proxStrokePaint.strokeWidth = 4f
+                    proxStrokePaint.color = ColorUtils.setAlphaComponent(color, 180)
+                    canvas.drawCircle(wx, wy, 22f, proxStrokePaint)
+                    if (showHoldRing) {
+                        proxStrokePaint.strokeWidth = 3f
+                        proxStrokePaint.color = ColorUtils.setAlphaComponent(Color.WHITE, 145)
+                        canvas.drawCircle(wx, wy, 28f, proxStrokePaint)
+                    }
+                }
+            }
+            lm.getOrNull(PoseLandmarks.NOSE)?.takeIf { it.visibility >= minVis }?.let {
+                val nx = transform.mapX(it.x)
+                val ny = transform.mapY(it.y)
+                joint.color = ColorUtils.setAlphaComponent(
+                    color,
+                    when {
+                        menuOverlay && isActivePlayer -> 62
+                        menuOverlay -> 28
+                        isActivePlayer -> 95
+                        else -> 35
+                    },
+                )
+                canvas.drawCircle(nx, ny, 34f, joint)
+                if (soloRoomActive) {
+                    proxStrokePaint.strokeWidth = 4f
+                    proxStrokePaint.color = Color.WHITE
+                    canvas.drawCircle(nx, ny, 40f, proxStrokePaint)
+                }
+                joint.color = ColorUtils.setAlphaComponent(
+                    color,
+                    when {
+                        menuOverlay && isActivePlayer -> 142
+                        menuOverlay -> 72
+                        isActivePlayer -> 255
+                        else -> 90
+                    },
+                )
+                canvas.drawCircle(nx, ny, 22f, joint)
+                if (engine.players.size > 1) {
+                    val pillY = (ny - 44f).coerceIn(132f, GameSpace.HEIGHT - 60f)
+                    if (soloRoomActive) {
+                        val badgeX = nx.coerceIn(110f, GameSpace.WIDTH - 110f)
+                        ArcadeArt.drawGlassPill(canvas, badgeX - 102f, pillY - 28f, badgeX + 102f, pillY + 10f, 16f, 0xE60D182A.toInt(), color, 3f)
+                        tagText.color = Color.WHITE
+                        canvas.drawText("P1 • PLAYING", badgeX, pillY, tagText)
+                    } else {
+                        val tagAlpha = when {
+                            menuOverlay && isActivePlayer -> 185
+                            menuOverlay -> 105
+                            isActivePlayer -> 255
+                            else -> 135
+                        }
+                        val bg = when {
+                            menuOverlay -> ColorUtils.setAlphaComponent(0xFF0D182A.toInt(), if (isActivePlayer) 180 else 115)
+                            isActivePlayer -> 0xD80D182A.toInt()
+                            else -> 0x880D182A.toInt()
+                        }
+                        val border = ColorUtils.setAlphaComponent(color, if (menuOverlay) tagAlpha else if (isActivePlayer) 255 else 135)
+                        ArcadeArt.drawGlassPill(canvas, nx - 34f, pillY - 26f, nx + 34f, pillY + 8f, 14f, bg, border, 2f)
+                        tagText.color = ColorUtils.setAlphaComponent(color, tagAlpha)
+                        canvas.drawText("P${p.slot + 1}", nx, pillY, tagText)
+                    }
+                }
+            }
+        }
     }
 
     private fun drawIdleCloseBanner(canvas: Canvas, secondsLeft: Int) {
@@ -630,6 +735,7 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
     }
 
     private companion object {
+        val WRIST_JOINTS = intArrayOf(PoseLandmarks.LEFT_WRIST, PoseLandmarks.RIGHT_WRIST)
         val KEY_JOINTS = intArrayOf(
             PoseLandmarks.LEFT_SHOULDER, PoseLandmarks.RIGHT_SHOULDER,
             PoseLandmarks.LEFT_ELBOW, PoseLandmarks.RIGHT_ELBOW,

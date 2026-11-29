@@ -425,5 +425,24 @@ class MenuGesturesTest {
         assertEquals(MenuGesture.NEXT, pose?.menuGesture(0.45f))
     }
 
+    @Test
+    fun mainMenuStatusCueReflectsDetectionCenteringAndArming() {
+        val noBody = mainMenuStatusCue(playersDetected = 0, controllerSlot = null, armed = false)
+        assertTrue(noBody.text.contains("No body detected"))
+        assertEquals(0xFFFBBF24.toInt(), noBody.dotColor)
+
+        val offCenter = mainMenuStatusCue(playersDetected = 1, controllerSlot = null, armed = false)
+        assertTrue(offCenter.text.contains("step into the center"))
+        assertEquals(0xFF38BDF8.toInt(), offCenter.dotColor)
+
+        val unarmed = mainMenuStatusCue(playersDetected = 1, controllerSlot = 0, armed = false)
+        assertTrue(unarmed.text.contains("Lower your hands"))
+        assertEquals(Palette.player(0), unarmed.dotColor)
+
+        val ready = mainMenuStatusCue(playersDetected = 1, controllerSlot = 0, armed = true)
+        assertTrue(ready.text.contains("Reach left or right"))
+        assertEquals(0xFF4ADE80.toInt(), ready.dotColor)
+    }
+
     private fun sample(time: Long, pose: MenuGesture, slot: Int = 0) = gestures.advance(slot, pose, time, 800, 250)
 }
