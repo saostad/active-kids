@@ -23,6 +23,18 @@ internal data class DinoThreat(
     val y: Float,
     val vx: Float,
     val radius: Float,
+    val isGolden: Boolean = false,
+    val variant: Int = 0,
+)
+
+internal data class DinoShockwaveFx(
+    val x: Float,
+    val y: Float,
+    val maxRadius: Float,
+    val lifeMs: Long,
+    val maxLifeMs: Long,
+    val color: Int,
+    val isAerial: Boolean = false,
 )
 
 internal data class DinoEvent(
@@ -32,10 +44,11 @@ internal data class DinoEvent(
     val y: Float = 540f,
     val points: Int = 0,
     val streak: Int = 0,
+    val isGolden: Boolean = false,
 )
 
 /**
- * Pure game logic for Giant Dino / Robot Stomp (1–2 Players):
+ * Pure game logic for Giant Dino Stomp (1–2 Players):
  * stomp street mecha-bugs with your feet or jumps, punch flying UFOs with your hands, and throw
  * both hands up at 100% charge to unleash a Mega Roar clearing the entire skyline!
  */
@@ -66,6 +79,7 @@ internal class DinoStompLogic(
 
     private val _threats = mutableListOf<DinoThreat>()
     private val _events = mutableListOf<DinoEvent>()
+    private val _shockwaves = mutableListOf<DinoShockwaveFx>()
     private val prevFootYs = Array(2) { floatArrayOf(Float.NaN, Float.NaN) }
     private val baseHipY = FloatArray(2) { Float.NaN }
     private val torsoHeights = FloatArray(2) { 200f }
@@ -73,6 +87,7 @@ internal class DinoStompLogic(
     private var nextId = 1
     private var spawnTimerMs = 950L
     private var cleanForHeal = 0
+    private var cityHitGraceMs = 0L
 
     var elapsedMs = 0L
         private set
@@ -80,6 +95,9 @@ internal class DinoStompLogic(
         private set
     var roarWaveMs = 0L
         private set
+    var cityShieldFlashMs = 0L
+        private set
+    val footStompFlashMs = LongArray(2)
     var collisions = 0
         private set
     var streak = 0
@@ -91,6 +109,7 @@ internal class DinoStompLogic(
 
     val threats: List<DinoThreat> get() = _threats
     val events: List<DinoEvent> get() = _events
+    val shockwaves: List<DinoShockwaveFx> get() = _shockwaves
 
     fun calibrate(slot: Int, pose: MotionPose) {
         if (slot !in 0 until playerCount.coerceIn(1, 2)) return
@@ -107,6 +126,12 @@ internal class DinoStompLogic(
         val clampedDt = dtMs.coerceAtLeast(0L)
         elapsedMs += clampedDt
         if (roarWaveMs > 0L) roarWaveMs = (roarWaveMs - clampedDt).coerceAtLeast(0L)
+        if (cityShieldFlashMs > 0L) cityShieldFlashMs = (cityShieldFlashMs - clampedDt).coerceAtLeast(0L)
+        if (cityHitGraceMs > 0L) cityHitGraceMs = (cityHitGraceMs - clampedDt).coerceAtLeast(0L)
+        for (i in 0..1) {
+            if (footStompFlashMs[i] > 0L) footStompFlashMs[i] = (footStompFlashMs[i] - clampedDt).coerceAtLeast(0L)
+        }
+        tickShockwaves(clampedDt)
         if (clampedDt == 0L) return gained
 
         val dtSec = (clampedDt / 1000f).coerceIn(0.008f, 0.15f)
@@ -144,6 +169,9 @@ internal class DinoStompLogic(
             }
             val jumpLift = (baseHipY[slot] - pose.hipCenter.y) / torso
             isStomping[slot] = stompVel || jumpLift >= 0.12f
+            if (isStomping[slot]) {
+                footStompFlashMs[slot] = 240L
+            }
 
             if (roarCharge >= 100 && roarTriggeredBy == null) {
                 val handsUp = listOfNotNull(pose.left.hand, pose.right.hand).count { h ->
@@ -165,6 +193,8 @@ internal class DinoStompLogic(
             roarWaveMs = 750L
             stompsCount += _threats.size
             _threats.clear()
+            _shockwaves += DinoShockwaveFx(960f, 540f, 920f, 720L, 720L, 0xFFFACC15.toInt(), isAerial = true)
+            _shockwaves += DinoShockwaveFx(960f, 890f, 640f, 580L, 580L, 0xFF84CC16.toInt(), isAerial = false)
             _events += DinoEvent(DinoEventType.MEGA_ROAR, slot, 960f, 520f, points = bonus, streak = streak)
             return gained
         }
@@ -204,8 +234,23 @@ internal class DinoStompLogic(
                 bestStreak = maxOf(bestStreak, streak)
                 stompsCount++
                 roarCharge = (roarCharge + 25).coerceAtMost(100)
-                val pts = if (moved.kind == DinoThreatKind.UFO) 3 else 2
+                val basePts = if (moved.kind == DinoThreatKind.UFO) 3 else 2
+                val pts = basePts + if (moved.isGolden) 1 else 0
                 gained[defeatedBySlot] += pts
+                val fxCol = when {
+                    moved.isGolden -> 0xFFFACC15.toInt()
+                    moved.kind == DinoThreatKind.UFO -> 0xFF38BDF8.toInt()
+                    else -> 0xFF84CC16.toInt()
+                }
+                _shockwaves += DinoShockwaveFx(
+                    x = moved.x,
+                    y = moved.y,
+                    maxRadius = if (moved.kind == DinoThreatKind.UFO) 185f else 220f,
+                    lifeMs = 420L,
+                    maxLifeMs = 420L,
+                    color = fxCol,
+                    isAerial = moved.kind == DinoThreatKind.UFO,
+                )
                 _events += DinoEvent(
                     type = if (moved.kind == DinoThreatKind.UFO) DinoEventType.UFO_SMASHED else DinoEventType.BUG_STOMPED,
                     slot = defeatedBySlot,
@@ -213,6 +258,7 @@ internal class DinoStompLogic(
                     y = moved.y,
                     points = pts,
                     streak = streak,
+                    isGolden = moved.isGolden,
                 )
                 if (streak in MILESTONE_STREAKS) {
                     _events += DinoEvent(DinoEventType.STREAK_MILESTONE, defeatedBySlot, streak = streak)
@@ -230,30 +276,46 @@ internal class DinoStompLogic(
                 }
                 if (breached) {
                     it.remove()
-                    collisions++
-                    streak = 0
-                    cleanForHeal = 0
-                    _events += DinoEvent(DinoEventType.CITY_HIT, 0, moved.x, moved.y)
+                    if (cityHitGraceMs == 0L) {
+                        collisions++
+                        streak = 0
+                        cleanForHeal = 0
+                        cityHitGraceMs = 1_000L
+                        cityShieldFlashMs = 420L
+                        _events += DinoEvent(DinoEventType.CITY_HIT, 0, moved.x, moved.y)
+                    }
                 }
             }
         }
         return gained
     }
 
+    private fun tickShockwaves(dtMs: Long) {
+        if (dtMs <= 0L) return
+        val it = _shockwaves.listIterator()
+        while (it.hasNext()) {
+            val s = it.next()
+            val rem = s.lifeMs - dtMs
+            if (rem <= 0L) it.remove() else it.set(s.copy(lifeMs = rem))
+        }
+    }
+
     private fun spawnThreat() {
         val idx = nextId++
         val isUfo = idx % 3 == 0
         val fromLeft = idx % 2 == 0
+        val isGolden = idx % 5 == 0
+        val variant = idx % 3
         val phase = idx * 1.23
         if (isUfo) {
             val sx = if (fromLeft) 90f else 1830f
             val sy = (280f + abs(sin(phase)).toFloat() * 240f).coerceIn(260f, 540f)
             val vx = (if (fromLeft) 1f else -1f) * 235f * bugSpeedMultiplier
-            _threats += DinoThreat(idx, DinoThreatKind.UFO, sx, sy, vx, 56f)
+            _threats += DinoThreat(idx, DinoThreatKind.UFO, sx, sy, vx, 56f, isGolden = isGolden, variant = variant)
         } else {
             val sx = if (fromLeft) 110f else 1810f
             val vx = (if (fromLeft) 1f else -1f) * 185f * bugSpeedMultiplier
-            _threats += DinoThreat(idx, DinoThreatKind.BUG, sx, 905f, vx, 62f)
+            _threats += DinoThreat(idx, DinoThreatKind.BUG, sx, 905f, vx, 62f, isGolden = isGolden, variant = variant)
         }
     }
 

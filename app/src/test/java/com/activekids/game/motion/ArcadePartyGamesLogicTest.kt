@@ -348,6 +348,45 @@ class ArcadePartyGamesLogicTest {
     }
 
     @Test
+    fun dinoStompEmitsShockwavesSmashesUfoAndClearsScreenOnMegaRoar() {
+        val logic = DinoStompLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
+        val standing = neutralPose.copy(hipCenter = Point(960f, 690f))
+        logic.calibrate(0, standing)
+        logic.advance(40L, mapOf(0 to standing))
+
+        var ufoSeen = false
+        var shockwaveSeen = false
+        var roarSeen = false
+        var steps = 0
+        while (!roarSeen && steps < 320) {
+            val threats = logic.threats
+            val ufo = threats.firstOrNull { it.kind == DinoThreatKind.UFO }
+            val bug = threats.firstOrNull { it.kind == DinoThreatKind.BUG }
+            val pose = when {
+                logic.roarCharge >= 100 -> standing.copy(
+                    left = Arm(Point(860f, 450f), Point(800f, 260f)),
+                    right = Arm(Point(1060f, 450f), Point(1120f, 260f)),
+                )
+                ufo != null -> standing.copy(right = Arm(Point(1060f, 450f), Point(ufo.x, ufo.y)))
+                bug != null -> standing.copy(hipCenter = Point(bug.x, standing.hipCenter.y - 45f))
+                else -> standing
+            }
+            logic.advance(60L, mapOf(0 to pose))
+            for (ev in logic.events) {
+                if (ev.type == DinoEventType.UFO_SMASHED) ufoSeen = true
+                if (ev.type == DinoEventType.MEGA_ROAR) roarSeen = true
+            }
+            if (logic.shockwaves.isNotEmpty()) shockwaveSeen = true
+            steps++
+        }
+        assertTrue("Expected UFO smashed via hand punch", ufoSeen)
+        assertTrue("Expected seismic/plasma shockwave emitted", shockwaveSeen)
+        assertTrue("Expected hands-up at 100% charge to unleash MEGA_ROAR", roarSeen)
+        assertEquals("Mega Roar should reset roarCharge to 0", 0, logic.roarCharge)
+        assertTrue("Mega Roar should clear screen threats", logic.threats.isEmpty())
+    }
+
+    @Test
     fun balloonVolleyBouncesBalloonWithHandAndDetectsCoopRally() {
         val logic = BalloonVolleyLogic(playerCount = 2, difficulty = GameDifficulty.MEDIUM)
         logic.advance(33L, mapOf(0 to neutralPose, 1 to neutralPose))

@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.os.SystemClock
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
+import com.activekids.game.motion.DinoStompAssets
 import com.activekids.game.motion.FloorIsLavaAssets
 import com.activekids.game.motion.FruitPunchAssets
 import com.activekids.game.motion.MeteorShieldAssets
@@ -340,15 +341,32 @@ internal object GameMenuArt {
                 }
             }
             GameKind.DINO_STOMP -> {
-                // Shockwave rings + bold dino footprint + roar sparks
-                stroke.color = 0xFFFACC15.toInt()
+                val assets = DinoStompAssets.load(context)
+                stroke.color = 0xFF84CC16.toInt()
                 stroke.strokeWidth = 5f
-                canvas.drawCircle(cx, cy + radius * 0.12f, radius * 0.48f, stroke)
-                fill.color = 0xFF84CC16.toInt()
-                canvas.drawCircle(cx, cy + radius * 0.16f + bob, radius * 0.26f, fill)
-                canvas.drawCircle(cx - radius * 0.22f, cy - radius * 0.16f + bob, radius * 0.11f, fill)
-                canvas.drawCircle(cx, cy - radius * 0.24f + bob, radius * 0.11f, fill)
-                canvas.drawCircle(cx + radius * 0.22f, cy - radius * 0.16f + bob, radius * 0.11f, fill)
+                rect.set(cx - radius * 0.62f, cy + radius * 0.14f, cx + radius * 0.62f, cy + radius * 0.56f)
+                canvas.drawOval(rect, stroke)
+                assets.ufo?.let { ufo ->
+                    spriteRect.set(cx + radius * 0.08f, cy - radius * 0.64f - bob, cx + radius * 0.68f, cy - radius * 0.04f - bob)
+                    canvas.drawBitmap(ufo, null, spriteRect, bitmapPaint)
+                }
+                assets.fxBoom?.let { boom ->
+                    bitmapPaint.alpha = 215
+                    spriteRect.set(cx - radius * 0.58f, cy + radius * 0.02f, cx + radius * 0.10f, cy + radius * 0.56f)
+                    canvas.drawBitmap(boom, null, spriteRect, bitmapPaint)
+                    bitmapPaint.alpha = 255
+                }
+                val trex = assets.trex
+                if (trex != null) {
+                    spriteRect.set(cx - radius * 0.52f, cy - radius * 0.48f + bob, cx + radius * 0.28f, cy + radius * 0.32f + bob)
+                    canvas.drawBitmap(trex, null, spriteRect, bitmapPaint)
+                } else {
+                    fill.color = 0xFF84CC16.toInt()
+                    canvas.drawCircle(cx, cy + radius * 0.16f + bob, radius * 0.26f, fill)
+                    canvas.drawCircle(cx - radius * 0.22f, cy - radius * 0.16f + bob, radius * 0.11f, fill)
+                    canvas.drawCircle(cx, cy - radius * 0.24f + bob, radius * 0.11f, fill)
+                    canvas.drawCircle(cx + radius * 0.22f, cy - radius * 0.16f + bob, radius * 0.11f, fill)
+                }
             }
             GameKind.BALLOON_VOLLEY -> {
                 // Two floating party balloons + string

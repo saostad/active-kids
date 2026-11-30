@@ -79,6 +79,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         STUDIO_KICK, STUDIO_SNARE, STUDIO_BASS, STUDIO_SYNTH, STUDIO_LEAD, STUDIO_BELL,
         BOING, HOOFBEAT, WATER_SPLASH, WHOOSH, PADDLE, SLICE, PUNCH, ROAR, KICK, GLOVE_SAVE, WHISTLE,
         STONE_CRACK, LAVA_ERUPT, GEM_CHIME,
+        DINO_STOMP, UFO_SMASH,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -390,6 +391,8 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         Sfx.GLOVE_SAVE -> "soccer_goalie/sfx_glove_save.pcm"
         Sfx.STONE_CRACK -> "floor_is_lava/sfx_stone_crack.pcm"
         Sfx.GEM_CHIME -> "floor_is_lava/sfx_gem_chime.pcm"
+        Sfx.DINO_STOMP -> "dino_stomp/sfx_stomp.pcm"
+        Sfx.UFO_SMASH -> "dino_stomp/sfx_ufo_smash.pcm"
         else -> null
     }
 
@@ -472,6 +475,39 @@ internal object SoundSamples {
         SoundFx.Sfx.STONE_CRACK -> stoneCrack(180)
         SoundFx.Sfx.LAVA_ERUPT -> lavaErupt(300)
         SoundFx.Sfx.GEM_CHIME -> gemChime(190)
+        SoundFx.Sfx.DINO_STOMP -> dinoStomp(195)
+        SoundFx.Sfx.UFO_SMASH -> ufoSmash(180)
+    }
+
+    private fun dinoStomp(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        var seed = 0x6D4A1F2BL
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val crunch = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            phase += 2 * PI * (165.0 * exp(-7.2 * t) + 48.0) / SAMPLE_RATE
+            val thud = sin(phase) * exp(-4.5 * t)
+            val dust = crunch * exp(-10.5 * t)
+            val env = minOf(1.0, t * 75.0) * (1.0 - t)
+            ((0.76 * thud + 0.24 * dust) * env * AMPLITUDE).toInt().toShort()
+        }
+    }
+
+    private fun ufoSmash(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        var seed = 0x91E37B2DL
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val spark = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            val freq = 1480.0 * exp(-4.5 * t) + 210.0
+            phase += 2 * PI * freq / SAMPLE_RATE
+            val env = minOf(1.0, t * 65.0) * (1.0 - t) * exp(-2.2 * t)
+            ((0.68 * sin(phase) + 0.32 * spark * exp(-6.0 * t)) * env * AMPLITUDE).toInt().toShort()
+        }
     }
 
     private fun stoneCrack(ms: Int): ShortArray {

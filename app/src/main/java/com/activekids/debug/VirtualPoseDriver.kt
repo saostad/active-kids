@@ -81,6 +81,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
     private val frozenDanceCx = arrayOfNulls<Float>(4)
     private val meteorBodyCx = FloatArray(4) { GameSpace.WIDTH / 2f }
     private val lavaBodyCx = FloatArray(4) { Float.NaN }
+    private val dinoBodyCx = FloatArray(4) { Float.NaN }
 
     private val backdrop: Bitmap by lazy { createLivingRoomBackdrop() }
 
@@ -95,6 +96,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
     fun start(players: Int = 1) {
         playerCount = players.coerceIn(1, 2)
         lavaBodyCx.fill(Float.NaN)
+        dinoBodyCx.fill(Float.NaN)
         engine.simulatedInputActive = true
         if (!_running.value) {
             startMs = SystemClock.uptimeMillis()
@@ -528,23 +530,47 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 )
             }
             is DinoStompGame -> {
-                val threat = game.activeThreatsForSim.minByOrNull { kotlin.math.abs(it.x - 960f) }
+                val threats = game.activeThreatsForSim
+                val pool = if (totalPlayers >= 2) {
+                    val own = if (slot == 0) threats.filter { it.x <= 960f } else threats.filter { it.x >= 960f }
+                    own
+                } else {
+                    threats
+                }
+                val threat = pool.minByOrNull { kotlin.math.abs(it.x - 960f) }
+                val sIdx = slot.coerceIn(0, 3)
+                val prevX = dinoBodyCx[sIdx].takeIf { it.isFinite() } ?: baseCx
+                val rawGoalX = when {
+                    game.roarReadyForSim -> baseCx
+                    threat != null -> threat.x.coerceIn(
+                        if (totalPlayers >= 2 && slot == 1) 1020f else 240f,
+                        if (totalPlayers >= 2 && slot == 0) 900f else 1680f,
+                    )
+                    else -> baseCx
+                }
+                val cx = prevX + (rawGoalX - prevX).coerceIn(-34f, 34f)
+                dinoBodyCx[sIdx] = cx
                 when {
                     game.roarReadyForSim -> buildStandingPose(
-                        baseCx, baseHipY, torso,
-                        Point(baseCx - torso * 0.45f, baseHipY - torso * 1.48f),
-                        Point(baseCx + torso * 0.45f, baseHipY - torso * 1.48f),
+                        cx, baseHipY, torso,
+                        Point(cx - torso * 0.45f, baseHipY - torso * 1.48f),
+                        Point(cx + torso * 0.45f, baseHipY - torso * 1.48f),
                         mirror,
                     )
                     threat?.kind == DinoThreatKind.UFO -> buildStandingPose(
-                        threat.x.coerceIn(360f, 1560f), baseHipY, torso,
-                        smoothHand(slot, 0, threat.x, threat.y, 64f),
-                        smoothHand(slot, 1, threat.x, threat.y, 64f),
+                        cx, baseHipY, torso,
+                        Point(
+                            if (threat.x <= cx) threat.x else cx - torso * 0.58f,
+                            if (threat.x <= cx) threat.y else baseHipY - torso * 0.72f,
+                        ),
+                        Point(
+                            if (threat.x > cx) threat.x else cx + torso * 0.58f,
+                            if (threat.x > cx) threat.y else baseHipY - torso * 0.72f,
+                        ),
                         mirror,
                     )
                     threat != null -> {
                         val hop = if (sin((t * 14f).toDouble()) > 0.0) torso * 0.34f else 0f
-                        val cx = threat.x.coerceIn(260f, 1660f)
                         buildStandingPose(
                             cx, baseHipY - hop, torso,
                             Point(cx - torso * 0.5f, baseHipY - torso * 0.2f),
@@ -552,7 +578,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                             mirror,
                         )
                     }
-                    else -> buildStandingPose(baseCx, baseHipY, torso, Point(baseCx - 90f, baseHipY - 60f), Point(baseCx + 90f, baseHipY - 60f), mirror)
+                    else -> buildStandingPose(cx, baseHipY, torso, Point(cx - 90f, baseHipY - 60f), Point(cx + 90f, baseHipY - 60f), mirror)
                 }
             }
             is BalloonVolleyGame -> {
