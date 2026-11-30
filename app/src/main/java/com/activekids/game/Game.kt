@@ -80,110 +80,117 @@ enum class GameKind(
     val title: String,
     val description: String,
     val category: String,
-    val playersLabel: String,
+    val supportedPlayers: Int,
     val accentColor: Int,
     val secondaryColor: Int,
 ) {
     BUBBLE_POP(
         "Bubble Pop", "Bubbles float up. Pop with your hands, kick with your feet, or bump with your butt — catch golden & rainbow bubbles!",
-        "ARCADE", "1–4 Players", 0xFF56CCF2.toInt(), 0xFF3B82F6.toInt(),
+        "ARCADE", 4, 0xFF56CCF2.toInt(), 0xFF3B82F6.toInt(),
     ),
     STAR_REACH(
         "Star Reach", "Reach, kick, or butt-bump stars in your player color to complete glowing constellations!",
-        "REACTION", "1–4 Players", 0xFFFBBF24.toInt(), 0xFF8B5CF6.toInt(),
+        "REACTION", 4, 0xFFFBBF24.toInt(), 0xFF8B5CF6.toInt(),
     ),
     POSE_MATCH(
         "Pose Match", "Copy the glowing yoga & hero poses on screen and hold them to build streaks!",
-        "YOGA & FIT", "1–4 Players", 0xFF34D399.toInt(), 0xFF0D9488.toInt(),
+        "YOGA & FIT", 4, 0xFF34D399.toInt(), 0xFF0D9488.toInt(),
     ),
     TRAIL_DASH(
         "Trail Dash", "Dash across 3 high-speed zones solo or race a friend! Lean or step, jump, slide, grab rings & boost pads, and raise a hand for power-ups!",
-        "RUNNER", "1–2 Players", 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(),
+        "RUNNER", 2, 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(),
     ),
     HORSE_JUMP(
         "Horse Jump", "Ride a real cross-country horse trail! Watch over the horse's ears and jump at every fence & water splash before losing your hearts!",
-        "RIDING", "Solo", 0xFF4ADE80.toInt(), 0xFFFBBF24.toInt(),
+        "RIDING", 1, 0xFF4ADE80.toInt(), 0xFFFBBF24.toInt(),
     ),
     SKY_GLIDER(
         "Sky Glider", "Spread your arms like wings and soar over coastal fjords! Tilt left or right to bank through sky rings & dodge storms!",
-        "FLIGHT", "Solo", 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(),
+        "FLIGHT", 1, 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(),
     ),
     ALPINE_SKI(
         "Alpine Ski", "Carve real mountain snow! Lean through slalom gates, crouch into a speed tuck & hop off snow jump ramps!",
-        "WINTER POV", "Solo", 0xFF60A5FA.toInt(), 0xFFE0F2FE.toInt(),
+        "WINTER POV", 1, 0xFF60A5FA.toInt(), 0xFFE0F2FE.toInt(),
     ),
     RIVER_KAYAK(
         "River Kayak", "Paddle real whitewater rapids solo or with a friend! Dip left & right arms to steer through river gates & dodge boulders!",
-        "CO-OP POV", "1–2 Players", 0xFF22D3EE.toInt(), 0xFF34D399.toInt(),
+        "CO-OP POV", 2, 0xFF22D3EE.toInt(), 0xFF34D399.toInt(),
     ),
     COASTER_RUSH(
         "Coaster Rush", "Ride a real bobsled coaster solo or duo! Throw hands up on big drops, lean into turns & duck low on cue!",
-        "THRILL POV", "1–2 Players", 0xFFFB923C.toInt(), 0xFFFACC15.toInt(),
+        "THRILL POV", 2, 0xFFFB923C.toInt(), 0xFFFACC15.toInt(),
     ),
     REEF_DIVE(
         "Reef Dive", "Dive above real coral sands! Swim with your hands to collect pearls & golden clams while dodging jellyfish!",
-        "OCEAN POV", "1–2 Players", 0xFF2DD4BF.toInt(), 0xFF38BDF8.toInt(),
+        "OCEAN POV", 2, 0xFF2DD4BF.toInt(), 0xFF38BDF8.toInt(),
     ),
     FRUIT_NINJA(
         "Fruit Punch", "Sweep either hand through flying fruit. Slice a whole bunch for a combo and let the bombs fall.",
-        "ARCADE", "1–2 Players", 0xFFEF4444.toInt(), 0xFFFACC15.toInt(),
+        "ARCADE", 2, 0xFFEF4444.toInt(), 0xFFFACC15.toInt(),
     ),
     SOCCER_GOALIE(
         "Soccer Goalie", "Dive, stretch & kick to block curving penalty shots before they hit your net!",
-        "SPORTS", "1–2 Players", 0xFF4ADE80.toInt(), 0xFF38BDF8.toInt(),
+        "SPORTS", 2, 0xFF4ADE80.toInt(), 0xFF38BDF8.toInt(),
     ),
     FLOOR_IS_LAVA(
         "Floor Is Lava", "Step onto glowing rock islands & grab ember gems before the living-room floor erupts into lava!",
-        "PARTY", "1–3 Players", 0xFFFB923C.toInt(), 0xFFEF4444.toInt(),
+        "PARTY", 3, 0xFFFB923C.toInt(), 0xFFEF4444.toInt(),
     ),
     DINO_STOMP(
         "Dino Stomp", "Stomp robot bugs, punch UFOs, and throw both hands up at 100% charge for a Mega Dino Roar!",
-        "ACTION", "1–2 Players", 0xFF84CC16.toInt(), 0xFFFACC15.toInt(),
+        "ACTION", 2, 0xFF84CC16.toInt(), 0xFFFACC15.toInt(),
     ),
     BALLOON_VOLLEY(
         "Balloon Volley", "Bounce floaty balloons & beach balls with hands, feet, or head — rally over the net or score hoops!",
-        "PARTY", "1–2 Players", 0xFFF472B6.toInt(), 0xFF38BDF8.toInt(),
+        "PARTY", 2, 0xFFF472B6.toInt(), 0xFF38BDF8.toInt(),
     ),
     ANIMAL_SAFARI(
         "Animal Safari", "Strike wild eagle wings, frog hops, flamingo balances, elephant trunks & giraffe reaches!",
-        "PARTY", "1–4 Players", 0xFFFACC15.toInt(), 0xFF4ADE80.toInt(),
+        "PARTY", 4, 0xFFFACC15.toInt(), 0xFF4ADE80.toInt(),
     ),
     FREEZE_DANCE(
         "Freeze Dance", "Groove to charge your Dance Meter, then freeze like a statue when music stops!",
-        "PARTY", "1–4 Players", 0xFFF472B6.toInt(), 0xFF38BDF8.toInt(),
+        "PARTY", 4, 0xFFF472B6.toInt(), 0xFF38BDF8.toInt(),
     ),
     PENGUIN_PARADE(
         "Penguin Parade", "Keep feet planted and lean to steer your penguin toward fish & aurora boosts!",
-        "BALANCE", "Solo", 0xFF60A5FA.toInt(), 0xFF2DD4BF.toInt(),
+        "BALANCE", 1, 0xFF60A5FA.toInt(), 0xFF2DD4BF.toInt(),
     ),
     METEOR_SHIELD(
         "Meteor Shield", "Defend the moon base with hand & foot plasma shields before meteors strike!",
-        "DEFENSE", "1–2 Players", 0xFFFB923C.toInt(), 0xFF818CF8.toInt(),
+        "DEFENSE", 2, 0xFFFB923C.toInt(), 0xFF818CF8.toInt(),
     ),
     SHAPE_GATE(
         "Shape Gate", "Strike the glowing silhouette shape before the neon tunnel portal arrives!",
-        "REFLEX", "1–2 Players", 0xFFC084FC.toInt(), 0xFF22D3EE.toInt(),
+        "REFLEX", 2, 0xFFC084FC.toInt(), 0xFF22D3EE.toInt(),
     ),
     YOGA_TRAINER(
         "Yoga Trainer", "Full guided pose-by-pose yoga workout with live form coaching & mastery holds.",
-        "YOGA", "1–4 Players", 0xFF2DD4BF.toInt(), 0xFF34D399.toInt(),
+        "YOGA", 4, 0xFF2DD4BF.toInt(), 0xFF34D399.toInt(),
     ),
     YOGA_FLOW(
         "Yoga Flow", "Complete 15, 20, or 30-minute yoga class flowing from warm-up to deep stretch.",
-        "YOGA", "1–4 Players", 0xFF38BDF8.toInt(), 0xFF818CF8.toInt(),
+        "YOGA", 4, 0xFF38BDF8.toInt(), 0xFF818CF8.toInt(),
     ),
     BEAT_STUDIO(
         "Beat Studio", "Follow the studio coach, jam on drums & synths with hands & feet, then watch your concert replay!",
-        "MUSIC", "1–2 Players", 0xFFF472B6.toInt(), 0xFF38BDF8.toInt(),
+        "MUSIC", 2, 0xFFF472B6.toInt(), 0xFF38BDF8.toInt(),
     ),
     MORNING_WORKOUT(
         "Morning Workout", "10, 15, 20, or 30-minute morning workout: warm-up, cardio, strength & cool-down stretches!",
-        "FITNESS", "1–4 Players", 0xFFFB923C.toInt(), 0xFFFBBF24.toInt(),
+        "FITNESS", 4, 0xFFFB923C.toInt(), 0xFFFBBF24.toInt(),
     ),
     TAEKWONDO_DOJO(
         "Taekwondo Dojo", "Learn Taekwondo stances, blocks, punches & kicks — Side Kick, Front Kick, Roundhouse, Axe Kick & combos with 3-step coaching!",
-        "MARTIAL ARTS", "1–4 Players", 0xFFEF4444.toInt(), 0xFFF59E0B.toInt(),
+        "MARTIAL ARTS", 4, 0xFFEF4444.toInt(), 0xFFF59E0B.toInt(),
     );
+
+    fun playerLimit(configuredPlayers: Int): Int = minOf(configuredPlayers, supportedPlayers)
+
+    fun playersLabel(configuredPlayers: Int): String {
+        val limit = playerLimit(configuredPlayers)
+        return if (limit == 1) "Solo" else "1–$limit Players"
+    }
 
     fun offset(delta: Int): GameKind = entries[(ordinal + delta).mod(entries.size)]
     val previous: GameKind get() = offset(-1)
@@ -240,7 +247,8 @@ enum class GameKind(
         val fullDurationMs = round.roundSeconds * 1000L
         val checkpointMs = if (campaign) trailStartZone.startMs(fullDurationMs) else 0L
         val playableMs = if (horseCourse) HorseJumpCourse.DURATION_MS else fullDurationMs - checkpointMs
-        val tuned = round.effectiveFor(this)
+        val limitedRound = round.copy(maxPlayers = playerLimit(round.maxPlayers))
+        val tuned = limitedRound.effectiveFor(this)
         if (this == YOGA_TRAINER) return YogaTrainerGame(tuned, sound, progress)
         if (this == YOGA_FLOW) return YogaFlowGame(tuned, sound, progress)
         if (this == BEAT_STUDIO) return BeatStudioGame(tuned, sound, progress)
@@ -269,7 +277,7 @@ enum class GameKind(
             SHAPE_GATE -> ShapeGateGame(tuned, sound)
             YOGA_TRAINER, YOGA_FLOW, BEAT_STUDIO, MORNING_WORKOUT, TAEKWONDO_DOJO -> error("Handled above")
         }
-        return ObjectiveGame(game, round, sound, progress.takeIf { checkpointMs == 0L }, playableMs)
+        return ObjectiveGame(game, limitedRound, sound, progress.takeIf { checkpointMs == 0L }, playableMs)
     }
 }
 

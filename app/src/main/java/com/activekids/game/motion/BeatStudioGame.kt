@@ -324,7 +324,7 @@ internal class BeatStudioGame(
     override val kind = GameKind.BEAT_STUDIO
 
     private val limbMode = settings.limbInputMode
-    private val padScale = (settings.studioPadPercent / 38f).coerceIn(0.75f, 1.35f)
+    private val padScale = settings.studioPadPercent / AppSettings().studioPadPercent
     private val maxPlayers = settings.maxPlayers.coerceAtMost(2)
     private val logic = BeatStudioLogic(
         jamDurationMs = settings.studioJamSeconds * 1000L,
@@ -487,7 +487,7 @@ internal class BeatStudioGame(
                         }
                     }
                     val center = Point((ax + side * torso * xMult).coerceIn(135f, GameSpace.WIDTH - 135f), y)
-                    val radius = (torso * 0.30f * padScale).coerceIn(58f, 92f)
+                    val radius = (torso * 0.30f).coerceIn(58f, 92f) * padScale
                     val hitPose = poses[owner]
                     val pressed = hitPose != null && hitPose.limbsNear(center, radius, limbMode)
                     PadLayout(inst, owner, center, radius, pressed)

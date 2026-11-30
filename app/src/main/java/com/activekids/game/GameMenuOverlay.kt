@@ -186,7 +186,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         ArcadeArt.drawOutlinedText(canvas, selected.category, infoX + 97.5f, t + 82f, 21f, selected.secondaryColor, outlineWidth = 3f)
 
         ArcadeArt.drawGlassPill(canvas, infoX + 207f, t + 46f, infoX + 382f, t + 98f, 20f, 0xFF1F3558.toInt(), accent, 2f)
-        ArcadeArt.drawOutlinedText(canvas, selected.playersLabel, infoX + 294.5f, t + 82f, 21f, accent, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, selected.playersLabel(engine.settings.maxPlayers), infoX + 294.5f, t + 82f, 21f, accent, outlineWidth = 3f)
 
         val diff = engine.settings.difficultyFor(selected)
         ArcadeArt.drawGlassPill(canvas, infoX + 394f, t + 46f, infoX + 548f, t + 98f, 20f, 0xFF162742.toInt(), diff.accentColor, 2.5f)

@@ -138,6 +138,25 @@ class GameRosterTest {
     }
 
     @Test
+    fun allGameCardsRespectConfiguredCapacityAndLiveRosterDropsExcessSeats() {
+        for (kind in GameKind.entries) {
+            for (setting in 1..4) {
+                val cap = minOf(kind.supportedPlayers, setting)
+                assertEquals(cap, kind.playerLimit(setting))
+                assertEquals(if (cap == 1) "Solo" else "1–$cap Players", kind.playersLabel(setting))
+            }
+        }
+        val players = (0..3).map { person(it, 0.2f + it * 0.17f, raiseLeft = true) }
+        val roster = GameRoster()
+        roster.startRound(4, players.first(), 100L)
+        roster.update(700L, 800L, players, transform, 0.5f, emptySet())
+        assertEquals(4, roster.activePlayers.size)
+        val reduced = roster.update(16L, 816L, players, transform, 0.5f, emptySet(), configuredLimit = 2)
+        assertEquals(listOf(0, 1), reduced.activePlayers.map { it.slot })
+        assertNull(roster.nextOpenSlot)
+    }
+
+    @Test
     fun departedPlayerLeavesWithoutPausingRemainingPlayer() {
         val p1 = person(trackId = 0, x = 0.30f)
         val p2 = person(trackId = 1, x = 0.70f, raiseRight = true)

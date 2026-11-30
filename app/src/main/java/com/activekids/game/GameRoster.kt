@@ -76,6 +76,7 @@ internal class GameRoster(
 
     var maxGameSlots: Int = 1
         private set
+    private var roundCapacity = 1
     private val enrolled = LinkedHashMap<Int, EnrolledPlayer>()
     private val retiredTrackIds = HashSet<Int>()
     private val spectatorTrackIds = HashSet<Int>()
@@ -98,6 +99,7 @@ internal class GameRoster(
 
     fun reset() {
         maxGameSlots = 1
+        roundCapacity = 1
         enrolled.clear()
         retiredTrackIds.clear()
         spectatorTrackIds.clear()
@@ -117,7 +119,8 @@ internal class GameRoster(
     ) {
         reset()
         lastJoinFrameMs = timestampMs
-        this.maxGameSlots = maxGameSlots.coerceAtLeast(1)
+        roundCapacity = maxGameSlots.coerceAtLeast(1)
+        this.maxGameSlots = roundCapacity
         if (starter != null) {
             val c = PlayerTracker.poseCentre(starter.landmarks)
             val sz = PlayerTracker.apparentTorsoHeight(starter.landmarks, aspectRatio)
@@ -142,7 +145,10 @@ internal class GameRoster(
         landmarkVisibility: Float,
         eliminatedGameSlots: Set<Int>,
         aspectRatio: Float = 16f / 9f,
+        configuredLimit: Int = roundCapacity,
     ): RosterUpdate {
+        maxGameSlots = minOf(configuredLimit, roundCapacity)
+        enrolled.keys.removeAll { it >= maxGameSlots }
         lastEliminatedSlots = eliminatedGameSlots
         for (slot in eliminatedGameSlots) {
             enrolled[slot]?.let { ep ->

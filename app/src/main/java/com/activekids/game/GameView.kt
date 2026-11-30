@@ -152,7 +152,7 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
         val s = engine.settings
         val frame = engine.currentFrame
         val activePlayerLimit = if (!engine.menuVisible) {
-            engine.game?.summary()?.scores?.size?.takeIf { it > 0 }
+            effectiveTrackerMaxSlots(s.maxPlayers, engine.game)
         } else {
             null
         }

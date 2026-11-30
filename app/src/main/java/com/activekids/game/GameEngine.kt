@@ -356,7 +356,7 @@ class GameEngine(
             val trackerMax = if (simulatedInputActive) {
                 effectiveTrackerMaxSlots(s.maxPlayers, game)
             } else {
-                maxOf(s.maxPlayers, ROOM_TRACKER_SLOTS)
+                s.maxPlayers
             }
             roomPlayers = tracker.assign(
                 poses = frame.poses,
@@ -383,6 +383,7 @@ class GameEngine(
                 transform = currentFrame?.let(::transformFor),
                 landmarkVisibility = s.landmarkVisibility,
                 eliminatedGameSlots = eliminated,
+                configuredLimit = s.maxPlayers,
                 aspectRatio = aspectRatio,
             )
             players = rosterUpdate.activePlayers
@@ -561,7 +562,6 @@ class GameEngine(
         /** Cap on one simulation step so a stalled frame doesn't teleport bubbles. */
         const val MAX_STEP_MS = 100L
         const val STATS_WINDOW_MS = 500L
-        const val ROOM_TRACKER_SLOTS = 6
     }
 }
 
