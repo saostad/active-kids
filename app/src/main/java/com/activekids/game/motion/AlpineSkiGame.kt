@@ -8,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import com.activekids.audio.SoundFx
@@ -20,7 +19,6 @@ import com.activekids.game.difficultyFor
 import com.activekids.settings.AppSettings
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.sin
 
 internal class AlpineSkiGame(
@@ -56,17 +54,24 @@ internal class AlpineSkiGame(
         strokeJoin = Paint.Join.ROUND
     }
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val displayTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = assets.displayTypeface ?: Typeface.DEFAULT_BOLD
-        textAlign = Paint.Align.CENTER
-    }
-    private val displayOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = assets.displayTypeface ?: Typeface.DEFAULT_BOLD
-        textAlign = Paint.Align.CENTER
-        style = Paint.Style.STROKE
-        strokeJoin = Paint.Join.ROUND
-        strokeCap = Paint.Cap.ROUND
-    }
+    private val skiBodyShader = LinearGradient(
+        -20f, 0f, 20f, 0f,
+        intArrayOf(0xFF1E293B.toInt(), 0xFF475569.toInt(), 0xFF334155.toInt(), 0xFF0F172A.toInt()),
+        floatArrayOf(0f, 0.35f, 0.70f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+    private val skiBoostShader = LinearGradient(
+        -20f, 0f, 20f, 0f,
+        intArrayOf(0xFF92400E.toInt(), 0xFFF59E0B.toInt(), 0xFFFEF08A.toInt(), 0xFF92400E.toInt()),
+        floatArrayOf(0f, 0.38f, 0.65f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+    private val snowRampShader = LinearGradient(
+        0f, -100f, 0f, 0f,
+        intArrayOf(0xFFF8FAFC.toInt(), 0xFFE2E8F0.toInt(), 0xFF94A3B8.toInt()),
+        floatArrayOf(0f, 0.38f, 1f),
+        Shader.TileMode.CLAMP,
+    )
     private val rect = RectF()
     private val spriteRect = RectF()
     private val path = Path()
@@ -80,8 +85,12 @@ internal class AlpineSkiGame(
         0xFFF8FAFC.toInt(), 0xFFCBD5E1.toInt(), Shader.TileMode.CLAMP,
     )
     private val topScrim = LinearGradient(
-        0f, 0f, 0f, 140f,
+        0f, 0f, 0f, 145f,
         0x88071324.toInt(), Color.TRANSPARENT, Shader.TileMode.CLAMP,
+    )
+    private val botScrim = LinearGradient(
+        0f, 825f, 0f, GameSpace.HEIGHT,
+        Color.TRANSPARENT, 0xA8071324.toInt(), Shader.TileMode.CLAMP,
     )
 
     override val mistakes get() = logic.collisions
@@ -122,7 +131,7 @@ internal class AlpineSkiGame(
 
         if (logic.didJumpThisStep) {
             cue(SoundFx.Sfx.WHOOSH)
-            fx.burst(skiX, 920f, ParticleStyle.SPARKLE, 16, Color.WHITE, 340f, 12f, 420L)
+            fx.burst(skiX, 920f, ParticleStyle.SPARKLE, 14, Color.WHITE, 320f, 11f, 400L)
         }
 
         for (ev in logic.events) {
@@ -130,41 +139,41 @@ internal class AlpineSkiGame(
                 SkiEventType.BIG_AIR -> {
                     cue(SoundFx.Sfx.SKI_BIG_AIR)
                     cue(SoundFx.Sfx.PERFECT)
-                    fx.confettiShower(GameSpace.WIDTH, 18)
-                    fx.burst(skiX, 820f, ParticleStyle.SPARKLE, 20, 0xFFFACC15.toInt(), 420f, 15f, 520L)
-                    fx.popup("BIG AIR! +${ev.points}", CENTER_X, 250f, 0xFFFACC15.toInt(), 60f, 950L)
+                    fx.confettiShower(GameSpace.WIDTH, 16)
+                    fx.burst(skiX, 820f, ParticleStyle.SPARKLE, 18, 0xFFFACC15.toInt(), 400f, 14f, 500L)
+                    fx.popup("BIG AIR! +${ev.points}", CENTER_X, 250f, 0xFFFACC15.toInt(), 58f, 950L)
                 }
                 SkiEventType.TUCK_BOOST -> {
                     cue(SoundFx.Sfx.POWERUP)
                     cue(SoundFx.Sfx.SKI_CARVE)
-                    fx.confettiShower(GameSpace.WIDTH, 14)
-                    fx.popup("TURBO TUCK! +${ev.points}", CENTER_X, 250f, 0xFF38BDF8.toInt(), 56f, 920L)
+                    fx.confettiShower(GameSpace.WIDTH, 12)
+                    fx.popup("TURBO TUCK! +${ev.points}", CENTER_X, 250f, 0xFF38BDF8.toInt(), 54f, 920L)
                 }
                 SkiEventType.GATE_TIGHT -> {
                     cue(SoundFx.Sfx.SKI_CARVE)
                     cue(SoundFx.Sfx.PERFECT)
-                    fx.confettiShower(GameSpace.WIDTH, 14)
-                    fx.popup("TIGHT CARVE! +${ev.points}", CENTER_X, 250f, 0xFFFACC15.toInt(), 56f, 920L)
+                    fx.confettiShower(GameSpace.WIDTH, 12)
+                    fx.popup("TIGHT CARVE! +${ev.points}", CENTER_X, 250f, 0xFFFACC15.toInt(), 54f, 920L)
                 }
                 SkiEventType.GATE_CLEARED -> {
                     cue(SoundFx.Sfx.SKI_CARVE)
-                    fx.burst(skiX, 830f, ParticleStyle.SPARKLE, 16, 0xFFBAE6FD.toInt(), 300f, 12f, 460L)
-                    fx.popup("CARVE! +${ev.points}", CENTER_X, 250f, 0xFF4ADE80.toInt(), 52f, 820L)
+                    fx.burst(skiX, 830f, ParticleStyle.SPARKLE, 14, 0xFFBAE6FD.toInt(), 280f, 11f, 440L)
+                    fx.popup("CARVE! +${ev.points}", CENTER_X, 250f, 0xFF4ADE80.toInt(), 50f, 820L)
                 }
                 SkiEventType.HAZARD_HIT -> {
                     cue(SoundFx.Sfx.SKI_WIPEOUT)
                     fx.shake(18f, 300L)
-                    fx.flash(0xFFEF4444.toInt(), 80, 220L)
-                    fx.popup("WIPEOUT! -1 ♥", CENTER_X, 260f, 0xFFFCA5A5.toInt(), 58f, 1_050L)
+                    fx.flash(0xFFEF4444.toInt(), 65, 220L)
+                    fx.popup("WIPEOUT! -1 ♥", CENTER_X, 260f, 0xFFFCA5A5.toInt(), 56f, 1_050L)
                 }
                 SkiEventType.STREAK_MILESTONE -> {
                     cue(SoundFx.Sfx.FEVER)
-                    fx.confettiShower(GameSpace.WIDTH, 24)
-                    fx.popup("SLALOM STREAK ×${ev.streak}!", CENTER_X, 680f, 0xFFFFD166.toInt(), 52f, 1_100L)
+                    fx.confettiShower(GameSpace.WIDTH, 22)
+                    fx.popup("SLALOM STREAK ×${ev.streak}!", CENTER_X, 680f, 0xFFFFD166.toInt(), 50f, 1_100L)
                 }
                 SkiEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    fx.popup("HOT COCOA! +1 ♥", 1560f, 175f, 0xFF4ADE80.toInt(), 44f, 1_200L)
+                    fx.popup("CLEAN RUN! +1 ♥", 1560f, 175f, 0xFF4ADE80.toInt(), 44f, 1_200L)
                 }
             }
         }
@@ -193,39 +202,24 @@ internal class AlpineSkiGame(
 
     private fun drawAlpineAtmosphere(canvas: Canvas) {
         paint.shader = topScrim
-        canvas.drawRect(0f, 0f, GameSpace.WIDTH, 140f, paint)
+        canvas.drawRect(0f, 0f, GameSpace.WIDTH, 145f, paint)
+        paint.shader = botScrim
+        canvas.drawRect(0f, 825f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
         paint.shader = null
 
-        // Peripheral snow-speed rush lines cleanly outside center slope action
-        val highSpeed = logic.tucking || logic.tuckBoostMs > 0L || feverActive
-        val windColor = if (logic.tuckBoostMs > 0L || feverActive) 0xFFFACC15.toInt() else 0xFF7DD3FC.toInt()
-        val windAlpha = if (highSpeed) 140 else 58
-        strokePaint.color = ColorUtils.setAlphaComponent(windColor, windAlpha)
-        strokePaint.strokeWidth = if (highSpeed) 4.5f else 2.5f
-        val phase = (logic.elapsedMs * (if (highSpeed) 0.0038f else 0.0020f)) % 1f
-        for (i in 0 until 6) {
-            val frac = (phase + i / 6f) % 1f
-            val yStart = 210f + i * 116f
-            val len = 36f + frac * 84f
-            val xL = 24f + (1f - frac) * 165f
-            canvas.drawLine(xL, yStart, xL + len * 0.55f, yStart + len * 0.25f, strokePaint)
-            val xR = GameSpace.WIDTH - 24f - (1f - frac) * 165f
-            canvas.drawLine(xR, yStart + 32f, xR - len * 0.55f, yStart + 32f + len * 0.25f, strokePaint)
-        }
-
-        // Edge-only boost glow & stumble vignette so POV slope footage remains crystal clear
+        // Edge-only speed & stumble vignettes keeping real POV alpine slope sharp
         if (logic.tuckBoostMs > 0L) {
-            val a = ((logic.tuckBoostMs / 750f) * 95f).toInt().coerceIn(0, 95)
+            val a = ((logic.tuckBoostMs / 750f) * 70f).toInt().coerceIn(0, 70)
             strokePaint.color = Color.argb(a, 56, 189, 248)
-            strokePaint.strokeWidth = 26f
-            rect.set(13f, 13f, GameSpace.WIDTH - 13f, GameSpace.HEIGHT - 13f)
+            strokePaint.strokeWidth = 22f
+            rect.set(11f, 11f, GameSpace.WIDTH - 11f, GameSpace.HEIGHT - 11f)
             canvas.drawRect(rect, strokePaint)
         }
         if (logic.stumbleMs > 0L) {
-            val a = ((logic.stumbleMs / 450f) * 145f).toInt().coerceIn(0, 145)
+            val a = ((logic.stumbleMs / 450f) * 115f).toInt().coerceIn(0, 115)
             strokePaint.color = Color.argb(a, 239, 68, 68)
-            strokePaint.strokeWidth = 34f
-            rect.set(17f, 17f, GameSpace.WIDTH - 17f, GameSpace.HEIGHT - 17f)
+            strokePaint.strokeWidth = 28f
+            rect.set(14f, 14f, GameSpace.WIDTH - 14f, GameSpace.HEIGHT - 14f)
             canvas.drawRect(rect, strokePaint)
         }
     }
@@ -236,157 +230,154 @@ internal class AlpineSkiGame(
             val depth = 0.20f + 0.80f * (p * p)
             val sx = CENTER_X + (item.x - logic.skierX * 0.35f) * 650f * depth
             val sy = 430f + depth * 450f
+            val alpha = (155 + (p * 100).toInt()).coerceIn(155, 255)
 
             when (item.kind) {
                 SkiFeatureKind.SLALOM_GATE -> {
                     val gateHalfW = 54f + 142f * depth
                     val poleH = 48f + 132f * depth
-                    val gateColor = if (item.id % 2 == 0) 0xFFEF4444.toInt() else 0xFF2563EB.toInt()
+                    val gateColor = if (item.id % 2 == 0) 0xFFDC2626.toInt() else 0xFF1D4ED8.toInt()
 
-                    // Soft target snow corridor highlight between gate poles
-                    paint.color = ColorUtils.setAlphaComponent(gateColor, 48)
-                    rect.set(sx - gateHalfW + 8f, sy - 10f * depth, sx + gateHalfW - 8f, sy + 8f * depth)
-                    canvas.drawRoundRect(rect, 8f, 8f, paint)
+                    // Cool-blue angled cast shadows falling diagonally across snow slope
+                    strokePaint.color = Color.argb((alpha * 0.30f).toInt(), 30, 58, 95)
+                    strokePaint.strokeWidth = 4f + 4f * depth
+                    canvas.drawLine(sx - gateHalfW, sy, sx - gateHalfW + 38f * depth, sy + 18f * depth, strokePaint)
+                    canvas.drawLine(sx + gateHalfW, sy, sx + gateHalfW + 38f * depth, sy + 18f * depth, strokePaint)
 
-                    // Dark snow base shadows beneath both poles
-                    paint.color = 0x77071324
-                    canvas.drawOval(sx - gateHalfW - 14f * depth, sy - 5f * depth, sx - gateHalfW + 14f * depth, sy + 7f * depth, paint)
-                    canvas.drawOval(sx + gateHalfW - 14f * depth, sy - 5f * depth, sx + gateHalfW + 14f * depth, sy + 7f * depth, paint)
-
-                    // Bold dark-outlined twin Olympic slalom poles
-                    strokePaint.color = 0xFF0A1426.toInt()
-                    strokePaint.strokeWidth = 10f + 10f * depth
-                    canvas.drawLine(sx - gateHalfW, sy, sx - gateHalfW, sy - poleH, strokePaint)
-                    canvas.drawLine(sx + gateHalfW, sy, sx + gateHalfW, sy - poleH, strokePaint)
-
-                    strokePaint.color = gateColor
-                    strokePaint.strokeWidth = 5f + 7f * depth
-                    canvas.drawLine(sx - gateHalfW, sy, sx - gateHalfW, sy - poleH, strokePaint)
-                    canvas.drawLine(sx + gateHalfW, sy, sx + gateHalfW, sy - poleH, strokePaint)
-
-                    // Crisp dark-bordered top slalom racing banner
-                    val banTop = sy - poleH
-                    val banBot = banTop + 20f + 22f * depth
-                    rect.set(sx - gateHalfW, banTop, sx + gateHalfW, banBot)
-                    paint.color = 0xFF0A1426.toInt()
-                    canvas.drawRoundRect(rect, 9f, 9f, paint)
-                    rect.inset(3f, 3f)
-                    paint.color = gateColor
-                    canvas.drawRoundRect(rect, 6f, 6f, paint)
-
-                    // Racing white stripe & triangular pennant flag on left gate pole
-                    paint.color = Color.argb(215, 255, 255, 255)
-                    rect.set(sx - gateHalfW * 0.45f, banTop + 6f, sx + gateHalfW * 0.45f, banTop + 10f + 4f * depth)
-                    canvas.drawRoundRect(rect, 3f, 3f, paint)
-
-                    assets.flag?.let { flagBmp ->
-                        if (depth > 0.32f) {
-                            val fs = 22f + 22f * depth
-                            spriteRect.set(sx - gateHalfW - fs * 0.2f, banTop - fs * 0.72f, sx - gateHalfW + fs * 0.8f, banTop + fs * 0.28f)
-                            canvas.drawBitmap(flagBmp, null, spriteRect, bitmapPaint)
-                        }
+                    // Slender shaded polycarbonate slalom poles
+                    val poleW = 4.5f + 5.5f * depth
+                    for (side in -1..1 step 2) {
+                        val px = sx + side * gateHalfW
+                        strokePaint.color = ColorUtils.setAlphaComponent(gateColor, alpha)
+                        strokePaint.strokeWidth = poleW
+                        canvas.drawLine(px, sy, px, sy - poleH, strokePaint)
+                        strokePaint.color = Color.argb((alpha * 0.48f).toInt(), 248, 250, 252)
+                        strokePaint.strokeWidth = 1.4f + depth
+                        canvas.drawLine(px - poleW * 0.28f, sy, px - poleW * 0.28f, sy - poleH, strokePaint)
                     }
+
+                    // Wind-fluttered convex nylon World-Cup slalom gate banner with white stripe
+                    val banTop = sy - poleH
+                    val banH = 20f + 22f * depth
+                    val ripple = sin(logic.elapsedMs * 0.008f + item.id) * (2.5f + 3f * depth)
+                    path.rewind()
+                    path.moveTo(sx - gateHalfW, banTop)
+                    path.lineTo(sx + gateHalfW, banTop + ripple)
+                    path.lineTo(sx + gateHalfW, banTop + banH + ripple)
+                    path.lineTo(sx - gateHalfW, banTop + banH)
+                    path.close()
+                    paint.color = ColorUtils.setAlphaComponent(gateColor, (alpha * 0.92f).toInt())
+                    canvas.drawPath(path, paint)
+
+                    // Subtle fold highlight & matte white center band
+                    paint.color = Color.argb((alpha * 0.85f).toInt(), 248, 250, 252)
+                    rect.set(sx - gateHalfW * 0.88f, banTop + banH * 0.36f, sx + gateHalfW * 0.88f, banTop + banH * 0.56f)
+                    canvas.drawRoundRect(rect, 2f, 2f, paint)
                 }
                 SkiFeatureKind.TUCK_ZONE -> {
                     val archW = 155f + 275f * depth
                     val archTop = sy - 118f * depth
                     val archBot = sy + 24f
 
-                    // Dark ground stanchions
-                    paint.color = 0xFF0A1426.toInt()
-                    canvas.drawOval(sx - archW * 0.5f - 18f * depth, sy - 6f * depth, sx - archW * 0.5f + 18f * depth, sy + 8f * depth, paint)
-                    canvas.drawOval(sx + archW * 0.5f - 18f * depth, sy - 6f * depth, sx + archW * 0.5f + 18f * depth, sy + 8f * depth, paint)
+                    // Grounded cool-blue snow shadows at stanchion bases
+                    paint.color = Color.argb((alpha * 0.32f).toInt(), 30, 58, 95)
+                    canvas.drawOval(sx - archW * 0.5f - 16f * depth, sy - 4f * depth, sx - archW * 0.5f + 24f * depth, sy + 9f * depth, paint)
+                    canvas.drawOval(sx + archW * 0.5f - 16f * depth, sy - 4f * depth, sx + archW * 0.5f + 24f * depth, sy + 9f * depth, paint)
 
-                    // Bold dark-outlined World-Cup Aero Speed Arch
-                    strokePaint.color = 0xCC0A1426.toInt()
-                    strokePaint.strokeWidth = 14f + 11f * depth
+                    // Brushed slate steel structural arch + alpine blue banner sleeve
+                    strokePaint.color = Color.argb((alpha * 0.88f).toInt(), 30, 41, 59)
+                    strokePaint.strokeWidth = 10f + 8f * depth
                     canvas.drawArc(sx - archW * 0.5f, archTop, sx + archW * 0.5f, archBot, 180f, 180f, false, strokePaint)
-                    strokePaint.color = 0xFF0284C7.toInt()
-                    strokePaint.strokeWidth = 8f + 7f * depth
+                    strokePaint.color = Color.argb(alpha, 2, 132, 199)
+                    strokePaint.strokeWidth = 6.5f + 5.5f * depth
                     canvas.drawArc(sx - archW * 0.5f, archTop, sx + archW * 0.5f, archBot, 180f, 180f, false, strokePaint)
-                    strokePaint.color = 0xFF7DD3FC.toInt()
-                    strokePaint.strokeWidth = 3f + 3f * depth
-                    canvas.drawArc(sx - archW * 0.44f, archTop + 8f * depth, sx + archW * 0.44f, archBot, 188f, 164f, false, strokePaint)
+                    strokePaint.color = Color.argb((alpha * 0.65f).toInt(), 224, 242, 254)
+                    strokePaint.strokeWidth = 2f + 1.8f * depth
+                    canvas.drawArc(sx - archW * 0.45f, archTop + 6f * depth, sx + archW * 0.45f, archBot, 188f, 164f, false, strokePaint)
 
-                    // 3D Snowflake apex badge
-                    assets.snowflake?.let { snowBmp ->
-                        val ss = 24f + 28f * depth
-                        spriteRect.set(sx - ss, archTop - ss * 0.9f, sx + ss, archTop + ss * 1.1f)
-                        canvas.drawBitmap(snowBmp, null, spriteRect, bitmapPaint)
-                    }
-
-                    if (p > 0.42f) {
-                        ArcadeArt.drawGlassPill(canvas, CENTER_X - 182f, 326f, CENTER_X + 182f, 384f, 22f, 0xDF071526.toInt(), 0xFF38BDF8.toInt(), 3f)
-                        drawDisplayText(canvas, "⬇ SPEED TUCK!", CENTER_X, 366f, 30f, 0xFF7DD3FC.toInt(), outlineWidth = 4f)
+                    if (p > 0.40f) {
+                        ArcadeArt.drawGlassPill(canvas, CENTER_X - 210f, 326f, CENTER_X + 210f, 376f, 20f, 0xCC0A1526.toInt(), 0xFF38BDF8.toInt(), 2.5f)
+                        ArcadeArt.drawOutlinedText(canvas, "SPEED TUCK • CROUCH LOW", CENTER_X, 360f, 24f, 0xFFE0F2FE.toInt(), outlineWidth = 3.5f)
                     }
                 }
                 SkiFeatureKind.SNOW_RAMP -> {
                     val w = 135f + 250f * depth
                     val h = 28f + 62f * depth
 
-                    // Sculpted 3D perspective kicker ramp wedge
+                    // Soft cool-blue snow shadow to the right of sculpted kicker
                     path.rewind()
-                    path.moveTo(sx - w * 0.52f, sy)
-                    path.lineTo(sx - w * 0.40f, sy - h)
-                    path.lineTo(sx + w * 0.40f, sy - h)
+                    path.moveTo(sx + w * 0.40f, sy - h)
+                    path.lineTo(sx + w * 0.58f, sy + 6f * depth)
                     path.lineTo(sx + w * 0.52f, sy)
                     path.close()
-
-                    strokePaint.color = 0xFF0A1426.toInt()
-                    strokePaint.strokeWidth = 7f
-                    canvas.drawPath(path, strokePaint)
-                    paint.color = 0xFFBAE6FD.toInt()
+                    paint.color = Color.argb((alpha * 0.30f).toInt(), 30, 58, 95)
                     canvas.drawPath(path, paint)
 
-                    // Bright gold takeoff lip across ramp crest
-                    rect.set(sx - w * 0.42f, sy - h - 5f, sx + w * 0.42f, sy - h + 11f)
-                    paint.color = 0xFFFACC15.toInt()
-                    canvas.drawRoundRect(rect, 5f, 5f, paint)
-
-                    // Floating golden launch trophy / sparkle above ramp crest
-                    assets.trophy?.let { trophyBmp ->
-                        val ts = 22f + 24f * depth
-                        val bob = sin(logic.elapsedMs * 0.01f) * 6f
-                        spriteRect.set(sx - ts, sy - h - ts * 2.1f + bob, sx + ts, sy - h - ts * 0.1f + bob)
-                        canvas.drawBitmap(trophyBmp, null, spriteRect, bitmapPaint)
+                    // Natural sunlit sculpted snow kicker wedge
+                    canvas.withSave {
+                        translate(sx, sy)
+                        scale(w / 100f, h / 100f)
+                        path.rewind()
+                        path.moveTo(-52f, 0f)
+                        path.lineTo(-40f, -100f)
+                        path.lineTo(40f, -100f)
+                        path.lineTo(52f, 0f)
+                        path.close()
+                        paint.shader = snowRampShader
+                        paint.alpha = alpha
+                        drawPath(path, paint)
+                        paint.shader = null
+                        paint.alpha = 255
                     }
 
-                    if (p > 0.42f) {
-                        ArcadeArt.drawGlassPill(canvas, CENTER_X - 182f, 326f, CENTER_X + 182f, 384f, 22f, 0xDF071526.toInt(), 0xFFFACC15.toInt(), 3f)
-                        drawDisplayText(canvas, "⬆ JUMP RAMP!", CENTER_X, 366f, 30f, 0xFFFACC15.toInt(), outlineWidth = 4f)
+                    // Crisp sunlit takeoff crest ridge & subtle snowcat corduroy lines
+                    strokePaint.color = Color.argb((alpha * 0.85f).toInt(), 255, 255, 255)
+                    strokePaint.strokeWidth = 2.5f + 2f * depth
+                    canvas.drawLine(sx - w * 0.40f, sy - h, sx + w * 0.40f, sy - h, strokePaint)
+                    strokePaint.color = Color.argb((alpha * 0.25f).toInt(), 100, 116, 139)
+                    strokePaint.strokeWidth = 1.6f
+                    canvas.drawLine(sx - w * 0.44f, sy - h * 0.52f, sx + w * 0.44f, sy - h * 0.52f, strokePaint)
+
+                    // Two thin alpine ski-patrol bamboo marker wands framing takeoff lip
+                    strokePaint.color = Color.argb(alpha, 234, 88, 12)
+                    strokePaint.strokeWidth = 3f + 2.2f * depth
+                    val wandH = 18f + 20f * depth
+                    canvas.drawLine(sx - w * 0.41f, sy - h + 4f, sx - w * 0.44f, sy - h - wandH, strokePaint)
+                    canvas.drawLine(sx + w * 0.41f, sy - h + 4f, sx + w * 0.44f, sy - h - wandH, strokePaint)
+
+                    if (p > 0.40f) {
+                        ArcadeArt.drawGlassPill(canvas, CENTER_X - 160f, 326f, CENTER_X + 160f, 376f, 20f, 0xCC0A1526.toInt(), 0xFFFACC15.toInt(), 2.5f)
+                        ArcadeArt.drawOutlinedText(canvas, "JUMP RAMP!", CENTER_X, 360f, 25f, 0xFFFDE68A.toInt(), outlineWidth = 3.5f)
                     }
                 }
                 SkiFeatureKind.ICE_HAZARD -> {
                     val r = 28f + 78f * depth
-                    // Grounded dark snow drop-shadow oval
-                    paint.color = 0x88071324.toInt()
-                    canvas.drawOval(sx - r * 0.90f, sy - r * 0.20f, sx + r * 0.90f, sy + r * 0.28f, paint)
+                    val isPine = item.id % 2 == 0
 
-                    // Grounded pulsing red warning zone ellipse on snow beneath tree/rock
-                    if (p > 0.34f) {
-                        val pulse = 0.92f + 0.12f * sin(logic.elapsedMs * 0.016f + item.id)
-                        strokePaint.color = 0xD8EF4444.toInt()
-                        strokePaint.strokeWidth = 3.5f + 4.5f * depth
-                        canvas.drawOval(
-                            sx - r * 1.05f * pulse,
-                            sy - r * 0.28f * pulse,
-                            sx + r * 1.05f * pulse,
-                            sy + r * 0.32f * pulse,
-                            strokePaint,
-                        )
-                    }
+                    // Angled cool-blue cast shadow falling onto slope snow (no red danger circle)
+                    paint.color = Color.argb((alpha * 0.34f).toInt(), 30, 58, 95)
+                    canvas.drawOval(sx - r * 0.52f, sy - r * 0.10f, sx + r * 1.25f, sy + r * 0.30f, paint)
 
-                    val hazardBmp = if (item.id % 2 == 0) assets.pineTree else assets.rock
+                    val hazardBmp = if (isPine) assets.realPine ?: assets.pineTree else assets.realAlpineRock ?: assets.rock
                     if (hazardBmp != null) {
-                        val hs = r * 1.05f
-                        spriteRect.set(sx - hs, sy - hs * 1.65f, sx + hs, sy + hs * 0.20f)
+                        bitmapPaint.alpha = alpha
+                        if (isPine) {
+                            val hs = r * 1.22f
+                            spriteRect.set(sx - hs, sy - r * 2.30f, sx + hs, sy + r * 0.14f)
+                        } else {
+                            val hs = r * 1.12f
+                            spriteRect.set(sx - hs, sy - hs * 1.72f, sx + hs, sy + hs * 0.28f)
+                        }
                         canvas.drawBitmap(hazardBmp, null, spriteRect, bitmapPaint)
+                        bitmapPaint.alpha = 255
                     } else {
-                        paint.color = 0xFF475569.toInt()
+                        paint.color = Color.argb(alpha, 71, 85, 105)
                         canvas.drawCircle(sx, sy - r * 0.4f, r, paint)
-                        paint.color = Color.WHITE
-                        canvas.drawCircle(sx - r * 0.2f, sy - r * 0.72f, r * 0.45f, paint)
                     }
+
+                    // Soft drifted snow collar blending base naturally into slope
+                    paint.color = Color.argb((alpha * 0.40f).toInt(), 248, 250, 252)
+                    canvas.drawOval(sx - r * 0.72f, sy - r * 0.04f, sx + r * 0.72f, sy + r * 0.18f, paint)
                 }
             }
         }
@@ -399,7 +390,7 @@ internal class AlpineSkiGame(
         val carvingHard = abs(logic.skierX) > 0.08f && !logic.airborne
         val boosted = logic.airborne || logic.tuckBoostMs > 0L || feverActive
 
-        // Dynamic snow powder plumes kicking out on hard carve edges
+        // Organic snow-powder mist plumes kicking out along hard carve edges
         if (carvingHard) {
             val sprayDir = if (logic.skierX > 0f) -1f else 1f
             val intensity = abs(logic.skierX).coerceIn(0.2f, 1f)
@@ -410,64 +401,64 @@ internal class AlpineSkiGame(
                 val size = 24f + frac * 34f
                 val snowBmp = assets.fxSnow
                 if (snowBmp != null) {
-                    bitmapPaint.alpha = ((1f - frac) * 195f).toInt().coerceIn(0, 200)
+                    bitmapPaint.alpha = ((1f - frac) * 155f).toInt().coerceIn(0, 160)
                     spriteRect.set(px - size, py - size, px + size, py + size)
                     canvas.drawBitmap(snowBmp, null, spriteRect, bitmapPaint)
                     bitmapPaint.alpha = 255
-                } else {
-                    paint.color = Color.argb(((1f - frac) * 185f).toInt().coerceIn(0, 200), 224, 242, 254)
-                    canvas.drawCircle(px, py, size * 0.55f, paint)
                 }
             }
         }
 
-        // Ground shadow shrinking underneath skis while jumping
-        if (jumpArc > 0.02f) {
-            val shadowY = GameSpace.HEIGHT - 16f
-            val alpha = ((1f - jumpArc * 0.55f) * 110f).toInt().coerceIn(30, 120)
-            paint.color = Color.argb(alpha, 7, 19, 36)
-            canvas.drawOval(sx - 110f, shadowY - 22f, sx + 110f, shadowY + 14f, paint)
-        }
-
-        // Twin-tip sculpted Olympic skis
-        val skiColor = when {
-            boosted -> 0xFFF59E0B.toInt()
-            logic.tucking -> 0xFF06B6D4.toInt()
-            else -> 0xFFEF4444.toInt()
-        }
-        val trimColor = if (boosted) 0xFFFEF08A.toInt() else Color.WHITE
+        val stripeColor = if (boosted) 0xFFFACC15.toInt() else 0xFFB91C1C.toInt()
 
         for (side in -1..1 step 2) {
             val px = sx + side * 66f
+
+            // Soft cool-blue cast shadow beneath ski on snow surface
+            val shadowY = GameSpace.HEIGHT - 16f
+            val shadowShiftX = 10f + jumpArc * 18f
+            val shadowAlpha = ((1f - jumpArc * 0.55f) * 85f).toInt().coerceIn(25, 90)
+            canvas.withSave {
+                translate(px + shadowShiftX, shadowY + jumpArc * 6f)
+                rotate(carveTilt)
+                rect.set(-18f, -156f, 18f, 30f)
+                paint.color = Color.argb(shadowAlpha, 30, 58, 95)
+                drawRoundRect(rect, 18f, 18f, paint)
+            }
+
+            // Realistic tapered carbon-graphite parabolic carving ski
             canvas.withSave {
                 translate(px, sy)
                 rotate(carveTilt)
 
-                // Dark metallic edge outline so skis stay sharp on pure white snow
-                rect.set(-22f, -162f, 22f, 34f)
-                paint.color = 0xFF0A1426.toInt()
-                drawRoundRect(rect, 22f, 22f, paint)
+                path.rewind()
+                path.moveTo(0f, -164f)
+                path.quadTo(-20f, -150f, -18f, -112f)
+                path.lineTo(-15f, 30f)
+                path.lineTo(15f, 30f)
+                path.lineTo(18f, -112f)
+                path.quadTo(20f, -150f, 0f, -164f)
+                path.close()
 
-                // Main sculpted ski body
-                rect.set(-18f, -158f, 18f, 30f)
-                paint.color = skiColor
-                drawRoundRect(rect, 18f, 18f, paint)
+                paint.shader = if (boosted) skiBoostShader else skiBodyShader
+                drawPath(path, paint)
+                paint.shader = null
 
-                // Racing center chevron stripe
-                rect.set(-7f, -144f, 7f, -92f)
-                paint.color = trimColor
-                drawRoundRect(rect, 6f, 6f, paint)
+                // Subtle alpine racing inlay center stripe
+                rect.set(-5f, -142f, 5f, -82f)
+                paint.color = stripeColor
+                drawRoundRect(rect, 4f, 4f, paint)
 
-                // Crisp steel edge glints
-                strokePaint.color = 0xFFE2E8F0.toInt()
-                strokePaint.strokeWidth = 2.5f
-                drawLine(-17f, -135f, -17f, 16f, strokePaint)
-                drawLine(17f, -135f, 17f, 16f, strokePaint)
+                // Crisp brushed steel edge glints
+                strokePaint.color = 0xCCE2E8F0.toInt()
+                strokePaint.strokeWidth = 1.8f
+                drawLine(-16f, -126f, -15f, 22f, strokePaint)
+                drawLine(16f, -126f, 15f, 22f, strokePaint)
 
-                // Ski binding pod near bottom
-                rect.set(-14f, -34f, 14f, 4f)
-                paint.color = 0xFF1E293B.toInt()
-                drawRoundRect(rect, 6f, 6f, paint)
+                // Low-profile anodized dark aluminum alpine binding pod
+                rect.set(-13f, -34f, 13f, 6f)
+                paint.color = 0xFF0F172A.toInt()
+                drawRoundRect(rect, 5f, 5f, paint)
             }
         }
     }
@@ -483,85 +474,76 @@ internal class AlpineSkiGame(
             logic.tucking || logic.tuckBoostMs > 0L -> 0xFF38BDF8.toInt()
             else -> 0xFF60A5FA.toInt()
         }
-        ArcadeArt.drawGlassPill(canvas, left, top, right, bot, 26f, 0xE2071526.toInt(), border, 3f)
+        ArcadeArt.drawGlassPill(canvas, left, top, right, bot, 26f, 0xCC0A1526.toInt(), border, 2.5f)
 
-        // Left Carve & Posture Dial
         val dialCx = left + 62f
         val dialCy = top + 59f
         val dialR = 40f
-        paint.color = 0xFF0B172A.toInt()
+        paint.color = 0xAA0B172A.toInt()
         canvas.drawCircle(dialCx, dialCy, dialR, paint)
         strokePaint.color = 0x44FFFFFF
-        strokePaint.strokeWidth = 6f
+        strokePaint.strokeWidth = 5.5f
         canvas.drawArc(dialCx - dialR + 6f, dialCy - dialR + 6f, dialCx + dialR - 6f, dialCy + dialR - 6f, 195f, 150f, false, strokePaint)
 
-        // Sweeping carve angle arc indicator
         val sweep = (logic.skierX * 70f).coerceIn(-70f, 70f)
         strokePaint.color = border
-        strokePaint.strokeWidth = 6.5f
+        strokePaint.strokeWidth = 6f
         canvas.drawArc(dialCx - dialR + 6f, dialCy - dialR + 6f, dialCx + dialR - 6f, dialCy + dialR - 6f, 270f, sweep, false, strokePaint)
 
-        // Center posture indicator inside dial
         val stateLabel = when {
             logic.airborne -> "AIR!"
             logic.tucking -> "TUCK"
             else -> "${(abs(logic.skierX) * 45f).toInt()}°"
         }
-        drawDisplayText(canvas, stateLabel, dialCx, dialCy + 14f, 18f, Color.WHITE, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, stateLabel, dialCx, dialCy + 14f, 18f, Color.WHITE, outlineWidth = 3f)
 
-        strokePaint.color = 0xFF93C5FD.toInt()
-        strokePaint.strokeWidth = 3f
+        strokePaint.color = ColorUtils.setAlphaComponent(0xFF93C5FD.toInt(), 170)
+        strokePaint.strokeWidth = 2f
         canvas.drawCircle(dialCx, dialCy, dialR, strokePaint)
 
-        // Right Telemetry Block
         val tx = left + 118f
         val rx = right - 20f
 
-        drawDisplayText(
+        ArcadeArt.drawOutlinedText(
             canvas,
             "ALPINE DECK",
             tx,
             top + 38f,
-            22f,
+            21f,
             border,
             Paint.Align.LEFT,
-            outlineWidth = 3.5f,
+            outlineWidth = 3f,
         )
 
         val badgeText = if (feverActive) "POWDER ×${logic.streak}" else "${logic.gatesCleared} GATES"
         val badgeColor = if (feverActive) 0xFFFACC15.toInt() else 0xFFBAE6FD.toInt()
-        drawDisplayText(canvas, badgeText, rx, top + 38f, 20f, badgeColor, Paint.Align.RIGHT, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, badgeText, rx, top + 38f, 19f, badgeColor, Paint.Align.RIGHT, outlineWidth = 3f)
 
         ArcadeArt.drawOutlinedText(
             canvas,
             "${logic.speedKmh} KM/H  ·  ${logic.verticalDropM}M",
             tx,
             top + 70f,
-            19f,
+            18f,
             Color.WHITE,
             Paint.Align.LEFT,
             outlineWidth = 3f,
         )
 
-        assets.trophy?.let { trophyBmp ->
-            spriteRect.set(rx - 58f, top + 49f, rx - 30f, top + 77f)
-            canvas.drawBitmap(trophyBmp, null, spriteRect, bitmapPaint)
-        }
         ArcadeArt.drawOutlinedText(
             canvas,
-            "${logic.tricksLanded}",
+            "TRICKS ${logic.tricksLanded}",
             rx,
             top + 70f,
-            20f,
+            18f,
             0xFFFACC15.toInt(),
             Paint.Align.RIGHT,
             outlineWidth = 3f,
         )
 
-        // Speedometer Fill Bar along bottom
         val barTop = top + 86f
         val barBot = top + 98f
-        paint.color = 0x88030A14.toInt()
+        paint.color = 0x77030A14
         rect.set(tx, barTop, rx, barBot)
         canvas.drawRoundRect(rect, 6f, 6f, paint)
         val fillFrac = (logic.speedKmh / 128f).coerceIn(0.18f, 1f)
@@ -579,28 +561,6 @@ internal class AlpineSkiGame(
             drawRect(-200f, 420f, GameSpace.WIDTH + 200f, GameSpace.HEIGHT + 200f, paint)
             paint.shader = null
         }
-    }
-
-    private fun drawDisplayText(
-        canvas: Canvas,
-        value: String,
-        x: Float,
-        y: Float,
-        size: Float,
-        color: Int,
-        align: Paint.Align = Paint.Align.CENTER,
-        outlineColor: Int = 0xFF0A1220.toInt(),
-        outlineWidth: Float = 5f,
-    ) {
-        displayOutlinePaint.textSize = size
-        displayOutlinePaint.textAlign = align
-        displayOutlinePaint.color = outlineColor
-        displayOutlinePaint.strokeWidth = outlineWidth
-        canvas.drawText(value, x, y, displayOutlinePaint)
-        displayTextPaint.textSize = size
-        displayTextPaint.textAlign = align
-        displayTextPaint.color = color
-        canvas.drawText(value, x, y, displayTextPaint)
     }
 
     companion object {

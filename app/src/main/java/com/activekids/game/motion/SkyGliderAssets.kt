@@ -19,6 +19,7 @@ internal class SkyGliderAssets(
     val kite: Bitmap?,
     val fxSpark: Bitmap?,
     val fxRing: Bitmap?,
+    val realStormCloud: Bitmap?,
     val displayTypeface: Typeface?,
 ) {
     companion object {
@@ -44,6 +45,7 @@ internal class SkyGliderAssets(
                     kite = decode(appCtx, "kite.webp"),
                     fxSpark = decode(appCtx, "fx_spark.webp"),
                     fxRing = decode(appCtx, "fx_ring.webp"),
+                    realStormCloud = decode(appCtx, "real_storm_cloud.webp"),
                     displayTypeface = font,
                 )
                 cachedContext = appCtx
@@ -59,7 +61,7 @@ internal class SkyGliderAssets(
         }
 
         internal val EMPTY = SkyGliderAssets(
-            null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null, null, null, null, null, null, null, null, null,
         )
     }
 }

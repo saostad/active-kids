@@ -78,6 +78,16 @@ internal class ReefDiveLogic(
         private set
     var treasuresCollected = 0
         private set
+    var pearlsCollected = 0
+        private set
+    var clamsCollected = 0
+        private set
+    var zapFlashMs = 0L
+        private set
+    var clamFlashMs = 0L
+        private set
+    var depthM = 8
+        private set
 
     val items: List<ReefItem> get() = _items
     val events: List<ReefEvent> get() = _events
@@ -89,6 +99,11 @@ internal class ReefDiveLogic(
         val clampedDt = dtMs.coerceAtLeast(0L)
         elapsedMs += clampedDt
         if (clampedDt == 0L) return gained
+
+        if (zapFlashMs > 0L) zapFlashMs = (zapFlashMs - clampedDt).coerceAtLeast(0L)
+        if (clamFlashMs > 0L) clamFlashMs = (clamFlashMs - clampedDt).coerceAtLeast(0L)
+        depthM = (8 + (elapsedMs / 3_500L).toInt().coerceAtMost(7) + (sin(elapsedMs / 2_400.0) * 1.5).toInt())
+            .coerceIn(6, 20)
 
         val dtSec = (clampedDt / 1000f).coerceIn(0.008f, 0.15f)
         for (i in 0 until count) {
@@ -137,6 +152,7 @@ internal class ReefDiveLogic(
                 if (moved.kind == ReefItemKind.JELLYFISH) {
                     if (zapGraceMs[slot] == 0L) {
                         zapGraceMs[slot] = jellyGraceMs
+                        zapFlashMs = 420L
                         collisions++
                         streak = 0
                         cleanForHeal = 0
@@ -148,6 +164,12 @@ internal class ReefDiveLogic(
                     streak++
                     bestStreak = maxOf(bestStreak, streak)
                     treasuresCollected++
+                    if (moved.kind == ReefItemKind.GOLDEN_CLAM) {
+                        clamsCollected++
+                        clamFlashMs = 380L
+                    } else {
+                        pearlsCollected++
+                    }
                     val base = if (moved.kind == ReefItemKind.GOLDEN_CLAM) 3 else 1
                     val pts = base + if (streak >= 5) 1 else 0
                     gained[slot] += pts

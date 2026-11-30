@@ -321,4 +321,47 @@ class PovAdventuresLogicTest {
         assertEquals(1, logic.collisions)
         assertEquals(0, logic.streak)
     }
+
+    @Test
+    fun reefDiveTracksDepthPearlsClamsAndFeedbackTimers() {
+        val logic = ReefDiveLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
+        val handsIdle = neutralPose.copy(
+            left = Arm(Point(860f, 450f), Point(50f, 50f)),
+            right = Arm(Point(1060f, 450f), Point(1870f, 50f)),
+        )
+
+        var collectedPearl = false
+        var collectedClam = false
+        var zapped = false
+        var steps = 0
+        while ((!collectedPearl || !collectedClam || !zapped) && steps < 250) {
+            logic.advance(100L, mapOf(0 to handsIdle))
+            val desiredKind = when {
+                !collectedPearl -> logic.items.firstOrNull { it.kind == ReefItemKind.PEARL }
+                !collectedClam -> logic.items.firstOrNull { it.kind == ReefItemKind.GOLDEN_CLAM }
+                else -> logic.items.firstOrNull { it.kind == ReefItemKind.JELLYFISH }
+            }
+            if (desiredKind != null) {
+                val touchPose = handsIdle.copy(right = Arm(Point(1060f, 450f), Point(desiredKind.x, desiredKind.y)))
+                logic.advance(16L, mapOf(0 to touchPose))
+                when (desiredKind.kind) {
+                    ReefItemKind.PEARL -> collectedPearl = true
+                    ReefItemKind.GOLDEN_CLAM -> {
+                        collectedClam = true
+                        assertTrue("Expected clamFlashMs > 0 after clam pickup", logic.clamFlashMs > 0L)
+                    }
+                    ReefItemKind.JELLYFISH -> {
+                        zapped = true
+                        assertTrue("Expected zapFlashMs > 0 after jellyfish zap", logic.zapFlashMs > 0L)
+                    }
+                }
+            }
+            steps++
+        }
+        assertTrue("Expected pearl collected", collectedPearl)
+        assertTrue("Expected clam collected", collectedClam)
+        assertTrue("Expected jellyfish zapped", zapped)
+        assertEquals(logic.treasuresCollected, logic.pearlsCollected + logic.clamsCollected)
+        assertTrue("Expected realistic dive depth in 6..20m, got ${logic.depthM}", logic.depthM in 6..20)
+    }
 }

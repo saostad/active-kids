@@ -44,3 +44,8 @@ Included conversions:
 - sfx_paddle.pcm       <- Audio (295 files)/Digital sounds (60 sounds)/phaseJump1.ogg (22050 Hz mono 16-bit LE PCM)
 - sfx_rapids_ring.pcm  <- Audio (295 files)/Digital sounds (60 sounds)/powerUp10.ogg (22050 Hz mono 16-bit LE PCM)
 - sfx_boulder.pcm      <- Audio (295 files)/Digital sounds (60 sounds)/spaceTrash3.ogg (22050 Hz mono 16-bit LE PCM)
+
+
+3. Custom Photorealistic Sprite Cutouts (Project-Generated)
+- real_boulder.webp (RGBA alpha-matted lossless WebP)
+- real_driftwood.webp (RGBA alpha-matted lossless WebP)

@@ -19,6 +19,7 @@ import com.activekids.game.motion.DinoStompAssets
 import com.activekids.game.motion.FloorIsLavaAssets
 import com.activekids.game.motion.FruitPunchAssets
 import com.activekids.game.motion.MeteorShieldAssets
+import com.activekids.game.motion.ReefDiveAssets
 import com.activekids.game.motion.RiverKayakAssets
 import com.activekids.game.motion.SkyGliderAssets
 import com.activekids.game.motion.SoccerGoalieAssets
@@ -334,16 +335,44 @@ internal object GameMenuArt {
                 }
             }
             GameKind.REEF_DIVE -> {
-                // Ocean teal badge + golden starfish + iridescent pearl + rising bubbles
+                val reefAssets = ReefDiveAssets.load(context)
+                // Ocean teal lagoon base + photorealistic giant clam & translucent crystal jellyfish + sea pearl
                 fill.color = 0xFF0F766E.toInt()
-                rect.set(cx - radius * 0.68f, cy + radius * 0.10f, cx + radius * 0.68f, cy + radius * 0.68f)
+                rect.set(cx - radius * 0.72f, cy + radius * 0.14f, cx + radius * 0.72f, cy + radius * 0.72f)
                 canvas.drawArc(rect, 180f, 180f, true, fill)
-                ArcadeArt.drawStar(canvas, cx - radius * 0.24f, cy - radius * 0.10f + bob, radius * 0.26f, radius * 0.12f, 0xFFFACC15.toInt(), Color.WHITE, 3f)
-                fill.color = 0xFFE0F2FE.toInt()
-                canvas.drawCircle(cx + radius * 0.28f, cy - radius * 0.22f - bob, radius * 0.18f, fill)
-                stroke.color = 0xFF5EEAD4.toInt()
-                stroke.strokeWidth = 4f
-                canvas.drawCircle(cx + radius * 0.42f, cy + radius * 0.16f, radius * 0.09f, stroke)
+
+                val clamBmp = reefAssets.realClam
+                val jellyBmp = reefAssets.realJellyfish
+                if (clamBmp != null && jellyBmp != null) {
+                    canvas.withSave {
+                        translate(cx + radius * 0.24f, cy - radius * 0.20f - bob * 0.6f)
+                        rotate(8f)
+                        spriteRect.set(-radius * 0.34f, -radius * 0.44f, radius * 0.34f, radius * 0.44f)
+                        bitmapPaint.alpha = 235
+                        drawBitmap(jellyBmp, null, spriteRect, bitmapPaint)
+                        bitmapPaint.alpha = 255
+                    }
+                    canvas.withSave {
+                        translate(cx - radius * 0.12f, cy + radius * 0.14f + bob * 0.4f)
+                        spriteRect.set(-radius * 0.46f, -radius * 0.38f, radius * 0.46f, radius * 0.38f)
+                        drawBitmap(clamBmp, null, spriteRect, bitmapPaint)
+                    }
+                    // Luminous rising pearl beside the clam
+                    fill.color = 0x557DD3FC
+                    canvas.drawCircle(cx - radius * 0.48f, cy - radius * 0.26f - bob, radius * 0.16f, fill)
+                    fill.color = 0xFFF0F9FF.toInt()
+                    canvas.drawCircle(cx - radius * 0.48f, cy - radius * 0.26f - bob, radius * 0.11f, fill)
+                    stroke.color = 0xFF5EEAD4.toInt()
+                    stroke.strokeWidth = 3.5f
+                    canvas.drawCircle(cx + radius * 0.50f, cy + radius * 0.22f, radius * 0.08f, stroke)
+                } else {
+                    ArcadeArt.drawStar(canvas, cx - radius * 0.24f, cy - radius * 0.10f + bob, radius * 0.26f, radius * 0.12f, 0xFFFACC15.toInt(), Color.WHITE, 3f)
+                    fill.color = 0xFFE0F2FE.toInt()
+                    canvas.drawCircle(cx + radius * 0.28f, cy - radius * 0.22f - bob, radius * 0.18f, fill)
+                    stroke.color = 0xFF5EEAD4.toInt()
+                    stroke.strokeWidth = 4f
+                    canvas.drawCircle(cx + radius * 0.42f, cy + radius * 0.16f, radius * 0.09f, stroke)
+                }
             }
             GameKind.FRUIT_NINJA -> {
                 val assets = FruitPunchAssets.load(context)

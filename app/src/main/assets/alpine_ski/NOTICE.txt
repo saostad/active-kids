@@ -44,3 +44,8 @@ Included conversions:
 - sfx_carve.pcm   <- Audio (295 files)/Digital sounds (60 sounds)/phaserUp1.ogg (22050 Hz mono 16-bit LE PCM)
 - sfx_big_air.pcm <- Audio (295 files)/Digital sounds (60 sounds)/powerUp8.ogg (22050 Hz mono 16-bit LE PCM)
 - sfx_wipeout.pcm <- Audio (295 files)/Digital sounds (60 sounds)/lowRandom.ogg (22050 Hz mono 16-bit LE PCM)
+
+
+3. Custom Photorealistic Sprite Cutouts (Project-Generated)
+- real_pine.webp (RGBA alpha-matted lossless WebP)
+- real_alpine_rock.webp (RGBA alpha-matted lossless WebP)

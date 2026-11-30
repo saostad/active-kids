@@ -86,6 +86,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         SKI_CARVE, SKI_BIG_AIR, SKI_WIPEOUT,
         KAYAK_PADDLE, KAYAK_RING, KAYAK_BOULDER,
         COASTER_THRILL, COASTER_DOUBLE, COASTER_MISS,
+        REEF_PEARL, REEF_CLAM, REEF_ZAP,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -416,6 +417,9 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         Sfx.COASTER_THRILL -> "coaster_rush/sfx_thrill.pcm"
         Sfx.COASTER_DOUBLE -> "coaster_rush/sfx_double_thrill.pcm"
         Sfx.COASTER_MISS -> "coaster_rush/sfx_miss.pcm"
+        Sfx.REEF_PEARL -> "reef_dive/sfx_pearl.pcm"
+        Sfx.REEF_CLAM -> "reef_dive/sfx_clam.pcm"
+        Sfx.REEF_ZAP -> "reef_dive/sfx_zap.pcm"
         else -> null
     }
 
@@ -517,6 +521,27 @@ internal object SoundSamples {
         SoundFx.Sfx.COASTER_THRILL -> coasterThrill()
         SoundFx.Sfx.COASTER_DOUBLE -> coasterDouble()
         SoundFx.Sfx.COASTER_MISS -> coasterMiss(200)
+        SoundFx.Sfx.REEF_PEARL -> reefPearl()
+        SoundFx.Sfx.REEF_CLAM -> reefClam()
+        SoundFx.Sfx.REEF_ZAP -> reefZap(195)
+    }
+
+    private fun reefPearl(): ShortArray =
+        sequence(783.99 to 50, 1174.66 to 90)
+
+    private fun reefClam(): ShortArray =
+        sequence(523.25 to 50, 783.99 to 50, 1046.50 to 50, 1567.98 to 90)
+
+    private fun reefZap(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            val freq = 340.0 * exp(-4.5 * t) + 110.0 + 35.0 * sin(2 * PI * 38.0 * t)
+            phase += 2 * PI * freq / SAMPLE_RATE
+            val env = minOf(1.0, t * 50.0) * (1.0 - t) * exp(-2.0 * t)
+            (sin(phase) * env * AMPLITUDE).toInt().toShort()
+        }
     }
 
     private fun coasterThrill(): ShortArray =

@@ -44,3 +44,7 @@ Included conversions:
 - sfx_ring.pcm     <- Audio (295 files)/Digital sounds (60 sounds)/powerUp7.ogg (22050 Hz mono 16-bit LE PCM)
 - sfx_flap.pcm     <- Audio (295 files)/Digital sounds (60 sounds)/phaserUp4.ogg (22050 Hz mono 16-bit LE PCM)
 - sfx_thunder.pcm  <- Audio (295 files)/Digital sounds (60 sounds)/lowDown.ogg + zap2.ogg (22050 Hz mono 16-bit LE PCM)
+
+
+3. Custom Photorealistic Sprite Cutouts (Project-Generated)
+- real_storm_cloud.webp (RGBA alpha-matted lossless WebP)

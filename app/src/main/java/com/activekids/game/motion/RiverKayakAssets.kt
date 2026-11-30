@@ -19,6 +19,8 @@ internal class RiverKayakAssets(
     val pine: Bitmap?,
     val fxSplash: Bitmap?,
     val fxRing: Bitmap?,
+    val realBoulder: Bitmap?,
+    val realDriftwood: Bitmap?,
     val displayTypeface: Typeface?,
 ) {
     companion object {
@@ -44,6 +46,8 @@ internal class RiverKayakAssets(
                     pine = decode(appCtx, "pine.webp"),
                     fxSplash = decode(appCtx, "fx_splash.webp"),
                     fxRing = decode(appCtx, "fx_ring.webp"),
+                    realBoulder = decode(appCtx, "real_boulder.webp"),
+                    realDriftwood = decode(appCtx, "real_driftwood.webp"),
                     displayTypeface = font,
                 )
                 cachedContext = appCtx
@@ -59,7 +63,7 @@ internal class RiverKayakAssets(
         }
 
         internal val EMPTY = RiverKayakAssets(
-            null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null,
         )
     }
 }

@@ -19,6 +19,8 @@ internal class AlpineSkiAssets(
     val mountain: Bitmap?,
     val fxSpark: Bitmap?,
     val fxSnow: Bitmap?,
+    val realPine: Bitmap?,
+    val realAlpineRock: Bitmap?,
     val displayTypeface: Typeface?,
 ) {
     companion object {
@@ -44,6 +46,8 @@ internal class AlpineSkiAssets(
                     mountain = decode(appCtx, "mountain.webp"),
                     fxSpark = decode(appCtx, "fx_spark.webp"),
                     fxSnow = decode(appCtx, "fx_snow.webp"),
+                    realPine = decode(appCtx, "real_pine.webp"),
+                    realAlpineRock = decode(appCtx, "real_alpine_rock.webp"),
                     displayTypeface = font,
                 )
                 cachedContext = appCtx
@@ -59,7 +63,7 @@ internal class AlpineSkiAssets(
         }
 
         internal val EMPTY = AlpineSkiAssets(
-            null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null,
         )
     }
 }
