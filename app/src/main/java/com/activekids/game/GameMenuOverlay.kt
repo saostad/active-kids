@@ -18,11 +18,6 @@ import com.activekids.game.motion.TrailDashAssets
 /** Shared by the phone preview and Android's external-display presentation. */
 internal class GameMenuOverlay(private val context: Context? = null) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 3f
-        strokeCap = Paint.Cap.ROUND
-    }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
@@ -43,16 +38,9 @@ internal class GameMenuOverlay(private val context: Context? = null) {
     private val characterCard = RectF(390f, 210f, 1530f, 755f)
 
     fun draw(canvas: Canvas, engine: GameEngine) {
-        when (engine.menuPage) {
-            ArcadePage.MAIN -> {
-                drawMainMenu(canvas, engine)
-                return
-            }
-            ArcadePage.SETTINGS -> {
-                drawSettingsNotice(canvas)
-                return
-            }
-            ArcadePage.GAMES -> Unit
+        if (engine.menuSuspended) {
+            drawSettingsNotice(canvas)
+            return
         }
         engine.trailCharacterSelection?.let {
             drawCharacterPicker(canvas, engine, it)
@@ -95,16 +83,8 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             ArcadeArt.drawOutlinedText(canvas, "${selected.ordinal + 1} / ${GameKind.entries.size}",
                 960f, 782f, 27f, accent, outlineWidth = 3f)
         }
-        navButton(canvas, MENU_BACK_CTRL, "‹ Main menu")
-
-        val slot = gestures.playerSlot
-        val instruction = when {
-            slot == null -> "Stand in the center to use gestures"
-            !gestures.armed -> "Lower your hands before choosing"
-            engine.settings.exitGestureEnabled -> "Cross your arms to return to the main menu"
-            else -> "Reach left or right to browse"
-        }
-        ArcadeArt.drawOutlinedText(canvas, instruction, 960f, 828f, 34f, slot?.let(Palette::player) ?: Color.WHITE, outlineWidth = 4f)
+        val cue = mainMenuStatusCue(engine.players.size, gestures.playerSlot, gestures.armed)
+        ArcadeArt.drawOutlinedText(canvas, cue.text, 960f, 828f, 34f, cue.textColor, outlineWidth = 4f)
         val startLabel = when {
             retryZone != null -> "Retry zone ${retryZone.ordinal + 1}"
             replay -> "Play again"
@@ -114,65 +94,6 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             navButton(canvas, RESTART_CTRL, "Restart run")
         }
         controls(canvas, startLabel, prevKind, nextKind, gestures, engine.menuSuspended)
-    }
-
-    private fun drawMainMenu(canvas: Canvas, engine: GameEngine) {
-        ArcadeArt.drawGradientBackdrop(canvas, 0xA60B1830.toInt(), 0xB2193A58.toInt())
-        ArcadeArt.drawOutlinedText(canvas, "Active Kids", 960f, 228f, 112f, Color.WHITE, outlineWidth = 8f)
-        val choices = listOf(
-            Triple(MainMenuOption.PLAY, MAIN_PLAY_CTRL, "Play games"),
-            Triple(MainMenuOption.SETTINGS, MAIN_SETTINGS_CTRL, "Settings"),
-        )
-        val gestures = engine.menuGestures
-        for ((option, bounds, title) in choices) {
-            val selected = engine.mainMenuOption == option
-            ArcadeArt.drawGlassPill(canvas, bounds.left, bounds.top, bounds.right, bounds.bottom,
-                36f, if (selected) 0xD4234665.toInt() else 0xBE142740.toInt(),
-                if (selected) accent else 0xFF4A6786.toInt(), if (selected) 6f else 2f)
-            ArcadeArt.drawOutlinedText(canvas, title, bounds.centerX(), 537f, 66f, Color.WHITE, outlineWidth = 5f)
-            label(canvas, if (option == MainMenuOption.PLAY) "${GameKind.entries.size} games" else "Adjust on the phone",
-                bounds.centerX(), 610f, 34f, accent)
-            val showProgress = gestures.progress > 0f && (
-                (selected && gestures.active == MenuGesture.CONFIRM) ||
-                    (option == MainMenuOption.PLAY && gestures.active == MenuGesture.PREVIOUS) ||
-                    (option == MainMenuOption.SETTINGS && gestures.active == MenuGesture.NEXT)
-                )
-            if (showProgress) {
-                rect(canvas, accent, bounds.left + 40f, bounds.bottom - 26f,
-                    bounds.left + 40f + (bounds.width() - 80f) * gestures.progress, bounds.bottom - 16f, 5f)
-            }
-        }
-        val centerRadius = GameSpace.WIDTH * engine.settings.menuCenterWidthPercent / 200f
-        val leftX = (960f - centerRadius).coerceIn(48f, 920f)
-        val rightX = (960f + centerRadius).coerceIn(1000f, GameSpace.WIDTH - 48f)
-        tickPaint.color = ColorUtils.setAlphaComponent(accent, 95)
-        canvas.drawLine(leftX, 758f, leftX, 784f, tickPaint)
-        canvas.drawLine(leftX, 784f, leftX + 18f, 784f, tickPaint)
-        canvas.drawLine(rightX, 758f, rightX, 784f, tickPaint)
-        canvas.drawLine(rightX - 18f, 784f, rightX, 784f, tickPaint)
-
-        val cue = mainMenuStatusCue(engine.players.size, gestures.playerSlot, gestures.armed)
-        text.textSize = 31f
-        val textW = text.measureText(cue.text)
-        val halfW = (textW / 2f + 56f).coerceIn(340f, 860f)
-        ArcadeArt.drawGlassPill(
-            canvas,
-            960f - halfW,
-            814f,
-            960f + halfW,
-            886f,
-            26f,
-            bgColor = 0xCC0D182A.toInt(),
-            borderColor = ColorUtils.setAlphaComponent(cue.dotColor, 175),
-            borderWidth = 2.5f,
-        )
-        val textX = 960f + 18f
-        val dotX = textX - textW / 2f - 26f
-        paint.color = ColorUtils.setAlphaComponent(cue.dotColor, 72)
-        canvas.drawCircle(dotX, 850f, 16f, paint)
-        paint.color = cue.dotColor
-        canvas.drawCircle(dotX, 850f, 10f, paint)
-        ArcadeArt.drawOutlinedText(canvas, cue.text, textX, 861f, 31f, cue.textColor, outlineWidth = 3.5f)
     }
 
     internal fun drawSettingsNotice(canvas: Canvas, calibration: Boolean = false) {
@@ -357,10 +278,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         val NEXT_CARD = RectF(1590f, 210f, 1882f, 675f)
         val PREV_CTRL = RectF(60f, 855f, 624f, 1002f)
         val BACK_CTRL = RectF(48f, 48f, 216f, 126f)
-        val MENU_BACK_CTRL = RectF(48f, 48f, 320f, 126f)
         val RESTART_CTRL = RectF(1588f, 48f, 1872f, 126f)
-        val MAIN_PLAY_CTRL = RectF(315f, 360f, 925f, 730f)
-        val MAIN_SETTINGS_CTRL = RectF(995f, 360f, 1605f, 730f)
         val GAME_CARD = RectF(368f, 152f, 1552f, 746f)
         val START_CTRL = RectF(678f, 855f, 1242f, 1002f)
         val NEXT_CTRL = RectF(1296f, 855f, 1860f, 1002f)
@@ -397,7 +315,7 @@ internal fun mainMenuStatusCue(
         )
     }
     else -> MainMenuCue(
-        text = "Body detected · Reach left or right to choose · Raise one hand to open",
+        text = "Body detected · Reach left or right to choose · Raise one hand to start",
         textColor = Color.WHITE,
         dotColor = 0xFF4ADE80.toInt(),
     )

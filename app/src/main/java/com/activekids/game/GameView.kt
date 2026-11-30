@@ -99,24 +99,12 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
                     }
                     hypot(dx, dy) < 60f -> {
                         when {
-                            engine.menuPage == ArcadePage.MAIN -> {
-                                when {
-                                    GameMenuOverlay.MAIN_PLAY_CTRL.contains(gx, gy) -> engine.openGamesMenu()
-                                    GameMenuOverlay.MAIN_SETTINGS_CTRL.contains(gx, gy) -> engine.openSettings()
-                                    else -> return true
-                                }
-                                performClick()
-                            }
                             engine.retryTrailZone != null && GameMenuOverlay.RESTART_CTRL.contains(gx, gy) -> {
                                 engine.restartTrailFromBeginning()
                                 performClick()
                             }
                             engine.trailCharacterSelection != null && GameMenuOverlay.BACK_CTRL.contains(gx, gy) -> {
                                 engine.cancelTrailCharacterSelection()
-                                performClick()
-                            }
-                            engine.trailCharacterSelection == null && GameMenuOverlay.MENU_BACK_CTRL.contains(gx, gy) -> {
-                                engine.openMainMenu()
                                 performClick()
                             }
                             GameMenuOverlay.PREV_CTRL.contains(gx, gy) ||
@@ -477,11 +465,7 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
             fgColor = 0xFFFFD166.toInt(),
         )
         ArcadeArt.drawOutlinedText(canvas, "X", cx, cy - 12f, 40f, 0xFFFFD166.toInt(), outlineWidth = 4f)
-        val title = when {
-            !engine.menuVisible -> "EXITING TO GAMES..."
-            engine.trailCharacterSelection != null -> "BACK TO GAMES..."
-            else -> "BACK TO MAIN MENU..."
-        }
+        val title = if (engine.menuVisible) "BACK TO GAMES..." else "EXITING TO GAMES..."
         ArcadeArt.drawOutlinedText(canvas, title, cx, cy + 72f, 38f, Color.WHITE, outlineWidth = 5f)
         ArcadeArt.drawOutlinedText(
             canvas,

@@ -26,9 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 
-enum class ArcadePage { MAIN, GAMES, SETTINGS }
-
-internal enum class MainMenuOption { PLAY, SETTINGS }
+enum class ArcadePage { GAMES, SETTINGS }
 
 data class EngineStatus(
     val trackingFps: Float = 0f,
@@ -40,7 +38,7 @@ data class EngineStatus(
     val proximityPaused: Boolean = false,
     val trailCharacterSelection: TrailCharacter? = null,
     val retryTrailZone: TrailZone? = null,
-    val menuPage: ArcadePage = ArcadePage.MAIN,
+    val menuPage: ArcadePage = ArcadePage.GAMES,
 )
 
 /**
@@ -86,11 +84,8 @@ class GameEngine(
         private set
     private var lastTrailCharacter = TrailCharacter.DASH
     internal val retryTrailZone get() = (game as? ObjectiveGame)?.retryTrailZone
-    internal var menuPage = ArcadePage.MAIN
+    internal var menuPage = ArcadePage.GAMES
         private set
-    internal var mainMenuOption = MainMenuOption.PLAY
-        private set
-    private var pageBeforeSettings = ArcadePage.MAIN
     internal val menuSuspended get() = menuPage == ArcadePage.SETTINGS
     internal val menuVisible get() = menuSuspended || game?.roundFinished != false
     internal var simulatedInputActive = false
@@ -286,33 +281,20 @@ class GameEngine(
         publishStatus(_status.value.trackingFps)
     }
 
-    internal fun openGamesMenu() {
-        if (!menuVisible || menuSuspended) return
-        changePage(ArcadePage.GAMES)
-    }
-
-    internal fun openMainMenu() {
-        if (!menuVisible || menuSuspended) return
-        mainMenuOption = MainMenuOption.PLAY
-        menuPage = ArcadePage.MAIN
-        stopGame()
-    }
-
     internal fun openSettings() {
         if (menuSuspended) return
-        pageBeforeSettings = menuPage
         changePage(ArcadePage.SETTINGS)
     }
 
     internal fun closeSettings() {
-        if (menuSuspended) changePage(pageBeforeSettings)
+        if (menuSuspended) changePage(ArcadePage.GAMES)
     }
 
     internal fun goBackInMenu() {
         when {
             menuSuspended -> closeSettings()
             trailCharacterSelection != null -> cancelTrailCharacterSelection()
-            menuPage == ArcadePage.GAMES -> openMainMenu()
+            game?.roundFinished == true -> stopGame()
         }
     }
 
@@ -458,7 +440,9 @@ class GameEngine(
         }
         if (menuVisible) {
             if (!menuSuspended) {
-                if (menuPage == ArcadePage.GAMES) updateExitGesture(frame, freshFrame, now, s, fromMenu = true)
+                if (trailCharacterSelection != null || game?.roundFinished == true) {
+                    updateExitGesture(frame, freshFrame, now, s, fromMenu = true)
+                } else exitTracker.reset()
                 if (!exitTracker.isOverlayVisible) updateMenu(frame, freshFrame, now, s)
             }
         } else {
@@ -509,10 +493,6 @@ class GameEngine(
         ) ?: return
         when (command) {
             MenuGesture.CONFIRM -> when (menuPage) {
-                ArcadePage.MAIN -> when (mainMenuOption) {
-                    MainMenuOption.PLAY -> openGamesMenu()
-                    MainMenuOption.SETTINGS -> openSettings()
-                }
                 ArcadePage.GAMES -> requestStart(selectedGame, starterTrackId = slot)
                 ArcadePage.SETTINGS -> Unit
             }
@@ -523,13 +503,6 @@ class GameEngine(
     }
 
     internal fun browseGames(direction: Int) {
-        if (menuPage == ArcadePage.MAIN) {
-            mainMenuOption = if (direction < 0) MainMenuOption.PLAY else MainMenuOption.SETTINGS
-            touchInteraction()
-            sound.play(SoundFx.Sfx.BROWSE)
-            views.forEach { it.invalidate() }
-            return
-        }
         val character = trailCharacterSelection
         if (character != null) trailCharacterSelection = character.offset(direction)
         else selectedGame = selectedGame.offset(direction)

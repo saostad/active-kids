@@ -80,7 +80,8 @@ fun AppRoot(
         if (perm == CameraPermission.DENIED) {
             PermissionScreen(onRequestPermission)
         } else {
-            BackHandler(enabled = menu.menuPage == ArcadePage.GAMES && app.engine.menuVisible) {
+            BackHandler(enabled = menu.menuPage == ArcadePage.GAMES && app.engine.menuVisible &&
+                (menu.trailCharacterSelection != null || menu.game != null)) {
                 app.engine.goBackInMenu()
             }
             Box(Modifier.fillMaxSize()) {
@@ -149,8 +150,6 @@ private fun HomeScreen(
                     }
                     Button(onClick = { app.engine.startGame(GameKind.TRAIL_DASH) }) { Text("Race as ${character.title}") }
                     TextButton(onClick = app.engine::cancelTrailCharacterSelection) { Text("Back to games") }
-                } else if (engine.menuPage == ArcadePage.MAIN) {
-                    Button(onClick = app.engine::openGamesMenu, modifier = Modifier.fillMaxWidth()) { Text("Play games") }
                 } else GameCard(
                     engine, engine.selectedGame,
                     yogaDuration = currentSettings.yogaSessionDuration,
