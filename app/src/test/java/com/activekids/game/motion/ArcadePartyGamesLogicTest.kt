@@ -283,6 +283,56 @@ class ArcadePartyGamesLogicTest {
     }
 
     @Test
+    fun floorIsLavaStoneSinksAirborneJumpSavesAndMagmaShieldAbsorbsBurn() {
+        val logic = FloorIsLavaLogic(playerCount = 1, jumpFraction = 0.28f, difficulty = GameDifficulty.MEDIUM)
+        val standingCenter = neutralPose.copy(hipCenter = Point(960f, 690f))
+        logic.calibrate(0, standingCenter)
+        logic.advance(40L, mapOf(0 to standingCenter))
+
+        // Step through SAFE into WARNING -> verify PHASE_WARNING fires
+        var warningSeen = false
+        var eruptionSeen = false
+        var airSaveSeen = false
+        var shieldReadySeen = false
+        var shieldSavedSeen = false
+        var t = 0L
+        while (t < 24_000L && (!shieldSavedSeen || !airSaveSeen || !warningSeen || !eruptionSeen)) {
+            val badIdx = logic.dangerIndices.firstOrNull() ?: 0
+            val dangerX = logic.stoneXs[badIdx]
+            val gemX = logic.gemStoneIndex?.let { logic.stoneXs[it] } ?: 960f
+
+            val pose = when {
+                logic.magmaShieldCount > 0 && logic.phase != LavaPhase.SAFE ->
+                    standingCenter.copy(hipCenter = Point(dangerX, 690f))
+                !airSaveSeen && logic.phase != LavaPhase.SAFE ->
+                    standingCenter.copy(hipCenter = Point(dangerX, 690f - 52f))
+                logic.phase == LavaPhase.SAFE ->
+                    standingCenter.copy(hipCenter = Point(gemX, 690f))
+                else ->
+                    standingCenter.copy(hipCenter = Point(logic.safeStoneXs().first(), 690f))
+            }
+            logic.advance(80L, mapOf(0 to pose))
+            for (ev in logic.events) {
+                if (ev.type == LavaEventType.PHASE_WARNING) warningSeen = true
+                if (ev.type == LavaEventType.PHASE_ERUPTION) eruptionSeen = true
+                if (ev.type == LavaEventType.WAVE_SAFE && ev.airborneSave) airSaveSeen = true
+                if (ev.type == LavaEventType.SHIELD_READY) shieldReadySeen = true
+                if (ev.type == LavaEventType.SHIELD_SAVED) shieldSavedSeen = true
+            }
+            if (logic.phase == LavaPhase.ERUPTION && logic.phaseProgress > 0.35f) {
+                assertTrue("Danger stone should sink during eruption", logic.stoneSink[badIdx] > 0.3f)
+            }
+            t += 80L
+        }
+        assertTrue("Expected PHASE_WARNING event", warningSeen)
+        assertTrue("Expected PHASE_ERUPTION event", eruptionSeen)
+        assertTrue("Expected airborne jump over lava to score air save", airSaveSeen)
+        assertTrue("Expected collecting gems/waves to charge Magma Shield", shieldReadySeen)
+        assertTrue("Expected Magma Shield to absorb a burn safely", shieldSavedSeen)
+        assertEquals("Shielded player should have zero burn collisions", 0, logic.collisions)
+    }
+
+    @Test
     fun dinoStompStompsBugsPunchesUfosAndUnleashesMegaRoar() {
         val logic = DinoStompLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
         val standing = neutralPose.copy(hipCenter = Point(960f, 690f))

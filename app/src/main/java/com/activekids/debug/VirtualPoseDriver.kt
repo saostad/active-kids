@@ -80,6 +80,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
     private val lastDanceCx = FloatArray(4) { GameSpace.WIDTH / 2f }
     private val frozenDanceCx = arrayOfNulls<Float>(4)
     private val meteorBodyCx = FloatArray(4) { GameSpace.WIDTH / 2f }
+    private val lavaBodyCx = FloatArray(4) { Float.NaN }
 
     private val backdrop: Bitmap by lazy { createLivingRoomBackdrop() }
 
@@ -93,6 +94,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
 
     fun start(players: Int = 1) {
         playerCount = players.coerceIn(1, 2)
+        lavaBodyCx.fill(Float.NaN)
         engine.simulatedInputActive = true
         if (!_running.value) {
             startMs = SystemClock.uptimeMillis()
@@ -499,16 +501,29 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 }
             }
             is FloorIsLavaGame -> {
-                val targetX = when {
-                    game.phaseForSim == LavaPhase.SAFE && game.gemStoneXForSim != null -> game.gemStoneXForSim!!
-                    else -> game.safeStoneXsForSim.minByOrNull { kotlin.math.abs(it - baseCx) } ?: baseCx
+                val safeRocks = game.safeStoneXsForSim.sorted()
+                val gemX = game.gemStoneXForSim
+                val desiredX = when {
+                    totalPlayers >= 2 && safeRocks.isNotEmpty() -> {
+                        val halfSafe = if (slot == 0) safeRocks.filter { it <= 960f } else safeRocks.filter { it >= 960f }
+                        val pool = halfSafe.ifEmpty { safeRocks }
+                        val slotGem = gemX?.takeIf { gx -> if (slot == 0) gx <= 960f else gx >= 960f }
+                        if (game.phaseForSim == LavaPhase.SAFE && slotGem != null) slotGem
+                        else pool.minByOrNull { kotlin.math.abs(it - baseCx) } ?: baseCx
+                    }
+                    game.phaseForSim == LavaPhase.SAFE && gemX != null -> gemX
+                    else -> safeRocks.minByOrNull { kotlin.math.abs(it - baseCx) } ?: baseCx
                 }
+                val sIdx = slot.coerceIn(0, 3)
+                val prevX = lavaBodyCx[sIdx].takeIf { it.isFinite() } ?: baseCx
+                val cx = prevX + (desiredX - prevX).coerceIn(-22f, 22f)
+                lavaBodyCx[sIdx] = cx
                 buildStandingPose(
-                    targetX,
+                    cx,
                     baseHipY,
                     torso,
-                    Point(targetX - torso * 0.52f, baseHipY - torso * 0.1f),
-                    Point(targetX + torso * 0.52f, baseHipY - torso * 0.1f),
+                    Point(cx - torso * 0.52f, baseHipY - torso * 0.12f),
+                    Point(cx + torso * 0.52f, baseHipY - torso * 0.12f),
                     mirror,
                 )
             }

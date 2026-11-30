@@ -78,6 +78,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         COMBO_UP, POWERUP, FEVER, BOMB, PERFECT, STAR_AWARD, CLAP, WARNING,
         STUDIO_KICK, STUDIO_SNARE, STUDIO_BASS, STUDIO_SYNTH, STUDIO_LEAD, STUDIO_BELL,
         BOING, HOOFBEAT, WATER_SPLASH, WHOOSH, PADDLE, SLICE, PUNCH, ROAR, KICK, GLOVE_SAVE, WHISTLE,
+        STONE_CRACK, LAVA_ERUPT, GEM_CHIME,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -387,6 +388,8 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         Sfx.PUNCH -> "fruit_punch/sfx_punch.pcm"
         Sfx.FEVER -> "fruit_punch/sfx_frenzy.pcm"
         Sfx.GLOVE_SAVE -> "soccer_goalie/sfx_glove_save.pcm"
+        Sfx.STONE_CRACK -> "floor_is_lava/sfx_stone_crack.pcm"
+        Sfx.GEM_CHIME -> "floor_is_lava/sfx_gem_chime.pcm"
         else -> null
     }
 
@@ -466,7 +469,48 @@ internal object SoundSamples {
         SoundFx.Sfx.KICK -> kick(140)
         SoundFx.Sfx.GLOVE_SAVE -> gloveSave(155)
         SoundFx.Sfx.WHISTLE -> whistle(240)
+        SoundFx.Sfx.STONE_CRACK -> stoneCrack(180)
+        SoundFx.Sfx.LAVA_ERUPT -> lavaErupt(300)
+        SoundFx.Sfx.GEM_CHIME -> gemChime(190)
     }
+
+    private fun stoneCrack(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        var seed = 0x3F8A21C5L
+        var lp = 0.0
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val white = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            lp += 0.42 * (white - lp)
+            val crunch = white - lp * 0.45
+            phase += 2 * PI * (185.0 - 95.0 * t) / SAMPLE_RATE
+            val env = minOf(1.0, t * 75.0) * (1.0 - t) * exp(-4.8 * t)
+            ((0.55 * crunch + 0.45 * sin(phase)) * env * AMPLITUDE).toInt().toShort()
+        }
+    }
+
+    private fun lavaErupt(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var subPhase = 0.0
+        var bubblePhase = 0.0
+        var seed = 0x8C4E2719L
+        var lp = 0.0
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val white = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            lp += 0.18 * (white - lp)
+            subPhase += 2 * PI * (92.0 + 48.0 * sin(PI * t)) / SAMPLE_RATE
+            bubblePhase += 2 * PI * (240.0 + 520.0 * t + 90.0 * sin(2 * PI * 14.0 * t)) / SAMPLE_RATE
+            val env = minOf(1.0, t * 28.0) * (1.0 - t) * exp(-1.8 * t)
+            ((0.48 * sin(subPhase) + 0.34 * lp + 0.18 * sin(bubblePhase)) * env * AMPLITUDE).toInt().toShort()
+        }
+    }
+
+    private fun gemChime(ms: Int): ShortArray =
+        sequence(1046.50 to 45, 1318.51 to 45, 1567.98 to 45, 2093.00 to 55)
 
     private fun gloveSave(ms: Int): ShortArray {
         val length = SAMPLE_RATE * ms / 1000

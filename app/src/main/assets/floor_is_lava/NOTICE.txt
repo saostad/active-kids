@@ -1,0 +1,55 @@
+Third-Party Assets in app/src/main/assets/floor_is_lava/
+
+1. Microsoft Fluent UI Emoji 3D Sprites (MIT License)
+Source repository: https://github.com/microsoft/fluentui-emoji
+Included WebP conversions (resized/saved RGBA 256x256):
+- volcano.webp      <- assets/Volcano/3D/volcano_3d.png
+- gem_sapphire.webp <- assets/Gem stone/3D/gem_stone_3d.png
+- icon_fire.webp    <- assets/Fire/3D/fire_3d.png
+- rock_boulder.webp <- assets/Rock/3D/rock_3d.png
+- crown_relic.webp  <- assets/Crown/3D/crown_3d.png
+- icon_shield.webp  <- assets/Shield/3D/shield_3d.png
+
+MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+
+2. Kenney Particle Pack, Block Pack, New Platformer Pack & RPG Audio (CC0 1.0 Universal Public Domain)
+Source: https://kenney.nl / https://github.com/shorepine/kenney / https://github.com/iwenzhou/kenney
+License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+Included conversions:
+- fx_flame_1.webp     <- 2d/Particle Pack/PNG (Transparent)/flame_01.png (256x256)
+- fx_flame_2.webp     <- 2d/Particle Pack/PNG (Transparent)/flame_04.png (256x256)
+- fx_crack.webp       <- 2d/Particle Pack/PNG (Transparent)/scorch_02.png (256x256)
+- fx_smoke.webp       <- 2d/Particle Pack/PNG (Transparent)/smoke_04.png (256x256)
+- fx_spark.webp       <- 2d/Particle Pack/PNG (Transparent)/spark_04.png (192x192)
+- tile_lava.webp      <- 2d/Block Pack/Retina/tileLava_1.png (trimmed full-bleed 256x256)
+- tile_stone.webp     <- 2d/Block Pack/Retina/tileStone.png (trimmed full-bleed 256x256)
+- gem_emerald.webp    <- 2d/New Platformer Pack/Sprites/Tiles/Double/gem_green.png (192x192)
+- gem_gold.webp       <- 2d/New Platformer Pack/Sprites/Tiles/Double/gem_yellow.png (192x192)
+- sfx_stone_crack.pcm <- RPG sounds/creak1.ogg (22050 Hz mono 16-bit LE PCM, silence-trimmed & normalized)
+- sfx_gem_chime.pcm   <- RPG sounds/handleCoins.ogg (22050 Hz mono 16-bit LE PCM, silence-trimmed & normalized)
+
+3. Volcanic Caldera Sunrise Sky Backdrop (Public Domain)
+- lava_bg.webp <- https://commons.wikimedia.org/wiki/File:Vistiors_watch_the_glowing_lava_lake_at_sunrise_%2833200100741%29.jpg
+  Author: Hawai'i Volcanoes National Park Service (NPS)
+  License: Public Domain (U.S. National Park Service work)
+  Modifications: Cropped to volcanic sky/caldera glow (16:9), scaled to 1280x720, depth blur (radius 3.0), warm ember color grading, WebP quality 82.

@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.os.SystemClock
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
+import com.activekids.game.motion.FloorIsLavaAssets
 import com.activekids.game.motion.FruitPunchAssets
 import com.activekids.game.motion.MeteorShieldAssets
 import com.activekids.game.motion.SoccerGoalieAssets
@@ -298,17 +299,45 @@ internal object GameMenuArt {
                 }
             }
             GameKind.FLOOR_IS_LAVA -> {
-                // Glowing molten lava base + elevated emerald safe stone + golden ember star
-                fill.color = 0xFFEA580C.toInt()
-                rect.set(cx - radius * 0.72f, cy + radius * 0.24f, cx + radius * 0.72f, cy + radius * 0.64f)
+                val assets = FloorIsLavaAssets.load(context)
+                // Flowing magma base + erupting fire/volcano + sculpted emerald rock + 3D crystal gem
+                fill.color = 0xFFDC2626.toInt()
+                rect.set(cx - radius * 0.76f, cy + radius * 0.24f, cx + radius * 0.76f, cy + radius * 0.68f)
+                canvas.drawRoundRect(rect, 18f, 18f, fill)
+                fill.color = 0xFFF97316.toInt()
+                rect.set(cx - radius * 0.72f, cy + radius * 0.24f, cx + radius * 0.72f, cy + radius * 0.44f)
                 canvas.drawRoundRect(rect, 14f, 14f, fill)
-                fill.color = 0xFF334155.toInt()
-                rect.set(cx - radius * 0.42f, cy + radius * 0.02f + bob, cx + radius * 0.42f, cy + radius * 0.32f + bob)
-                canvas.drawRoundRect(rect, 14f, 14f, fill)
+                assets.iconFire?.let { fire ->
+                    bitmapPaint.alpha = 215
+                    spriteRect.set(cx + radius * 0.14f, cy - radius * 0.68f, cx + radius * 0.66f, cy + radius * 0.02f)
+                    canvas.drawBitmap(fire, null, spriteRect, bitmapPaint)
+                    bitmapPaint.alpha = 255
+                }
+                assets.volcano?.let { vol ->
+                    spriteRect.set(cx + radius * 0.04f, cy - radius * 0.50f, cx + radius * 0.74f, cy + radius * 0.20f)
+                    canvas.drawBitmap(vol, null, spriteRect, bitmapPaint)
+                }
+                // Chamfered basalt safe rock ledge
+                path.reset()
+                path.moveTo(cx - radius * 0.48f, cy + radius * 0.02f + bob)
+                path.lineTo(cx + radius * 0.28f, cy + radius * 0.02f + bob)
+                path.lineTo(cx + radius * 0.38f, cy + radius * 0.20f + bob)
+                path.lineTo(cx + radius * 0.30f, cy + radius * 0.36f + bob)
+                path.lineTo(cx - radius * 0.50f, cy + radius * 0.36f + bob)
+                path.lineTo(cx - radius * 0.58f, cy + radius * 0.20f + bob)
+                path.close()
+                fill.color = 0xFF374151.toInt()
+                canvas.drawPath(path, fill)
                 stroke.color = 0xFF4ADE80.toInt()
                 stroke.strokeWidth = 5f
-                canvas.drawRoundRect(rect, 14f, 14f, stroke)
-                ArcadeArt.drawStar(canvas, cx, cy - radius * 0.28f - bob, radius * 0.22f, radius * 0.10f, 0xFFFACC15.toInt())
+                canvas.drawPath(path, stroke)
+                val gem = assets.gemSapphire
+                if (gem != null) {
+                    spriteRect.set(cx - radius * 0.44f, cy - radius * 0.56f - bob, cx + radius * 0.22f, cy + radius * 0.10f - bob)
+                    canvas.drawBitmap(gem, null, spriteRect, bitmapPaint)
+                } else {
+                    ArcadeArt.drawStar(canvas, cx - radius * 0.12f, cy - radius * 0.28f - bob, radius * 0.22f, radius * 0.10f, 0xFFFACC15.toInt())
+                }
             }
             GameKind.DINO_STOMP -> {
                 // Shockwave rings + bold dino footprint + roar sparks
