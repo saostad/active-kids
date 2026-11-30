@@ -23,6 +23,7 @@ import com.activekids.game.motion.ReefDiveAssets
 import com.activekids.game.motion.RiverKayakAssets
 import com.activekids.game.motion.SkyGliderAssets
 import com.activekids.game.motion.SoccerGoalieAssets
+import com.activekids.game.motion.TaekwondoDojoAssets
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -791,34 +792,70 @@ internal object GameMenuArt {
                 canvas.drawLine(cx, cy + radius * 0.28f, cx + radius * 0.22f, cy + radius * 0.58f, stroke)
             }
             GameKind.TAEKWONDO_DOJO -> {
-                // Crimson/gold target aura behind crisp Side Kick martial artist silhouette + tied belt sash
-                fill.color = 0x44EF4444
-                canvas.drawCircle(cx + radius * 0.34f, cy - radius * 0.14f, radius * 0.30f, fill)
-                stroke.color = 0xFFFACC15.toInt()
-                stroke.strokeWidth = 5f
-                canvas.drawCircle(cx + radius * 0.34f, cy - radius * 0.14f, radius * 0.30f, stroke)
-                fill.color = 0xFFFACC15.toInt()
-                canvas.drawCircle(cx + radius * 0.34f, cy - radius * 0.14f, radius * 0.10f, fill)
+                val tkdAssets = TaekwondoDojoAssets.load(context)
+                val pRed = tkdAssets.paddleRed
+                val pBlue = tkdAssets.paddleBlue
+                val board = tkdAssets.pineBoard
+                if (pRed != null && pBlue != null && board != null) {
+                    // Subtle warm Korean dojang glow ring
+                    fill.color = 0x33F59E0B
+                    canvas.drawCircle(cx, cy, radius * 0.80f, fill)
 
-                // Fighter executing high Side Kick
-                fill.color = Color.WHITE
-                canvas.drawCircle(cx - radius * 0.20f, cy - radius * 0.34f, radius * 0.11f, fill)
-                stroke.color = Color.WHITE
-                stroke.strokeWidth = 9f
-                // Torso leaning slightly back
-                canvas.drawLine(cx - radius * 0.18f, cy - radius * 0.22f, cx - radius * 0.05f, cy + radius * 0.12f, stroke)
-                // Guarding arms
-                canvas.drawLine(cx - radius * 0.14f, cy - radius * 0.16f, cx + radius * 0.06f, cy - radius * 0.22f, stroke)
-                canvas.drawLine(cx - radius * 0.14f, cy - radius * 0.16f, cx - radius * 0.34f, cy - radius * 0.02f, stroke)
-                // Standing leg
-                canvas.drawLine(cx - radius * 0.05f, cy + radius * 0.12f, cx - radius * 0.18f, cy + radius * 0.54f, stroke)
-                // Side kick extending cleanly into pad
-                canvas.drawLine(cx - radius * 0.05f, cy + radius * 0.12f, cx + radius * 0.36f, cy - radius * 0.12f, stroke)
+                    // Blond pine breaking board anchored center-bottom
+                    canvas.withSave {
+                        translate(cx, cy + radius * 0.20f)
+                        rotate(-4f)
+                        spriteRect.set(-radius * 0.56f, -radius * 0.42f, radius * 0.56f, radius * 0.42f)
+                        drawBitmap(board, null, spriteRect, bitmapPaint)
+                    }
 
-                // Taekwondo belt sash below
-                stroke.color = 0xFFF59E0B.toInt()
-                stroke.strokeWidth = 8f
-                canvas.drawLine(cx - radius * 0.42f, cy + radius * 0.64f, cx + radius * 0.42f, cy + radius * 0.64f, stroke)
+                    // Crossed photorealistic red & blue Taekwondo kicking paddles
+                    canvas.withSave {
+                        translate(cx - radius * 0.30f, cy - radius * 0.16f + bob * 0.45f)
+                        rotate(-14f)
+                        spriteRect.set(-radius * 0.48f, -radius * 0.48f, radius * 0.48f, radius * 0.48f)
+                        drawBitmap(pRed, null, spriteRect, bitmapPaint)
+                    }
+                    canvas.withSave {
+                        translate(cx + radius * 0.30f, cy - radius * 0.16f - bob * 0.45f)
+                        rotate(14f)
+                        spriteRect.set(-radius * 0.48f, -radius * 0.48f, radius * 0.48f, radius * 0.48f)
+                        drawBitmap(pBlue, null, spriteRect, bitmapPaint)
+                    }
+
+                    // Crisp black belt with gold Dan bar at bottom
+                    fill.color = 0xFF111827.toInt()
+                    rect.set(cx - radius * 0.58f, cy + radius * 0.52f, cx + radius * 0.58f, cy + radius * 0.68f)
+                    canvas.drawRoundRect(rect, 6f, 6f, fill)
+                    fill.color = 0xFFF59E0B.toInt()
+                    canvas.drawRect(cx + radius * 0.24f, cy + radius * 0.52f, cx + radius * 0.38f, cy + radius * 0.68f, fill)
+                    stroke.color = 0xFFF59E0B.toInt()
+                    stroke.strokeWidth = 2.5f
+                    canvas.drawRoundRect(rect, 6f, 6f, stroke)
+                } else {
+                    // Fallback silhouette
+                    fill.color = 0x44EF4444
+                    canvas.drawCircle(cx + radius * 0.34f, cy - radius * 0.14f, radius * 0.30f, fill)
+                    stroke.color = 0xFFFACC15.toInt()
+                    stroke.strokeWidth = 5f
+                    canvas.drawCircle(cx + radius * 0.34f, cy - radius * 0.14f, radius * 0.30f, stroke)
+                    fill.color = 0xFFFACC15.toInt()
+                    canvas.drawCircle(cx + radius * 0.34f, cy - radius * 0.14f, radius * 0.10f, fill)
+
+                    fill.color = Color.WHITE
+                    canvas.drawCircle(cx - radius * 0.20f, cy - radius * 0.34f, radius * 0.11f, fill)
+                    stroke.color = Color.WHITE
+                    stroke.strokeWidth = 9f
+                    canvas.drawLine(cx - radius * 0.18f, cy - radius * 0.22f, cx - radius * 0.05f, cy + radius * 0.12f, stroke)
+                    canvas.drawLine(cx - radius * 0.14f, cy - radius * 0.16f, cx + radius * 0.06f, cy - radius * 0.22f, stroke)
+                    canvas.drawLine(cx - radius * 0.14f, cy - radius * 0.16f, cx - radius * 0.34f, cy - radius * 0.02f, stroke)
+                    canvas.drawLine(cx - radius * 0.05f, cy + radius * 0.12f, cx - radius * 0.18f, cy + radius * 0.54f, stroke)
+                    canvas.drawLine(cx - radius * 0.05f, cy + radius * 0.12f, cx + radius * 0.36f, cy - radius * 0.12f, stroke)
+
+                    stroke.color = 0xFFF59E0B.toInt()
+                    stroke.strokeWidth = 8f
+                    canvas.drawLine(cx - radius * 0.42f, cy + radius * 0.64f, cx + radius * 0.42f, cy + radius * 0.64f, stroke)
+                }
             }
         }
     }

@@ -181,7 +181,7 @@ enum class GameKind(
         "FITNESS", 4, 0xFFFB923C.toInt(), 0xFFFBBF24.toInt(),
     ),
     TAEKWONDO_DOJO(
-        "Taekwondo Dojo", "Learn Taekwondo stances, blocks, punches & kicks — Side Kick, Front Kick, Roundhouse, Axe Kick & combos with 3-step coaching!",
+        "Taekwondo Dojo", "Train in a Korean dojang with kicking paddles, reactive blocks, velocity power scoring & pine board breaking!",
         "MARTIAL ARTS", 4, 0xFFEF4444.toInt(), 0xFFF59E0B.toInt(),
     );
 
@@ -209,7 +209,8 @@ enum class GameKind(
             TRAIL_DASH, HORSE_JUMP, ALPINE_SKI, RIVER_KAYAK, COASTER_RUSH, PENGUIN_PARADE, SOCCER_GOALIE, FLOOR_IS_LAVA -> SoundFx.Music.TRAIL
             POSE_MATCH, SHAPE_GATE, REEF_DIVE, BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.DREAM
             YOGA_TRAINER, YOGA_FLOW -> SoundFx.Music.YOGA_ZEN
-            BEAT_STUDIO, TAEKWONDO_DOJO -> SoundFx.Music.STUDIO_GROOVE
+            BEAT_STUDIO -> SoundFx.Music.STUDIO_GROOVE
+            TAEKWONDO_DOJO -> SoundFx.Music.DOJO_PULSE
             MORNING_WORKOUT -> SoundFx.Music.DANCE_TROPICAL
             FREEZE_DANCE -> null
         }
@@ -253,7 +254,7 @@ enum class GameKind(
         if (this == YOGA_FLOW) return YogaFlowGame(tuned, sound, progress)
         if (this == BEAT_STUDIO) return BeatStudioGame(tuned, sound, progress)
         if (this == MORNING_WORKOUT) return MorningWorkoutGame(tuned, sound, progress)
-        if (this == TAEKWONDO_DOJO) return TaekwondoDojoGame(tuned, sound, progress)
+        if (this == TAEKWONDO_DOJO) return TaekwondoDojoGame(tuned, sound, progress, context)
         val game = when (this) {
             BUBBLE_POP -> BubblePopGame(tuned, sound)
             STAR_REACH -> StarReachGame(tuned, sound)

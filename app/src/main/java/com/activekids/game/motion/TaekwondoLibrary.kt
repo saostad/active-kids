@@ -7,11 +7,25 @@ internal enum class TaekwondoBeltTier(
     val title: String,
     val shortTitle: String,
     val color: Int,
+    val sashColor: Int = color,
 ) {
-    WHITE("White Belt", "WHITE BELT", 0xFFE2E8F0.toInt()),
-    YELLOW("Yellow Belt", "YELLOW BELT", 0xFFFACC15.toInt()),
-    BLUE("Blue Belt", "BLUE BELT", 0xFF38BDF8.toInt()),
-    BLACK("Black Belt", "BLACK BELT", 0xFFF59E0B.toInt()),
+    WHITE("White Belt", "WHITE BELT", 0xFFF1F5F9.toInt(), 0xFFE2E8F0.toInt()),
+    YELLOW("Yellow Belt", "YELLOW BELT", 0xFFFACC15.toInt(), 0xFFEAB308.toInt()),
+    GREEN("Green Belt", "GREEN BELT", 0xFF4ADE80.toInt(), 0xFF16A34A.toInt()),
+    BLUE("Blue Belt", "BLUE BELT", 0xFF38BDF8.toInt(), 0xFF0284C7.toInt()),
+    RED("Red Belt", "RED BELT", 0xFFFB7185.toInt(), 0xFFDC2626.toInt()),
+    BLACK("Black Belt", "BLACK BELT", 0xFFF59E0B.toInt(), 0xFF111827.toInt()),
+}
+
+internal enum class TaekwondoStrikePower(
+    val label: String,
+    val points: Int,
+    val color: Int,
+) {
+    CLEAN("CLEAN STRIKE", 100, 0xFF38BDF8.toInt()),
+    SOLID("SOLID FORM!", 150, 0xFF4ADE80.toInt()),
+    CRISP("CRISP SNAP!", 150, 0xFFFACC15.toInt()),
+    KIHAP("KIHAP POWER!", 250, 0xFFFB7185.toInt()),
 }
 
 internal enum class TaekwondoCategory(val label: String) {
@@ -193,6 +207,7 @@ internal enum class TaekwondoMove(
     val motionHint: String,
     val alternatesSides: Boolean,
     val targetYRatio: Float,
+    val shortTitle: String = title,
 ) {
     HORSE_STANCE(
         "Horse-Riding Stance", "Juchum Seogi", TaekwondoBeltTier.WHITE, TaekwondoCategory.STANCE,
@@ -202,7 +217,7 @@ internal enum class TaekwondoMove(
         "Bend both knees deep and keep your back upright",
         "Pull tight fists above your belt — hold steady!",
         "Feet wide, knees bent deep, fists chambered by ribs",
-        "HOLD DEEP WIDE STANCE", false, 0f,
+        "HOLD DEEP WIDE STANCE", false, 0f, "Horse Stance",
     ),
     FIGHTING_GUARD(
         "Fighting Guard Stance", "Gyeorugi Seogi", TaekwondoBeltTier.WHITE, TaekwondoCategory.STANCE,
@@ -212,7 +227,7 @@ internal enum class TaekwondoMove(
         "Keep knees springy and weight evenly ready",
         "Raise fists high by your cheekbones — eyes forward!",
         "Springy knees, elbows tucked, fists guarding your chin",
-        "HOLD FIGHTING GUARD", false, 0f,
+        "HOLD FIGHTING GUARD", false, 0f, "Fighting Guard",
     ),
     MIDDLE_PUNCH(
         "Middle Body Punch", "Momtong Jireugi", TaekwondoBeltTier.WHITE, TaekwondoCategory.STRIKE,
@@ -222,7 +237,7 @@ internal enum class TaekwondoMove(
         "Snap one fist straight out toward the floating pad",
         "Pull it straight back to ribs while punching opposite side",
         "Extend each punch straight out from chamber, then pull back",
-        "PUNCH LEFT ↔ RIGHT", true, -0.95f,
+        "PUNCH LEFT ↔ RIGHT", true, -0.95f, "Middle Punch",
     ),
     LOW_BLOCK(
         "Low Block", "Arae Makgi", TaekwondoBeltTier.WHITE, TaekwondoCategory.BLOCK,
@@ -232,7 +247,7 @@ internal enum class TaekwondoMove(
         "Pull your other fist sharply back to your ribs",
         "Sweep the blocking forearm straight down past your thigh",
         "Load high across shoulder, then sweep strong block down",
-        "BLOCK LOW LEFT ↔ RIGHT", true, 0.10f,
+        "BLOCK LOW LEFT ↔ RIGHT", true, 0.10f, "Low Block",
     ),
     HIGH_BLOCK(
         "High Rising Block", "Olgul Makgi", TaekwondoBeltTier.YELLOW, TaekwondoCategory.BLOCK,
@@ -242,7 +257,7 @@ internal enum class TaekwondoMove(
         "Drive the forearm straight up across your face",
         "Stop angled above your forehead — pull other fist to ribs",
         "Sweep upward from waist and angle forearm above forehead",
-        "BLOCK HIGH LEFT ↔ RIGHT", true, -1.35f,
+        "BLOCK HIGH LEFT ↔ RIGHT", true, -1.35f, "High Block",
     ),
     FRONT_SNAP_KICK(
         "Front Snap Kick", "Ap Chagi", TaekwondoBeltTier.YELLOW, TaekwondoCategory.KICK,
@@ -252,27 +267,27 @@ internal enum class TaekwondoMove(
         "Chamber your kicking knee high toward your chest",
         "Snap your foot upward to the pad and re-chamber clean",
         "Lift knee high first, snap foot upward, re-chamber",
-        "FRONT KICK LEFT ↔ RIGHT", true, -0.10f,
+        "FRONT KICK LEFT ↔ RIGHT", true, -0.25f, "Front Snap Kick",
     ),
     SIDE_KICK(
-        "Side Kick", "Yeop Chagi", TaekwondoBeltTier.YELLOW, TaekwondoCategory.KICK,
+        "Side Kick", "Yeop Chagi", TaekwondoBeltTier.GREEN, TaekwondoCategory.KICK,
         TaekwondoTrackingKind.SIDE_KICK,
         TaekwondoGuides.GUARD_STANCE, TaekwondoGuides.SIDE_CHAMBER_LEFT, TaekwondoGuides.SIDE_KICK_LEFT,
         "Turn sideways in guard and bend your kicking knee high",
         "Align hip & shoulder sideways as you chamber the knee",
         "Drive your heel straight out into the floating target pad",
         "Chamber knee high sideways, then thrust heel horizontally",
-        "SIDE KICK LEFT ↔ RIGHT", true, -0.10f,
+        "SIDE KICK LEFT ↔ RIGHT", true, -0.25f, "Side Kick",
     ),
     KNIFE_HAND_STRIKE(
-        "Knife-Hand Strike", "Sonnal Makgi", TaekwondoBeltTier.YELLOW, TaekwondoCategory.BLOCK,
+        "Knife-Hand Strike", "Sonnal Makgi", TaekwondoBeltTier.GREEN, TaekwondoCategory.BLOCK,
         TaekwondoTrackingKind.ALT_KNIFE_HAND,
         TaekwondoGuides.GUARD_STANCE, TaekwondoGuides.KNIFE_HAND_CHAMBER_LEFT, TaekwondoGuides.KNIFE_HAND_LEFT,
         "Chamber open blade hand by ear, helper hand out",
         "Step and rotate hips toward the target side",
         "Whip knife-hand wide while pulling helper hand to chest",
         "Chamber by shoulder/ear and whip open hand to the side",
-        "KNIFE HAND LEFT ↔ RIGHT", true, -0.98f,
+        "KNIFE HAND LEFT ↔ RIGHT", true, -0.98f, "Knife-Hand",
     ),
     ROUNDHOUSE_KICK(
         "Roundhouse Kick", "Dollyo Chagi", TaekwondoBeltTier.BLUE, TaekwondoCategory.KICK,
@@ -282,7 +297,7 @@ internal enum class TaekwondoMove(
         "Fold knee horizontally parallel to the floor",
         "Whip foot across above waist height to snap the target",
         "Pivot standing foot, fold knee sideways, whip leg high",
-        "ROUNDHOUSE LEFT ↔ RIGHT", true, -0.35f,
+        "ROUNDHOUSE LEFT ↔ RIGHT", true, -0.35f, "Roundhouse Kick",
     ),
     AXE_KICK(
         "Axe Kick", "Naeryeo Chagi", TaekwondoBeltTier.BLUE, TaekwondoCategory.KICK,
@@ -292,17 +307,17 @@ internal enum class TaekwondoMove(
         "Swing a tall straight leg up near head height",
         "Chop the heel decisively downward back to the floor",
         "Lift straight leg sky high, then chop heel down cleanly",
-        "HIGH LIFT ↓ AXE CHOP", true, -0.55f,
+        "HIGH LIFT ↓ AXE CHOP", true, -0.55f, "Axe Kick",
     ),
     CRESCENT_KICK(
-        "Crescent Kick", "Bandal Chagi", TaekwondoBeltTier.BLUE, TaekwondoCategory.KICK,
+        "Crescent Kick", "Bandal Chagi", TaekwondoBeltTier.RED, TaekwondoCategory.KICK,
         TaekwondoTrackingKind.CRESCENT_KICK,
         TaekwondoGuides.GUARD_STANCE, TaekwondoGuides.CRESCENT_OUT_LEFT, TaekwondoGuides.CRESCENT_SWEEP_LEFT,
         "Start in Fighting Guard with fists high by chin",
         "Swing leg outward cleanly around chest height",
         "Sweep an arc across center like drawing a rainbow",
         "Lift leg outward and sweep a high arc across your centerline",
-        "SWEEP RAINBOW ARC", true, -0.35f,
+        "SWEEP RAINBOW ARC", true, -0.35f, "Crescent Kick",
     ),
     DOUBLE_STRIKE_COMBO(
         "Punch + Side Kick Combo", "Gyeorugi Combo", TaekwondoBeltTier.BLACK, TaekwondoCategory.COMBO,
@@ -312,7 +327,7 @@ internal enum class TaekwondoMove(
         "Step in with a fast Middle Punch first",
         "Follow immediately with a crisp Side Kick to finish!",
         "Step 1: crisp punch out  →  Step 2: follow with Side Kick!",
-        "1. PUNCH  →  2. SIDE KICK", true, -0.35f,
+        "1. PUNCH  →  2. SIDE KICK", true, -0.35f, "Punch + Side Kick",
     ),
 }
 
@@ -324,10 +339,15 @@ internal data class TaekwondoTrackUpdate(
     val formStatus: LimbMatchStatus? = null,
     val comboStage: Int = 0,
     val nextSideHint: Int = -1,
+    val power: TaekwondoStrikePower = TaekwondoStrikePower.CLEAN,
+    val peakSpeed: Float = 0f,
+    val chamberReady: Boolean = false,
 )
 
-/** Stateful biomechanical detector covering stances, blocks, punches, kicks, and combos. */
+/** Stateful biomechanical detector covering stances, blocks, punches, kicks, combos & snap velocity. */
 internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.HORSE_STANCE) {
+    private data class LimbSample(val timeMs: Long, val nx: Float, val ny: Float)
+
     private var move = initialMove
     private var returnedToGuard = true
     private var lastSide = 0
@@ -335,6 +355,8 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
     private var axePrimedSide = 0
     private var comboStage = 0
     private var cooldownMs = 0L
+    private var clockMs = 0L
+    private val limbHistories = Array(4) { ArrayDeque<LimbSample>(10) }
 
     fun reset(nextMove: TaekwondoMove) {
         move = nextMove
@@ -344,6 +366,41 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
         axePrimedSide = 0
         comboStage = 0
         cooldownMs = 0L
+        clockMs = 0L
+        limbHistories.forEach { it.clear() }
+    }
+
+    private fun recordLimb(idx: Int, pt: Point?, hipCenter: Point, torso: Float) {
+        val q = limbHistories[idx]
+        if (pt == null || torso <= 1f) return
+        val nx = (pt.x - hipCenter.x) / torso
+        val ny = (pt.y - hipCenter.y) / torso
+        q.addLast(LimbSample(clockMs, nx, ny))
+        while (q.size > 1 && clockMs - q.first().timeMs > VELOCITY_WINDOW_MS) {
+            q.removeFirst()
+        }
+    }
+
+    private fun peakVelocity(idx: Int): Float {
+        val q = limbHistories[idx]
+        if (q.size < 2) return 0f
+        var maxSpd = 0f
+        val newest = q.last()
+        for (sample in q) {
+            val dt = (newest.timeMs - sample.timeMs)
+            if (dt in 20L..VELOCITY_WINDOW_MS) {
+                val dist = kotlin.math.hypot(newest.nx - sample.nx, newest.ny - sample.ny)
+                val spd = dist / (dt / 1000f)
+                if (spd > maxSpd) maxSpd = spd
+            }
+        }
+        return maxSpd
+    }
+
+    private fun classifyPower(speed: Float): TaekwondoStrikePower = when {
+        speed >= KIHAP_SPEED_THRESHOLD -> TaekwondoStrikePower.KIHAP
+        speed >= CRISP_SPEED_THRESHOLD -> TaekwondoStrikePower.CRISP
+        else -> TaekwondoStrikePower.CLEAN
     }
 
     fun update(dtMs: Long, pose: MotionPose?, tolerance: Float): TaekwondoTrackUpdate {
@@ -358,7 +415,22 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
             )
         }
         cooldownMs = (cooldownMs - dtMs).coerceAtLeast(0L)
+        clockMs += dtMs.coerceAtLeast(1L)
         val torso = pose.torsoHeight
+
+        val lh = pose.left.hand
+        val rh = pose.right.hand
+        val scY = pose.shoulderCenter.y
+        val hipCenter = pose.hipCenter
+        val ll = pose.leftLeg
+        val rl = pose.rightLeg
+        val lf = ll?.foot ?: ll?.ankle ?: ll?.knee
+        val rf = rl?.foot ?: rl?.ankle ?: rl?.knee
+
+        recordLimb(0, lh, hipCenter, torso)
+        recordLimb(1, rh, hipCenter, torso)
+        recordLimb(2, lf, hipCenter, torso)
+        recordLimb(3, rf, hipCenter, torso)
 
         if (move.trackingKind == TaekwondoTrackingKind.HOLD_STANCE) {
             val stanceTol = maxOf(tolerance * 1.5f, 0.45f).coerceAtMost(0.60f)
@@ -381,15 +453,6 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
                 nextSideHint = 0,
             )
         }
-
-        val lh = pose.left.hand
-        val rh = pose.right.hand
-        val scY = pose.shoulderCenter.y
-        val hipCenter = pose.hipCenter
-        val ll = pose.leftLeg
-        val rl = pose.rightLeg
-        val lf = ll?.foot ?: ll?.ankle ?: ll?.knee
-        val rf = rl?.foot ?: rl?.ankle ?: rl?.knee
 
         var detectedSide = 0
         var isNeutral = false
@@ -600,9 +663,20 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
 
         var scored = false
         var struckSide = 0
+        var power = TaekwondoStrikePower.CLEAN
+        var peakSpeed = 0f
         if (detectedSide != 0 && cooldownMs == 0L && (returnedToGuard || detectedSide != lastSide)) {
             scored = true
             struckSide = detectedSide
+            peakSpeed = when (move.category) {
+                TaekwondoCategory.KICK -> peakVelocity(if (detectedSide < 0) 2 else 3)
+                TaekwondoCategory.COMBO -> maxOf(
+                    peakVelocity(if (detectedSide < 0) 2 else 3),
+                    peakVelocity(if (detectedSide < 0) 0 else 1),
+                )
+                else -> peakVelocity(if (detectedSide < 0) 0 else 1)
+            }
+            power = classifyPower(peakSpeed)
             lastSide = detectedSide
             preferredSide = -detectedSide
             returnedToGuard = false
@@ -610,14 +684,29 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
             cooldownMs = REP_COOLDOWN_MS
         }
 
+        val chamberReady = when (move.category) {
+            TaekwondoCategory.KICK -> {
+                val leftKneeUp = ll?.knee?.let { (ll.hip.y - it.y) / torso >= 0.01f } == true
+                val rightKneeUp = rl?.knee?.let { (rl.hip.y - it.y) / torso >= 0.01f } == true
+                leftKneeUp || rightKneeUp || axePrimedSide != 0
+            }
+            TaekwondoCategory.COMBO -> comboStage == 1
+            else -> false
+        }
+
         val cue = when {
-            scored && move.trackingKind == TaekwondoTrackingKind.PUNCH_KICK_COMBO -> "KIAI! Clean punch + kick combo!"
+            scored && move.trackingKind == TaekwondoTrackingKind.PUNCH_KICK_COMBO -> "KIHAP! Clean punch + kick combo!"
+            scored && power == TaekwondoStrikePower.KIHAP -> {
+                val nextLabel = if (preferredSide < 0) "left" else "right"
+                "KIHAP POWER! Now $nextLabel side!"
+            }
             scored -> {
                 val nextLabel = if (preferredSide < 0) "left" else "right"
-                "KIAI! Now strike with $nextLabel side!"
+                "TAEKWON! Now strike with $nextLabel side!"
             }
             move.trackingKind == TaekwondoTrackingKind.AXE_KICK && axePrimedSide != 0 -> "Good height — now chop straight down!"
             move.trackingKind == TaekwondoTrackingKind.PUNCH_KICK_COMBO && comboStage == 1 -> "Punch landed — now drive your Side Kick!"
+            chamberReady -> "Great chamber — SNAP the kick now!"
             else -> move.cue
         }
 
@@ -628,11 +717,17 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
             cue = cue,
             comboStage = comboStage,
             nextSideHint = preferredSide,
+            power = power,
+            peakSpeed = peakSpeed,
+            chamberReady = chamberReady,
         )
     }
 
     private companion object {
         const val REP_COOLDOWN_MS = 280L
+        const val VELOCITY_WINDOW_MS = 240L
+        const val CRISP_SPEED_THRESHOLD = 1.6f
+        const val KIHAP_SPEED_THRESHOLD = 3.2f
     }
 }
 
@@ -640,9 +735,11 @@ internal object TaekwondoCurriculumPlanner {
     fun buildCurriculum(belt: TaekwondoBelt): List<TaekwondoMove> = when (belt) {
         TaekwondoBelt.ALL_BELTS -> TaekwondoMove.entries.toList()
         TaekwondoBelt.WHITE_BELT -> TaekwondoMove.entries.filter { it.belt == TaekwondoBeltTier.WHITE }
-        TaekwondoBelt.YELLOW_BELT -> TaekwondoMove.entries.filter { it.belt == TaekwondoBeltTier.YELLOW }
+        TaekwondoBelt.YELLOW_BELT -> TaekwondoMove.entries.filter {
+            it.belt == TaekwondoBeltTier.YELLOW || it.belt == TaekwondoBeltTier.GREEN
+        }
         TaekwondoBelt.BLUE_BELT -> TaekwondoMove.entries.filter {
-            it.belt == TaekwondoBeltTier.BLUE || it.belt == TaekwondoBeltTier.BLACK
+            it.belt == TaekwondoBeltTier.BLUE || it.belt == TaekwondoBeltTier.RED || it.belt == TaekwondoBeltTier.BLACK
         }
     }
 }

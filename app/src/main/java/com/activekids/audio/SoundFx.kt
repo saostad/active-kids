@@ -87,6 +87,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         KAYAK_PADDLE, KAYAK_RING, KAYAK_BOULDER,
         COASTER_THRILL, COASTER_DOUBLE, COASTER_MISS,
         REEF_PEARL, REEF_CLAM, REEF_ZAP,
+        TAEKWONDO_PADDLE, TAEKWONDO_BOARD_CRACK, TAEKWONDO_BLOCK, TAEKWONDO_DRUM,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -420,6 +421,10 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         Sfx.REEF_PEARL -> "reef_dive/sfx_pearl.pcm"
         Sfx.REEF_CLAM -> "reef_dive/sfx_clam.pcm"
         Sfx.REEF_ZAP -> "reef_dive/sfx_zap.pcm"
+        Sfx.TAEKWONDO_PADDLE -> "taekwondo_dojo/sfx_paddle_snap.pcm"
+        Sfx.TAEKWONDO_BOARD_CRACK -> "taekwondo_dojo/sfx_board_crack.pcm"
+        Sfx.TAEKWONDO_BLOCK -> "taekwondo_dojo/sfx_block_parry.pcm"
+        Sfx.TAEKWONDO_DRUM -> "taekwondo_dojo/sfx_buk_drum.pcm"
         else -> null
     }
 
@@ -524,6 +529,23 @@ internal object SoundSamples {
         SoundFx.Sfx.REEF_PEARL -> reefPearl()
         SoundFx.Sfx.REEF_CLAM -> reefClam()
         SoundFx.Sfx.REEF_ZAP -> reefZap(195)
+        SoundFx.Sfx.TAEKWONDO_PADDLE -> snare(155)
+        SoundFx.Sfx.TAEKWONDO_BOARD_CRACK -> tkdBoardCrack(240)
+        SoundFx.Sfx.TAEKWONDO_BLOCK -> snare(140)
+        SoundFx.Sfx.TAEKWONDO_DRUM -> chirp(110.0, 58.0, 320)
+    }
+
+    private fun tkdBoardCrack(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var seed = 0x5173A2B9L
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val noise = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            val crack = sin(2 * PI * 920.0 * index / SAMPLE_RATE) * exp(-18.0 * t)
+            val env = minOf(1.0, t * 70.0) * (1.0 - t) * exp(-6.5 * t)
+            ((0.68 * noise + 0.32 * crack) * env * AMPLITUDE).toInt().toShort()
+        }
     }
 
     private fun reefPearl(): ShortArray =

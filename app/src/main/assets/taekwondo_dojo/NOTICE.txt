@@ -1,0 +1,19 @@
+Third-Party & Generated Assets in app/src/main/assets/taekwondo_dojo/
+
+1. Generated Photorealistic Martial-Arts Photography Cutouts & Dojang Backdrop (Project-original assets)
+- real_paddle_red.webp        <- 384x384 RGBA WebP alpha-matted red synthetic-leather double kicking paddle
+- real_paddle_blue.webp       <- 384x384 RGBA WebP alpha-matted cobalt-blue synthetic-leather double kicking paddle
+- real_block_pad.webp         <- 384x384 RGBA WebP alpha-matted matte-black & crimson sparring/blocking baton
+- real_pine_board.webp        <- 384x384 RGBA WebP alpha-matted Korean pine Taekwondo breaking board
+- real_pine_board_left.webp   <- 384x384 RGBA WebP jagged-split left half of breaking board with fresh-cut inner bevel
+- real_pine_board_right.webp  <- 384x384 RGBA WebP jagged-split right half of breaking board with fresh-cut inner bevel
+- real_dojang_backdrop.webp   <- 1280x720 sunlit traditional Korean dojang hall with maple floor & Taegeukgi flag
+
+2. Kenney RPG Audio (CC0 1.0 Universal Public Domain) + Procedural Layering
+Source: https://kenney.nl / https://github.com/iwenzhou/kenney
+License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+Included conversions (22050 Hz mono 16-bit LE PCM, silence-trimmed, layered & normalized):
+- sfx_paddle_snap.pcm <- Audio (295 files)/RPG sounds (50 sounds)/dropLeather.ogg + double-flap slap resonance
+- sfx_board_crack.pcm <- Audio (295 files)/RPG sounds (50 sounds)/chop.ogg + layered dry pine fracture transients
+- sfx_block_parry.pcm <- Audio (295 files)/RPG sounds (50 sounds)/chop.ogg + crisp forearm deflect transient
+- sfx_buk_drum.pcm    <- Audio (295 files)/RPG sounds (50 sounds)/doorClose_1.ogg + Korean buk bass drum synthesis
