@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.os.SystemClock
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
+import com.activekids.game.motion.BalloonVolleyAssets
 import com.activekids.game.motion.DinoStompAssets
 import com.activekids.game.motion.FloorIsLavaAssets
 import com.activekids.game.motion.FruitPunchAssets
@@ -369,15 +370,31 @@ internal object GameMenuArt {
                 }
             }
             GameKind.BALLOON_VOLLEY -> {
-                // Two floating party balloons + string
-                fill.color = 0xFFF472B6.toInt()
-                canvas.drawCircle(cx - radius * 0.20f, cy - radius * 0.18f + bob, radius * 0.28f, fill)
-                fill.color = 0xFF38BDF8.toInt()
-                canvas.drawCircle(cx + radius * 0.24f, cy - radius * 0.04f - bob, radius * 0.24f, fill)
-                stroke.color = Color.WHITE
-                stroke.strokeWidth = 4f
-                canvas.drawLine(cx - radius * 0.20f, cy + radius * 0.10f + bob, cx - radius * 0.26f, cy + radius * 0.46f, stroke)
-                canvas.drawLine(cx + radius * 0.24f, cy + radius * 0.20f - bob, cx + radius * 0.20f, cy + radius * 0.50f, stroke)
+                val assets = BalloonVolleyAssets.load(context)
+                stroke.color = 0xFFFACC15.toInt()
+                stroke.strokeWidth = 5f
+                canvas.drawCircle(cx + radius * 0.24f, cy - radius * 0.14f, radius * 0.44f, stroke)
+                val balloon = assets.balloon
+                val volley = assets.volleyball
+                if (balloon != null && volley != null) {
+                    spriteRect.set(cx + radius * 0.02f, cy - radius * 0.48f - bob, cx + radius * 0.56f, cy + radius * 0.06f - bob)
+                    canvas.drawBitmap(volley, null, spriteRect, bitmapPaint)
+                    spriteRect.set(cx - radius * 0.54f, cy - radius * 0.48f + bob, cx + radius * 0.18f, cy + radius * 0.24f + bob)
+                    canvas.drawBitmap(balloon, null, spriteRect, bitmapPaint)
+                    assets.confettiBall?.let { cb ->
+                        spriteRect.set(cx - radius * 0.16f, cy + radius * 0.04f, cx + radius * 0.40f, cy + radius * 0.60f)
+                        canvas.drawBitmap(cb, null, spriteRect, bitmapPaint)
+                    }
+                } else {
+                    fill.color = 0xFFF472B6.toInt()
+                    canvas.drawCircle(cx - radius * 0.20f, cy - radius * 0.18f + bob, radius * 0.28f, fill)
+                    fill.color = 0xFF38BDF8.toInt()
+                    canvas.drawCircle(cx + radius * 0.24f, cy - radius * 0.04f - bob, radius * 0.24f, fill)
+                    stroke.color = Color.WHITE
+                    stroke.strokeWidth = 4f
+                    canvas.drawLine(cx - radius * 0.20f, cy + radius * 0.10f + bob, cx - radius * 0.26f, cy + radius * 0.46f, stroke)
+                    canvas.drawLine(cx + radius * 0.24f, cy + radius * 0.20f - bob, cx + radius * 0.20f, cy + radius * 0.50f, stroke)
+                }
             }
             GameKind.ANIMAL_SAFARI -> {
                 // Sunlit savanna arch + safari crown star + wing silhouette

@@ -269,7 +269,7 @@ enum class GameKind(
             SOCCER_GOALIE -> SoccerGoalieGame(tuned, sound, context)
             FLOOR_IS_LAVA -> FloorIsLavaGame(tuned, sound, context)
             DINO_STOMP -> DinoStompGame(tuned, sound, context)
-            BALLOON_VOLLEY -> BalloonVolleyGame(tuned, sound)
+            BALLOON_VOLLEY -> BalloonVolleyGame(tuned, sound, context)
             ANIMAL_SAFARI -> AnimalSafariGame(tuned, sound)
             FREEZE_DANCE -> FreezeDanceGame(tuned, sound)
             PENGUIN_PARADE -> PenguinParadeGame(tuned, sound, context)

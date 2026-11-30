@@ -80,6 +80,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         BOING, HOOFBEAT, WATER_SPLASH, WHOOSH, PADDLE, SLICE, PUNCH, ROAR, KICK, GLOVE_SAVE, WHISTLE,
         STONE_CRACK, LAVA_ERUPT, GEM_CHIME,
         DINO_STOMP, UFO_SMASH,
+        BALLOON_BOUNCE, HOOP_CHIME, COOP_PING,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -393,6 +394,9 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         Sfx.GEM_CHIME -> "floor_is_lava/sfx_gem_chime.pcm"
         Sfx.DINO_STOMP -> "dino_stomp/sfx_stomp.pcm"
         Sfx.UFO_SMASH -> "dino_stomp/sfx_ufo_smash.pcm"
+        Sfx.BALLOON_BOUNCE -> "balloon_volley/sfx_bounce.pcm"
+        Sfx.HOOP_CHIME -> "balloon_volley/sfx_hoop.pcm"
+        Sfx.COOP_PING -> "balloon_volley/sfx_coop.pcm"
         else -> null
     }
 
@@ -477,7 +481,28 @@ internal object SoundSamples {
         SoundFx.Sfx.GEM_CHIME -> gemChime(190)
         SoundFx.Sfx.DINO_STOMP -> dinoStomp(195)
         SoundFx.Sfx.UFO_SMASH -> ufoSmash(180)
+        SoundFx.Sfx.BALLOON_BOUNCE -> balloonBounce(150)
+        SoundFx.Sfx.HOOP_CHIME -> hoopChime(220)
+        SoundFx.Sfx.COOP_PING -> coopPing(175)
     }
+
+    private fun balloonBounce(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            val freq = 310.0 + 490.0 * sin(PI * minOf(1.0, t * 1.4))
+            phase += 2 * PI * freq / SAMPLE_RATE
+            val env = minOf(1.0, t * 50.0) * (1.0 - t) * exp(-2.8 * t)
+            (sin(phase) * env * AMPLITUDE).toInt().toShort()
+        }
+    }
+
+    private fun hoopChime(ms: Int): ShortArray =
+        sequence(783.99 to 50, 987.77 to 50, 1174.66 to 50, 1567.98 to 70)
+
+    private fun coopPing(ms: Int): ShortArray =
+        sequence(659.25 to 60, 1046.50 to 115)
 
     private fun dinoStomp(ms: Int): ShortArray {
         val length = SAMPLE_RATE * ms / 1000

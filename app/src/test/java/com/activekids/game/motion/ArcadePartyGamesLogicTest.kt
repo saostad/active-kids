@@ -407,6 +407,49 @@ class ArcadePartyGamesLogicTest {
     }
 
     @Test
+    fun balloonVolleyScoresHeadFootTrickBonusesHoopAndPartyFever() {
+        val logic = BalloonVolleyLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
+        logic.advance(33L, mapOf(0 to neutralPose))
+        val b0 = logic.balloons.first()
+
+        // Head trick hit awards head bonus and records VolleyHitPart.HEAD
+        val headShoulderY = b0.y + neutralPose.torsoHeight * 0.25f
+        val headPose = neutralPose.copy(
+            left = Arm(Point(b0.x - 100f, headShoulderY), Point(b0.x - 160f, 900f)),
+            right = Arm(Point(b0.x + 100f, headShoulderY), Point(b0.x + 160f, 900f)),
+        )
+        val pts = logic.advance(33L, mapOf(0 to headPose))
+        assertTrue("Expected header hit points >= 2", pts[0] >= 2)
+        assertTrue(logic.events.any { it.type == VolleyEventType.BOUNCED && it.hitPart == VolleyHitPart.HEAD })
+        assertTrue(logic.ripples.isNotEmpty())
+
+        // Keep bouncing active balloons until HOOP_BONUS and PARTY_FEVER_STARTED trigger
+        var feverSeen = false
+        var hoopSeen = false
+        var steps = 0
+        while ((!feverSeen || !hoopSeen) && steps < 420) {
+            val target = logic.balloons.maxByOrNull { it.y }
+            val pose = if (target != null && target.y >= 450f) {
+                val pushDx = ((logic.hoopX - target.x) * 0.55f).coerceIn(-220f, 220f)
+                neutralPose.copy(
+                    hipCenter = Point(target.x - pushDx, 690f),
+                    right = Arm(Point(target.x + 80f, 450f), Point(target.x, target.y)),
+                )
+            } else {
+                neutralPose
+            }
+            logic.advance(45L, mapOf(0 to pose))
+            for (ev in logic.events) {
+                if (ev.type == VolleyEventType.HOOP_BONUS) hoopSeen = true
+                if (ev.type == VolleyEventType.PARTY_FEVER_STARTED) feverSeen = true
+            }
+            steps++
+        }
+        assertTrue("Expected Party Fever activation from repeated volleys", feverSeen)
+        assertTrue("Expected solo Sky Hoop bonus", hoopSeen)
+    }
+
+    @Test
     fun animalSafariRecognizesAnimalPosesAndAdvancesWithoutMistakes() {
         val logic = AnimalSafariLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
         logic.calibrate(0, neutralPose)

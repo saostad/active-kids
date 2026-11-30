@@ -1,0 +1,51 @@
+Third-Party Assets in app/src/main/assets/balloon_volley/
+
+1. Microsoft Fluent UI Emoji 3D Sprites (MIT License)
+Source repository: https://github.com/microsoft/fluentui-emoji
+Included WebP conversions (resized/saved RGBA 256x256):
+- balloon.webp       <- assets/Balloon/3D/balloon_3d.png
+- volleyball.webp    <- assets/Volleyball/3D/volleyball_3d.png
+- party_popper.webp  <- assets/Party popper/3D/party_popper_3d.png
+- confetti_ball.webp <- assets/Confetti ball/3D/confetti_ball_3d.png
+- sun.webp           <- assets/Sun/3D/sun_3d.png
+- palm.webp          <- assets/Palm tree/3D/palm_tree_3d.png
+- star.webp          <- assets/Glowing star/3D/glowing_star_3d.png
+- umbrella.webp      <- assets/Umbrella on ground/3D/umbrella_on_ground_3d.png
+
+MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+
+2. Kenney Particle Pack & Digital Audio (CC0 1.0 Universal Public Domain)
+Source: https://kenney.nl / https://github.com/shorepine/kenney / https://github.com/iwenzhou/kenney
+License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+Included conversions:
+- fx_ring.webp    <- 2d/Particle Pack/PNG (Transparent)/circle_05.png (256x256)
+- fx_twirl.webp   <- 2d/Particle Pack/PNG (Transparent)/twirl_02.png (256x256)
+- fx_spark.webp   <- 2d/Particle Pack/PNG (Transparent)/star_07.png (192x192)
+- sfx_bounce.pcm  <- Digital sounds/pepSound2.ogg (22050 Hz mono 16-bit LE PCM, silence-trimmed & normalized)
+- sfx_hoop.pcm    <- Digital sounds/powerUp7.ogg (22050 Hz mono 16-bit LE PCM, silence-trimmed & normalized)
+- sfx_coop.pcm    <- Digital sounds/pepSound5.ogg (22050 Hz mono 16-bit LE PCM, silence-trimmed & normalized)
+
+3. Sunny Beach Sky Backdrop (CC0 1.0 Universal Public Domain)
+- sky_bg.webp <- https://commons.wikimedia.org/wiki/File:Sunset_sky_water.jpg
+  License: CC0 1.0 Universal Public Domain Dedication
+  Modifications: Cropped to upper sunny sky (16:9), scaled to 1280x720, depth blur (radius 2.5), vibrant warm sky grading, vertical top-to-bottom alpha feathering, WebP quality 82.

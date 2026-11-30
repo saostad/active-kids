@@ -82,6 +82,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
     private val meteorBodyCx = FloatArray(4) { GameSpace.WIDTH / 2f }
     private val lavaBodyCx = FloatArray(4) { Float.NaN }
     private val dinoBodyCx = FloatArray(4) { Float.NaN }
+    private val volleyBodyCx = FloatArray(4) { Float.NaN }
 
     private val backdrop: Bitmap by lazy { createLivingRoomBackdrop() }
 
@@ -97,6 +98,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         playerCount = players.coerceIn(1, 2)
         lavaBodyCx.fill(Float.NaN)
         dinoBodyCx.fill(Float.NaN)
+        volleyBodyCx.fill(Float.NaN)
         engine.simulatedInputActive = true
         if (!_running.value) {
             startMs = SystemClock.uptimeMillis()
@@ -582,14 +584,36 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 }
             }
             is BalloonVolleyGame -> {
-                val target = game.activeBalloonsForSim.maxByOrNull { it.y }
-                val cx = target?.x?.coerceIn(260f, 1660f) ?: baseCx
+                val balloons = game.activeBalloonsForSim
+                val pool = if (totalPlayers >= 2) {
+                    val own = if (slot == 0) balloons.filter { it.x <= 960f } else balloons.filter { it.x >= 960f }
+                    own
+                } else {
+                    balloons
+                }
+                val target = pool.maxByOrNull { it.y }
+                val sIdx = slot.coerceIn(0, 3)
+                val prevX = volleyBodyCx[sIdx].takeIf { it.isFinite() } ?: baseCx
+                val rawGoalX = when {
+                    target != null -> target.x.coerceIn(
+                        if (totalPlayers >= 2 && slot == 1) 1040f else 240f,
+                        if (totalPlayers >= 2 && slot == 0) 880f else 1680f,
+                    )
+                    else -> baseCx
+                }
+                val cx = prevX + (rawGoalX - prevX).coerceIn(-30f, 30f)
+                volleyBodyCx[sIdx] = cx
+                val shY = baseHipY - torso
+                val lx = if (target != null && target.x <= cx) target.x else cx - torso * 0.56f
+                val ly = if (target != null && target.x <= cx) target.y else shY + torso * 0.15f
+                val rx = if (target != null && target.x > cx) target.x else cx + torso * 0.56f
+                val ry = if (target != null && target.x > cx) target.y else shY + torso * 0.15f
                 buildStandingPose(
                     cx,
                     baseHipY,
                     torso,
-                    smoothHand(slot, 0, cx - torso * 0.45f, (target?.y ?: (baseHipY - torso)), 64f),
-                    smoothHand(slot, 1, target?.x ?: (cx + torso * 0.45f), (target?.y ?: (baseHipY - torso)), 64f),
+                    Point(lx, ly),
+                    Point(rx, ry),
                     mirror,
                 )
             }
