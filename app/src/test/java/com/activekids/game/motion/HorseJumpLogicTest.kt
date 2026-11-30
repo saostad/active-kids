@@ -15,12 +15,89 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HorseJumpLogicTest {
-    private fun poseAt(hipY: Float, shoulderY: Float = hipY - 200f) = MotionPose(
+    private companion object {
+        const val STANDING_ANKLE_Y = 960f
+    }
+
+    /** A whole-body pose: ankles move with the hips, as in a real hop. */
+    private fun poseAt(hipY: Float, shoulderY: Float = hipY - 200f) =
+        poseWithFeet(hipY, shoulderY, leftAnkleY = hipY + 260f, rightAnkleY = hipY + 260f)
+
+    private fun poseWithFeet(
+        hipY: Float,
+        shoulderY: Float = hipY - 200f,
+        leftAnkleY: Float? = STANDING_ANKLE_Y,
+        rightAnkleY: Float? = STANDING_ANKLE_Y,
+    ) = MotionPose(
         left = Arm(Point(890f, shoulderY), Point(870f, hipY - 40f)),
         right = Arm(Point(1010f, shoulderY), Point(1030f, hipY - 40f)),
         hipCenter = Point(950f, hipY),
         torsoHeight = 200f,
+        leftLeg = Leg(Point(920f, hipY), Point(915f, hipY + 130f), leftAnkleY?.let { Point(910f, it) }),
+        rightLeg = Leg(Point(980f, hipY), Point(985f, hipY + 130f), rightAnkleY?.let { Point(990f, it) }),
     )
+
+    private fun singleFenceLogic() = HorseJumpLogic(
+        jumpFraction = 0.25f,
+        jumpMs = 620L,
+        difficulty = GameDifficulty.MEDIUM,
+        fences = listOf(HorseFence(1, "Only", 3_000L)),
+        footLiftFraction = 0.10f,
+        footConfirmMs = 300L,
+    )
+
+    @Test
+    fun pumpingArmsWithFeetOnTheFloorDoesNotJump() {
+        val logic = singleFenceLogic()
+        logic.calibrate(poseAt(700f))
+        logic.advance(2_500L, poseAt(700f))
+        // Arm pumping lifts the shoulders and drags the hip estimate up, but the ankles stay planted.
+        var jumped = false
+        var hinted = false
+        for (t in 2_533L..4_000L step 33L) {
+            val up = (t / 200L) % 2L == 0L
+            logic.advance(33L, if (up) poseWithFeet(hipY = 650f) else poseWithFeet(hipY = 700f))
+            jumped = jumped || logic.didJumpThisStep
+            hinted = hinted || logic.feetPlantedHintMs > 0L
+        }
+        assertFalse("Arm pumping must not make the horse jump", jumped)
+        assertEquals(0, logic.clearedCount)
+        assertEquals(1, logic.missedCount)
+        assertTrue("Player should be told to jump with their feet", hinted)
+    }
+
+    @Test
+    fun liftingOneLegIsNotAJump() {
+        val logic = singleFenceLogic()
+        logic.calibrate(poseAt(700f))
+        logic.advance(2_900L, poseAt(700f))
+        logic.advance(100L, poseWithFeet(hipY = 650f, leftAnkleY = 860f))
+        logic.advance(100L, poseWithFeet(hipY = 650f, leftAnkleY = 860f))
+        assertEquals(0, logic.clearedCount)
+    }
+
+    @Test
+    fun feetLiftingJustAfterTheHipsStillCountsAsOneJump() {
+        val logic = singleFenceLogic()
+        logic.calibrate(poseAt(700f))
+        logic.advance(2_900L, poseAt(700f))
+        // Push-off: hips rise first while the feet are still on the floor, then the feet leave it.
+        logic.advance(33L, poseWithFeet(hipY = 660f))
+        assertFalse(logic.didJumpThisStep)
+        logic.advance(33L, poseAt(645f))
+        assertTrue(logic.didJumpThisStep)
+        assertEquals(1, logic.clearedCount)
+    }
+
+    @Test
+    fun jumpsAreNotCountedWhileFeetAreOutOfView() {
+        val logic = singleFenceLogic()
+        logic.calibrate(poseAt(700f))
+        logic.advance(2_900L, poseWithFeet(hipY = 700f, leftAnkleY = null, rightAnkleY = null))
+        assertFalse(logic.feetVisible)
+        logic.advance(100L, poseWithFeet(hipY = 650f, leftAnkleY = null, rightAnkleY = null))
+        assertEquals(0, logic.clearedCount)
+    }
 
     @Test
     fun courseHas24OrderedFencesInsideDurationAndIncludesWaterSplash() {

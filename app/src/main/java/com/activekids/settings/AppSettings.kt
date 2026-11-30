@@ -83,6 +83,7 @@ data class AppSettings(
     val maxPlayers: Int = 3,
     val detectionDepthPercent: Int = 65,
     val closestDepthPercent: Int = 20,
+    val playerJoinZonePercent: Int = 60,
     val pauseWhenTooClose: Boolean = true,
     val prioritizeSmallerBodies: Boolean = true,
     val showPlayerDividerLines: Boolean = true,
@@ -123,6 +124,8 @@ data class AppSettings(
     val runnerHeartProtectionSeconds: Int = 3,
     val runnerJumpPercent: Float = 25f,
     val runnerJumpSeconds: Float = 0.6f,
+    val horseFootLiftPercent: Float = 10f,
+    val horseFootConfirmSeconds: Float = 0.3f,
     val danceSeconds: Float = 4f,
     val freezeSeconds: Float = 2.5f,
     val freezeReactionSeconds: Float = 0.75f,
@@ -245,6 +248,14 @@ object SettingSpecs {
         read = { it.closestDepthPercent.toFloat() },
         write = { s, v -> s.copy(closestDepthPercent = v.roundToInt()) },
     )
+    val playerJoinZonePercent = NumberSpec(
+        "playerJoinZonePercent",
+        "New-player zone",
+        "Width of the middle of the camera view where new players are picked up. People sitting at the sides are ignored until they step in. 100 % uses the whole view.",
+        30f, 100f, 5f, unit = " %",
+        read = { it.playerJoinZonePercent.toFloat() },
+        write = { s, v -> s.copy(playerJoinZonePercent = v.roundToInt()) },
+    )
     val detectionConfidence = NumberSpec(
         "detectionConfidence", "Detection confidence", "Higher means fewer false people, but harder to detect.",
         0.1f, 0.9f, 0.05f, decimals = 2,
@@ -334,7 +345,7 @@ object SettingSpecs {
         write = { s, v -> s.copy(cameraBrightnessPercent = v.roundToInt()) },
     )
 
-    val playZone = listOf(detectionDepthPercent, closestDepthPercent)
+    val playZone = listOf(detectionDepthPercent, closestDepthPercent, playerJoinZonePercent)
     val tracking = listOf(maxPlayers, detectionConfidence, trackingConfidence, landmarkVisibility)
     val minimumWinSeconds = NumberSpec(
         "minimumWinSeconds", "Earliest win", "Keep playing until this time, even if you hit the goal early. Short rounds cap this at their time limit.",
@@ -393,6 +404,12 @@ object SettingSpecs {
     )
 
     val partyGames = listOf(
+        "Horse Jump" to listOf(
+            gameNumber("horseFootLiftPercent", "Feet off the ground", "How high both feet must rise for a jump to count (% of torso height). Stops arm-pumping from counting as a jump.", 4f..30f, 1f, " %",
+                { it.horseFootLiftPercent }, { s, v -> s.copy(horseFootLiftPercent = v) }),
+            gameNumber("horseFootConfirmSeconds", "Takeoff matching time", "How far apart the body rising and the feet lifting may be and still count as one jump.", 0.1f..0.6f, 0.05f, " s",
+                { it.horseFootConfirmSeconds }, { s, v -> s.copy(horseFootConfirmSeconds = v) }),
+        ),
         "Fruit Punch" to listOf(
             gameNumber("fruitHeartProtectionSeconds", "Protection after a bomb", "Seconds before the same player can lose another heart.", 3f..6f, 1f, " s",
                 { it.fruitHeartProtectionSeconds.toFloat() }, { s, v -> s.copy(fruitHeartProtectionSeconds = v.roundToInt()) }),

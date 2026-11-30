@@ -229,8 +229,13 @@ class PlayabilitySimulationTest {
             ms(settings.runnerJumpSeconds),
             fences = HorseJumpCourse.fencesWithin(settings.roundSeconds * 1000L),
         )
-        val standing = MotionPose(body.left, body.right, Point(960f, 690f), 240f)
-        val jumped = MotionPose(body.left, body.right, Point(960f, 610f), 240f)
+        fun horsePose(hipY: Float) = MotionPose(
+            body.left, body.right, Point(960f, hipY), 240f,
+            leftLeg = Leg(Point(910f, hipY), Point(905f, hipY + 156f), Point(900f, hipY + 307f)),
+            rightLeg = Leg(Point(1010f, hipY), Point(1015f, hipY + 156f), Point(1020f, hipY + 307f)),
+        )
+        val standing = horsePose(690f)
+        val jumped = horsePose(610f)
         jump.calibrate(standing)
         var score = 0
         runToGoal(GameKind.HORSE_JUMP) { _, dt ->

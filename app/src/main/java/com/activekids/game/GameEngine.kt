@@ -366,6 +366,8 @@ class GameEngine(
                 aspectRatio = frame.width.toFloat() / frame.height.coerceAtLeast(1),
                 timestampMs = frame.timestampMs,
                 preferSmallerBodies = s.prioritizeSmallerBodies,
+                joinZoneHalfWidth = s.playerJoinZonePercent / 200f,
+                joinMinVisibility = s.landmarkVisibility,
             )
             statsFrames++
         }

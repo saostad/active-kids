@@ -82,6 +82,8 @@ internal class HorseJumpLogic(
     private val jumpMs: Long = 620L,
     difficulty: GameDifficulty = GameDifficulty.MEDIUM,
     val fences: List<HorseFence> = HorseJumpCourse.FENCES,
+    footLiftFraction: Float = 0.10f,
+    private val footConfirmMs: Long = 300L,
 ) {
     private data class TimingWindow(
         val perfectMs: Long,
@@ -106,6 +108,9 @@ internal class HorseJumpLogic(
     private var jumpStartedAtMs = -jumpMs - 1_000L
     private var lastClearedJumpStartMs = Long.MIN_VALUE
     private var jumpArmed = true
+    private val feet = FootLiftTracker(footLiftFraction, footConfirmMs)
+    private var lastBodyTakeoffMs = NO_TAKEOFF
+    private var feetHintMs = 0L
     private var cleanStreakForHeal = 0
 
     private val statuses = MutableList(fences.size) { HorseFenceStatus.UPCOMING }
@@ -139,6 +144,12 @@ internal class HorseJumpLogic(
     val jumpProgress: Float get() = ((elapsedMs - jumpStartedAtMs).toFloat() / jumpMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
     val airborne: Boolean get() = jumpProgress < 1f
 
+    /** False while the camera can't see the player's feet; jumps can't be confirmed then. */
+    val feetVisible: Boolean get() = feet.feetVisible(elapsedMs)
+
+    /** Counts down after the body rose but the feet stayed planted (e.g. pumping arms), to show a hint. */
+    val feetPlantedHintMs: Long get() = feetHintMs
+
     fun calibrate(pose: MotionPose) {
         if (!calibrated || elapsedMs == 0L) {
             calibrated = true
@@ -149,6 +160,8 @@ internal class HorseJumpLogic(
             crouchTroughY = Float.NaN
             crouchTroughMs = -10_000L
             jumpArmed = true
+            feet.reset()
+            lastBodyTakeoffMs = NO_TAKEOFF
         }
     }
 
@@ -168,6 +181,7 @@ internal class HorseJumpLogic(
         val clampedDt = dtMs.coerceAtLeast(0L)
         elapsedMs += clampedDt
         if (stumbleMs > 0L) stumbleMs = (stumbleMs - clampedDt).coerceAtLeast(0L)
+        if (feetHintMs > 0L) feetHintMs = (feetHintMs - clampedDt).coerceAtLeast(0L)
         if (clampedDt == 0L) return 0
 
         val torso = torsoHeight.coerceAtLeast(1f)
@@ -202,14 +216,34 @@ internal class HorseJumpLogic(
         val crouchSpringTakeoff = upVel >= 1.05f && springFromCrouch >= 0.13f && liftAboveBase >= -0.04f
         val jumpDetected = highEnough || fastTakeoff || crouchSpringTakeoff
 
+        // Hips and shoulders also rise when arms pump, so the feet must leave the floor too.
+        // The two signals may arrive a few frames apart, so either may come first within footConfirmMs.
+        val wasAirborne = jumpProgress < 1f
+        feet.update(
+            elapsedMs, clampedDt, pose, torso,
+            standingStill = !wasAirborne && !jumpDetected && abs(upVel) < 0.38f && abs(liftAboveBase) < 0.14f,
+        )
+        if (jumpDetected && jumpArmed) {
+            if (lastBodyTakeoffMs == NO_TAKEOFF) lastBodyTakeoffMs = elapsedMs
+        }
+        val bodyRoseRecently = lastBodyTakeoffMs != NO_TAKEOFF && elapsedMs - lastBodyTakeoffMs <= footConfirmMs
+        if (lastBodyTakeoffMs != NO_TAKEOFF && !bodyRoseRecently) {
+            // The body rose but the feet never left the floor within the window.
+            if (feet.feetVisible(elapsedMs)) feetHintMs = FEET_HINT_MS
+            lastBodyTakeoffMs = NO_TAKEOFF
+        }
+
         val jProg = jumpProgress
         val canTriggerJump = jProg >= 0.72f
-        if (jumpDetected && jumpArmed && canTriggerJump) {
+        if (bodyRoseRecently && feet.liftedRecently(elapsedMs) && jumpArmed && canTriggerJump) {
             jumpStartedAtMs = elapsedMs
             jumpArmed = false
             didJumpThisStep = true
             crouchTroughY = Float.NaN
             lastClearedJumpStartMs = Long.MIN_VALUE
+            lastBodyTakeoffMs = NO_TAKEOFF
+            feet.consumeLift()
+            feetHintMs = 0L
         } else if ((liftAboveBase < jumpFraction * 0.30f && upVel <= 0.35f) ||
             (jProg >= 0.58f && upVel < -0.20f)
         ) {
@@ -286,6 +320,8 @@ internal class HorseJumpLogic(
     }
 
     private companion object {
+        const val NO_TAKEOFF = Long.MIN_VALUE
+        const val FEET_HINT_MS = 1_500L
         const val HEAL_STREAK_FENCES = 4
         val MILESTONE_STREAKS = setOf(3, 5, 10, 15, 20)
     }

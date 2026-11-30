@@ -44,6 +44,8 @@ class PlayerTracker {
         aspectRatio: Float = 16f / 9f,
         timestampMs: Long = 0L,
         preferSmallerBodies: Boolean = true,
+        joinZoneHalfWidth: Float = 0.5f,
+        joinMinVisibility: Float? = null,
     ): List<TrackedPlayer> {
         slots.keys.removeAll { it >= maxSlots }
         if (timestampMs > 0L) {
@@ -109,7 +111,8 @@ class PlayerTracker {
 
         // Stage C: Track and confirm newcomers before handing out slots (blocks 1-frame ghost glitches).
         val eligibleNew = activePoses.indices.filter { pose ->
-            pose !in poseToSlot && (minTorsoHeight <= 0f || sizes[pose] >= minTorsoHeight)
+            pose !in poseToSlot && (minTorsoHeight <= 0f || sizes[pose] >= minTorsoHeight) &&
+                canJoin(activePoses[pose], joinZoneHalfWidth, joinMinVisibility)
         }
         val poseToPending = HashMap<Int, PendingEntry>()
         val confirmedNew = if (timestampMs <= 0L) {
@@ -481,6 +484,28 @@ class PlayerTracker {
             }
         }
         return score
+    }
+
+    /**
+     * Gate for people who don't hold a slot yet. They must stand in the middle join zone and,
+     * when [minVisibility] is set, show an upright upper body (both shoulders and a hip, hips
+     * below shoulders). Feet or legs poking into a corner while someone sits nearby never qualify.
+     * Players who already hold a slot keep being tracked anywhere in the frame.
+     */
+    private fun canJoin(pose: List<Landmark>, zoneHalfWidth: Float, minVisibility: Float?): Boolean {
+        if (minVisibility == null) return abs(centre(pose).first - 0.5f) <= zoneHalfWidth
+        fun visible(idx: Int) = pose.getOrNull(idx)
+            ?.takeIf { it.visibility >= minVisibility && it.x.isFinite() && it.y.isFinite() }
+        val ls = visible(PoseLandmarks.LEFT_SHOULDER) ?: return false
+        val rs = visible(PoseLandmarks.RIGHT_SHOULDER) ?: return false
+        val lh = visible(PoseLandmarks.LEFT_HIP)
+        val rh = visible(PoseLandmarks.RIGHT_HIP)
+        val hips = listOfNotNull(lh, rh).ifEmpty { return false }
+        val shoulderX = (ls.x + rs.x) / 2f
+        val shoulderY = (ls.y + rs.y) / 2f
+        val hipY = hips.map { it.y }.average().toFloat()
+        if (hipY <= shoulderY) return false
+        return abs(shoulderX - 0.5f) <= zoneHalfWidth
     }
 
     private fun isInCenterZone(centre: Pair<Float, Float>): Boolean =

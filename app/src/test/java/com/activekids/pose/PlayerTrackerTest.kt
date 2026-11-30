@@ -384,4 +384,49 @@ class PlayerTrackerTest {
         assertEquals(listOf(0), next.map { it.slot })
         assertEquals(0.68f, next.single().landmarks[PoseLandmarks.LEFT_SHOULDER].x, 0.05f)
     }
+
+    /** Only lower-body points are confident, like feet poking into the frame while someone sits. */
+    private fun feetOnlyPose(x: Float): List<Landmark> = MutableList(33) { Landmark(x, 0.9f, 0.05f) }.apply {
+        set(PoseLandmarks.LEFT_KNEE, Landmark(x - 0.03f, 0.75f, 0.9f))
+        set(PoseLandmarks.RIGHT_KNEE, Landmark(x + 0.03f, 0.75f, 0.9f))
+        set(PoseLandmarks.LEFT_ANKLE, Landmark(x - 0.04f, 0.95f, 0.9f))
+        set(PoseLandmarks.RIGHT_ANKLE, Landmark(x + 0.04f, 0.95f, 0.9f))
+    }
+
+    @Test
+    fun feetWithoutAnUpperBodyNeverBecomeAPlayer() {
+        val tracker = PlayerTracker()
+        val result = tracker.assign(
+            listOf(feetOnlyPose(0.5f)), maxSlots = 2, timestampMs = 100L,
+            joinZoneHalfWidth = 0.5f, joinMinVisibility = 0.5f,
+        )
+        assertEquals(emptyList<TrackedPlayer>(), result)
+    }
+
+    @Test
+    fun peopleAtTheSidesCannotJoinButCenterPlayersCan() {
+        val tracker = PlayerTracker()
+        val cornerSitter = poseWithTorso(0.9f, 0.6f, torsoHeight = 0.2f)
+        val centerKid = poseWithTorso(0.5f, 0.55f, torsoHeight = 0.18f)
+        val result = tracker.assign(
+            listOf(cornerSitter, centerKid), maxSlots = 2, timestampMs = 100L,
+            joinZoneHalfWidth = 0.3f, joinMinVisibility = 0.5f,
+        )
+        assertEquals(1, result.size)
+        assertEquals(0.5f, result[0].landmarks[PoseLandmarks.LEFT_HIP].x, 0.05f)
+    }
+
+    @Test
+    fun anEnrolledPlayerKeepsTrackingAfterMovingToTheSide() {
+        val tracker = PlayerTracker()
+        tracker.assign(listOf(poseWithTorso(0.5f, 0.55f, 0.18f)), 2, timestampMs = 100L, joinZoneHalfWidth = 0.3f, joinMinVisibility = 0.5f)
+        var x = 0.5f
+        var t = 100L
+        while (x < 0.9f) {
+            x += 0.05f
+            t += 33L
+            val result = tracker.assign(listOf(poseWithTorso(x, 0.55f, 0.18f)), 2, timestampMs = t, joinZoneHalfWidth = 0.3f, joinMinVisibility = 0.5f)
+            assertEquals("lost the player at x=$x", listOf(0), result.map { it.slot })
+        }
+    }
 }

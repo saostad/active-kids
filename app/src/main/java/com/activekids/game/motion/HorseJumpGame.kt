@@ -8,9 +8,11 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
+import android.util.Log
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import com.activekids.audio.SoundFx
+import com.activekids.core.NoticeCenter
 import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
@@ -39,6 +41,8 @@ internal class HorseJumpGame(
         jumpMs = (settings.runnerJumpSeconds * 1000f).toLong().coerceAtLeast(350L),
         difficulty = settings.difficultyFor(GameKind.HORSE_JUMP),
         fences = HorseJumpCourse.fencesWithin(roundDurationMs),
+        footLiftFraction = settings.horseFootLiftPercent / 100f,
+        footConfirmMs = (settings.horseFootConfirmSeconds * 1000f).toLong(),
     )
     private var videoPlayer: PovVideoPlayer? = context?.let {
         PovVideoPlayer(it, HorseJumpCourse.VIDEO_ASSET, loop = false)
@@ -49,6 +53,7 @@ internal class HorseJumpGame(
     private var missingMs = 0L
     private var hoofTimerMs = 0L
     private var lastWindowTickFence = -1
+    private var lastFeetVisible = true
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -109,6 +114,12 @@ internal class HorseJumpGame(
         hasStartedPlay = true
         val pose = poses[0] ?: poses.values.firstOrNull() ?: lastPose ?: return false
         val gained = logic.advance(dtMs, pose)
+        if (logic.feetVisible != lastFeetVisible) {
+            lastFeetVisible = logic.feetVisible
+            if (!lastFeetVisible) {
+                Log.w(NoticeCenter.TAG, "[horse-jump] feet out of view; jumps paused until feet are visible elapsedMs=${logic.elapsedMs}")
+            }
+        }
         scores[0] += gained
 
         videoPlayer?.setTargetTimeMs(logic.elapsedMs)
@@ -201,6 +212,17 @@ internal class HorseJumpGame(
         drawJumpCue(canvas)
         drawJumpMeter(canvas)
         drawCourseProgress(canvas)
+        drawFeetHint(canvas)
+    }
+
+    /** Jumps only count when the feet leave the floor, so say so when that's why nothing happened. */
+    private fun drawFeetHint(canvas: Canvas) {
+        val text = when {
+            !logic.feetVisible -> "Step back so the camera can see your feet!"
+            logic.feetPlantedHintMs > 0L -> "Jump with your feet, not just your arms!"
+            else -> return
+        }
+        ArcadeArt.drawOutlinedText(canvas, text, CENTER_X, 760f, 50f, 0xFFFFE066.toInt(), outlineWidth = 5f)
     }
 
     override fun release() {
