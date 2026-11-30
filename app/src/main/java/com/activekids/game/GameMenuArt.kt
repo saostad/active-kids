@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.os.SystemClock
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
+import com.activekids.game.motion.AlpineSkiAssets
 import com.activekids.game.motion.AnimalSafariAssets
 import com.activekids.game.motion.BalloonVolleyAssets
 import com.activekids.game.motion.DinoStompAssets
@@ -200,23 +201,55 @@ internal object GameMenuArt {
                 }
             }
             GameKind.ALPINE_SKI -> {
-                // Snowy mountain peaks + red slalom pole + tilted ski tips
-                fill.color = 0xFFE0F2FE.toInt()
-                path.rewind()
-                path.moveTo(cx - radius * 0.68f, cy + radius * 0.45f)
-                path.lineTo(cx - radius * 0.18f, cy - radius * 0.36f)
-                path.lineTo(cx + radius * 0.12f, cy + radius * 0.05f)
-                path.lineTo(cx + radius * 0.36f, cy - radius * 0.25f)
-                path.lineTo(cx + radius * 0.68f, cy + radius * 0.45f)
-                path.close()
-                canvas.drawPath(path, fill)
-                stroke.color = 0xFFEF4444.toInt()
-                stroke.strokeWidth = 6f
-                canvas.drawLine(cx - radius * 0.44f, cy + radius * 0.34f, cx - radius * 0.44f, cy - radius * 0.12f, stroke)
-                stroke.color = 0xFF3B82F6.toInt()
-                stroke.strokeWidth = 9f
-                canvas.drawLine(cx - radius * 0.12f, cy + radius * 0.56f, cx + radius * 0.14f, cy + radius * 0.12f + bob, stroke)
-                canvas.drawLine(cx + radius * 0.08f, cy + radius * 0.58f, cx + radius * 0.34f, cy + radius * 0.14f + bob, stroke)
+                val skiAssets = AlpineSkiAssets.load(context)
+                val mountainBmp = skiAssets.mountain
+                val skisBmp = skiAssets.skis
+                if (mountainBmp != null && skisBmp != null) {
+                    // Snow-capped peak + pine tree + slalom flag + carving 3D skis
+                    spriteRect.set(cx - radius * 0.56f, cy - radius * 0.68f, cx + radius * 0.52f, cy + radius * 0.40f)
+                    canvas.drawBitmap(mountainBmp, null, spriteRect, bitmapPaint)
+
+                    skiAssets.pineTree?.let { treeBmp ->
+                        spriteRect.set(cx - radius * 0.80f, cy - radius * 0.14f, cx - radius * 0.22f, cy + radius * 0.48f)
+                        canvas.drawBitmap(treeBmp, null, spriteRect, bitmapPaint)
+                    }
+                    skiAssets.snowflake?.let { flakeBmp ->
+                        spriteRect.set(cx + radius * 0.30f, cy - radius * 0.72f - bob * 0.4f, cx + radius * 0.72f, cy - radius * 0.30f - bob * 0.4f)
+                        canvas.drawBitmap(flakeBmp, null, spriteRect, bitmapPaint)
+                    }
+                    skiAssets.flag?.let { flagBmp ->
+                        spriteRect.set(cx + radius * 0.22f, cy - radius * 0.08f, cx + radius * 0.68f, cy + radius * 0.38f)
+                        canvas.drawBitmap(flagBmp, null, spriteRect, bitmapPaint)
+                    }
+                    // Foreground snow bank arc
+                    fill.color = 0xFFE0F2FE.toInt()
+                    rect.set(cx - radius * 0.72f, cy + radius * 0.18f, cx + radius * 0.72f, cy + radius * 0.74f)
+                    canvas.drawArc(rect, 180f, 180f, true, fill)
+
+                    canvas.withSave {
+                        translate(cx, cy + radius * 0.16f + bob * 0.6f)
+                        rotate(-8f)
+                        spriteRect.set(-radius * 0.40f, -radius * 0.40f, radius * 0.40f, radius * 0.40f)
+                        drawBitmap(skisBmp, null, spriteRect, bitmapPaint)
+                    }
+                } else {
+                    fill.color = 0xFFE0F2FE.toInt()
+                    path.rewind()
+                    path.moveTo(cx - radius * 0.68f, cy + radius * 0.45f)
+                    path.lineTo(cx - radius * 0.18f, cy - radius * 0.36f)
+                    path.lineTo(cx + radius * 0.12f, cy + radius * 0.05f)
+                    path.lineTo(cx + radius * 0.36f, cy - radius * 0.25f)
+                    path.lineTo(cx + radius * 0.68f, cy + radius * 0.45f)
+                    path.close()
+                    canvas.drawPath(path, fill)
+                    stroke.color = 0xFFEF4444.toInt()
+                    stroke.strokeWidth = 6f
+                    canvas.drawLine(cx - radius * 0.44f, cy + radius * 0.34f, cx - radius * 0.44f, cy - radius * 0.12f, stroke)
+                    stroke.color = 0xFF3B82F6.toInt()
+                    stroke.strokeWidth = 9f
+                    canvas.drawLine(cx - radius * 0.12f, cy + radius * 0.56f, cx + radius * 0.14f, cy + radius * 0.12f + bob, stroke)
+                    canvas.drawLine(cx + radius * 0.08f, cy + radius * 0.58f, cx + radius * 0.34f, cy + radius * 0.14f + bob, stroke)
+                }
             }
             GameKind.RIVER_KAYAK -> {
                 // Rapids wave arcs + cyan kayak bow + diagonal yellow paddle

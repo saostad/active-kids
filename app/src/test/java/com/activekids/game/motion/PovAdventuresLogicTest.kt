@@ -122,6 +122,48 @@ class PovAdventuresLogicTest {
     }
 
     @Test
+    fun alpineSkiTracksTricksBoostSpeedAndVerticalDrop() {
+        val logic = AlpineSkiLogic(jumpFraction = 0.28f, jumpMs = 620L, difficulty = GameDifficulty.MEDIUM)
+        logic.calibrate(neutralPose)
+
+        val tuckPose = neutralPose.copy(hipCenter = Point(960f, 755f))
+        val jumpPose = neutralPose.copy(hipCenter = Point(960f, 600f))
+
+        var elapsed = 0L
+        var landedTuck = false
+        var landedBigAir = false
+        while (elapsed < 14_000L && !(landedTuck && landedBigAir)) {
+            val feat = logic.nextFeature()
+            val desiredX = when (feat?.kind) {
+                SkiFeatureKind.SLALOM_GATE -> feat.x
+                SkiFeatureKind.ICE_HAZARD -> if (feat.x >= 0f) -0.65f else 0.65f
+                else -> 0f
+            }
+            val leanShift = (desiredX - logic.skierX).coerceIn(-0.8f, 0.8f) * neutralPose.torsoHeight * 0.36f
+            val baseForStep = when {
+                feat?.kind == SkiFeatureKind.SNOW_RAMP && feat.progress > 0.84f -> jumpPose
+                feat?.kind == SkiFeatureKind.TUCK_ZONE && feat.progress > 0.45f -> tuckPose
+                else -> neutralPose
+            }
+            val stepPose = MotionPose(
+                Arm(Point(baseForStep.left.shoulder.x + leanShift, baseForStep.left.shoulder.y), baseForStep.left.hand),
+                Arm(Point(baseForStep.right.shoulder.x + leanShift, baseForStep.right.shoulder.y), baseForStep.right.hand),
+                baseForStep.hipCenter,
+                baseForStep.torsoHeight,
+            )
+            logic.advance(33L, stepPose)
+            elapsed += 33L
+            if (logic.events.any { it.type == SkiEventType.TUCK_BOOST }) landedTuck = true
+            if (logic.events.any { it.type == SkiEventType.BIG_AIR }) landedBigAir = true
+        }
+        assertTrue("Expected TUCK_BOOST trick on tuck zone", landedTuck)
+        assertTrue("Expected BIG_AIR trick on snow ramp", landedBigAir)
+        assertTrue(logic.tricksLanded >= 2)
+        assertTrue(logic.verticalDropM >= 60)
+        assertTrue(logic.speedKmh >= 68)
+    }
+
+    @Test
     fun riverKayakSteersFromLeftAndRightStrokesAndRewardsTandemSync() {
         val logic = RiverKayakLogic(playerCount = 2, difficulty = GameDifficulty.MEDIUM)
         val highPaddlePose = neutralPose.copy(

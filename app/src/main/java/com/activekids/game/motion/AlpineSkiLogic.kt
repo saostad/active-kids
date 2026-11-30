@@ -95,6 +95,19 @@ internal class AlpineSkiLogic(
         private set
     var gatesCleared = 0
         private set
+    var tricksLanded = 0
+        private set
+    var tuckBoostMs = 0L
+        private set
+
+    val speedKmh: Int
+        get() = (54 + (if (tucking) 26 else 0) +
+            (if (tuckBoostMs > 0L) 18 else 0) +
+            (if (airborne) 14 else 0) +
+            (if (streak >= 4) 12 else 0)).coerceIn(40, 128)
+
+    val verticalDropM: Int
+        get() = (elapsedMs / 1000f * 12f).toInt()
 
     val jumpProgress: Float get() = ((elapsedMs - jumpStartedAtMs).toFloat() / jumpMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
     val airborne: Boolean get() = jumpProgress < 1f
@@ -121,6 +134,7 @@ internal class AlpineSkiLogic(
         if (!calibrated) calibrate(pose)
         elapsedMs += clampedDt
         if (stumbleMs > 0L) stumbleMs = (stumbleMs - clampedDt).coerceAtLeast(0L)
+        if (tuckBoostMs > 0L) tuckBoostMs = (tuckBoostMs - clampedDt).coerceAtLeast(0L)
         if (clampedDt == 0L) return 0
 
         val dtSec = (clampedDt / 1000f).coerceIn(0.008f, 0.15f)
@@ -246,6 +260,10 @@ internal class AlpineSkiLogic(
         bestStreak = maxOf(bestStreak, streak)
         if (type == SkiEventType.GATE_CLEARED || type == SkiEventType.GATE_TIGHT) {
             gatesCleared++
+        }
+        if (type == SkiEventType.TUCK_BOOST || type == SkiEventType.BIG_AIR) {
+            tricksLanded++
+            tuckBoostMs = maxOf(tuckBoostMs, 750L)
         }
         val pts = basePoints + if (streak >= 4) 1 else 0
         _events += SkiEvent(type = type, points = pts, streak = streak)

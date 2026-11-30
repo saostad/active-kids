@@ -83,6 +83,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         BALLOON_BOUNCE, HOOP_CHIME, COOP_PING,
         SAFARI_SNAP, SAFARI_MASTER,
         GLIDER_RING, GLIDER_FLAP, GLIDER_THUNDER,
+        SKI_CARVE, SKI_BIG_AIR, SKI_WIPEOUT,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -404,6 +405,9 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         Sfx.GLIDER_RING -> "sky_glider/sfx_ring.pcm"
         Sfx.GLIDER_FLAP -> "sky_glider/sfx_flap.pcm"
         Sfx.GLIDER_THUNDER -> "sky_glider/sfx_thunder.pcm"
+        Sfx.SKI_CARVE -> "alpine_ski/sfx_carve.pcm"
+        Sfx.SKI_BIG_AIR -> "alpine_ski/sfx_big_air.pcm"
+        Sfx.SKI_WIPEOUT -> "alpine_ski/sfx_wipeout.pcm"
         else -> null
     }
 
@@ -496,6 +500,41 @@ internal object SoundSamples {
         SoundFx.Sfx.GLIDER_RING -> gliderRing()
         SoundFx.Sfx.GLIDER_FLAP -> gliderFlap(165)
         SoundFx.Sfx.GLIDER_THUNDER -> gliderThunder(220)
+        SoundFx.Sfx.SKI_CARVE -> skiCarve(150)
+        SoundFx.Sfx.SKI_BIG_AIR -> skiBigAir()
+        SoundFx.Sfx.SKI_WIPEOUT -> skiWipeout(210)
+    }
+
+    private fun skiCarve(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        var seed = 0x52C9A4E1L
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val snow = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            phase += 2 * PI * (480.0 + 420.0 * t) / SAMPLE_RATE
+            val env = minOf(1.0, t * 40.0) * (1.0 - t)
+            ((0.62 * snow * exp(-2.4 * t) + 0.38 * sin(phase)) * env * AMPLITUDE).toInt().toShort()
+        }
+    }
+
+    private fun skiBigAir(): ShortArray =
+        sequence(587.33 to 55, 783.99 to 55, 1046.50 to 95)
+
+    private fun skiWipeout(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        var seed = 0x41F09C7BL
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val slush = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            phase += 2 * PI * (145.0 * exp(-5.8 * t) + 46.0) / SAMPLE_RATE
+            val thud = sin(phase) * exp(-3.6 * t)
+            val env = minOf(1.0, t * 50.0) * (1.0 - t)
+            ((0.62 * thud + 0.38 * slush * exp(-3.5 * t)) * env * AMPLITUDE).toInt().toShort()
+        }
     }
 
     private fun gliderRing(): ShortArray =
