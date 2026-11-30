@@ -80,6 +80,7 @@ internal class GameRoster(
     private val retiredTrackIds = HashSet<Int>()
     private val spectatorTrackIds = HashSet<Int>()
     private val holdStates = HashMap<Int, JoinHoldState>()
+    private var lastJoinFrameMs: Long? = null
     private var lastEliminatedSlots: Set<Int> = emptySet()
 
     var activePlayers: List<TrackedPlayer> = emptyList()
@@ -101,6 +102,7 @@ internal class GameRoster(
         retiredTrackIds.clear()
         spectatorTrackIds.clear()
         holdStates.clear()
+        lastJoinFrameMs = null
         lastEliminatedSlots = emptySet()
         activePlayers = emptyList()
         joinCandidates = emptyList()
@@ -114,6 +116,7 @@ internal class GameRoster(
         aspectRatio: Float = 16f / 9f,
     ) {
         reset()
+        lastJoinFrameMs = timestampMs
         this.maxGameSlots = maxGameSlots.coerceAtLeast(1)
         if (starter != null) {
             val c = PlayerTracker.poseCentre(starter.landmarks)
@@ -254,6 +257,11 @@ internal class GameRoster(
         hasUnenrolledSpectator = roomPlayers.any { it.slot !in claimedTrackIds && it.slot !in retiredTrackIds }
         holdStates.keys.removeIf { tid -> tid in claimedTrackIds || tid in retiredTrackIds || tid !in trackIndexById }
 
+        val previousFrame = lastJoinFrameMs
+        val elapsed = previousFrame?.let { (timestampMs - it).coerceAtLeast(0L) } ?: 0L
+        if (elapsed > joinHoldMs) holdStates.clear()
+        if (previousFrame == null || timestampMs > previousFrame) lastJoinFrameMs = timestampMs
+        val choosingStarter = waitingForFirstPlayer
         val candidatesOut = ArrayList<JoinCandidate>(2)
         if (transform != null && nextOpenSlot != null) {
             val headVis = minOf(landmarkVisibility, 0.30f)
@@ -264,10 +272,10 @@ internal class GameRoster(
 
                 val pose = person.menuMotionPose(transform, landmarkVisibility)
                 val currentlyHolding = holdStates.containsKey(person.slot)
-                val raising = pose != null && isRaisingHandToJoin(pose, currentlyHolding)
+                val raising = !person.isCoasting && pose != null && isRaisingHandToJoin(pose, currentlyHolding)
                 if (raising && pose != null) {
                     val st = holdStates.getOrPut(person.slot) { JoinHoldState() }
-                    st.heldMs += dtMs
+                    st.heldMs += if (currentlyHolding) elapsed else minOf(elapsed, dtMs)
                     st.flickerMs = 0L
                     if (st.heldMs >= joinHoldMs) {
                         val c = centres[idx]
@@ -285,13 +293,18 @@ internal class GameRoster(
                         spectatorTrackIds -= person.slot
                         holdStates.remove(person.slot)
                         events += RosterEvent(RosterEventType.JOINED, targetSlot)
+                        if (choosingStarter) {
+                            holdStates.clear()
+                            candidatesOut.clear()
+                            break
+                        }
                     } else if (st.heldMs >= JOIN_SILENT_GRACE_MS) {
                         candidatesOut += buildCandidate(person, targetSlot, st.heldMs, pose, transform, headVis)
                     }
                 } else {
                     val st = holdStates[person.slot]
                     if (st != null) {
-                        st.flickerMs += dtMs
+                        st.flickerMs += elapsed
                         if (st.flickerMs > JOIN_FLICKER_MS) {
                             holdStates.remove(person.slot)
                         } else if (st.heldMs >= JOIN_SILENT_GRACE_MS && pose != null) {

@@ -121,6 +121,23 @@ class GameRosterTest {
     }
 
     @Test
+    fun simultaneousHandsStartWithOnePlayerAndFrozenFramesCannotEnrollAnother() {
+        val roster = GameRoster()
+        val people = listOf(person(0, 0.35f, raiseLeft = true), person(1, 0.65f, raiseRight = true))
+        roster.startRound(2, null, 100L)
+        fun frame(time: Long, players: List<TrackedPlayer> = people) =
+            roster.update(100L, time, players, transform, 0.5f, emptySet())
+        for (time in 200L..700L step 100L) assertTrue(frame(time).activePlayers.isEmpty())
+        assertEquals(listOf(0), frame(800L).activePlayers.map { it.slot })
+        repeat(20) { assertEquals(1, frame(800L).activePlayers.size) }
+        for (time in 900L..1800L step 100L) {
+            assertEquals(1, frame(time, listOf(people[0], people[1].copy(isCoasting = true))).activePlayers.size)
+        }
+        for (time in 1900L..2400L step 100L) assertEquals(1, frame(time).activePlayers.size)
+        assertEquals(listOf(0, 1), frame(2500L).activePlayers.map { it.slot })
+    }
+
+    @Test
     fun departedPlayerLeavesWithoutPausingRemainingPlayer() {
         val p1 = person(trackId = 0, x = 0.30f)
         val p2 = person(trackId = 1, x = 0.70f, raiseRight = true)
