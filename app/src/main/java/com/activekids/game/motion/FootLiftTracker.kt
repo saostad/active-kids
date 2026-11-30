@@ -6,7 +6,8 @@ package com.activekids.game.motion
  * counts when the feet rise above where they rest while standing.
  *
  * Lift is measured per ankle against its own standing baseline, as a fraction of torso height.
- * When both feet are visible, both must rise (lifting one knee is not a jump).
+ * When both feet are visible, the higher foot must reach the threshold and the lower one at least
+ * half of it (lifting one knee is not a jump, but one noisy ankle doesn't block a real hop).
  */
 internal class FootLiftTracker(
     private val minLiftFraction: Float,
@@ -17,9 +18,17 @@ internal class FootLiftTracker(
     private var lastFeetSeenMs = Long.MIN_VALUE
     private var lastLiftMs = Long.MIN_VALUE
 
-    /** Current lift of the lower foot (the one still closest to the floor), as a fraction of torso height. */
+    /** Current jump lift as a fraction of torso height (see class docs for the two-foot rule). */
     var liftFraction = 0f
         private set
+
+    /** Highest [liftFraction] since the last [resetPeak]; used for diagnostics. */
+    var peakLiftFraction = 0f
+        private set
+
+    fun resetPeak() {
+        peakLiftFraction = 0f
+    }
 
     fun reset() {
         leftBaseY = Float.NaN
@@ -59,9 +68,10 @@ internal class FootLiftTracker(
         val leftLift = leftY?.let { (leftBaseY - it) / t }
         val rightLift = rightY?.let { (rightBaseY - it) / t }
         liftFraction = when {
-            leftLift != null && rightLift != null -> minOf(leftLift, rightLift)
+            leftLift != null && rightLift != null -> minOf(maxOf(leftLift, rightLift), 2f * minOf(leftLift, rightLift))
             else -> leftLift ?: rightLift ?: 0f
         }
+        peakLiftFraction = maxOf(peakLiftFraction, liftFraction)
         if (liftFraction >= minLiftFraction) lastLiftMs = nowMs
 
         if (standingStill && liftFraction < minLiftFraction * 0.5f) {

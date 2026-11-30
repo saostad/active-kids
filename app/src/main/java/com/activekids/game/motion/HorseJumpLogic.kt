@@ -150,6 +150,12 @@ internal class HorseJumpLogic(
     /** Counts down after the body rose but the feet stayed planted (e.g. pumping arms), to show a hint. */
     val feetPlantedHintMs: Long get() = feetHintMs
 
+    /** Diagnostics: body takeoffs rejected because the feet didn't lift, and the foot lift measured. */
+    var rejectedTakeoffs = 0
+        private set
+    var lastTakeoffPeakFootLift = 0f
+        private set
+
     fun calibrate(pose: MotionPose) {
         if (!calibrated || elapsedMs == 0L) {
             calibrated = true
@@ -223,13 +229,16 @@ internal class HorseJumpLogic(
             elapsedMs, clampedDt, pose, torso,
             standingStill = !wasAirborne && !jumpDetected && abs(upVel) < 0.38f && abs(liftAboveBase) < 0.14f,
         )
-        if (jumpDetected && jumpArmed) {
-            if (lastBodyTakeoffMs == NO_TAKEOFF) lastBodyTakeoffMs = elapsedMs
+        if (jumpDetected && jumpArmed && lastBodyTakeoffMs == NO_TAKEOFF) {
+            lastBodyTakeoffMs = elapsedMs
+            feet.resetPeak()
         }
         val bodyRoseRecently = lastBodyTakeoffMs != NO_TAKEOFF && elapsedMs - lastBodyTakeoffMs <= footConfirmMs
         if (lastBodyTakeoffMs != NO_TAKEOFF && !bodyRoseRecently) {
             // The body rose but the feet never left the floor within the window.
             if (feet.feetVisible(elapsedMs)) feetHintMs = FEET_HINT_MS
+            rejectedTakeoffs++
+            lastTakeoffPeakFootLift = feet.peakLiftFraction
             lastBodyTakeoffMs = NO_TAKEOFF
         }
 
@@ -242,6 +251,7 @@ internal class HorseJumpLogic(
             crouchTroughY = Float.NaN
             lastClearedJumpStartMs = Long.MIN_VALUE
             lastBodyTakeoffMs = NO_TAKEOFF
+            lastTakeoffPeakFootLift = feet.peakLiftFraction
             feet.consumeLift()
             feetHintMs = 0L
         } else if ((liftAboveBase < jumpFraction * 0.30f && upVel <= 0.35f) ||

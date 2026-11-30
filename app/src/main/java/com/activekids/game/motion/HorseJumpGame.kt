@@ -18,6 +18,9 @@ import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.ParticleStyle
 import com.activekids.game.difficultyFor
+import com.activekids.pose.FrameTransform
+import com.activekids.pose.PoseLandmarks
+import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
 import kotlin.math.PI
 import kotlin.math.abs
@@ -54,6 +57,8 @@ internal class HorseJumpGame(
     private var hoofTimerMs = 0L
     private var lastWindowTickFence = -1
     private var lastFeetVisible = true
+    private var loggedRejections = 0
+    private val footVisibility = settings.horseFootVisibility
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -91,6 +96,35 @@ internal class HorseJumpGame(
     internal val activeCueForSim: HorseCueState?
         get() = logic.activeCueFence(LEAD_CUE_MS)
 
+    /**
+     * Ankles blur and lose confidence mid-jump, so they are read at [footVisibility] (usually lower
+     * than the general body-point threshold); everything else keeps the normal threshold.
+     */
+    override fun extractPose(player: TrackedPlayer, transform: FrameTransform, visibility: Float): MotionPose? {
+        val pose = super.extractPose(player, transform, visibility) ?: return null
+        fun ankle(index: Int): Point? = player.landmarks.getOrNull(index)
+            ?.takeIf { it.visibility >= footVisibility && it.x.isFinite() && it.y.isFinite() }
+            ?.let { Point(transform.mapX(it.x), transform.mapY(it.y)) }
+        val a = ankle(PoseLandmarks.LEFT_ANKLE)
+        val b = ankle(PoseLandmarks.RIGHT_ANKLE)
+        // MotionPose orders legs by screen position; match each ankle to the nearer hip.
+        val (screenLeft, screenRight) = when {
+            a != null && b != null -> if (a.x <= b.x) a to b else b to a
+            else -> {
+                val only = a ?: b
+                val leftHipX = pose.leftLeg?.hip?.x ?: pose.hipCenter.x
+                val rightHipX = pose.rightLeg?.hip?.x ?: pose.hipCenter.x
+                if (only == null) null to null
+                else if (kotlin.math.abs(only.x - leftHipX) <= kotlin.math.abs(only.x - rightHipX)) only to null
+                else null to only
+            }
+        }
+        return pose.copy(
+            leftLeg = (pose.leftLeg ?: Leg(pose.hipCenter, null, null)).copy(ankle = screenLeft, foot = screenLeft),
+            rightLeg = (pose.rightLeg ?: Leg(pose.hipCenter, null, null)).copy(ankle = screenRight, foot = screenRight),
+        )
+    }
+
     override fun readyToPlay(poses: Map<Int, MotionPose>, dtMs: Long): Boolean {
         val pose = poses[0] ?: poses.values.firstOrNull()
         if (!hasStartedPlay) {
@@ -124,7 +158,12 @@ internal class HorseJumpGame(
 
         videoPlayer?.setTargetTimeMs(logic.elapsedMs)
 
+        if (logic.rejectedTakeoffs != loggedRejections) {
+            loggedRejections = logic.rejectedTakeoffs
+            Log.i(NoticeCenter.TAG, "[horse-jump] takeoff rejected: feet did not lift peakFootLift=%.3f elapsedMs=%d".format(logic.lastTakeoffPeakFootLift, logic.elapsedMs))
+        }
         if (logic.didJumpThisStep) {
+            Log.i(NoticeCenter.TAG, "[horse-jump] jump accepted peakFootLift=%.3f elapsedMs=%d".format(logic.lastTakeoffPeakFootLift, logic.elapsedMs))
             cue(SoundFx.Sfx.JUMP)
             fx.burst(CENTER_X, 900f, ParticleStyle.SPARKLE, 12, 0xFF7DD3FC.toInt(), 280f, 14f, 400L)
         }

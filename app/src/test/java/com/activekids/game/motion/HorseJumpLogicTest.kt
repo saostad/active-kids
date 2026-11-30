@@ -90,6 +90,16 @@ class HorseJumpLogicTest {
     }
 
     @Test
+    fun aRealHopCountsEvenWhenOneAnkleIsTrackedLow() {
+        val logic = singleFenceLogic()
+        logic.calibrate(poseAt(700f))
+        logic.advance(2_900L, poseAt(700f))
+        // Left ankle rises 15% of torso, the noisier right ankle only 6%: still a two-footed hop.
+        logic.advance(33L, poseWithFeet(hipY = 650f, leftAnkleY = 930f, rightAnkleY = 948f))
+        assertEquals(1, logic.clearedCount)
+    }
+
+    @Test
     fun jumpsAreNotCountedWhileFeetAreOutOfView() {
         val logic = singleFenceLogic()
         logic.calibrate(poseAt(700f))

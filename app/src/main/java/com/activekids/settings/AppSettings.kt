@@ -125,7 +125,8 @@ data class AppSettings(
     val runnerJumpPercent: Float = 25f,
     val runnerJumpSeconds: Float = 0.6f,
     val horseFootLiftPercent: Float = 10f,
-    val horseFootConfirmSeconds: Float = 0.3f,
+    val horseFootConfirmSeconds: Float = 0.4f,
+    val horseFootVisibility: Float = 0.2f,
     val danceSeconds: Float = 4f,
     val freezeSeconds: Float = 2.5f,
     val freezeReactionSeconds: Float = 0.75f,
@@ -409,6 +410,8 @@ object SettingSpecs {
                 { it.horseFootLiftPercent }, { s, v -> s.copy(horseFootLiftPercent = v) }),
             gameNumber("horseFootConfirmSeconds", "Takeoff matching time", "How far apart the body rising and the feet lifting may be and still count as one jump.", 0.1f..0.6f, 0.05f, " s",
                 { it.horseFootConfirmSeconds }, { s, v -> s.copy(horseFootConfirmSeconds = v) }),
+            gameNumber("horseFootVisibility", "Foot tracking confidence", "How sure the camera must be about the ankles to measure a jump. Feet blur mid-jump, so this is lower than the general body-point setting.", 0.05f..0.9f, 0.05f, "",
+                { it.horseFootVisibility }, { s, v -> s.copy(horseFootVisibility = v) }),
         ),
         "Fruit Punch" to listOf(
             gameNumber("fruitHeartProtectionSeconds", "Protection after a bomb", "Seconds before the same player can lose another heart.", 3f..6f, 1f, " s",
