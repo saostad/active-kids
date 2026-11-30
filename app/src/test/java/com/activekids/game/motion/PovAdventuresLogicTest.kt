@@ -261,6 +261,35 @@ class PovAdventuresLogicTest {
     }
 
     @Test
+    fun coasterRushTracksThrillTelemetryDoubleThrillsAndSlotChecks() {
+        val logic = CoasterRushLogic(playerCount = 2, difficulty = GameDifficulty.MEDIUM)
+        logic.calibrate(0, neutralPose)
+        logic.calibrate(1, neutralPose)
+
+        val handsUp = neutralPose.copy(
+            left = Arm(Point(860f, 450f), Point(770f, 290f)),
+            right = Arm(Point(1060f, 450f), Point(1150f, 290f)),
+        )
+        var t = 0L
+        var clearedWhileWindow = false
+        while (t < 4_300L) {
+            val cue = logic.activeCue()
+            val pose = if (cue != null && cue.msUntilTarget <= 350L) handsUp else neutralPose
+            logic.advance(100L, mapOf(0 to pose, 1 to pose))
+            t += 100L
+            if (logic.isSlotClearedForCurrentCue(0) && logic.isSlotClearedForCurrentCue(1)) {
+                clearedWhileWindow = true
+            }
+        }
+        assertTrue("Expected both slots marked cleared during cue 1 window", clearedWhileWindow)
+        assertEquals(1, logic.doubleThrills)
+        assertTrue(logic.perfectCues >= 1)
+        assertTrue(logic.thrillFlashMs > 0L)
+        assertTrue("Expected thrill speed >= 48 MPH, got ${logic.speedMph}", logic.speedMph >= 48)
+        assertTrue("Expected G-force >= 1.2G, got ${logic.gForceTenths}", logic.gForceTenths >= 12)
+    }
+
+    @Test
     fun reefDiveCollectsPearlsClamsAndZapsOnJellyfish() {
         val logic = ReefDiveLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
         val handsIdle = neutralPose.copy(

@@ -88,8 +88,29 @@ internal class CoasterRushLogic(
         private set
     var cuesCleared = 0
         private set
+    var doubleThrills = 0
+        private set
+    var perfectCues = 0
+        private set
+    var missFlashMs = 0L
+        private set
+    var thrillFlashMs = 0L
+        private set
+
+    val speedMph: Int
+        get() = (44 + (thrillZoom * 380f).toInt() +
+            (if (streak >= 3) 14 else 0) +
+            (if (activeCue()?.inActionWindow == true) 10 else 0)).coerceIn(38, 92)
+
+    val gForceTenths: Int
+        get() = (12 + (abs(cameraTilt) * 2.8f).toInt() +
+            (thrillZoom * 180f).toInt() +
+            (if (streak >= 3) 4 else 0)).coerceIn(10, 42)
 
     val events: List<CoasterEvent> get() = _events
+
+    fun isSlotClearedForCurrentCue(slot: Int): Boolean =
+        slot in 0 until playerCount.coerceIn(1, 2) && clearedCueInSlot[slot] == currentCue.number
 
     fun activeCue(leadMs: Long = 2_400L): CoasterCueState? {
         val remaining = currentCue.targetMs - elapsedMs
@@ -112,6 +133,8 @@ internal class CoasterRushLogic(
         val gained = IntArray(playerCount.coerceIn(1, 2))
         val clampedDt = dtMs.coerceAtLeast(0L)
         elapsedMs += clampedDt
+        if (missFlashMs > 0L) missFlashMs = (missFlashMs - clampedDt).coerceAtLeast(0L)
+        if (thrillFlashMs > 0L) thrillFlashMs = (thrillFlashMs - clampedDt).coerceAtLeast(0L)
         if (clampedDt == 0L) return gained
 
         val dtSec = (clampedDt / 1000f).coerceIn(0.008f, 0.15f)
@@ -140,6 +163,7 @@ internal class CoasterRushLogic(
                 collisions++
                 streak = 0
                 cleanForHeal = 0
+                missFlashMs = 420L
                 _events += CoasterEvent(CoasterEventType.MISSED, action = currentCue.action)
             }
             advanceToNextCue()
@@ -158,7 +182,10 @@ internal class CoasterRushLogic(
                     anyClearedCurrentCue = true
                     newClearsThisCue++
                     val absDelta = abs(elapsedMs - currentCue.targetMs)
-                    val base = if (absDelta <= earlyMs * 0.45f) 3 else 2
+                    val isPerfect = absDelta <= earlyMs * 0.45f
+                    if (isPerfect) perfectCues++
+                    thrillFlashMs = maxOf(thrillFlashMs, 380L)
+                    val base = if (isPerfect) 3 else 2
                     val pts = base + if (streak >= 3) 1 else 0
                     gained[slot] += pts
                     _events += CoasterEvent(
@@ -187,6 +214,8 @@ internal class CoasterRushLogic(
             if (count >= 2 && newClearsThisCue > 0 &&
                 clearedCueInSlot[0] == currentCue.number && clearedCueInSlot[1] == currentCue.number
             ) {
+                doubleThrills++
+                thrillFlashMs = maxOf(thrillFlashMs, 420L)
                 gained[0] += 2
                 gained[1] += 2
                 _events += CoasterEvent(CoasterEventType.DOUBLE_THRILL, action = currentCue.action, points = 2)

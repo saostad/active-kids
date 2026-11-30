@@ -14,6 +14,7 @@ import androidx.core.graphics.withSave
 import com.activekids.game.motion.AlpineSkiAssets
 import com.activekids.game.motion.AnimalSafariAssets
 import com.activekids.game.motion.BalloonVolleyAssets
+import com.activekids.game.motion.CoasterRushAssets
 import com.activekids.game.motion.DinoStompAssets
 import com.activekids.game.motion.FloorIsLavaAssets
 import com.activekids.game.motion.FruitPunchAssets
@@ -295,17 +296,42 @@ internal object GameMenuArt {
                 }
             }
             GameKind.COASTER_RUSH -> {
-                // Steel orange coaster track arc + front coaster car + hands raised icon
-                stroke.color = 0xFFFB923C.toInt()
-                stroke.strokeWidth = 8f
-                canvas.drawArc(cx - radius * 0.66f, cy - radius * 0.10f, cx + radius * 0.66f, cy + radius * 0.72f, 195f, 150f, false, stroke)
-                fill.color = 0xFFFACC15.toInt()
-                rect.set(cx - radius * 0.26f, cy - radius * 0.24f + bob, cx + radius * 0.26f, cy + radius * 0.08f + bob)
-                canvas.drawRoundRect(rect, 10f, 10f, fill)
-                stroke.color = Color.WHITE
-                stroke.strokeWidth = 5f
-                canvas.drawLine(cx - radius * 0.16f, cy - radius * 0.24f + bob, cx - radius * 0.28f, cy - radius * 0.48f + bob, stroke)
-                canvas.drawLine(cx + radius * 0.16f, cy - radius * 0.24f + bob, cx + radius * 0.28f, cy - radius * 0.48f + bob, stroke)
+                val coasterAssets = CoasterRushAssets.load(context)
+                val coasterBmp = coasterAssets.coaster
+                if (coasterBmp != null) {
+                    coasterAssets.sparkles?.let { spBmp ->
+                        spriteRect.set(cx - radius * 0.72f, cy - radius * 0.72f - bob * 0.4f, cx - radius * 0.16f, cy - radius * 0.16f - bob * 0.4f)
+                        canvas.drawBitmap(spBmp, null, spriteRect, bitmapPaint)
+                    }
+                    coasterAssets.fire?.let { fireBmp ->
+                        spriteRect.set(cx + radius * 0.24f, cy - radius * 0.68f, cx + radius * 0.72f, cy - radius * 0.20f)
+                        canvas.drawBitmap(fireBmp, null, spriteRect, bitmapPaint)
+                    }
+                    canvas.withSave {
+                        translate(cx, cy + radius * 0.06f + bob * 0.5f)
+                        spriteRect.set(-radius * 0.62f, -radius * 0.62f, radius * 0.62f, radius * 0.62f)
+                        drawBitmap(coasterBmp, null, spriteRect, bitmapPaint)
+                    }
+                    coasterAssets.ticket?.let { ticketBmp ->
+                        canvas.withSave {
+                            translate(cx + radius * 0.36f, cy + radius * 0.36f - bob * 0.5f)
+                            rotate(-14f)
+                            spriteRect.set(-radius * 0.28f, -radius * 0.28f, radius * 0.28f, radius * 0.28f)
+                            drawBitmap(ticketBmp, null, spriteRect, bitmapPaint)
+                        }
+                    }
+                } else {
+                    stroke.color = 0xFFFB923C.toInt()
+                    stroke.strokeWidth = 8f
+                    canvas.drawArc(cx - radius * 0.66f, cy - radius * 0.10f, cx + radius * 0.66f, cy + radius * 0.72f, 195f, 150f, false, stroke)
+                    fill.color = 0xFFFACC15.toInt()
+                    rect.set(cx - radius * 0.26f, cy - radius * 0.24f + bob, cx + radius * 0.26f, cy + radius * 0.08f + bob)
+                    canvas.drawRoundRect(rect, 10f, 10f, fill)
+                    stroke.color = Color.WHITE
+                    stroke.strokeWidth = 5f
+                    canvas.drawLine(cx - radius * 0.16f, cy - radius * 0.24f + bob, cx - radius * 0.28f, cy - radius * 0.48f + bob, stroke)
+                    canvas.drawLine(cx + radius * 0.16f, cy - radius * 0.24f + bob, cx + radius * 0.28f, cy - radius * 0.48f + bob, stroke)
+                }
             }
             GameKind.REEF_DIVE -> {
                 // Ocean teal badge + golden starfish + iridescent pearl + rising bubbles

@@ -1,0 +1,46 @@
+Third-Party Assets in app/src/main/assets/coaster_rush/
+
+1. Microsoft Fluent UI Emoji 3D Sprites (MIT License)
+Source repository: https://github.com/microsoft/fluentui-emoji
+Included WebP conversions (resized/saved RGBA 256x256):
+- coaster.webp     <- assets/Roller coaster/3D/roller_coaster_3d.png
+- hands_up.webp    <- assets/Raising hands/Default/3D/raising_hands_3d_default.png
+- left_arrow.webp  <- assets/Left arrow/3D/left_arrow_3d.png
+- right_arrow.webp <- assets/Right arrow/3D/right_arrow_3d.png
+- down_arrow.webp  <- assets/Down arrow/3D/down_arrow_3d.png
+- star.webp        <- assets/Glowing star/3D/glowing_star_3d.png
+- fire.webp        <- assets/Fire/3D/fire_3d.png
+- ticket.webp      <- assets/Admission tickets/3D/admission_tickets_3d.png
+- sparkles.webp    <- assets/Sparkles/3D/sparkles_3d.png
+
+MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+
+2. Kenney Particle Pack & Digital Audio (CC0 1.0 Universal Public Domain)
+Source: https://kenney.nl / https://github.com/shorepine/kenney / https://github.com/iwenzhou/kenney
+License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+Included conversions:
+- fx_ring.webp           <- 2d/Particle Pack/PNG (Transparent)/circle_05.png (256x256)
+- fx_spark.webp          <- 2d/Particle Pack/PNG (Transparent)/star_07.png (192x192)
+- sfx_thrill.pcm         <- Audio (295 files)/Digital sounds (60 sounds)/powerUp11.ogg (22050 Hz mono 16-bit LE PCM)
+- sfx_double_thrill.pcm  <- Audio (295 files)/Digital sounds (60 sounds)/powerUp12.ogg (22050 Hz mono 16-bit LE PCM)
+- sfx_miss.pcm           <- Audio (295 files)/Digital sounds (60 sounds)/lowThreeTone.ogg (22050 Hz mono 16-bit LE PCM)
