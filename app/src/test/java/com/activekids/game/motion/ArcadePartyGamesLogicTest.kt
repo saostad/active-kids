@@ -207,10 +207,57 @@ class ArcadePartyGamesLogicTest {
         assertEquals(1, logic.savesCount)
 
         // Now let the next shot pass unblocked past progress 1.03
+        var rippleSeen = false
         repeat(90) {
             logic.advance(50L, mapOf(0 to neutralPose, 1 to neutralPose))
+            if (logic.netRipples.isNotEmpty()) rippleSeen = true
         }
         assertTrue("Expected at least 1 conceded goal when unblocked", logic.collisions >= 1)
+        assertTrue("Expected net ripple on conceded goal", rippleSeen)
+    }
+
+    @Test
+    fun soccerGoalieWindupPunchClearAndGoldenGloveWorkCleanly() {
+        val logic = SoccerGoalieLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
+        logic.advance(33L, mapOf(0 to neutralPose))
+        var kicked = false
+        var steps = 0
+        while (!kicked && steps < 30) {
+            logic.advance(40L, mapOf(0 to neutralPose))
+            if (logic.events.any { it.type == SoccerEventType.SHOT_KICKED }) kicked = true
+            steps++
+        }
+        assertTrue("Expected striker windup to emit SHOT_KICKED", kicked)
+
+        // Advance until shot enters save window, then fast-punch clear to earn bonus & charge keeperMeter
+        var goldenActivated = false
+        var punchSeen = false
+        var saveBurstSeen = false
+        var totalSteps = 0
+        while (!goldenActivated && totalSteps < 400) {
+            val s = logic.nextIncomingShot()
+            if (s != null && s.inFlight && s.progress in 0.74f..0.98f) {
+                val pt = s.currentPoint()
+                val pre = neutralPose.copy(right = Arm(Point(1060f, 450f), Point(pt.x - 140f, pt.y)))
+                logic.advance(16L, mapOf(0 to pre))
+                val nowS = logic.shots.firstOrNull { it.id == s.id }
+                if (nowS != null) {
+                    val curPt = nowS.currentPoint()
+                    val punch = neutralPose.copy(right = Arm(Point(1060f, 450f), Point(curPt.x, curPt.y)))
+                    val gained = logic.advance(16L, mapOf(0 to punch))
+                    if (gained[0] >= 3) punchSeen = true
+                    if (logic.events.any { it.saveStyle == SaveStyle.PUNCH_CLEAR }) punchSeen = true
+                    if (logic.saveBursts.isNotEmpty()) saveBurstSeen = true
+                    if (logic.isGoldenGloveActive) goldenActivated = true
+                }
+            } else {
+                logic.advance(40L, mapOf(0 to neutralPose))
+            }
+            totalSteps++
+        }
+        assertTrue("Expected fast hand parry to trigger PUNCH_CLEAR", punchSeen)
+        assertTrue("Expected saving shots to fill keeperCharge and activate Golden Glove", goldenActivated)
+        assertTrue("Expected visual save burst on parry", saveBurstSeen)
     }
 
     @Test

@@ -460,18 +460,43 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 )
             }
             is SoccerGoalieGame -> {
-                val shot = game.nextShotForSim
-                val dest = shot?.targetX ?: baseCx
-                val destY = shot?.targetY ?: (baseHipY - torso)
-                val cx = (dest.coerceIn(320f, 1600f))
-                buildStandingPose(
-                    cx,
-                    baseHipY,
-                    torso,
-                    smoothHand(slot, 0, if (dest <= cx) dest else cx - torso * 0.55f, destY, 64f),
-                    smoothHand(slot, 1, if (dest > cx) dest else cx + torso * 0.55f, destY, 64f),
-                    mirror,
-                )
+                val shots = game.activeShotsForSim
+                val zoneShots = if (totalPlayers >= 2) {
+                    shots.filter { s -> if (baseCx >= 960f) s.targetX >= 840f else s.targetX <= 1080f }
+                } else {
+                    shots
+                }
+                val shot = zoneShots.filter { it.inFlight }.maxByOrNull { it.progress }
+                    ?: zoneShots.firstOrNull()
+                    ?: if (totalPlayers == 1) game.nextShotForSim else null
+                val shY = baseHipY - torso
+                if (shot == null || !shot.inFlight) {
+                    buildStandingPose(
+                        baseCx,
+                        baseHipY,
+                        torso,
+                        smoothHand(slot, 0, baseCx - torso * 0.85f, shY + torso * 0.20f, 70f),
+                        smoothHand(slot, 1, baseCx + torso * 0.85f, shY + torso * 0.20f, 70f),
+                        mirror,
+                    )
+                } else {
+                    val aim = if (shot.progress >= 0.68f) shot.currentPoint() else Point(shot.targetX, shot.targetY)
+                    val minCx = if (totalPlayers >= 2 && baseCx < 960f) 240f else if (totalPlayers >= 2) 980f else 280f
+                    val maxCx = if (totalPlayers >= 2 && baseCx < 960f) 940f else 1680f
+                    val cx = aim.x.coerceIn(minCx, maxCx)
+                    val lx = if (aim.x <= cx) aim.x else cx - torso * 0.72f
+                    val rx = if (aim.x > cx) aim.x else cx + torso * 0.72f
+                    val ly = if (aim.x <= cx) aim.y else shY + torso * 0.25f
+                    val ry = if (aim.x > cx) aim.y else shY + torso * 0.25f
+                    buildStandingPose(
+                        cx,
+                        baseHipY,
+                        torso,
+                        smoothHand(slot, 0, lx, ly, 92f),
+                        smoothHand(slot, 1, rx, ry, 92f),
+                        mirror,
+                    )
+                }
             }
             is FloorIsLavaGame -> {
                 val targetX = when {

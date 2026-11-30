@@ -1,0 +1,47 @@
+Third-Party Assets in app/src/main/assets/soccer_goalie/
+
+1. Microsoft Fluent UI Emoji 3D Sprites (MIT License)
+Source repository: https://github.com/microsoft/fluentui-emoji
+Included WebP conversions (resized/saved RGBA 256x256):
+- ball_soccer.webp   <- assets/Soccer ball/3D/soccer_ball_3d.png
+- trophy_gold.webp   <- assets/Trophy/3D/trophy_3d.png
+- icon_cleat.webp    <- assets/Running shoe/3D/running_shoe_3d.png
+- icon_fire.webp     <- assets/Fire/3D/fire_3d.png
+- goal_net_icon.webp <- assets/Goal net/3D/goal_net_3d.png
+
+MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+
+2. Kenney Particle Pack & RPG Audio (CC0 1.0 Universal Public Domain)
+Source: https://kenney.nl / https://github.com/shorepine/kenney / https://github.com/iwenzhou/kenney
+License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+Included conversions:
+- fx_flare.webp      <- 2d/Particle Pack/PNG (Transparent)/flare_01.png (192x192)
+- fx_ring.webp       <- 2d/Particle Pack/PNG (Transparent)/circle_05.png (256x256)
+- fx_star.webp       <- 2d/Particle Pack/PNG (Transparent)/star_07.png (192x192)
+- sfx_glove_save.pcm <- RPG sounds/dropLeather.ogg (22050 Hz mono 16-bit LE PCM, silence-trimmed & normalized)
+
+3. Football Stadium Night Match Backdrop (CC BY 4.0)
+- stadium_bg.webp <- https://commons.wikimedia.org/wiki/File:Mecz_pi%C5%82karski_Wis%C5%82a_Krak%C3%B3w_-_Zag%C5%82%C4%99bie_Sosnwoiec,_28_pa%C5%BAdziernika_2022,_Po%C5%BCegnanie_Stadionu_Ludowego,_KP.jpg
+  Author: Krzysztof Popławski
+  License: Creative Commons Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0)
+  Modifications: Cropped 16:9, scaled to 1280x720, depth blur (radius 2.5), cool night-stadium grading, WebP quality 82.

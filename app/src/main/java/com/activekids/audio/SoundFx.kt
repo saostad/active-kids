@@ -77,7 +77,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         DANCE_BASS, DANCE_CHORD, DANCE_HIGH, BACKBEAT,
         COMBO_UP, POWERUP, FEVER, BOMB, PERFECT, STAR_AWARD, CLAP, WARNING,
         STUDIO_KICK, STUDIO_SNARE, STUDIO_BASS, STUDIO_SYNTH, STUDIO_LEAD, STUDIO_BELL,
-        BOING, HOOFBEAT, WATER_SPLASH, WHOOSH, PADDLE, SLICE, PUNCH, ROAR, KICK,
+        BOING, HOOFBEAT, WATER_SPLASH, WHOOSH, PADDLE, SLICE, PUNCH, ROAR, KICK, GLOVE_SAVE, WHISTLE,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -386,6 +386,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         Sfx.SLICE -> "fruit_punch/sfx_slice.pcm"
         Sfx.PUNCH -> "fruit_punch/sfx_punch.pcm"
         Sfx.FEVER -> "fruit_punch/sfx_frenzy.pcm"
+        Sfx.GLOVE_SAVE -> "soccer_goalie/sfx_glove_save.pcm"
         else -> null
     }
 
@@ -463,6 +464,38 @@ internal object SoundSamples {
         SoundFx.Sfx.PUNCH -> punch(165)
         SoundFx.Sfx.ROAR -> roar(320)
         SoundFx.Sfx.KICK -> kick(140)
+        SoundFx.Sfx.GLOVE_SAVE -> gloveSave(155)
+        SoundFx.Sfx.WHISTLE -> whistle(240)
+    }
+
+    private fun gloveSave(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        var seed = 0x51C39B2FL
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val noise = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            val freq = 260.0 * exp(-8.0 * t) + 76.0
+            phase += 2 * PI * freq / SAMPLE_RATE
+            val body = sin(phase) * exp(-5.0 * t)
+            val slap = noise * exp(-12.0 * t)
+            val env = minOf(1.0, t * 70.0) * (1.0 - t)
+            ((0.68 * body + 0.32 * slap) * env * AMPLITUDE).toInt().toShort()
+        }
+    }
+
+    private fun whistle(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            val peaMod = 1.0 + 0.22 * sin(2 * PI * 38.0 * t)
+            val f = 2760.0 + 180.0 * sin(2 * PI * 24.0 * t)
+            phase += 2 * PI * f / SAMPLE_RATE
+            val env = minOf(1.0, t * 28.0) * (1.0 - t) * exp(-1.2 * t)
+            (sin(phase) * peaMod * 0.78 * env * AMPLITUDE).toInt().toShort()
+        }
     }
 
     private fun slice(ms: Int): ShortArray {

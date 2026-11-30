@@ -13,6 +13,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import com.activekids.game.motion.FruitPunchAssets
 import com.activekids.game.motion.MeteorShieldAssets
+import com.activekids.game.motion.SoccerGoalieAssets
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -263,17 +264,38 @@ internal object GameMenuArt {
                 }
             }
             GameKind.SOCCER_GOALIE -> {
-                // Goal crossbar + checkered soccer ball + save arc
+                val assets = SoccerGoalieAssets.load(context)
+                val ball = assets.ballSoccer
                 stroke.color = Color.WHITE
                 stroke.strokeWidth = 6f
-                canvas.drawLine(cx - radius * 0.55f, cy - radius * 0.44f, cx + radius * 0.55f, cy - radius * 0.44f, stroke)
-                fill.color = Color.WHITE
-                canvas.drawCircle(cx, cy + radius * 0.06f + bob, radius * 0.34f, fill)
-                fill.color = 0xFF0F172A.toInt()
-                canvas.drawCircle(cx, cy + radius * 0.06f + bob, radius * 0.12f, fill)
-                stroke.color = 0xFF4ADE80.toInt()
-                stroke.strokeWidth = 5f
-                canvas.drawCircle(cx, cy + radius * 0.06f + bob, radius * 0.44f, stroke)
+                canvas.drawLine(cx - radius * 0.56f, cy - radius * 0.44f, cx + radius * 0.56f, cy - radius * 0.44f, stroke)
+                canvas.drawLine(cx - radius * 0.56f, cy - radius * 0.44f, cx - radius * 0.56f, cy + radius * 0.24f, stroke)
+                canvas.drawLine(cx + radius * 0.56f, cy - radius * 0.44f, cx + radius * 0.56f, cy + radius * 0.24f, stroke)
+                if (ball != null) {
+                    stroke.color = 0xCC4ADE80.toInt()
+                    stroke.strokeWidth = 5f
+                    canvas.drawCircle(cx, cy + radius * 0.08f + bob, radius * 0.44f, stroke)
+                    assets.fxStar?.let { star ->
+                        bitmapPaint.alpha = 200
+                        spriteRect.set(cx + radius * 0.12f, cy - radius * 0.42f - bob, cx + radius * 0.56f, cy + radius * 0.02f - bob)
+                        canvas.drawBitmap(star, null, spriteRect, bitmapPaint)
+                        bitmapPaint.alpha = 255
+                    }
+                    canvas.withSave {
+                        translate(cx, cy + radius * 0.08f + bob)
+                        rotate(t * 90f)
+                        spriteRect.set(-radius * 0.36f, -radius * 0.36f, radius * 0.36f, radius * 0.36f)
+                        drawBitmap(ball, null, spriteRect, bitmapPaint)
+                    }
+                } else {
+                    fill.color = Color.WHITE
+                    canvas.drawCircle(cx, cy + radius * 0.06f + bob, radius * 0.34f, fill)
+                    fill.color = 0xFF0F172A.toInt()
+                    canvas.drawCircle(cx, cy + radius * 0.06f + bob, radius * 0.12f, fill)
+                    stroke.color = 0xFF4ADE80.toInt()
+                    stroke.strokeWidth = 5f
+                    canvas.drawCircle(cx, cy + radius * 0.06f + bob, radius * 0.44f, stroke)
+                }
             }
             GameKind.FLOOR_IS_LAVA -> {
                 // Glowing molten lava base + elevated emerald safe stone + golden ember star

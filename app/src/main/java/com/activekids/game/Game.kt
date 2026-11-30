@@ -129,7 +129,7 @@ enum class GameKind(
         "ARCADE", 2, 0xFFEF4444.toInt(), 0xFFFACC15.toInt(),
     ),
     SOCCER_GOALIE(
-        "Soccer Goalie", "Dive, stretch & kick to block curving penalty shots before they hit your net!",
+        "Soccer Goalie", "Watch the striker's kick and dive, punch-clear, or kick-save curling shots & golden power blasts!",
         "SPORTS", 2, 0xFF4ADE80.toInt(), 0xFF38BDF8.toInt(),
     ),
     FLOOR_IS_LAVA(
@@ -266,7 +266,7 @@ enum class GameKind(
             COASTER_RUSH -> CoasterRushGame(tuned, sound, context)
             REEF_DIVE -> ReefDiveGame(tuned, sound, context)
             FRUIT_NINJA -> FruitNinjaGame(tuned, sound, context)
-            SOCCER_GOALIE -> SoccerGoalieGame(tuned, sound)
+            SOCCER_GOALIE -> SoccerGoalieGame(tuned, sound, context)
             FLOOR_IS_LAVA -> FloorIsLavaGame(tuned, sound)
             DINO_STOMP -> DinoStompGame(tuned, sound)
             BALLOON_VOLLEY -> BalloonVolleyGame(tuned, sound)

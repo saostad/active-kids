@@ -6,10 +6,26 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.sin
 
+internal enum class SoccerShotKind {
+    STANDARD,
+    CURVEBALL,
+    LOB_CHIP,
+    GOLDEN_POWER,
+}
+
+internal enum class SaveStyle {
+    CLEAN_CATCH,
+    PUNCH_CLEAR,
+    DIVE_SAVE,
+    KICK_SAVE,
+}
+
 internal enum class SoccerEventType {
+    SHOT_KICKED,
     SAVED,
     GOLDEN_SAVE,
     GOAL_CONCEDED,
+    GOLDEN_GLOVE_ACTIVATED,
     HEART_RECOVERED,
     STREAK_MILESTONE,
 }
@@ -24,12 +40,37 @@ internal data class SoccerShot(
     val progress: Float,
     val travelMs: Float,
     val isGolden: Boolean,
+    val kind: SoccerShotKind = if (isGolden) SoccerShotKind.GOLDEN_POWER else SoccerShotKind.STANDARD,
+    val windupMs: Long = 0L,
+    val windupTotalMs: Long = 440L,
+    val loftPx: Float = 85f,
+    val spinDeg: Float = 0f,
+    val spinDegPerSec: Float = 360f,
 ) {
-    fun currentPoint(): Point {
-        val p = progress.coerceIn(0f, 1.2f)
-        val x = startX + (targetX - startX) * p + curveX * sin(p * PI).toFloat()
-        val y = startY + (targetY - startY) * p
+    val inFlight: Boolean get() = windupMs <= 0L
+
+    val windupFraction: Float
+        get() = if (windupTotalMs <= 0L) 1f else (1f - windupMs.toFloat() / windupTotalMs).coerceIn(0f, 1f)
+
+    fun pointAtProgress(prog: Float): Point {
+        val p = prog.coerceIn(0f, 1.2f)
+        val arc = sin(p * PI).toFloat()
+        val x = startX + (targetX - startX) * p + curveX * arc
+        val y = startY + (targetY - startY) * p - loftPx * arc
         return Point(x, y)
+    }
+
+    fun currentPoint(): Point = if (!inFlight) Point(startX, startY) else pointAtProgress(progress)
+
+    fun shadowPoint(): Point {
+        val p = if (!inFlight) 0f else progress.coerceIn(0f, 1.05f)
+        val pt = currentPoint()
+        val groundY = startY + (GROUND_LINE_Y - startY) * p
+        return Point(pt.x, groundY)
+    }
+
+    private companion object {
+        const val GROUND_LINE_Y = 935f
     }
 }
 
@@ -40,7 +81,26 @@ internal data class DeflectedBall(
     val vy: Float,
     val radius: Float,
     val isGolden: Boolean,
-    val lifeMs: Long = 650L,
+    val lifeMs: Long = 720L,
+    val angleDeg: Float = 0f,
+    val spinDegPerSec: Float = 540f,
+    val gravity: Float = 620f,
+)
+
+internal data class SaveBurstFx(
+    val x: Float,
+    val y: Float,
+    val color: Int,
+    val style: SaveStyle,
+    val lifeMs: Long = 380L,
+    val maxLifeMs: Long = 380L,
+)
+
+internal data class NetRippleFx(
+    val x: Float,
+    val y: Float,
+    val lifeMs: Long = 520L,
+    val maxLifeMs: Long = 520L,
 )
 
 internal data class SoccerEvent(
@@ -50,11 +110,14 @@ internal data class SoccerEvent(
     val y: Float = 540f,
     val points: Int = 0,
     val streak: Int = 0,
+    val saveStyle: SaveStyle? = null,
 )
 
 /**
- * Pure game logic for Soccer Goalie (1–2 Players Co-op): dive, reach, punch, or kick incoming
- * curved stadium shots before they cross the goal line!
+ * Pure penalty-shootout physics & goalkeeper save logic for Soccer Goalie (1–2 Players Co-op):
+ * striker winds up at the penalty spot before launching curved free-kicks, high lob chips,
+ * and golden power blasts toward the net. Players catch, punch-clear, dive-save, or kick-save
+ * to charge up Golden Glove mode.
  */
 internal class SoccerGoalieLogic(
     private val playerCount: Int = 1,
@@ -70,18 +133,28 @@ internal class SoccerGoalieLogic(
         GameDifficulty.MEDIUM -> 1_850L
         GameDifficulty.HARD -> 1_450L
     }
+    private val windupDurationMs: Long = when (difficulty) {
+        GameDifficulty.EASY -> 560L
+        GameDifficulty.MEDIUM -> 420L
+        GameDifficulty.HARD -> 340L
+    }
     private val saveRadiusPx: Float = when (difficulty) {
-        GameDifficulty.EASY -> 132f
-        GameDifficulty.MEDIUM -> 108f
-        GameDifficulty.HARD -> 88f
+        GameDifficulty.EASY -> 134f
+        GameDifficulty.MEDIUM -> 112f
+        GameDifficulty.HARD -> 90f
     }
 
     private val _shots = mutableListOf<SoccerShot>()
     private val _deflected = mutableListOf<DeflectedBall>()
+    private val _saveBursts = mutableListOf<SaveBurstFx>()
+    private val _netRipples = mutableListOf<NetRippleFx>()
     private val _events = mutableListOf<SoccerEvent>()
+    private val prevHands = Array(2) { arrayOfNulls<Point>(2) }
+
     private var nextId = 1
     private var spawnTimerMs = 1_200L
     private var cleanForHeal = 0
+    private var protectedUntilMs = 0L
 
     var elapsedMs = 0L
         private set
@@ -93,14 +166,26 @@ internal class SoccerGoalieLogic(
         private set
     var savesCount = 0
         private set
+    var keeperCharge = 0
+        private set
+    var goldenGloveMs = 0L
+        private set
     var netFlashMs = 0L
         private set
 
+    val isGoldenGloveActive: Boolean get() = goldenGloveMs > 0L
+
     val shots: List<SoccerShot> get() = _shots
     val deflected: List<DeflectedBall> get() = _deflected
+    val saveBursts: List<SaveBurstFx> get() = _saveBursts
+    val netRipples: List<NetRippleFx> get() = _netRipples
     val events: List<SoccerEvent> get() = _events
 
-    fun nextIncomingShot(): SoccerShot? = _shots.maxByOrNull { it.progress }
+    fun nextIncomingShot(): SoccerShot? =
+        _shots.filter { it.inFlight }.maxByOrNull { it.progress } ?: _shots.maxByOrNull { it.windupFraction }
+
+    fun activeStrikerShot(): SoccerShot? =
+        _shots.firstOrNull { !it.inFlight } ?: _shots.firstOrNull { it.inFlight && it.progress < 0.25f }
 
     fun advance(dtMs: Long, poses: Map<Int, MotionPose>): IntArray {
         _events.clear()
@@ -111,25 +196,17 @@ internal class SoccerGoalieLogic(
         if (netFlashMs > 0L) netFlashMs = (netFlashMs - clampedDt).coerceAtLeast(0L)
         if (clampedDt == 0L) return gained
 
-        val dtSec = (clampedDt / 1000f).coerceIn(0.008f, 0.15f)
-
-        val defIt = _deflected.listIterator()
-        while (defIt.hasNext()) {
-            val d = defIt.next()
-            val rem = d.lifeMs - clampedDt
-            if (rem <= 0L) {
-                defIt.remove()
+        if (goldenGloveMs > 0L) {
+            goldenGloveMs = (goldenGloveMs - clampedDt).coerceAtLeast(0L)
+            keeperCharge = if (goldenGloveMs > 0L) {
+                ((goldenGloveMs * 100L) / GOLDEN_GLOVE_DURATION_MS).toInt().coerceIn(0, 100)
             } else {
-                defIt.set(
-                    d.copy(
-                        x = d.x + d.vx * dtSec,
-                        y = d.y + d.vy * dtSec,
-                        radius = (d.radius * (1f - dtSec * 0.45f)).coerceAtLeast(18f),
-                        lifeMs = rem,
-                    ),
-                )
+                0
             }
         }
+
+        val dtSec = (clampedDt / 1000f).coerceIn(0.008f, 0.15f)
+        decayVisualFx(clampedDt, dtSec)
 
         if (_shots.isEmpty() && nextId == 1) {
             spawnShot()
@@ -137,32 +214,58 @@ internal class SoccerGoalieLogic(
 
         spawnTimerMs += clampedDt
         if (spawnTimerMs >= spawnIntervalMs) {
-            spawnTimerMs -= spawnIntervalMs
-            if (_shots.size < MAX_SHOTS) {
+            val earlyInFlight = count == 1 && _shots.any { !it.inFlight || it.progress < 0.45f }
+            if (!earlyInFlight && _shots.size < MAX_SHOTS) {
+                spawnTimerMs -= spawnIntervalMs
                 spawnShot()
+            } else {
+                spawnTimerMs = spawnIntervalMs
             }
         }
 
+        val effectiveRadius = if (isGoldenGloveActive) saveRadiusPx * 1.28f else saveRadiusPx
         val it = _shots.listIterator()
         while (it.hasNext()) {
             val s = it.next()
+            if (!s.inFlight) {
+                val remWindup = s.windupMs - clampedDt
+                if (remWindup > 0L) {
+                    it.set(s.copy(windupMs = remWindup))
+                    continue
+                }
+                val flightDt = (-remWindup).toFloat()
+                _events += SoccerEvent(SoccerEventType.SHOT_KICKED, x = s.startX, y = s.startY)
+                val nextProg = (flightDt / s.travelMs).coerceAtLeast(0f)
+                val kicked = s.copy(
+                    windupMs = 0L,
+                    progress = nextProg,
+                    spinDeg = (s.spinDeg + s.spinDegPerSec * (flightDt / 1000f)) % 360f,
+                )
+                it.set(kicked)
+                continue
+            }
+
             val nextProg = s.progress + clampedDt / s.travelMs
-            val updated = s.copy(progress = nextProg)
+            val updated = s.copy(
+                progress = nextProg,
+                spinDeg = (s.spinDeg + s.spinDegPerSec * dtSec) % 360f,
+            )
             val ballPt = updated.currentPoint()
 
-            var savedBySlot: Int? = null
-            if (nextProg in 0.74f..1.03f) {
+            var saveMatch: Pair<Int, SaveStyle>? = null
+            if (nextProg in 0.72f..1.03f) {
                 for (slot in 0 until count) {
                     val pose = poses[slot] ?: continue
-                    val blockers = blockerPoints(pose)
-                    if (blockers.any { b -> hypot(b.x - ballPt.x, b.y - ballPt.y) <= saveRadiusPx }) {
-                        savedBySlot = slot
+                    val style = detectSave(slot, pose, ballPt, effectiveRadius, dtSec)
+                    if (style != null) {
+                        saveMatch = slot to style
                         break
                     }
                 }
             }
 
-            if (savedBySlot != null) {
+            if (saveMatch != null) {
+                val (savedBySlot, style) = saveMatch
                 it.remove()
                 streak++
                 bestStreak = maxOf(bestStreak, streak)
@@ -171,8 +274,32 @@ internal class SoccerGoalieLogic(
                 val base = if (updated.isGolden) 4 else 2
                 val cornerBonus = if (isCorner) 1 else 0
                 val streakBonus = if (streak >= 4) 1 else 0
-                val pts = base + cornerBonus + streakBonus
+                val punchBonus = if (style == SaveStyle.PUNCH_CLEAR) 1 else 0
+                val goldenGloveBonus = if (isGoldenGloveActive) 1 else 0
+                val pts = base + cornerBonus + streakBonus + punchBonus + goldenGloveBonus
                 gained[savedBySlot] += pts
+
+                val burstColor = when {
+                    updated.isGolden || isGoldenGloveActive -> 0xFFFACC15.toInt()
+                    style == SaveStyle.PUNCH_CLEAR -> 0xFF38BDF8.toInt()
+                    else -> 0xFF4ADE80.toInt()
+                }
+                if (_saveBursts.size >= MAX_BURSTS) _saveBursts.removeAt(0)
+                _saveBursts += SaveBurstFx(ballPt.x, ballPt.y, burstColor, style)
+
+                if (!isGoldenGloveActive) {
+                    val chargeGain = when {
+                        updated.isGolden -> 30
+                        style == SaveStyle.DIVE_SAVE || style == SaveStyle.PUNCH_CLEAR -> 26
+                        else -> 20
+                    }
+                    keeperCharge = (keeperCharge + chargeGain).coerceAtMost(100)
+                    if (keeperCharge >= 100) {
+                        goldenGloveMs = GOLDEN_GLOVE_DURATION_MS
+                        _events += SoccerEvent(SoccerEventType.GOLDEN_GLOVE_ACTIVATED, savedBySlot, ballPt.x, ballPt.y)
+                    }
+                }
+
                 _events += SoccerEvent(
                     type = if (updated.isGolden) SoccerEventType.GOLDEN_SAVE else SoccerEventType.SAVED,
                     slot = savedBySlot,
@@ -180,6 +307,7 @@ internal class SoccerGoalieLogic(
                     y = ballPt.y,
                     points = pts,
                     streak = streak,
+                    saveStyle = style,
                 )
                 if (streak in MILESTONE_STREAKS) {
                     _events += SoccerEvent(SoccerEventType.STREAK_MILESTONE, savedBySlot, ballPt.x, ballPt.y, streak = streak)
@@ -190,64 +318,165 @@ internal class SoccerGoalieLogic(
                     cleanForHeal = 0
                     _events += SoccerEvent(SoccerEventType.HEART_RECOVERED, savedBySlot, ballPt.x, ballPt.y)
                 }
+                val kickDir = if (ballPt.x >= 960f) 1f else -1f
+                val deflectSpeed = if (style == SaveStyle.PUNCH_CLEAR || style == SaveStyle.KICK_SAVE) 620f else 430f
                 _deflected += DeflectedBall(
                     x = ballPt.x,
                     y = ballPt.y,
-                    vx = if (ballPt.x >= 960f) 460f else -460f,
-                    vy = -420f,
-                    radius = 52f,
+                    vx = kickDir * deflectSpeed,
+                    vy = if (style == SaveStyle.KICK_SAVE) -640f else -460f,
+                    radius = 58f,
                     isGolden = updated.isGolden,
+                    spinDegPerSec = kickDir * 680f,
                 )
             } else if (nextProg > 1.03f) {
                 it.remove()
-                collisions++
                 streak = 0
                 cleanForHeal = 0
-                netFlashMs = 420L
-                _events += SoccerEvent(SoccerEventType.GOAL_CONCEDED, 0, ballPt.x, ballPt.y)
+                netFlashMs = 440L
+                if (_netRipples.size >= MAX_RIPPLES) _netRipples.removeAt(0)
+                _netRipples += NetRippleFx(ballPt.x, ballPt.y)
+                if (elapsedMs >= protectedUntilMs) {
+                    collisions++
+                    protectedUntilMs = elapsedMs + HEART_GRACE_MS
+                    _events += SoccerEvent(SoccerEventType.GOAL_CONCEDED, 0, ballPt.x, ballPt.y)
+                }
             } else {
                 it.set(updated)
             }
         }
+
+        for (slot in 0 until count) {
+            val pose = poses[slot]
+            prevHands[slot][0] = pose?.left?.hand
+            prevHands[slot][1] = pose?.right?.hand
+        }
         return gained
+    }
+
+    private fun detectSave(slot: Int, pose: MotionPose, ballPt: Point, radius: Float, dtSec: Float): SaveStyle? {
+        val hands = arrayOf(pose.left.hand, pose.right.hand)
+        for (h in 0..1) {
+            val hand = hands[h] ?: continue
+            if (hypot(hand.x - ballPt.x, hand.y - ballPt.y) <= radius) {
+                val prev = prevHands[slot][h] ?: hand
+                val speed = hypot(hand.x - prev.x, hand.y - prev.y) / dtSec
+                return when {
+                    speed >= PUNCH_CLEAR_SPEED_PX_SEC -> SaveStyle.PUNCH_CLEAR
+                    abs(ballPt.x - 960f) >= 420f -> SaveStyle.DIVE_SAVE
+                    else -> SaveStyle.CLEAN_CATCH
+                }
+            }
+        }
+        val feet = listOfNotNull(pose.leftLeg?.foot, pose.rightLeg?.foot)
+        if (feet.any { hypot(it.x - ballPt.x, it.y - ballPt.y) <= radius }) {
+            return SaveStyle.KICK_SAVE
+        }
+        val bodyBlockers = buildList {
+            pose.left.elbow?.let(::add)
+            pose.right.elbow?.let(::add)
+            add(pose.left.shoulder)
+            add(pose.right.shoulder)
+            add(pose.shoulderCenter)
+            add(pose.hipCenter)
+        }
+        if (bodyBlockers.any { hypot(it.x - ballPt.x, it.y - ballPt.y) <= radius }) {
+            return if (abs(ballPt.x - 960f) >= 420f) SaveStyle.DIVE_SAVE else SaveStyle.CLEAN_CATCH
+        }
+        return null
+    }
+
+    private fun decayVisualFx(clampedDt: Long, dtSec: Float) {
+        val defIt = _deflected.listIterator()
+        while (defIt.hasNext()) {
+            val d = defIt.next()
+            val rem = d.lifeMs - clampedDt
+            if (rem <= 0L) {
+                defIt.remove()
+            } else {
+                val nvy = d.vy + d.gravity * dtSec
+                defIt.set(
+                    d.copy(
+                        x = d.x + d.vx * dtSec,
+                        y = d.y + nvy * dtSec,
+                        vy = nvy,
+                        radius = (d.radius * (1f - dtSec * 0.42f)).coerceAtLeast(18f),
+                        angleDeg = (d.angleDeg + d.spinDegPerSec * dtSec) % 360f,
+                        lifeMs = rem,
+                    ),
+                )
+            }
+        }
+
+        val burstIt = _saveBursts.listIterator()
+        while (burstIt.hasNext()) {
+            val b = burstIt.next()
+            val rem = b.lifeMs - clampedDt
+            if (rem <= 0L) burstIt.remove() else burstIt.set(b.copy(lifeMs = rem))
+        }
+
+        val ripIt = _netRipples.listIterator()
+        while (ripIt.hasNext()) {
+            val r = ripIt.next()
+            val rem = r.lifeMs - clampedDt
+            if (rem <= 0L) ripIt.remove() else ripIt.set(r.copy(lifeMs = rem))
+        }
     }
 
     private fun spawnShot() {
         val idx = nextId++
         val phase = idx * 1.37
-        val targetX = (960f + sin(phase).toFloat() * 590f).coerceIn(320f, 1600f)
-        val targetY = (300f + abs(sin(phase * 0.85)).toFloat() * 480f).coerceIn(280f, 840f)
-        val curveX = sin(phase * 2.1).toFloat() * 140f
         val isGolden = idx % 5 == 0
+        val kind = when {
+            isGolden -> SoccerShotKind.GOLDEN_POWER
+            idx % 4 == 0 -> SoccerShotKind.LOB_CHIP
+            idx % 3 == 0 -> SoccerShotKind.CURVEBALL
+            else -> SoccerShotKind.STANDARD
+        }
+        val targetX = (960f + sin(phase).toFloat() * 590f).coerceIn(320f, 1600f)
+        val targetY = if (kind == SoccerShotKind.LOB_CHIP) {
+            (250f + abs(sin(phase * 0.85)).toFloat() * 170f).coerceIn(250f, 420f)
+        } else {
+            (290f + abs(sin(phase * 0.85)).toFloat() * 510f).coerceIn(270f, 840f)
+        }
+        val curveX = when (kind) {
+            SoccerShotKind.CURVEBALL -> (if (idx % 2 == 0) 1f else -1f) * 215f
+            SoccerShotKind.LOB_CHIP -> sin(phase * 1.9).toFloat() * 65f
+            else -> sin(phase * 2.1).toFloat() * 115f
+        }
+        val loftPx = when (kind) {
+            SoccerShotKind.LOB_CHIP -> 185f
+            SoccerShotKind.CURVEBALL -> 100f
+            SoccerShotKind.GOLDEN_POWER -> 75f
+            SoccerShotKind.STANDARD -> 85f
+        }
+        val spin = if (curveX >= 0f) 420f else -420f
         _shots += SoccerShot(
             id = idx,
-            startX = 960f + sin(phase * 0.6).toFloat() * 120f,
-            startY = 470f,
+            startX = 960f + sin(phase * 0.6).toFloat() * 45f,
+            startY = 590f,
             targetX = targetX,
             targetY = targetY,
             curveX = curveX,
             progress = 0f,
-            travelMs = if (isGolden) baseTravelMs * 0.92f else baseTravelMs,
+            travelMs = if (isGolden) baseTravelMs * 0.90f else baseTravelMs,
             isGolden = isGolden,
+            kind = kind,
+            windupMs = windupDurationMs,
+            windupTotalMs = windupDurationMs,
+            loftPx = loftPx,
+            spinDegPerSec = spin,
         )
-    }
-
-    private fun blockerPoints(pose: MotionPose): List<Point> = buildList {
-        pose.left.hand?.let(::add)
-        pose.right.hand?.let(::add)
-        pose.left.elbow?.let(::add)
-        pose.right.elbow?.let(::add)
-        add(pose.left.shoulder)
-        add(pose.right.shoulder)
-        add(pose.shoulderCenter)
-        add(pose.hipCenter)
-        pose.leftLeg?.foot?.let(::add)
-        pose.rightLeg?.foot?.let(::add)
     }
 
     private companion object {
         const val MAX_SHOTS = 3
+        const val MAX_BURSTS = 8
+        const val MAX_RIPPLES = 4
         const val HEAL_SAVES = 5
+        const val PUNCH_CLEAR_SPEED_PX_SEC = 1_050f
+        const val GOLDEN_GLOVE_DURATION_MS = 6_000L
+        const val HEART_GRACE_MS = 2_400L
         val MILESTONE_STREAKS = setOf(4, 8, 12, 20)
     }
 }
