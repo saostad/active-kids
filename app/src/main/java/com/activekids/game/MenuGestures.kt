@@ -20,7 +20,6 @@ internal fun MotionPose.menuGesture(
     leftReachFraction: Float = reachFraction,
     rightReachFraction: Float = reachFraction,
 ): MenuGesture? {
-    if (left.hand == null && right.hand == null) return null
     if (torsoHeight <= 1f) return null
     val enterDist = torsoHeight * reachFraction
     val shoulder = shoulderCenter
@@ -32,12 +31,18 @@ internal fun MotionPose.menuGesture(
         classifyHand(it, right.shoulder, +1f, shoulder, torsoHeight, enterDist, torsoHeight * rightReachFraction, currentActive)
     } ?: HandIntent.NONE
 
-    val raised = leftIntent == HandIntent.UP || rightIntent == HandIntent.UP
+    // Once a wrist establishes the hold, a visibly raised elbow on an occluded arm
+    // is still fresh evidence. An elbow alone cannot initiate a menu command.
+    val occludedRaisedArm = currentActive == MenuGesture.CONFIRM && listOf(left, right).any { arm ->
+        arm.hand == null && arm.elbow?.let { arm.shoulder.y - it.y > enterDist } == true
+    }
+    if (!occludedRaisedArm && left.hand == null && right.hand == null) return null
+    val raised = occludedRaisedArm || leftIntent == HandIntent.UP || rightIntent == HandIntent.UP
     val reachLeft = leftIntent == HandIntent.SIDE
     val reachRight = rightIntent == HandIntent.SIDE
     return when {
-        listOf(raised, reachLeft, reachRight).count { it } > 1 -> MenuGesture.AMBIGUOUS
         raised -> MenuGesture.CONFIRM
+        reachLeft && reachRight -> MenuGesture.AMBIGUOUS
         reachLeft -> MenuGesture.PREVIOUS
         reachRight -> MenuGesture.NEXT
         else -> MenuGesture.NEUTRAL
@@ -131,7 +136,7 @@ internal fun TrackedPlayer.menuMotionPose(transform: FrameTransform, visibility:
     }
 }
 
-internal data class MenuCandidate(val slot: Int, val gesture: MenuGesture, val distanceFromCenter: Float)
+internal data class MenuCandidate(val slot: Int, val gesture: MenuGesture, val distanceFromCenter: Float, val player: TrackedPlayer? = null)
 
 /** Progress comes from fresh pose timestamps. A neutral pose arms one command at a time. */
 internal class MenuGestures {
@@ -142,6 +147,8 @@ internal class MenuGestures {
     var active: MenuGesture? = null
         private set
     var progress = 0f
+        private set
+    var confirmedPose: TrackedPlayer? = null
         private set
     private val neutralSlots = mutableSetOf<Int>()
     private var lastFrameMs: Long? = null
@@ -170,6 +177,7 @@ internal class MenuGestures {
     fun advanceMissing(frameMs: Long, gapMs: Long) {
         val last = lastFrameMs ?: return
         if (frameMs - last > gapMs) reset()
+        else if (active != null && flickerStartMs == null) flickerStartMs = frameMs
     }
 
     fun advanceCandidates(
@@ -185,7 +193,7 @@ internal class MenuGestures {
         val nearest = compareBy<MenuCandidate>({ it.distanceFromCenter }, { it.slot })
         val challenger = candidates.filter {
             it.slot != playerSlot && it.slot in neutralSlots &&
-                (it.gesture == MenuGesture.PREVIOUS || it.gesture == MenuGesture.NEXT)
+                it.gesture != MenuGesture.NEUTRAL && it.gesture != MenuGesture.AMBIGUOUS
         }.minWithOrNull(nearest)
         if (current == null && playerSlot != null && isWithinGrace(frameMs, gapMs) && active != null) {
             advanceMissing(frameMs, gapMs)
@@ -205,7 +213,9 @@ internal class MenuGestures {
             playerSlot = chosen.slot
             armed = true
         }
-        val command = advance(chosen.slot, chosen.gesture, frameMs, holdMs, gapMs) ?: return null
+        val command = advance(chosen.slot, chosen.gesture, frameMs, holdMs, gapMs)
+        if (active == MenuGesture.CONFIRM && chosen.gesture == MenuGesture.CONFIRM) confirmedPose = chosen.player
+        if (command == null) return null
         neutralSlots -= chosen.slot
         return chosen.slot to command
     }
@@ -228,7 +238,8 @@ internal class MenuGestures {
             if (active != null && armed) {
                 val start = flickerStartMs ?: frameMs
                 flickerStartMs = start
-                if (frameMs - start <= minOf(flickerGraceMs, gapMs)) {
+                val grace = if (active == MenuGesture.CONFIRM) gapMs else minOf(flickerGraceMs, gapMs)
+                if (frameMs - start <= grace) {
                     return null
                 }
             }
@@ -275,6 +286,7 @@ internal class MenuGestures {
     }
 
     private fun clearHold() {
+        confirmedPose = null
         active = null
         progress = 0f
         heldMs = 0L

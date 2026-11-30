@@ -175,6 +175,7 @@ class PlayerTrackerTest {
         // 200 ms dropout stays coasted on slot 0
         val coasting = tracker.assign(listOf(kid1), maxSlots = 2, timestampMs = 300L)
         assertEquals(listOf(0, 1), coasting.map { it.slot })
+        assertEquals(listOf(true, false), coasting.map { it.isCoasting })
 
         // 1300 ms gone: no longer coasted, and newcomer elsewhere in room can reclaim slot 0 after 2-frame confirm
         val newKid = poseWithTorso(0.58f, 0.55f, torsoHeight = 0.17f)

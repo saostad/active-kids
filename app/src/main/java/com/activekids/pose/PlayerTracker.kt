@@ -3,7 +3,7 @@ package com.activekids.pose
 import kotlin.math.abs
 import kotlin.math.hypot
 
-data class TrackedPlayer(val slot: Int, val landmarks: List<Landmark>)
+data class TrackedPlayer(val slot: Int, val landmarks: List<Landmark>, val isCoasting: Boolean = false)
 
 /**
  * Keeps each person on a consistent "player slot" (colour, character, and score) across frames.
@@ -204,7 +204,7 @@ class PlayerTracker {
                     state.lastSeenMs > 0L &&
                     (timestampMs - state.lastSeenMs) in 1L..COAST_MS
                 ) {
-                    result += TrackedPlayer(slotId, state.lastLandmarks)
+                    result += TrackedPlayer(slotId, state.lastLandmarks, isCoasting = true)
                 }
             }
         }

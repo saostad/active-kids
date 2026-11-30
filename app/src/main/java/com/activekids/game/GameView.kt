@@ -305,7 +305,9 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
                     else -> 70
                 },
             )
-            val lm = p.landmarks
+            val lm = if (menuOverlay && engine.menuGestures.active == MenuGesture.CONFIRM) {
+                engine.menuGestures.confirmedPose?.takeIf { it.slot == p.slot }?.landmarks ?: p.landmarks
+            } else p.landmarks
             for ((a, b) in PoseLandmarks.CONNECTIONS) {
                 val la = lm.getOrNull(a) ?: continue
                 val lb = lm.getOrNull(b) ?: continue

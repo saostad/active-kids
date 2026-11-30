@@ -444,5 +444,34 @@ class MenuGesturesTest {
         assertEquals(0xFF4ADE80.toInt(), ready.dotColor)
     }
 
+    @Test
+    fun childCanStartBesideNeutralAdultDespiteWristOcclusionAndDownwardFlicker() {
+        val adult = MenuCandidate(0, MenuGesture.NEUTRAL, 0f)
+        val resting = MotionPose(
+            Arm(Point(930f, 470f), Point(930f, 540f)),
+            Arm(Point(990f, 470f), Point(990f, 540f)), Point(960f, 550f), 80f,
+        )
+        val raised = resting.copy(left = resting.left.copy(hand = Point(930f, 397f), elbow = Point(930f, 420f)))
+        val hidden = raised.copy(left = raised.left.copy(hand = null))
+        val balancing = raised.copy(right = resting.right.copy(hand = Point(1050f, 475f)))
+        fun frame(time: Long, pose: MotionPose): Pair<Int, MenuGesture>? {
+            val gesture = pose.menuGesture(0.45f, gestures.active.takeIf { gestures.playerSlot == 1 })!!
+            return gestures.advanceCandidates(listOf(adult, MenuCandidate(1, gesture, 80f)), time, 800, 450)
+        }
+        assertEquals(MenuGesture.NEUTRAL, hidden.menuGesture(0.45f))
+        assertNull(frame(0, resting))
+        assertNull(frame(100, raised))
+        assertEquals(1, gestures.playerSlot)
+        assertNull(frame(300, hidden))
+        assertNull(frame(500, balancing))
+        assertEquals(0.5f, gestures.progress, 0.001f)
+        assertNull(frame(600, resting))
+        assertNull(frame(900, resting))
+        assertEquals(0.5f, gestures.progress, 0.001f)
+        assertNull(frame(950, raised))
+        assertEquals(1 to MenuGesture.CONFIRM, frame(1350, raised))
+        assertNull(frame(1450, raised))
+    }
+
     private fun sample(time: Long, pose: MenuGesture, slot: Int = 0) = gestures.advance(slot, pose, time, 800, 250)
 }

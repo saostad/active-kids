@@ -479,7 +479,10 @@ class GameEngine(
     }
 
     private fun updateMenu(frame: PoseFrame?, fresh: Boolean, now: Long, settings: AppSettings) {
-        val gapMs = (settings.menuTrackingGraceSeconds * 1000).toLong()
+        val graceSeconds = if (menuGestures.active == MenuGesture.CONFIRM) {
+            settings.menuRaiseGraceSeconds
+        } else settings.menuTrackingGraceSeconds
+        val gapMs = (graceSeconds * 1000).toLong()
         if (frame == null || lastFrameReceivedMs == 0L || now - lastFrameReceivedMs > gapMs) {
             menuGestures.reset()
             return
@@ -490,6 +493,7 @@ class GameEngine(
         val transform = FrameTransform(GameSpace.WIDTH, GameSpace.HEIGHT, frame.width.toFloat(), frame.height.toFloat(), mirror = true)
         val reach = settings.menuReachPercent / 100f
         val candidates = players.mapNotNull { player ->
+            if (player.isCoasting) return@mapNotNull null
             val pose = player.menuMotionPose(transform, settings.landmarkVisibility) ?: return@mapNotNull null
             val gesture = pose.menuGesture(
                 reach,
@@ -497,7 +501,7 @@ class GameEngine(
                 leftReachFraction = settings.menuLeftReachPercent / 100f,
                 rightReachFraction = settings.menuRightReachPercent / 100f,
             ) ?: return@mapNotNull null
-            MenuCandidate(player.slot, gesture, abs(pose.shoulderCenter.x - GameSpace.WIDTH / 2f))
+            MenuCandidate(player.slot, gesture, abs(pose.shoulderCenter.x - GameSpace.WIDTH / 2f), player)
         }
         val (slot, command) = menuGestures.advanceCandidates(
             candidates, frame.timestampMs, (settings.menuHoldSeconds * 1000).toLong(), gapMs,
