@@ -18,6 +18,7 @@ import com.activekids.game.motion.DinoStompAssets
 import com.activekids.game.motion.FloorIsLavaAssets
 import com.activekids.game.motion.FruitPunchAssets
 import com.activekids.game.motion.MeteorShieldAssets
+import com.activekids.game.motion.RiverKayakAssets
 import com.activekids.game.motion.SkyGliderAssets
 import com.activekids.game.motion.SoccerGoalieAssets
 import kotlin.math.PI
@@ -252,20 +253,46 @@ internal object GameMenuArt {
                 }
             }
             GameKind.RIVER_KAYAK -> {
-                // Rapids wave arcs + cyan kayak bow + diagonal yellow paddle
-                stroke.color = 0xFF38BDF8.toInt()
-                stroke.strokeWidth = 6f
-                canvas.drawArc(cx - radius * 0.62f, cy - radius * 0.05f, cx - radius * 0.05f, cy + radius * 0.35f, 180f, 180f, false, stroke)
-                canvas.drawArc(cx + radius * 0.05f, cy - radius * 0.05f, cx + radius * 0.62f, cy + radius * 0.35f, 180f, 180f, false, stroke)
-                fill.color = 0xFF22D3EE.toInt()
-                path.rewind()
-                path.moveTo(cx - radius * 0.24f, cy + radius * 0.56f)
-                path.quadTo(cx, cy - radius * 0.22f + bob, cx + radius * 0.24f, cy + radius * 0.56f)
-                path.close()
-                canvas.drawPath(path, fill)
-                stroke.color = 0xFFFACC15.toInt()
-                stroke.strokeWidth = 6f
-                canvas.drawLine(cx - radius * 0.46f, cy - radius * 0.26f - bob, cx + radius * 0.46f, cy + radius * 0.22f + bob, stroke)
+                val riverAssets = RiverKayakAssets.load(context)
+                val canoeBmp = riverAssets.canoe
+                val waveBmp = riverAssets.wave
+                if (canoeBmp != null && waveBmp != null) {
+                    riverAssets.pine?.let { pineBmp ->
+                        spriteRect.set(cx - radius * 0.78f, cy - radius * 0.68f, cx - radius * 0.22f, cy - radius * 0.12f)
+                        canvas.drawBitmap(pineBmp, null, spriteRect, bitmapPaint)
+                    }
+                    // Glowing golden rapids ring behind kayak
+                    stroke.color = 0x9907162B.toInt()
+                    stroke.strokeWidth = 12f
+                    canvas.drawCircle(cx + radius * 0.20f, cy - radius * 0.26f, radius * 0.30f, stroke)
+                    stroke.color = 0xFFFACC15.toInt()
+                    stroke.strokeWidth = 6f
+                    canvas.drawCircle(cx + radius * 0.20f, cy - radius * 0.26f, radius * 0.30f, stroke)
+
+                    spriteRect.set(cx - radius * 0.68f, cy - radius * 0.12f, cx + radius * 0.04f, cy + radius * 0.54f)
+                    canvas.drawBitmap(waveBmp, null, spriteRect, bitmapPaint)
+
+                    canvas.withSave {
+                        translate(cx + radius * 0.06f, cy + radius * 0.18f + bob * 0.6f)
+                        rotate(-8f)
+                        spriteRect.set(-radius * 0.50f, -radius * 0.50f, radius * 0.50f, radius * 0.50f)
+                        drawBitmap(canoeBmp, null, spriteRect, bitmapPaint)
+                    }
+                } else {
+                    stroke.color = 0xFF38BDF8.toInt()
+                    stroke.strokeWidth = 6f
+                    canvas.drawArc(cx - radius * 0.62f, cy - radius * 0.05f, cx - radius * 0.05f, cy + radius * 0.35f, 180f, 180f, false, stroke)
+                    canvas.drawArc(cx + radius * 0.05f, cy - radius * 0.05f, cx + radius * 0.62f, cy + radius * 0.35f, 180f, 180f, false, stroke)
+                    fill.color = 0xFF22D3EE.toInt()
+                    path.rewind()
+                    path.moveTo(cx - radius * 0.24f, cy + radius * 0.56f)
+                    path.quadTo(cx, cy - radius * 0.22f + bob, cx + radius * 0.24f, cy + radius * 0.56f)
+                    path.close()
+                    canvas.drawPath(path, fill)
+                    stroke.color = 0xFFFACC15.toInt()
+                    stroke.strokeWidth = 6f
+                    canvas.drawLine(cx - radius * 0.46f, cy - radius * 0.26f - bob, cx + radius * 0.46f, cy + radius * 0.22f + bob, stroke)
+                }
             }
             GameKind.COASTER_RUSH -> {
                 // Steel orange coaster track arc + front coaster car + hands raised icon

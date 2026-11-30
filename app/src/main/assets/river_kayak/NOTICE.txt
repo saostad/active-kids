@@ -1,0 +1,46 @@
+Third-Party Assets in app/src/main/assets/river_kayak/
+
+1. Microsoft Fluent UI Emoji 3D Sprites (MIT License)
+Source repository: https://github.com/microsoft/fluentui-emoji
+Included WebP conversions (resized/saved RGBA 256x256):
+- canoe.webp    <- assets/Canoe/3D/canoe_3d.png
+- rock.webp     <- assets/Rock/3D/rock_3d.png
+- wood.webp     <- assets/Wood/3D/wood_3d.png
+- wave.webp     <- assets/Water wave/3D/water_wave_3d.png
+- droplet.webp  <- assets/Sweat droplets/3D/sweat_droplets_3d.png
+- star.webp     <- assets/Glowing star/3D/glowing_star_3d.png
+- trophy.webp   <- assets/Trophy/3D/trophy_3d.png
+- lifebuoy.webp <- assets/Ring buoy/3D/ring_buoy_3d.png
+- pine.webp     <- assets/Evergreen tree/3D/evergreen_tree_3d.png
+
+MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+
+2. Kenney Particle Pack & Digital Audio (CC0 1.0 Universal Public Domain)
+Source: https://kenney.nl / https://github.com/shorepine/kenney / https://github.com/iwenzhou/kenney
+License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+Included conversions:
+- fx_splash.webp       <- 2d/Particle Pack/PNG (Transparent)/smoke_04.png (192x192)
+- fx_ring.webp         <- 2d/Particle Pack/PNG (Transparent)/circle_05.png (256x256)
+- sfx_paddle.pcm       <- Audio (295 files)/Digital sounds (60 sounds)/phaseJump1.ogg (22050 Hz mono 16-bit LE PCM)
+- sfx_rapids_ring.pcm  <- Audio (295 files)/Digital sounds (60 sounds)/powerUp10.ogg (22050 Hz mono 16-bit LE PCM)
+- sfx_boulder.pcm      <- Audio (295 files)/Digital sounds (60 sounds)/spaceTrash3.ogg (22050 Hz mono 16-bit LE PCM)

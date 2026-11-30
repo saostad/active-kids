@@ -84,6 +84,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         SAFARI_SNAP, SAFARI_MASTER,
         GLIDER_RING, GLIDER_FLAP, GLIDER_THUNDER,
         SKI_CARVE, SKI_BIG_AIR, SKI_WIPEOUT,
+        KAYAK_PADDLE, KAYAK_RING, KAYAK_BOULDER,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -408,6 +409,9 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         Sfx.SKI_CARVE -> "alpine_ski/sfx_carve.pcm"
         Sfx.SKI_BIG_AIR -> "alpine_ski/sfx_big_air.pcm"
         Sfx.SKI_WIPEOUT -> "alpine_ski/sfx_wipeout.pcm"
+        Sfx.KAYAK_PADDLE -> "river_kayak/sfx_paddle.pcm"
+        Sfx.KAYAK_RING -> "river_kayak/sfx_rapids_ring.pcm"
+        Sfx.KAYAK_BOULDER -> "river_kayak/sfx_boulder.pcm"
         else -> null
     }
 
@@ -503,6 +507,41 @@ internal object SoundSamples {
         SoundFx.Sfx.SKI_CARVE -> skiCarve(150)
         SoundFx.Sfx.SKI_BIG_AIR -> skiBigAir()
         SoundFx.Sfx.SKI_WIPEOUT -> skiWipeout(210)
+        SoundFx.Sfx.KAYAK_PADDLE -> kayakPaddle(140)
+        SoundFx.Sfx.KAYAK_RING -> kayakRing()
+        SoundFx.Sfx.KAYAK_BOULDER -> kayakBoulder(200)
+    }
+
+    private fun kayakPaddle(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        var seed = 0x2B97C4F1L
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val spray = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            phase += 2 * PI * (280.0 - 110.0 * t) / SAMPLE_RATE
+            val env = minOf(1.0, t * 45.0) * (1.0 - t) * exp(-2.5 * t)
+            ((0.64 * spray + 0.36 * sin(phase)) * env * AMPLITUDE).toInt().toShort()
+        }
+    }
+
+    private fun kayakRing(): ShortArray =
+        sequence(698.46 to 55, 880.0 to 55, 1174.66 to 95)
+
+    private fun kayakBoulder(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        var seed = 0x91D3A72BL
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val knock = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            phase += 2 * PI * (125.0 * exp(-6.0 * t) + 48.0) / SAMPLE_RATE
+            val thump = sin(phase) * exp(-3.8 * t)
+            val env = minOf(1.0, t * 55.0) * (1.0 - t)
+            ((0.65 * thump + 0.35 * knock * exp(-4.2 * t)) * env * AMPLITUDE).toInt().toShort()
+        }
     }
 
     private fun skiCarve(ms: Int): ShortArray {

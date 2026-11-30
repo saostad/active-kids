@@ -185,6 +185,48 @@ class PovAdventuresLogicTest {
     }
 
     @Test
+    fun riverKayakTracksStrokesRingsSyncSurgesAndTelemetry() {
+        val logic = RiverKayakLogic(playerCount = 2, difficulty = GameDifficulty.MEDIUM)
+        val readyPose = neutralPose.copy(
+            left = Arm(Point(860f, 450f), Point(740f, 380f)),
+            right = Arm(Point(1060f, 450f), Point(1180f, 380f)),
+        )
+        logic.advance(33L, mapOf(0 to readyPose, 1 to readyPose))
+        val baseKnots = logic.knotsSpeed
+
+        val leftDip = neutralPose.copy(
+            left = Arm(Point(860f, 450f), Point(740f, 560f)),
+            right = Arm(Point(1060f, 450f), Point(1180f, 380f)),
+        )
+        logic.advance(40L, mapOf(0 to leftDip, 1 to leftDip))
+        assertEquals(2, logic.totalStrokes)
+        assertEquals(1, logic.syncSurges)
+        assertTrue("Expected knotsSpeed during co-op surge (${logic.knotsSpeed} > $baseKnots)", logic.knotsSpeed > baseKnots)
+
+        // Advance through at least 4s to confirm distance & rapids ring clearing telemetry
+        var elapsed = 0L
+        while (elapsed < 7_000L && logic.ringsCleared == 0) {
+            val feat = logic.nextFeature()
+            val desiredX = if (feat?.kind == KayakFeatureKind.RIVER_BOULDER) {
+                if (feat.x >= 0f) -0.65f else 0.65f
+            } else {
+                feat?.x ?: 0f
+            }
+            val leanShift = (desiredX - logic.boatX).coerceIn(-0.8f, 0.8f) * neutralPose.torsoHeight * 0.34f
+            val steerPose = MotionPose(
+                Arm(Point(neutralPose.left.shoulder.x + leanShift, neutralPose.left.shoulder.y), neutralPose.left.hand),
+                Arm(Point(neutralPose.right.shoulder.x + leanShift, neutralPose.right.shoulder.y), neutralPose.right.hand),
+                neutralPose.hipCenter,
+                neutralPose.torsoHeight,
+            )
+            logic.advance(40L, mapOf(0 to steerPose, 1 to steerPose))
+            elapsed += 40L
+        }
+        assertTrue("Expected distanceM >= 35, got ${logic.distanceM}", logic.distanceM >= 35)
+        assertTrue("Expected rapids rings or gates cleared", logic.gatesCleared >= 1)
+    }
+
+    @Test
     fun coasterRushGradesAllActionsAwardsDoubleThrillAndChargesMisses() {
         val logic = CoasterRushLogic(playerCount = 2, difficulty = GameDifficulty.MEDIUM)
         logic.calibrate(0, neutralPose)

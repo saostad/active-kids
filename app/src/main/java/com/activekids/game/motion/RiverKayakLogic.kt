@@ -99,6 +99,20 @@ internal class RiverKayakLogic(
         private set
     var gatesCleared = 0
         private set
+    var ringsCleared = 0
+        private set
+    var totalStrokes = 0
+        private set
+    var syncSurges = 0
+        private set
+
+    val knotsSpeed: Int
+        get() = (8 + (if (surgeMs > 0L) 7 else 0) +
+            (if (streak >= 4) 4 else 0) +
+            ((leftPaddleAnim + rightPaddleAnim) * 2.5f).toInt()).coerceIn(6, 24)
+
+    val distanceM: Int
+        get() = (elapsedMs / 1000f * 9f).toInt()
 
     val features: List<KayakFeature> get() = _features
     val events: List<KayakEvent> get() = _events
@@ -142,6 +156,7 @@ internal class RiverKayakLogic(
                         leftPaddleAnim = 1f
                         impulseX += STROKE_STEER_IMPULSE
                         strokedSlot = true
+                        totalStrokes++
                         _events += KayakEvent(KayakEventType.STROKE_LEFT)
                     }
                 }
@@ -156,6 +171,7 @@ internal class RiverKayakLogic(
                         rightPaddleAnim = 1f
                         impulseX -= STROKE_STEER_IMPULSE
                         strokedSlot = true
+                        totalStrokes++
                         _events += KayakEvent(KayakEventType.STROKE_RIGHT)
                     }
                 }
@@ -174,6 +190,7 @@ internal class RiverKayakLogic(
             ) {
                 syncCooldownMs = 1_800L
                 surgeMs = 1_200L
+                syncSurges++
                 stepPoints += 2
                 _events += KayakEvent(KayakEventType.SYNC_PADDLE, points = 2)
             }
@@ -233,6 +250,7 @@ internal class RiverKayakLogic(
             streak++
             bestStreak = maxOf(bestStreak, streak)
             gatesCleared++
+            if (item.kind == KayakFeatureKind.RAPIDS_RING) ringsCleared++
             val base = if (item.kind == KayakFeatureKind.RAPIDS_RING) 3 else 2
             val pts = base + if (streak >= 4) 1 else 0
             _events += KayakEvent(
