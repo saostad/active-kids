@@ -82,6 +82,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         DINO_STOMP, UFO_SMASH,
         BALLOON_BOUNCE, HOOP_CHIME, COOP_PING,
         SAFARI_SNAP, SAFARI_MASTER,
+        GLIDER_RING, GLIDER_FLAP, GLIDER_THUNDER,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -400,6 +401,9 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         Sfx.COOP_PING -> "balloon_volley/sfx_coop.pcm"
         Sfx.SAFARI_SNAP -> "animal_safari/sfx_snap.pcm"
         Sfx.SAFARI_MASTER -> "animal_safari/sfx_master.pcm"
+        Sfx.GLIDER_RING -> "sky_glider/sfx_ring.pcm"
+        Sfx.GLIDER_FLAP -> "sky_glider/sfx_flap.pcm"
+        Sfx.GLIDER_THUNDER -> "sky_glider/sfx_thunder.pcm"
         else -> null
     }
 
@@ -489,6 +493,41 @@ internal object SoundSamples {
         SoundFx.Sfx.COOP_PING -> coopPing(175)
         SoundFx.Sfx.SAFARI_SNAP -> safariSnap(110)
         SoundFx.Sfx.SAFARI_MASTER -> safariMaster(210)
+        SoundFx.Sfx.GLIDER_RING -> gliderRing()
+        SoundFx.Sfx.GLIDER_FLAP -> gliderFlap(165)
+        SoundFx.Sfx.GLIDER_THUNDER -> gliderThunder(220)
+    }
+
+    private fun gliderRing(): ShortArray =
+        sequence(659.25 to 60, 880.0 to 60, 1174.66 to 95)
+
+    private fun gliderFlap(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        var seed = 0x3A81F4D9L
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val air = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            phase += 2 * PI * (240.0 + 360.0 * t) / SAMPLE_RATE
+            val env = minOf(1.0, t * 28.0) * (1.0 - t) * exp(-2.2 * t)
+            ((0.68 * air + 0.32 * sin(phase)) * env * AMPLITUDE).toInt().toShort()
+        }
+    }
+
+    private fun gliderThunder(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var phase = 0.0
+        var seed = 0x71D4B82EL
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val crackle = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            phase += 2 * PI * (135.0 * exp(-5.0 * t) + 52.0) / SAMPLE_RATE
+            val rumble = sin(phase) * exp(-3.5 * t)
+            val env = minOf(1.0, t * 55.0) * (1.0 - t)
+            ((0.60 * rumble + 0.40 * crackle * exp(-4.8 * t)) * env * AMPLITUDE).toInt().toShort()
+        }
     }
 
     private fun safariSnap(ms: Int): ShortArray {

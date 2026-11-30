@@ -8,6 +8,7 @@ import kotlin.math.sin
 internal enum class SkyGliderEventType {
     RING_BULLSEYE,
     RING_CLEAR,
+    THERMAL_BOOST,
     STORM_HIT,
     HEART_RECOVERED,
     STREAK_MILESTONE,
@@ -25,6 +26,7 @@ internal data class SkyFeature(
     val x: Float,
     val y: Float,
     val progress: Float,
+    val isGolden: Boolean = false,
 )
 
 /**
@@ -87,6 +89,16 @@ internal class SkyGliderLogic(
         private set
     var ringsCleared = 0
         private set
+    var thermalsCleared = 0
+        private set
+
+    val airspeedKmh: Int
+        get() = (68 + (gliderY * 18f).toInt() +
+            (if (flapBoostMs > 0L) 28 else 0) +
+            (if (streak >= 4) 14 else 0)).coerceIn(48, 132)
+
+    val altitudeM: Int
+        get() = (420f - gliderY * 185f).toInt().coerceIn(180, 680)
 
     val features: List<SkyFeature> get() = _features
     val events: List<SkyGliderEvent> get() = _events
@@ -178,7 +190,8 @@ internal class SkyGliderLogic(
         val phase = index * 0.95
         val rx = (sin(phase) * 0.72f).toFloat().coerceIn(-0.76f, 0.76f)
         val ry = (sin(phase * 1.37 + 0.6) * 0.55f).toFloat().coerceIn(-0.62f, 0.52f)
-        _features += SkyFeature(id = index, isStorm = false, x = rx, y = ry, progress = 0f)
+        val golden = index % 4 == 0
+        _features += SkyFeature(id = index, isStorm = false, x = rx, y = ry, progress = 0f, isGolden = golden)
 
         // Spawn an offset storm cloud on every 3rd wave so kids dodge laterally or vertically.
         if (index >= 3 && index % 3 == 0) {
@@ -213,6 +226,13 @@ internal class SkyGliderLogic(
                 points = pts,
                 streak = streak,
             )
+            var totalPts = pts
+            if (item.isGolden) {
+                thermalsCleared++
+                flapBoostMs = maxOf(flapBoostMs, 800L)
+                _events += SkyGliderEvent(SkyGliderEventType.THERMAL_BOOST, points = 1, streak = streak)
+                totalPts += 1
+            }
             if (streak in MILESTONE_STREAKS) {
                 _events += SkyGliderEvent(SkyGliderEventType.STREAK_MILESTONE, streak = streak)
             }
@@ -222,7 +242,7 @@ internal class SkyGliderLogic(
                 cleanForHeal = 0
                 _events += SkyGliderEvent(SkyGliderEventType.HEART_RECOVERED)
             }
-            return pts
+            return totalPts
         }
         streak = 0
         cleanForHeal = 0

@@ -17,6 +17,7 @@ import com.activekids.game.motion.DinoStompAssets
 import com.activekids.game.motion.FloorIsLavaAssets
 import com.activekids.game.motion.FruitPunchAssets
 import com.activekids.game.motion.MeteorShieldAssets
+import com.activekids.game.motion.SkyGliderAssets
 import com.activekids.game.motion.SoccerGoalieAssets
 import kotlin.math.PI
 import kotlin.math.cos
@@ -153,17 +154,50 @@ internal object GameMenuArt {
                 ArcadeArt.drawStar(canvas, cx - radius * 0.38f, cy - radius * 0.32f - bob * 0.5f, radius * 0.13f, radius * 0.06f, 0xFFFFD166.toInt())
             }
             GameKind.SKY_GLIDER -> {
-                // Fjord water arc + glowing sky ring + outstretched glider wing silhouette
+                val skyAssets = SkyGliderAssets.load(context)
+                // Fjord water arc + 3D clouds/sun + golden flight portal + gliding kite/wing
                 fill.color = 0xFF0284C7.toInt()
-                rect.set(cx - radius * 0.72f, cy + radius * 0.14f, cx + radius * 0.72f, cy + radius * 0.70f)
+                rect.set(cx - radius * 0.72f, cy + radius * 0.16f, cx + radius * 0.72f, cy + radius * 0.72f)
                 canvas.drawArc(rect, 180f, 180f, true, fill)
+
+                skyAssets.sun?.let { sunBmp ->
+                    spriteRect.set(cx + radius * 0.24f, cy - radius * 0.70f, cx + radius * 0.74f, cy - radius * 0.20f)
+                    canvas.drawBitmap(sunBmp, null, spriteRect, bitmapPaint)
+                }
+                skyAssets.cloud?.let { cloudBmp ->
+                    spriteRect.set(cx - radius * 0.78f, cy - radius * 0.56f - bob * 0.4f, cx - radius * 0.14f, cy + radius * 0.08f - bob * 0.4f)
+                    canvas.drawBitmap(cloudBmp, null, spriteRect, bitmapPaint)
+                }
+
+                // Glowing sky ring portal
+                stroke.color = 0x9907162B.toInt()
+                stroke.strokeWidth = 13f
+                canvas.drawCircle(cx, cy - radius * 0.12f + bob * 0.4f, radius * 0.36f, stroke)
                 stroke.color = 0xFFFACC15.toInt()
                 stroke.strokeWidth = 7f
-                canvas.drawCircle(cx, cy - radius * 0.22f + bob * 0.5f, radius * 0.34f, stroke)
-                stroke.color = 0xFFBAE6FD.toInt()
-                stroke.strokeWidth = 8f
-                canvas.drawLine(cx - radius * 0.54f, cy + radius * 0.06f - bob, cx, cy - radius * 0.08f - bob, stroke)
-                canvas.drawLine(cx, cy - radius * 0.08f - bob, cx + radius * 0.54f, cy + radius * 0.06f - bob, stroke)
+                canvas.drawCircle(cx, cy - radius * 0.12f + bob * 0.4f, radius * 0.36f, stroke)
+
+                val wingBmp = skyAssets.wing
+                val kiteBmp = skyAssets.kite
+                if (kiteBmp != null && wingBmp != null) {
+                    canvas.withSave {
+                        translate(cx + radius * 0.12f, cy - radius * 0.02f - bob * 0.6f)
+                        rotate(-14f)
+                        spriteRect.set(-radius * 0.38f, -radius * 0.38f, radius * 0.38f, radius * 0.38f)
+                        drawBitmap(kiteBmp, null, spriteRect, bitmapPaint)
+                    }
+                    canvas.withSave {
+                        translate(cx - radius * 0.36f, cy + radius * 0.22f + bob * 0.5f)
+                        rotate(-18f)
+                        spriteRect.set(-radius * 0.30f, -radius * 0.30f, radius * 0.30f, radius * 0.30f)
+                        drawBitmap(wingBmp, null, spriteRect, bitmapPaint)
+                    }
+                } else {
+                    stroke.color = 0xFFBAE6FD.toInt()
+                    stroke.strokeWidth = 8f
+                    canvas.drawLine(cx - radius * 0.54f, cy + radius * 0.06f - bob, cx, cy - radius * 0.08f - bob, stroke)
+                    canvas.drawLine(cx, cy - radius * 0.08f - bob, cx + radius * 0.54f, cy + radius * 0.06f - bob, stroke)
+                }
             }
             GameKind.ALPINE_SKI -> {
                 // Snowy mountain peaks + red slalom pole + tilted ski tips

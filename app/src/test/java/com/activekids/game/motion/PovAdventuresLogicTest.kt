@@ -46,6 +46,55 @@ class PovAdventuresLogicTest {
     }
 
     @Test
+    fun skyGliderGoldenThermalRingsTriggerTailwindBoostAndTrackTelemetry() {
+        val logic = SkyGliderLogic(GameDifficulty.MEDIUM)
+        logic.calibrate(neutralPose)
+
+        val climbPose = neutralPose.copy(
+            left = Arm(Point(860f, 450f), Point(740f, 240f)),
+            right = Arm(Point(1060f, 450f), Point(1180f, 240f)),
+        )
+        repeat(15) { logic.advance(33L, climbPose) }
+        val highAlt = logic.altitudeM
+
+        val divePose = neutralPose.copy(
+            left = Arm(Point(860f, 450f), Point(740f, 620f)),
+            right = Arm(Point(1060f, 450f), Point(1180f, 620f)),
+        )
+        repeat(15) { logic.advance(33L, divePose) }
+        val lowAlt = logic.altitudeM
+        assertTrue("Expected higher altitude when climbing ($highAlt > $lowAlt)", highAlt > lowAlt)
+
+        var sawGoldenRing = false
+        var thermalTriggered = false
+        var boostedAirspeed = 0
+        var elapsed = 0L
+        while (elapsed < 12_000L && !thermalTriggered) {
+            val target = logic.nextRing()
+            if (target?.isGolden == true) sawGoldenRing = true
+            val dx = (target?.x ?: 0f) - logic.gliderX
+            val tilt = (dx * 0.7f).coerceIn(-0.42f, 0.42f)
+            val ty = (target?.y ?: 0f).coerceIn(-0.8f, 0.7f)
+            val wBaseY = neutralPose.shoulderCenter.y + ty * neutralPose.torsoHeight * 0.65f
+            val steerPose = neutralPose.copy(
+                left = neutralPose.left.copy(hand = Point(neutralPose.shoulderCenter.x - neutralPose.torsoHeight * 0.9f, wBaseY - tilt * neutralPose.torsoHeight)),
+                right = neutralPose.right.copy(hand = Point(neutralPose.shoulderCenter.x + neutralPose.torsoHeight * 0.9f, wBaseY + tilt * neutralPose.torsoHeight)),
+            )
+            logic.advance(33L, steerPose)
+            elapsed += 33L
+            if (logic.events.any { it.type == SkyGliderEventType.THERMAL_BOOST }) {
+                thermalTriggered = true
+                boostedAirspeed = logic.airspeedKmh
+            }
+        }
+        assertTrue("Expected every 4th ring to spawn as golden thermal", sawGoldenRing)
+        assertTrue("Expected steering through golden thermal ring to trigger THERMAL_BOOST", thermalTriggered)
+        assertTrue(logic.thermalsCleared >= 1)
+        assertTrue(logic.flapBoostMs > 0L)
+        assertTrue("Expected boosted airspeed >= 82 km/h, got $boostedAirspeed", boostedAirspeed >= 82)
+    }
+
+    @Test
     fun alpineSkiCarvesCrouchesInTuckAndJumpsOverRamps() {
         val logic = AlpineSkiLogic(jumpFraction = 0.28f, jumpMs = 620L, difficulty = GameDifficulty.MEDIUM)
         logic.calibrate(neutralPose)
