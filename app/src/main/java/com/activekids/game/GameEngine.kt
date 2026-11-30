@@ -181,7 +181,7 @@ class GameEngine(
         var overridden = base.copy(
             roundSeconds = roundSecondsOverride ?: base.roundSeconds,
             countdownSeconds = countdownOverride ?: base.countdownSeconds,
-            maxPlayers = maxPlayersOverride ?: base.maxPlayers,
+            maxPlayers = maxPlayersOverride?.coerceIn(1, base.maxPlayers) ?: base.maxPlayers,
             yogaSessionDuration = yogaDurationOverride ?: base.yogaSessionDuration,
             limbInputMode = limbModeOverride ?: base.limbInputMode,
         )
