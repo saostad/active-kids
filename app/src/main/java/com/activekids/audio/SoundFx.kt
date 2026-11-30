@@ -81,6 +81,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         STONE_CRACK, LAVA_ERUPT, GEM_CHIME,
         DINO_STOMP, UFO_SMASH,
         BALLOON_BOUNCE, HOOP_CHIME, COOP_PING,
+        SAFARI_SNAP, SAFARI_MASTER,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -397,6 +398,8 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         Sfx.BALLOON_BOUNCE -> "balloon_volley/sfx_bounce.pcm"
         Sfx.HOOP_CHIME -> "balloon_volley/sfx_hoop.pcm"
         Sfx.COOP_PING -> "balloon_volley/sfx_coop.pcm"
+        Sfx.SAFARI_SNAP -> "animal_safari/sfx_snap.pcm"
+        Sfx.SAFARI_MASTER -> "animal_safari/sfx_master.pcm"
         else -> null
     }
 
@@ -484,7 +487,25 @@ internal object SoundSamples {
         SoundFx.Sfx.BALLOON_BOUNCE -> balloonBounce(150)
         SoundFx.Sfx.HOOP_CHIME -> hoopChime(220)
         SoundFx.Sfx.COOP_PING -> coopPing(175)
+        SoundFx.Sfx.SAFARI_SNAP -> safariSnap(110)
+        SoundFx.Sfx.SAFARI_MASTER -> safariMaster(210)
     }
+
+    private fun safariSnap(ms: Int): ShortArray {
+        val length = SAMPLE_RATE * ms / 1000
+        var seed = 0x5B2E91C3L
+        return ShortArray(length) { index ->
+            val t = index.toDouble() / length
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val click = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
+            val tone = sin(2 * PI * 1450.0 * t) * exp(-18.0 * t)
+            val env = minOf(1.0, t * 80.0) * (1.0 - t)
+            ((0.62 * click * exp(-14.0 * t) + 0.38 * tone) * env * AMPLITUDE).toInt().toShort()
+        }
+    }
+
+    private fun safariMaster(ms: Int): ShortArray =
+        sequence(523.25 to 55, 659.25 to 55, 783.99 to 100)
 
     private fun balloonBounce(ms: Int): ShortArray {
         val length = SAMPLE_RATE * ms / 1000

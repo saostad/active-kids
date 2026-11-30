@@ -21,6 +21,7 @@ internal enum class SafariEventType {
     ANIMAL_MASTERED,
     CARD_COMPLETE,
     STREAK_MILESTONE,
+    ALBUM_COMPLETE,
 }
 
 internal data class SafariEvent(
@@ -34,7 +35,7 @@ internal data class SafariEvent(
 /**
  * Pure pose-recognition logic for Animal Safari (1–4 Players):
  * strike fun animal poses — soaring eagle wings, frog hops, flamingo balance, elephant trunk,
- * giraffe stretch, and crab stance — with forgiving holds and zero penalties.
+ * giraffe stretch, and crab stance — fill your 6-stamp Safari Album with forgiving holds and zero penalties.
  */
 internal class AnimalSafariLogic(
     private val playerCount: Int = 1,
@@ -56,10 +57,13 @@ internal class AnimalSafariLogic(
     private val holdMs = LongArray(4)
     private val completedThisCard = BooleanArray(4)
     private val _events = mutableListOf<SafariEvent>()
+    private val _masteredAnimals = linkedSetOf<SafariAnimal>()
 
     private var animalIndex = 0
     private var promptElapsedMs = 0L
     private var advanceCooldownMs = -1L
+
+    val holdingMask = BooleanArray(4)
 
     var elapsedMs = 0L
         private set
@@ -69,10 +73,18 @@ internal class AnimalSafariLogic(
         private set
     var masteredTotal = 0
         private set
+    var albumCompleteCount = 0
+        private set
+    var snapFlashMs = 0L
+        private set
 
     val currentAnimal: SafariAnimal get() = SafariAnimal.entries[animalIndex % SafariAnimal.entries.size]
     val completedSlots: Set<Int> get() = (0 until playerCount.coerceIn(1, 4)).filterTo(mutableSetOf()) { completedThisCard[it] }
+    val masteredAnimals: Set<SafariAnimal> get() = _masteredAnimals
+    val promptProgress: Float get() = (promptElapsedMs.toFloat() / promptLimitMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
     val events: List<SafariEvent> get() = _events
+
+    fun isHolding(slot: Int): Boolean = slot in 0..3 && holdingMask[slot]
 
     fun holdProgress(slot: Int): Float = if (slot in 0..3) {
         (holdMs[slot].toFloat() / holdRequiredMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
@@ -94,6 +106,7 @@ internal class AnimalSafariLogic(
         val gained = IntArray(count)
         val clampedDt = dtMs.coerceAtLeast(0L)
         elapsedMs += clampedDt
+        if (snapFlashMs > 0L) snapFlashMs = (snapFlashMs - clampedDt).coerceAtLeast(0L)
         if (clampedDt == 0L) return gained
 
         promptElapsedMs += clampedDt
@@ -109,16 +122,22 @@ internal class AnimalSafariLogic(
         var activeHumans = 0
         var activeCompleted = 0
         for (slot in 0 until count) {
-            val pose = poses[slot] ?: continue
+            val pose = poses[slot]
+            if (pose == null) {
+                holdingMask[slot] = false
+                continue
+            }
             activeHumans++
             calibrate(slot, pose)
 
             if (completedThisCard[slot]) {
+                holdingMask[slot] = true
                 activeCompleted++
                 continue
             }
 
             if (matchesAnimal(slot, pose, animal)) {
+                holdingMask[slot] = true
                 holdMs[slot] += clampedDt
                 if (holdMs[slot] >= holdRequiredMs) {
                     completedThisCard[slot] = true
@@ -128,12 +147,21 @@ internal class AnimalSafariLogic(
                     bestStreak = maxOf(bestStreak, streak)
                     val pts = 2 + if (streak >= 4) 1 else 0
                     gained[slot] += pts
+                    snapFlashMs = 240L
                     _events += SafariEvent(SafariEventType.ANIMAL_MASTERED, slot, animal, points = pts, streak = streak)
+                    _masteredAnimals += animal
+                    if (_masteredAnimals.size == SafariAnimal.entries.size) {
+                        albumCompleteCount++
+                        gained[slot] += 4
+                        _events += SafariEvent(SafariEventType.ALBUM_COMPLETE, slot, animal, points = 4, streak = streak)
+                        _masteredAnimals.clear()
+                    }
                     if (streak in MILESTONE_STREAKS) {
                         _events += SafariEvent(SafariEventType.STREAK_MILESTONE, slot, animal, streak = streak)
                     }
                 }
             } else {
+                holdingMask[slot] = false
                 holdMs[slot] = (holdMs[slot] - clampedDt).coerceAtLeast(0L)
             }
         }
@@ -153,6 +181,7 @@ internal class AnimalSafariLogic(
         promptElapsedMs = 0L
         advanceCooldownMs = -1L
         holdMs.fill(0L)
+        holdingMask.fill(false)
         completedThisCard.fill(false)
     }
 

@@ -467,4 +467,46 @@ class ArcadePartyGamesLogicTest {
         assertEquals(1, logic.masteredTotal)
         assertEquals(SafariAnimal.FROG, logic.currentAnimal)
     }
+
+    @Test
+    fun animalSafariTracksMasteredAlbumStampsAndAwardsFullAlbumBonus() {
+        val logic = AnimalSafariLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
+        logic.calibrate(0, neutralPose)
+        val shY = neutralPose.shoulderCenter.y
+        var albumCompleteSeen = false
+        var steps = 0
+        while (!albumCompleteSeen && steps < 300) {
+            val pose = when (logic.currentAnimal) {
+                SafariAnimal.EAGLE -> neutralPose.copy(
+                    left = Arm(Point(860f, shY), Point(610f, shY)),
+                    right = Arm(Point(1060f, shY), Point(1310f, shY)),
+                )
+                SafariAnimal.FROG -> neutralPose.copy(hipCenter = Point(960f, neutralPose.hipCenter.y + 55f))
+                SafariAnimal.FLAMINGO -> MotionPose(
+                    left = Arm(Point(860f, shY), Point(640f, shY)),
+                    right = Arm(Point(1100f, shY), Point(1360f, shY)),
+                    hipCenter = neutralPose.hipCenter,
+                    torsoHeight = neutralPose.torsoHeight,
+                )
+                SafariAnimal.ELEPHANT -> neutralPose.copy(
+                    right = Arm(Point(1060f, shY), Point(960f, shY + 140f)),
+                )
+                SafariAnimal.GIRAFFE -> neutralPose.copy(
+                    left = Arm(Point(860f, shY), Point(820f, shY - 120f)),
+                    right = Arm(Point(1060f, shY), Point(1100f, shY - 120f)),
+                )
+                SafariAnimal.CRAB -> neutralPose.copy(
+                    left = Arm(Point(860f, shY), Point(640f, shY)),
+                    right = Arm(Point(1060f, shY), Point(1280f, shY)),
+                    hipCenter = Point(960f, neutralPose.hipCenter.y + 30f),
+                )
+            }
+            logic.advance(100L, mapOf(0 to pose))
+            if (logic.events.any { it.type == SafariEventType.ALBUM_COMPLETE }) albumCompleteSeen = true
+            steps++
+        }
+        assertTrue("Expected mastering all 6 animals to complete album", albumCompleteSeen)
+        assertEquals(1, logic.albumCompleteCount)
+        assertEquals(6, logic.masteredTotal)
+    }
 }

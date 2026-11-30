@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.os.SystemClock
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
+import com.activekids.game.motion.AnimalSafariAssets
 import com.activekids.game.motion.BalloonVolleyAssets
 import com.activekids.game.motion.DinoStompAssets
 import com.activekids.game.motion.FloorIsLavaAssets
@@ -397,11 +398,24 @@ internal object GameMenuArt {
                 }
             }
             GameKind.ANIMAL_SAFARI -> {
-                // Sunlit savanna arch + safari crown star + wing silhouette
+                val assets = AnimalSafariAssets.load(context)
                 fill.color = 0xFF15803D.toInt()
-                rect.set(cx - radius * 0.72f, cy + radius * 0.12f, cx + radius * 0.72f, cy + radius * 0.68f)
+                rect.set(cx - radius * 0.72f, cy + radius * 0.14f, cx + radius * 0.72f, cy + radius * 0.68f)
                 canvas.drawArc(rect, 180f, 180f, true, fill)
-                ArcadeArt.drawStar(canvas, cx, cy - radius * 0.14f + bob, radius * 0.40f, radius * 0.18f, 0xFFFACC15.toInt(), Color.WHITE, 4f)
+                val eagle = assets.eagle
+                val giraffe = assets.giraffe
+                if (eagle != null && giraffe != null) {
+                    spriteRect.set(cx + radius * 0.04f, cy - radius * 0.56f, cx + radius * 0.64f, cy + radius * 0.04f)
+                    canvas.drawBitmap(giraffe, null, spriteRect, bitmapPaint)
+                    spriteRect.set(cx - radius * 0.54f, cy - radius * 0.44f + bob, cx + radius * 0.14f, cy + radius * 0.24f + bob)
+                    canvas.drawBitmap(eagle, null, spriteRect, bitmapPaint)
+                    assets.camera?.let { cam ->
+                        spriteRect.set(cx - radius * 0.18f, cy + radius * 0.04f, cx + radius * 0.40f, cy + radius * 0.62f)
+                        canvas.drawBitmap(cam, null, spriteRect, bitmapPaint)
+                    }
+                } else {
+                    ArcadeArt.drawStar(canvas, cx, cy - radius * 0.14f + bob, radius * 0.40f, radius * 0.18f, 0xFFFACC15.toInt(), Color.WHITE, 4f)
+                }
             }
             GameKind.FREEZE_DANCE -> {
                 fill.color = 0xFFCBD5E1.toInt()
