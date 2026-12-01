@@ -497,6 +497,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         }
         val x = flight.x
         val y = flight.y
+        val inForeground = flight.incoming && !flight.tagged && y + flight.floatRadius >= 934f
         if (flight.flock && !flight.tagged) {
             for (i in 0 until flight.birdCount) {
                 if (flight.birdCaught(i)) continue
@@ -520,7 +521,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
                         x + 1.45f * radius, surface + radius * 0.32f, 12f, 156f, false, paint)
                     paint.style = Paint.Style.FILL
                 }
-                drawHazard(canvas, x, y, radius, flight.floatRoll)
+                if (!inForeground) drawHazard(canvas, x, y, radius, flight.floatRoll)
             } else canvas.withSave {
                 translate(x, y)
                 scale(flight.direction.toFloat(), 1f)
@@ -598,6 +599,21 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
             paint.color = Color.WHITE
             canvas.drawCircle(bubble.x - 6f, bubble.y - 7f, 6f, paint)
         }
+        val cue = when {
+            !flight.assisted && flight.ammo == 0 -> "Reload on next pass"
+            !controls.feetVisible -> "Show hips and both feet"
+            aim == null -> "Point with one hand"
+            !controls.ready -> "Stand centered to reload"
+            flight.tagged -> "Tagged!"
+            else -> "Kick or hip bump to fire"
+        }
+        ArcadeArt.drawGlassPill(canvas, 48f, 934f, 665f, 1020f, 30f, 0xDD18393B.toInt(), 0xFFBEDCCA.toInt(), 2f)
+        ArcadeArt.drawOutlinedText(canvas, cue, 356f, 992f, 40f, Color.WHITE)
+        if (!flight.assisted) {
+            ArcadeArt.drawGlassPill(canvas, 1450f, 934f, 1872f, 1020f, 30f, 0xDD18393B.toInt(), 0xFFFFC663.toInt(), 2f)
+            ArcadeArt.drawOutlinedText(canvas, "BUBBLES  ${flight.ammo} / ${flight.capacity}", 1661f, 992f, 39f, Color.WHITE)
+        }
+        if (inForeground) drawHazard(canvas, x, y, flight.floatRadius, flight.floatRoll)
         val splash = (playTimeMs - splashAt).toFloat() / flight.hold
         val contact = screenContact
         if (contact != null && splash < 1f) {
@@ -621,20 +637,6 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
                 val dy = -sin(angle) * distance + splash * splash * 64f
                 canvas.drawCircle(contact.x + dx, contact.y + dy, (6f + i % 4) * fade, paint)
             }
-        }
-        val cue = when {
-            !flight.assisted && flight.ammo == 0 -> "Reload on next pass"
-            !controls.feetVisible -> "Show hips and both feet"
-            aim == null -> "Point with one hand"
-            !controls.ready -> "Stand centered to reload"
-            flight.tagged -> "Tagged!"
-            else -> "Kick or hip bump to fire"
-        }
-        ArcadeArt.drawGlassPill(canvas, 48f, 934f, 665f, 1020f, 30f, 0xDD18393B.toInt(), 0xFFBEDCCA.toInt(), 2f)
-        ArcadeArt.drawOutlinedText(canvas, cue, 356f, 992f, 40f, Color.WHITE)
-        if (!flight.assisted) {
-            ArcadeArt.drawGlassPill(canvas, 1450f, 934f, 1872f, 1020f, 30f, 0xDD18393B.toInt(), 0xFFFFC663.toInt(), 2f)
-            ArcadeArt.drawOutlinedText(canvas, "BUBBLES  ${flight.ammo} / ${flight.capacity}", 1661f, 992f, 39f, Color.WHITE)
         }
     }
 
