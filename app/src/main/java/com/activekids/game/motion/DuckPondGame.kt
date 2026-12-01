@@ -9,6 +9,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import androidx.core.graphics.withSave
+import com.activekids.pose.FrameTransform
+import com.activekids.pose.TrackedPlayer
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
@@ -20,67 +22,69 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** The first aiming hand keeps the sight while the opposite hand operates the trigger. */
-internal class DuckControls(private val centerFraction: Float, private val middleFraction: Float) {
-    private var leftAims: Boolean? = null
+internal enum class DuckShotMove { KICK, HIP_BUMP }
+
+internal class DuckControls(
+    private val centerFraction: Float, private val middleFraction: Float,
+    private val kickFraction: Float, private val bumpFraction: Float,
+) {
     var aim: Int? = null
         private set
     var ready = false
         private set
+    var feetVisible = false
+        private set
+    private var centeredAim: Int? = null
+    private var aimLeft: Boolean? = null
 
-    /** Returns true only on a deliberate low-to-high trigger stroke with a visible aim. */
-    fun update(pose: MotionPose?): Boolean {
-        aim = null
+    fun update(pose: MotionPose?): DuckShotMove? {
+        val leftFoot = pose?.leftLeg?.ankle
+        val rightFoot = pose?.rightLeg?.ankle
+        feetVisible = leftFoot != null && rightFoot != null
         if (pose == null || pose.torsoHeight <= 0f) {
+            aim = null
+            aimLeft = null
             ready = false
-            return false
+            return null
         }
-        val left = pose.left
-        val right = pose.right
-        val leftHand = left.hand
-        val rightHand = right.hand
-        if (leftHand != null && rightHand != null) {
-            if (leftHand.y >= pose.hipCenter.y && rightHand.y >= pose.hipCenter.y) leftAims = null
-            if (leftAims == null) {
-                val leftHeight = left.shoulder.y - leftHand.y
-                val rightHeight = right.shoulder.y - rightHand.y
-                val restHeight = -middleFraction * pose.torsoHeight
-                leftAims = when {
-                    leftHand.y < pose.hipCenter.y && rightHeight < restHeight && leftHeight > rightHeight -> true
-                    rightHand.y < pose.hipCenter.y && leftHeight < restHeight && rightHeight > leftHeight -> false
-                    else -> null
-                }
-            }
+        val leftHeight = pose.left.hand?.let { pose.hipCenter.y - it.y } ?: 0f
+        val rightHeight = pose.right.hand?.let { pose.hipCenter.y - it.y } ?: 0f
+        aimLeft = when {
+            aimLeft == true && leftHeight > 0f -> true
+            aimLeft == false && rightHeight > 0f -> false
+            maxOf(leftHeight, rightHeight) <= 0f -> null
+            else -> leftHeight >= rightHeight
         }
-        val arm = when (leftAims) {
-            true -> left
-            false -> right
-            null -> {
-                ready = false
-                return false
-            }
-        }
-        val hand = arm.hand
-        if (hand == null || hand.y >= pose.hipCenter.y) {
-            ready = false
-            return false
-        }
+        val arm = if (aimLeft == true) pose.left else pose.right
         fun band(offset: Float, halfWidth: Float) = when {
             offset < -halfWidth * pose.torsoHeight -> 0
             offset > halfWidth * pose.torsoHeight -> 2
             else -> 1
         }
-        aim = 3 * band(hand.y - arm.shoulder.y, middleFraction) + band(hand.x - arm.shoulder.x, centerFraction)
-        val trigger = if (leftAims == true) right else left
-        val triggerY = trigger.hand?.y
-        if (triggerY == null) {
-            ready = false
-            return false
+        aim = arm.hand?.takeIf { aimLeft != null }?.let {
+            3 * band(it.y - arm.shoulder.y, middleFraction) + band(it.x - arm.shoulder.x, centerFraction)
         }
-        val position = band(triggerY - trigger.shoulder.y, middleFraction)
-        val fired = ready && position == 0
-        if (position != 1) ready = position == 2
-        return fired
+        if (leftFoot == null || rightFoot == null || aim == null) {
+            ready = false
+            return null
+        }
+        val kick = kotlin.math.abs(leftFoot.y - rightFoot.y) / pose.torsoHeight
+        val stanceCenter = (leftFoot.x + rightFoot.x) / 2f
+        val bump = kotlin.math.abs(pose.hipCenter.x - stanceCenter) / pose.torsoHeight
+        if (kick < kickFraction / 2f && bump < bumpFraction / 2f) {
+            centeredAim = aim
+            ready = true
+            return null
+        }
+        if (ready) aim = centeredAim
+        val move = when {
+            kick >= kickFraction -> DuckShotMove.KICK
+            bump >= bumpFraction -> DuckShotMove.HIP_BUMP
+            else -> return null
+        }
+        if (!ready) return null
+        ready = false
+        return move
     }
 }
 
@@ -190,7 +194,7 @@ internal object MallardArt {
 internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val context: Context?) : TimedMotionGame(settings, sound) {
     override val kind = GameKind.DUCK_POND
     private val difficulty = settings.difficultyFor(kind)
-    override val countdownCaption = "Aim with one hand. Raise your other hand to fire!"
+    override val countdownCaption = "Aim with one hand. Kick or bump your hips to fire!"
     override val scoreSound = SoundFx.Sfx.POP
     private val background = context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.duck_pond_marsh) }
     private val bounds = RectF(0f, 0f, 1920f, 1080f)
@@ -203,7 +207,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
     )
     private val centerFraction = settings.duckCenterPercent / 100f
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val controls = DuckControls(centerFraction, middleFraction)
+    private val controls = DuckControls(centerFraction, middleFraction, settings.duckKickPercent / 100f, settings.duckBumpPercent / 100f)
     private val aim get() = controls.aim
     internal val targetZone get() = flight.lane
     override val mistakes get() = flight.impacts
@@ -213,13 +217,17 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
     private var shotAt = Long.MIN_VALUE / 2
     private val shotProgress get() = ((playTimeMs - shotAt).toFloat() / flight.hold).coerceIn(0f, 1f)
 
+    // Hip bumps need measured hips. An inferred hip position can follow an arm or shoulder lean.
+    override fun extractPose(player: TrackedPlayer, transform: FrameTransform, visibility: Float) =
+        player.motionPose(transform, visibility)
+
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
-        val fired = controls.update(poses[0])
+        val move = controls.update(poses[0])
         val previousMisses = flight.escaped
         val previousShots = flight.shots
         val wasBalloon = flight.balloon
         // Resolve the shot against the target position the player saw on the last frame.
-        val tagged = fired && aim?.let(flight::shoot) == true
+        val tagged = move != null && aim?.let(flight::shoot) == true
         if (flight.shots != previousShots) {
             shotAt = playTimeMs
             shotCell = aim ?: shotCell
@@ -236,7 +244,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         }
         if (!tagged) return false
         scores[0]++
-        fx.popup("+1", shotX, shotY - 65f, Color.WHITE, 78f, 800L)
+        fx.popup(if (move == DuckShotMove.HIP_BUMP) "Hip pop! +1" else "+1", shotX, shotY - 65f, Color.WHITE, 78f, 800L)
         return true
     }
 
@@ -328,10 +336,11 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         }
         val cue = when {
             !flight.assisted && flight.ammo == 0 -> "Reload on next pass"
+            !controls.feetVisible -> "Show hips and both feet"
             aim == null -> "Point with one hand"
-            !controls.ready -> "Lower your other hand"
+            !controls.ready -> "Stand centered to reload"
             flight.tagged -> "Tagged!"
-            else -> "Raise other hand to fire"
+            else -> "Kick or hip bump to fire"
         }
         ArcadeArt.drawGlassPill(canvas, 48f, 934f, 665f, 1020f, 30f, 0xDD18393B.toInt(), 0xFFBEDCCA.toInt(), 2f)
         ArcadeArt.drawOutlinedText(canvas, cue, 356f, 992f, 40f, Color.WHITE)

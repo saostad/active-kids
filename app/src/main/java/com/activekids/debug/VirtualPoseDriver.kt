@@ -169,9 +169,14 @@ class VirtualPoseDriver(private val engine: GameEngine) {
             is com.activekids.game.motion.DuckPondGame -> {
                 val shoulder = baseCx + torso * 0.36f
                 val reach = (game.targetZone % 3 - 1) * torso
-                val triggerY = if (t % 2f < 1f) baseHipY else baseHipY - torso * 1.6f
-                buildStandingPose(baseCx, baseHipY, torso, Point(baseCx - torso * 0.4f, triggerY),
-                    Point(shoulder + reach, baseHipY - torso + (game.targetZone / 3 - 1) * torso * 0.62f), mirror)
+                val phase = t % 4f
+                val kickLift = if (phase in 1f..1.5f) torso * 0.55f else 0f
+                val bump = if (phase in 3f..3.5f) torso * 0.55f else 0f
+                val footY = baseHipY + torso * 1.28f + 12f
+                buildStandingPose(baseCx + bump, baseHipY, torso, Point(baseCx + bump - torso * 0.4f, baseHipY),
+                    Point(shoulder + bump + reach, baseHipY - torso + (game.targetZone / 3 - 1) * torso * 0.62f), mirror,
+                    leftFootTarget = Point(baseCx - torso * 0.28f - 18f, footY - kickLift),
+                    rightFootTarget = Point(baseCx + torso * 0.28f + 18f, footY))
             }
             is PoseMatchGame -> {
                 val guide = game.currentPrompt.guide

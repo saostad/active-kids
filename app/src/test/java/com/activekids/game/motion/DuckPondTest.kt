@@ -13,43 +13,40 @@ class DuckPondTest {
             for (zone in 0..8) {
                 val raised = Arm(shoulder, Point(500f + (zone % 3 - 1) * size, 300f + (zone / 3 - 1) * size * 0.65f))
                 for ((left, right) in listOf(down to raised, raised to down)) {
-                    val controls = DuckControls(0.38f, 0.28f)
-                    assertFalse(controls.update(MotionPose(left, right, hip, size)))
+                    val controls = DuckControls(0.38f, 0.28f, 0.2f, 0.22f)
+                    assertNull(controls.update(MotionPose(left, right, hip, size)))
                     assertEquals(zone, controls.aim)
                 }
             }
         }
     }
 
-    @Test fun aimingNeverFiresAndTheOtherHandFiresOncePerLift() {
-        val controls = DuckControls(0.38f, 0.28f)
-        val shoulder = Point(500f, 300f)
-        val hip = Point(500f, 500f)
-        val low = Arm(shoulder, hip)
-        val sight = Arm(shoulder, Point(600f, 390f))
-        val high = Arm(shoulder, Point(500f, 180f))
-        val middle = Arm(shoulder, shoulder)
-        val missing = Arm(shoulder, null)
-        fun frame(trigger: Arm, aim: Arm = sight) = controls.update(MotionPose(aim, trigger, hip, 200f))
-        assertFalse(frame(high, high))
-        repeat(100) { assertFalse(frame(low)) }
-        assertTrue(frame(high))
-        assertEquals(8, controls.aim)
-        assertFalse(frame(high))
-        assertFalse(frame(middle))
-        assertFalse(frame(high))
-        assertFalse(frame(low))
-        assertFalse(frame(missing))
-        assertFalse(frame(high))
-        assertFalse(frame(low))
-        assertFalse(controls.update(null))
-        assertFalse(frame(high))
-        assertFalse(frame(low))
-        assertTrue(frame(high))
-        assertFalse(frame(low, low))
-        assertFalse(frame(sight, low))
-        assertTrue(frame(sight, high))
-        assertEquals(8, controls.aim)
+    @Test fun eitherFootOrHipDirectionFiresOnceAfterCentering() {
+        val controls = DuckControls(0.38f, 0.28f, 0.2f, 0.22f)
+        fun frame(leftLift: Int = 0, rightLift: Int = 0, bump: Int = 0, armUp: Boolean = false): DuckShotMove? {
+            val hip = Point(500f + bump, 500f)
+            val shoulder = Point(hip.x, 300f)
+            val aim = Arm(shoulder, Point(hip.x + 100f, 390f))
+            val other = Arm(shoulder, if (armUp) Point(hip.x, 180f) else hip)
+            fun leg(x: Float, lift: Int) = Leg(hip, null, Point(x, 700f - lift))
+            return controls.update(MotionPose(aim, other, hip, 200f, leg(445f, leftLift), leg(555f, rightLift)))
+        }
+        assertNull(frame(leftLift = 60))
+        assertNull(frame())
+        repeat(3) { assertNull(frame(armUp = true)); assertNull(frame()) }
+        assertEquals(DuckShotMove.KICK, frame(leftLift = 60))
+        assertNull(frame(leftLift = 60))
+        assertNull(frame())
+        assertEquals(DuckShotMove.KICK, frame(rightLift = 60))
+        for (side in listOf(-60, 60)) {
+            assertNull(frame())
+            assertEquals(DuckShotMove.HIP_BUMP, frame(bump = side))
+            assertEquals(8, controls.aim)
+            assertNull(frame(bump = side))
+        }
+        assertNull(frame())
+        assertNull(controls.update(null))
+        assertNull(frame(bump = 60))
     }
 
     @Test fun flightCrossesCellsAndAllNineCanBeTagged() {
