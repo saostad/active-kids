@@ -88,6 +88,13 @@ internal class DuckControls(
     }
 }
 
+internal class PondBubble(
+    var x: Float, var y: Float, val vx: Float, val vy: Float, val move: DuckShotMove,
+) {
+    val originY = y
+    val radius = 22f
+}
+
 internal class DuckFlight(
     val duration: Long, val hold: Long, private val random: Random = Random.Default,
     val assisted: Boolean = true, val capacity: Int = 0, private val balloonInterval: Int = 4,
@@ -131,26 +138,79 @@ internal class DuckFlight(
 
     fun onTarget(cell: Int?) = !tagged && (assisted || ammo > 0) && cell == lane && x in 0f..1920f
 
-    fun shoot(cell: Int): Boolean {
+    var contact: PondBubble? = null
+        private set
+    val bubbles = mutableListOf<PondBubble>()
+    val balloonRadius get() = 34f + 116f * t * t
+    fun sightX(cell: Int): Float {
+        if (!onTarget(cell)) return (cell % 3 + 0.5f) * 640f
+        val lead = if (!assisted && !balloon) direction * 2160f * hold / duration else 0f
+        return (x + lead).coerceIn(0f, 1920f)
+    }
+    fun sightY(cell: Int) = if (onTarget(cell)) y else 300f + cell / 3 * 244f
+    private fun barrelScale(cell: Int) = 120f / kotlin.math.hypot(sightX(cell) - 960f, sightY(cell) - 1030f)
+    fun muzzleX(cell: Int) = 960f + (sightX(cell) - 960f) * barrelScale(cell)
+    fun muzzleY(cell: Int) = 1030f + (sightY(cell) - 1030f) * barrelScale(cell)
+
+    fun shoot(cell: Int, move: DuckShotMove = DuckShotMove.KICK): Boolean {
         if (tagged || (!assisted && ammo == 0)) return false
-        val hit = onTarget(cell)
+        val startX = muzzleX(cell)
+        val startY = muzzleY(cell)
+        bubbles += PondBubble(startX, startY, (sightX(cell) - startX) / hold, (sightY(cell) - startY) / hold, move)
         shots++
         if (!assisted) ammo--
-        if (!hit) return false
-        taggedAt = age
-        tagged = true
         return true
     }
 
-    fun advance(dt: Long) {
+    fun advance(dt: Long, resolved: (PondBubble, Boolean) -> Unit = { _, _ -> }) {
         var remaining = dt
         while (remaining > 0) {
-            val end = if (tagged) minOf(duration, taggedAt + hold) else duration
-            val step = minOf(remaining, end - age)
+            val end = if (tagged) taggedAt + hold else duration
+            val step = minOf(remaining, end - age, if (bubbles.isEmpty()) remaining else 16L)
+            val oldX = x
+            val oldY = y
             protectedMs = (protectedMs - step).coerceAtLeast(0L)
             age += step
             remaining -= step
-            if (age == end) {
+            val iterator = bubbles.iterator()
+            while (iterator.hasNext()) {
+                val bubble = iterator.next()
+                val startX = bubble.x
+                val startY = bubble.y
+                bubble.x += bubble.vx * step
+                bubble.y += bubble.vy * step
+                // Sweep the visible bubble relative to the moving body, including between frames.
+                val rx = bubble.radius + if (balloon) balloonRadius else 67f
+                val ry = bubble.radius + if (balloon) balloonRadius else 37f
+                val ax = (startX - oldX) / rx
+                val ay = (startY - oldY) / ry
+                val dx = (bubble.x - x) / rx - ax
+                val dy = (bubble.y - y) / ry - ay
+                val lengthSq = dx * dx + dy * dy
+                val closest = if (lengthSq > 0f) (-(ax * dx + ay * dy) / lengthSq).coerceIn(0f, 1f) else 0f
+                val gapX = ax + closest * dx
+                val gapY = ay + closest * dy
+                val hit = !tagged && x in 0f..1920f && gapX * gapX + gapY * gapY <= 1f
+                val outside = bubble.x < -bubble.radius || bubble.x > 1920f + bubble.radius || bubble.y < -bubble.radius
+                if (hit || outside) {
+                    iterator.remove()
+                    if (hit) {
+                        val dot = ax * dx + ay * dy
+                        val c = ax * ax + ay * ay - 1f
+                        val firstContact = if (c <= 0f || lengthSq == 0f) 0f else {
+                            val discriminant = (dot * dot - lengthSq * c).coerceAtLeast(0f)
+                            ((-dot - kotlin.math.sqrt(discriminant)) / lengthSq).coerceIn(0f, 1f)
+                        }
+                        bubble.x = startX + (bubble.x - startX) * firstContact
+                        bubble.y = startY + (bubble.y - startY) * firstContact
+                        contact = bubble
+                        taggedAt = age
+                        tagged = true
+                    }
+                    resolved(bubble, hit)
+                }
+            }
+            if (age == end && (!tagged || age >= taggedAt + hold)) {
                 if (!tagged) {
                     escaped++
                     if (balloon && protectedMs == 0L) {
@@ -168,6 +228,7 @@ internal class DuckFlight(
                 }
                 age = 0
                 tagged = false
+                contact = null
             }
         }
     }
@@ -212,11 +273,6 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
     internal val targetZone get() = flight.lane
     override val mistakes get() = flight.impacts
     private var shotCell = 4
-    private var shotX = 960f
-    private var shotY = 544f
-    private var shotAt = Long.MIN_VALUE / 2
-    private val shotProgress get() = ((playTimeMs - shotAt).toFloat() / flight.hold).coerceIn(0f, 1f)
-
     // Hip bumps need measured hips. An inferred hip position can follow an arm or shoulder lean.
     override fun extractPose(player: TrackedPlayer, transform: FrameTransform, visibility: Float) =
         player.motionPose(transform, visibility)
@@ -224,28 +280,30 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
         val move = controls.update(poses[0])
         val previousMisses = flight.escaped
-        val previousShots = flight.shots
         val wasBalloon = flight.balloon
-        // Resolve the shot against the target position the player saw on the last frame.
-        val tagged = move != null && aim?.let(flight::shoot) == true
-        if (flight.shots != previousShots) {
-            shotAt = playTimeMs
-            shotCell = aim ?: shotCell
-            shotX = if (tagged) flight.x else (shotCell % 3 + 0.5f) * 640f
-            shotY = if (tagged) flight.y else 300f + shotCell / 3 * 244f
-            cue(SoundFx.Sfx.BUBBLE_SHOT)
-            if (!tagged) fx.popup("MISS", (shotCell % 3 + 0.5f) * 640f, 300f + shotCell / 3 * 244f, 0xFFFFCE88.toInt(), 64f, 700L)
+        var scored = false
+        flight.advance(dtMs) { bubble, hit ->
+            if (hit) {
+                scored = true
+                scores[0]++
+                fx.popup(if (bubble.move == DuckShotMove.HIP_BUMP) "Hip pop! +1" else "+1",
+                    flight.x, flight.y - 65f, Color.WHITE, 78f, 800L)
+            } else {
+                fx.popup("MISS", bubble.x.coerceIn(120f, 1800f), bubble.y.coerceIn(225f, 880f),
+                    0xFFFFCE88.toInt(), 64f, 700L)
+            }
         }
-        flight.advance(dtMs)
+        val cell = aim
+        if (move != null && cell != null && flight.shoot(cell, move)) {
+            shotCell = cell
+            cue(SoundFx.Sfx.BUBBLE_SHOT)
+        }
         if (flight.balloon && !wasBalloon) cue(SoundFx.Sfx.WARNING)
         if (flight.escaped > previousMisses) {
             cue(SoundFx.Sfx.WHOOSH)
             fx.popup(if (wasBalloon) "Balloon reached shore!" else "Flew away", 960f, 390f, 0xFFFFE7B3.toInt(), 52f, 800L)
         }
-        if (!tagged) return false
-        scores[0]++
-        fx.popup(if (move == DuckShotMove.HIP_BUMP) "Hip pop! +1" else "+1", shotX, shotY - 65f, Color.WHITE, 78f, 800L)
-        return true
+        return scored
     }
 
     override fun drawPlay(canvas: Canvas) {
@@ -269,7 +327,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
             val t = flight.age.toFloat() / flight.duration
             val wingFrame = if (flight.assisted && t > 0.72f) 2 else ((flight.age / 75) % 8).toInt()
             if (flight.balloon) {
-                val radius = 34f + 116f * t * t
+                val radius = flight.balloonRadius
                 paint.color = 0xFF542F70.toInt()
                 canvas.drawCircle(x, y, radius, paint)
                 paint.color = 0xFFA775D2.toInt()
@@ -282,8 +340,21 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
                 MallardArt.draw(this, context, 0f, 0f, 112f, wingFrame)
             }
         } else {
-            paint.color = 0xAAADFFF3.toInt()
             val burst = flight.burstProgress
+            if (!flight.balloon) canvas.withSave {
+                translate(x, y + 36f * burst)
+                scale(flight.direction.toFloat(), 1f)
+                rotate(24f * burst)
+                MallardArt.draw(this, context, 0f, 0f, 112f * (1f - burst), 2)
+            }
+            flight.contact?.let { impact ->
+                paint.color = Color.argb((255 * (1f - burst)).toInt(), 148, 249, 255)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 5f
+                canvas.drawCircle(impact.x, impact.y, impact.radius * (1f + burst), paint)
+                paint.style = Paint.Style.FILL
+            }
+            paint.color = 0xAAADFFF3.toInt()
             for (i in 0 until 8) {
                 val angle = i * PI / 4
                 val distance = 55f + 85f * burst
@@ -292,11 +363,10 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
             ArcadeArt.drawOutlinedText(canvas, "POP!", x, y + 15f, 46f, Color.WHITE)
         }
         val cell = aim ?: shotCell
-        val tx = (cell % 3 + 0.5f) * 640f
         if (aim != null && !flight.tagged) {
             val locked = flight.onTarget(cell)
-            val cx = if (locked) x else tx
-            val cy = if (locked) y else 300f + cell / 3 * 244f
+            val cx = flight.sightX(cell)
+            val cy = flight.sightY(cell)
             val radius = if (locked) 84f else 33f
             paint.style = Paint.Style.STROKE
             paint.color = 0xFF19383F.toInt()
@@ -307,22 +377,11 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
             canvas.drawCircle(cx, cy, radius, paint)
             paint.style = Paint.Style.FILL
         }
-        if (shotProgress < 1f) {
-            val progress = shotProgress
-            val startX = 960f + ((shotCell % 3 + 0.5f) * 640f - 960f) * 0.17f
-            val startY = 972f - (2 - shotCell / 3) * 28f
-            val bx = startX + (shotX - startX) * progress
-            val by = startY + (shotY - startY) * progress
-            paint.color = 0xD78DEEDF.toInt()
-            canvas.drawCircle(bx, by, 26f - 12f * progress, paint)
-            paint.color = Color.WHITE
-            canvas.drawCircle(bx - 6f, by - 6f, 4f, paint)
-        }
         // A foreshortened toy launcher. The muzzle shifts and rises with the selected row.
-        val dx = (tx - 960f) * 0.17f
-        val dy = -58f - (2 - cell / 3) * 28f
+        val dx = flight.muzzleX(cell) - 960f
+        val dy = flight.muzzleY(cell) - 1030f
         canvas.withSave {
-            translate(960f, 1030f + 12f * (1f - shotProgress))
+            translate(960f, 1030f)
             rotate(Math.toDegrees(kotlin.math.atan2(dx, -dy).toDouble()).toFloat())
             val length = kotlin.math.hypot(dx, dy)
             paint.color = 0xFF173E56.toInt()
@@ -333,6 +392,19 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
             drawOval(-49f, -length - 13f, 49f, -length + 17f, paint)
             paint.color = 0xFF173E56.toInt()
             drawOval(-33f, -length - 6f, 33f, -length + 8f, paint)
+        }
+        for (bubble in flight.bubbles) {
+            val speed = kotlin.math.hypot(bubble.vx, bubble.vy)
+            val tail = minOf(bubble.radius * 3f / speed, (bubble.y - bubble.originY) / bubble.vy)
+            paint.color = 0xBBEAFFFF.toInt()
+            paint.strokeWidth = 11f
+            canvas.drawLine(bubble.x - bubble.vx * tail, bubble.y - bubble.vy * tail, bubble.x, bubble.y, paint)
+            paint.color = 0xFF154B60.toInt()
+            canvas.drawCircle(bubble.x, bubble.y, bubble.radius, paint)
+            paint.color = 0xFF79E7F5.toInt()
+            canvas.drawCircle(bubble.x, bubble.y, bubble.radius - 4f, paint)
+            paint.color = Color.WHITE
+            canvas.drawCircle(bubble.x - 6f, bubble.y - 7f, 6f, paint)
         }
         val cue = when {
             !flight.assisted && flight.ammo == 0 -> "Reload on next pass"

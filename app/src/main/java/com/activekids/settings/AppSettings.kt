@@ -465,7 +465,7 @@ object SettingSpecs {
                 { it.duckProtectionSeconds.toFloat() }, { s, v -> s.copy(duckProtectionSeconds = v.roundToInt()) }),
             gameNumber("duckFlightSeconds", "Duck flight time", "Time to tag a duck before it escapes.", 2f..8f, 0.5f, " s",
                 { it.duckFlightSeconds }, { s, v -> s.copy(duckFlightSeconds = v) }),
-            gameNumber("duckHoldSeconds", "Bubble burst time", "How long a bubble shot and its pop animation last.", 0.15f..1.05f, 0.05f, " s",
+            gameNumber("duckHoldSeconds", "Bubble travel time", "Time for a bubble to reach the sight. Longer travel makes its path easier to follow.", 0.15f..1.05f, 0.05f, " s",
                 { it.duckHoldSeconds }, { s, v -> s.copy(duckHoldSeconds = v) }),
             gameNumber("duckKickPercent", "Kick height", "How far to lift one foot above the other to fire, relative to torso height.", 10f..45f, 1f, " %",
                 { it.duckKickPercent }, { s, v -> s.copy(duckKickPercent = v) }),

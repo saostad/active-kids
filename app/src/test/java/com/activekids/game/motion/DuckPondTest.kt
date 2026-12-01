@@ -49,35 +49,65 @@ class DuckPondTest {
         assertNull(frame(bump = 60))
     }
 
-    @Test fun flightCrossesCellsAndAllNineCanBeTagged() {
-        val flight = DuckFlight(2000, 1050, Random(19))
-        val taggedCells = mutableSetOf<Int>()
-        var crossed = false
-        repeat(250) {
-            val first = flight.lane
-            while (flight.age < 950) flight.advance(10)
-            crossed = crossed || first != flight.lane
+    @Test fun bubbleLeavesTheMuzzleAndOnlyScoresOnContact() {
+        val flight = DuckFlight(5000, 500, Random(19))
+        flight.advance(2500)
+        val cell = flight.lane
+        val muzzleY = flight.muzzleY(cell)
+        assertTrue(flight.shoot(cell))
+        val bubble = flight.bubbles.single()
+        assertEquals(muzzleY, bubble.y, 0.01f)
+        assertFalse(flight.tagged)
+        flight.advance(50)
+        assertTrue(bubble.y < muzzleY)
+        assertFalse(flight.tagged)
+        var hits = 0
+        flight.advance(450) { shot, hit ->
+            assertTrue(hit)
+            assertTrue(kotlin.math.abs(shot.x - flight.x) <= 67f + shot.radius + 4f)
+            assertTrue(kotlin.math.abs(shot.y - flight.y) <= 37f + shot.radius + 4f)
+            hits++
+        }
+        assertEquals(1, hits)
+        assertTrue(flight.bubbles.isEmpty())
+    }
+
+    @Test fun movingTargetsAreReachableInAllNineCells() {
+        val flight = DuckFlight(4500, 450, Random(19))
+        val hits = mutableSetOf<Int>()
+        repeat(150) {
+            flight.advance(2250)
             val cell = flight.lane
             assertTrue(flight.shoot(cell))
-            assertFalse(flight.shoot(cell))
-            flight.advance(1050)
-            taggedCells += cell
+            flight.advance(450) { _, hit -> if (hit) hits += cell }
+            flight.advance(450)
         }
-        assertTrue(crossed)
-        assertEquals((0..8).toSet(), taggedCells)
-        assertEquals(0, flight.escaped)
+        assertEquals((0..8).toSet(), hits)
+    }
+
+    @Test fun missesFlyPastTheSightAndLeaveTheScreen() {
+        val flight = DuckFlight(6000, 400, Random(7))
+        flight.advance(3000)
+        val cell = if (flight.x < 960f) 8 else 6
+        assertTrue(flight.shoot(cell))
+        flight.advance(415)
+        val bubble = flight.bubbles.single()
+        assertTrue(bubble.y < flight.sightY(cell))
+        var misses = 0
+        flight.advance(5000) { _, hit -> assertFalse(hit); misses++ }
+        assertEquals(1, misses)
     }
 
     @Test fun missConsumesOneBubbleAndPlayerCanRetryTheSameCell() {
         val flight = DuckFlight(4000, 100, Random(4), assisted = false, capacity = 2)
-        val wrongRow = (flight.lane + 3) % 9
+        val wrongRow = if (flight.direction > 0) 8 else 6
         flight.advance(100)
-        assertFalse(flight.shoot(wrongRow))
+        assertTrue(flight.shoot(wrongRow))
         assertEquals(1, flight.shots)
         assertEquals(1, flight.ammo)
         flight.advance(200)
         assertEquals(1, flight.ammo)
-        assertFalse(flight.shoot(wrongRow))
+        assertTrue(flight.shoot(wrongRow))
         assertEquals(0, flight.ammo)
         assertFalse(flight.shoot(flight.lane))
         assertEquals(2, flight.shots)
@@ -94,6 +124,9 @@ class DuckPondTest {
         assertTrue(flight.shoot(cell))
         assertEquals(0, flight.ammo)
         assertFalse(flight.onTarget(cell))
+        assertFalse(flight.tagged)
+        flight.advance(100)
+        assertTrue(flight.tagged)
     }
 
     @Test fun ducksFlyOffscreenAndOnlyAnIncomingBalloonCostsAHeart() {
