@@ -24,7 +24,7 @@ internal class CoachCue(private val width: Int, textSize: Float) {
             .build().also { lastLayout = it }
         paint.color = color
         canvas.withSave {
-            translate(centerX - width / 2f, top)
+            translate(centerX - layout.width / 2f, top)
             layout.draw(this)
         }
     }
