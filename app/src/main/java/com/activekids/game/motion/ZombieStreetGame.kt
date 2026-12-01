@@ -11,11 +11,16 @@ import android.graphics.RectF
 import androidx.core.graphics.withRotation
 import com.activekids.R
 import com.activekids.audio.SoundFx
+import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
+import com.activekids.game.difficultyFor
 import com.activekids.game.ParticleStyle
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
+import com.activekids.settings.GameDifficulty
+import kotlin.math.abs
+import kotlin.math.sin
 
 internal object StreetZombieArt {
     private var sheet: Bitmap? = null
@@ -23,7 +28,7 @@ internal object StreetZombieArt {
     private val dst = RectF()
     private val paint = Paint().apply { isFilterBitmap = false }
 
-    fun draw(canvas: Canvas, context: Context?, cx: Float, feet: Float, height: Float, costume: Int, age: Long, alpha: Int = 255) {
+    fun draw(canvas: Canvas, context: Context?, cx: Float, feet: Float, height: Float, costume: Int, age: Long, alpha: Int = 255, widthScale: Float = 1f) {
         val resources = context?.resources ?: return
         val bitmap = sheet ?: BitmapFactory.decodeResource(resources, R.drawable.zombie_walk).also { sheet = it }
         val beat = ((age / 155L) % 4).toInt()
@@ -31,7 +36,7 @@ internal object StreetZombieArt {
         val width = bitmap.width / 3
         val row = bitmap.height / 6
         src.set(frame * width, costume * row, (frame + 1) * width, (costume + 1) * row)
-        val half = height * width / row / 2
+        val half = height * width / row / 2 * widthScale
         dst.set(cx - half, feet - height, cx + half, feet)
         paint.alpha = alpha
         canvas.drawBitmap(bitmap, src, dst, paint)
@@ -41,16 +46,26 @@ internal object StreetZombieArt {
 internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private val context: Context?, private val indoors: Boolean = false) :
     TimedMotionGame(settings, sound) {
     override val kind = GameKind.ZOMBIE_STREET
-    override val countdownCaption = if (indoors) "Street cleared! Level 2 • Enter the building" else "Level 1 • Step to move. Point to aim. Kick or hip bump to fire!"
-    override val waitingCaption = "Step back until your shoulders, hips and feet are visible"
-    override val scoreSound = SoundFx.Sfx.REEF_ZAP
+    override val countdownCaption = if (indoors) "Level 2 • Clear the hall and defend the exit" else "Level 1 • Point to aim. Kick or hip bump to fire!"
+    override val waitingCaption = "Keep your hands, hips and feet in view"
+    override val scoreSound = null
+    private val easy = settings.difficultyFor(kind) == GameDifficulty.EASY
+    private val autoReload = easy || settings.zombieAutoReload
+    private val ammo = StreetAmmo(settings, autoReload, easy)
+    private val warningMs = (1000 * settings.zombieWarningSeconds).toLong()
+    private val crateShells = settings.zombieCrateShells
+    private var lastWarned = -1
+    private var emptyAt = Long.MIN_VALUE / 2
+    private val propFrame = Rect()
     private val fullReach = settings.duckCenterPercent / 100f
     private val lockMargin = settings.zombieAimLockPercent / 100f
     private val controls = DuckControls(fullReach, settings.duckMiddlePercent / 100f,
         settings.duckKickPercent / 100f, settings.duckBumpPercent / 100f)
     private val street = ZombieStreetLogic((settings.zombieApproachSeconds * 1000).toLong(),
         (settings.zombieIntervalSeconds * 1000).toLong(), (settings.zombiePulseSeconds * 1000).toLong(),
-        (settings.zombieProtectionSeconds * 1000).toLong(), settings.roundSeconds * 1000L, settings.zombieFinalSpeed, indoors = indoors)
+        (settings.zombieProtectionSeconds * 1000).toLong(), settings.roundSeconds * 1000L, settings.zombieFinalSpeed, indoors = indoors,
+        waveSize = settings.zombieWaveSize, breakMs = (settings.zombieBreakSeconds * 1000).toLong(),
+        holdoutMs = settings.zombieHoldoutSeconds * 1000L, staggerMs = (settings.zombieStaggerSeconds * 1000).toLong())
     private val scenery = context?.let { MidnightStreet(it.resources, settings.zombieWalkSpeed, indoors) }
     private val porter = if (indoors) context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.zombie_ghoul) } else null
     private val porterFrame = Rect()
@@ -61,53 +76,96 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     private var aim = StreetAim.from(StreetAim.CENTER, null, fullReach)
     private val shake = settings.zombieShake
     private var lastContact: StreetWalker? = null
-    internal val targetZone get() = 4 + (street.walkers.firstOrNull()?.side ?: 0)
-    internal val simulateShot get() = street.walkers.firstOrNull()?.id?.rem(5) != 0
+    internal val targetZone get() = 4 + (street.walkers.minByOrNull { it.arrives }?.side ?: 0)
+    internal val simulateShot get() = ammo.loaded > 0 && !ammo.reloading && street.walkers.isNotEmpty()
+    internal val simulateReload get() = ammo.reloading || ammo.loaded == 0 && ammo.spare > 0
+    internal val supplySide get() = street.supplySide
     override val mistakes get() = street.impacts
+    override val wave get() = street.wave
+    override val showWavePill get() = true
 
     override fun extractPose(player: TrackedPlayer, transform: FrameTransform, visibility: Float) =
         player.motionPose(transform, visibility)
 
     override fun readyToPlay(poses: Map<Int, MotionPose>): Boolean {
         val pose = poses[0]
-        val visible = pose?.leftLeg?.ankle != null && pose.rightLeg?.ankle != null
+        val visible = pose?.leftLeg?.ankle != null && pose.rightLeg?.ankle != null &&
+            (pose.left.hand != null || pose.right.hand != null)
         if (!visible) {
             controls.update(null)
+            ammo.interruptHold()
             aim = StreetAim(aim.stanceX, aim.stanceX, null)
         }
         return visible
     }
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
-        val previous = street.cleared
         val pose = poses.getValue(0)
         val move = controls.update(pose)
-        // The feet stay planted during a hip bump, so a firing gesture won't slide the stock sideways.
         val stanceX = (checkNotNull(pose.leftLeg?.ankle).x + checkNotNull(pose.rightLeg?.ankle).x) / 2f
         aim = StreetAim.from(stanceX, controls.horizontalReach, fullReach, aim.side, lockMargin)
-        if (move != null) street.fire(aim)?.let { shot ->
-            fx.burst(shot.origin.x, shot.origin.y, ParticleStyle.EMBER, 7, kind.secondaryColor,
-                speed = 215f, size = 10f, lifeMs = 150L)
-            cue(SoundFx.Sfx.STONE_CRACK)
+        if (street.claimSupply(stanceX)) {
+            ammo.supply(crateShells)
+            fx.popup("+%d shells".format(crateShells), stanceX, 665f, mint, 55f, 850L)
+            cue(SoundFx.Sfx.COLLECT)
+        }
+        fun lowered(arm: Arm) = arm.hand?.let {
+            it.y >= pose.hipCenter.y && abs(it.x - arm.shoulder.x) <= fullReach * pose.torsoHeight
+        } == true
+        val handsLow = lowered(pose.left) && lowered(pose.right)
+        when (ammo.advance(dtMs, handsLow)) {
+            StreetAmmo.Event.STARTED -> cue(SoundFx.Sfx.MOVE)
+            StreetAmmo.Event.READY -> cue(SoundFx.Sfx.SELECT)
+            StreetAmmo.Event.EMERGENCY -> {
+                fx.popup("Emergency shells", 960f, 665f, mint, 55f, 1100L)
+                cue(SoundFx.Sfx.COLLECT)
+            }
+            null -> Unit
+        }
+        if (move != null && aim.side != null && !handsLow && !ammo.reloading) {
+            if (ammo.consume()) {
+                street.fire(aim)?.let { shot ->
+                    fx.burst(shot.origin.x, shot.origin.y, ParticleStyle.EMBER, 7, kind.secondaryColor,
+                        speed = 215f, size = 10f, lifeMs = 150L)
+                    cue(SoundFx.Sfx.STONE_CRACK)
+                }
+            } else {
+                emptyAt = street.now
+                cue(SoundFx.Sfx.TICK)
+            }
         }
         street.advance(dtMs, onShot = { pulse, hit ->
-            if (hit) {
-                scores[0]++
-                fx.burst(pulse.x, pulse.y, ParticleStyle.SPARKLE, 18, mint)
-                fx.popup("+1", pulse.x, pulse.y - 35f, mint, 58f, 650L)
-            } else fx.popup("Miss", pulse.x, pulse.y, Color.WHITE, 40f, 550L)
+            val (message, sound) = when (hit) {
+                StreetHit.DEFEAT -> {
+                    scores[0]++
+                    fx.burst(pulse.x, pulse.y, ParticleStyle.SPARKLE, 18, mint)
+                    "Down +1" to SoundFx.Sfx.REEF_ZAP
+                }
+                StreetHit.STAGGER -> "Staggered" to SoundFx.Sfx.SHIELD
+                StreetHit.MISS -> "Miss" to SoundFx.Sfx.WHOOSH
+            }
+            fx.popup(message, pulse.x, pulse.y - 35f, mint, 52f, 650L)
+            cue(sound)
         }, onContact = { walker, damaged ->
             lastContact = walker
             fx.shake(shake, 320L)
             cue(if (damaged) SoundFx.Sfx.POND_IMPACT else SoundFx.Sfx.SHIELD)
-        }, onSpawn = { cue(SoundFx.Sfx.ROAR) })
-        return street.cleared > previous
+        }, onSpawn = { walker ->
+            cue(if (walker.enemy == StreetEnemy.RUNNER) SoundFx.Sfx.WHOOSH else SoundFx.Sfx.ROAR)
+        }, onSupply = { cue(SoundFx.Sfx.SPARKLE) })
+        val danger = street.walkers.minByOrNull { it.arrives }
+        if (danger != null && danger.id != lastWarned && danger.arrives - street.now <= warningMs) {
+            lastWarned = danger.id
+            cue(SoundFx.Sfx.WARNING)
+        }
+        return false
     }
 
     override fun drawPlay(canvas: Canvas) {
         val now = street.now
-        scenery?.draw(canvas, now)
-        for (i in street.walkers.indices.reversed()) drawWalker(canvas, street.walkers[i], now)
+        scenery?.draw(canvas, if (street.holdout) street.holdoutStart else now, street.holdout)
+        street.walkers.sortedBy { it.depth(now) }.forEach { drawWalker(canvas, it, now) }
+        drawSupply(canvas)
         val aimed = aim.side
         val target = aimed?.let(street::nearest)
         val (aimX, aimY) = street.sight(aim)
@@ -122,10 +180,20 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         val gun = StreetGun(aim.stanceX, aimX, aimY)
         shotgun?.let { image ->
             val halfWidth = gun.length * image.width / image.height * .5f
-            bounds.set(gun.baseX - halfWidth, gun.baseY - gun.length, gun.baseX + halfWidth, gun.baseY)
+            val opening = sin(ammo.progress * Math.PI).toFloat()
+            val top = gun.baseY - gun.length + 78f * opening
+            val hinge = top + gun.length * .64f
+            val split = (image.height * .64f).toInt()
             paint.color = Color.WHITE
             canvas.withRotation(gun.rotation, gun.baseX, gun.baseY) {
-                drawBitmap(image, null, bounds, paint)
+                propFrame.set(0, split, image.width, image.height)
+                bounds.set(gun.baseX - halfWidth, hinge, gun.baseX + halfWidth, top + gun.length)
+                drawBitmap(image, propFrame, bounds, paint)
+                propFrame.set(0, 0, image.width, split)
+                bounds.set(gun.baseX - halfWidth, top, gun.baseX + halfWidth, hinge)
+                withRotation(33f * opening, gun.baseX, hinge) {
+                    drawBitmap(image, propFrame, bounds, paint)
+                }
             }
         }
         paint.strokeCap = Paint.Cap.ROUND
@@ -141,12 +209,19 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             canvas.drawCircle(startX + dx * t, startY + dy * t, 12f - 4f * t, paint)
         }
         val hint = when {
+            ammo.reloading -> "Reloading"
+            now - emptyAt < 650L -> "EMPTY"
+            ammo.dry -> "Out of shells • Step to the next ammo crate"
+            ammo.loaded == 0 || ammo.holdProgress > 0f -> "Hold both hands by your hips to reload"
+            street.supplyBreak && street.walkers.isEmpty() -> "Supply break • Reload now"
+            aimed == null && ammo.needsReload && !autoReload -> "Hold both hands by your hips to reload"
             aimed == null -> "Point left or right"
             !controls.ready -> "Set both feet down to fire again"
             target != null -> "Locked  •  Kick or hip bump to fire"
-            else -> "Point toward an alley"
+            else -> if (indoors) "Watch the doorways" else "Watch the alleys"
         }
         label(canvas, hint, 960f, 792f, 36f, if (target == null) Color.WHITE else mint)
+        drawCombatHud(canvas)
         lastContact?.let { walker ->
             val fade = (1f - (now - walker.arrives) / 390f).coerceIn(0f, 1f)
             if (fade > 0f) {
@@ -165,21 +240,81 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         val x = walker.x(time)
         val y = walker.feet(time)
         val h = walker.height(time)
+        val warning = walker.arrives - time in 1L..warningMs
+        val tilt = when {
+            walker.staggered(time) -> -12f * walker.side
+            warning -> sin((1f - (walker.arrives - time).toFloat() / warningMs) * Math.PI).toFloat() * 14f * walker.side
+            else -> 0f
+        }
+        val width = when (walker.enemy) {
+            StreetEnemy.HEAVY -> 1.38f
+            StreetEnemy.RUNNER -> .84f
+            StreetEnemy.WALKER -> 1f
+        }
+        val age = (time - walker.born) * if (walker.enemy == StreetEnemy.RUNNER) 2 else 1
+        canvas.withRotation(tilt, x, y) {
+            drawWalkerSprite(this, walker, x, y, h, age, alpha, width)
+        }
+        if (alpha == 255 && time < walker.arrives && (warning || walker.enemy != StreetEnemy.WALKER)) {
+            val badge = when {
+                warning -> "!"
+                walker.enemy == StreetEnemy.HEAVY -> "HEAVY %d/%d".format(walker.health, walker.enemy.hits)
+                else -> "RUNNER"
+            }
+            ArcadeArt.drawOutlinedText(canvas, badge, x, (y - h).coerceAtLeast(205f) - 14f,
+                if (warning) 56f else 29f, if (warning) 0xFFFF9672.toInt() else kind.secondaryColor)
+        }
+    }
+
+    private fun drawWalkerSprite(canvas: Canvas, walker: StreetWalker, x: Float, y: Float, h: Float,
+                                 animationAge: Long, alpha: Int, bodyWidth: Float) {
         paint.color = 0x99101B29.toInt()
         canvas.drawOval(x - h * .35f, y - h * .055f, x + h * .35f, y + h * .055f, paint)
         val sheet = porter
         if (sheet == null) {
-            StreetZombieArt.draw(canvas, context, x, y, h, walker.costume, time - walker.born, alpha)
+            StreetZombieArt.draw(canvas, context, x, y, h, walker.costume, animationAge, alpha, bodyWidth)
         } else {
-            val beat = (((time - walker.born) / 170L + walker.id) % 4).toInt()
+            val beat = ((animationAge / 170L + walker.id) % 4).toInt()
             val frame = if (beat == 3) 1 else beat
             val width = sheet.width / 3
             porterFrame.set(frame * width, 0, (frame + 1) * width, sheet.height)
-            val half = h * width / sheet.height * .5f
+            val half = h * width / sheet.height * .5f * bodyWidth
             bounds.set(x - half, y - h, x + half, y)
             paint.color = Color.WHITE
             paint.alpha = alpha
             canvas.drawBitmap(sheet, porterFrame, bounds, paint)
         }
     }
+    private fun drawSupply(canvas: Canvas) {
+        val side = street.supplySide ?: return
+        if (!street.supplyBreak) return
+        val x = StreetAim.CENTER + side * 470f
+        paint.color = 0xCC153B32.toInt()
+        canvas.drawRoundRect(x - 92f, 827f, x + 92f, 944f, 15f, 15f, paint)
+        paint.color = mint
+        canvas.drawRect(x - 92f, 848f, x + 92f, 854f, paint)
+        ArcadeArt.drawOutlinedText(canvas, "AMMO +%d".format(crateShells), x, 910f, 30f, mint)
+        ArcadeArt.drawOutlinedText(canvas, if (side < 0) "STEP LEFT" else "STEP RIGHT", x, 811f, 29f, Color.WHITE)
+    }
+
+    private fun drawCombatHud(canvas: Canvas) {
+        ArcadeArt.drawGlassPill(canvas, 55f, 912f, 390f, 1044f, 21f, 0xE31C2731.toInt(), mint, 3f)
+        val fill = if (ammo.reloading) ammo.progress else ammo.holdProgress
+        for (slot in 0..1) {
+            val x = 89f + slot * 41f
+            paint.color = if (slot < ammo.loaded || fill * 2 > slot) kind.secondaryColor else 0xFF4F606D.toInt()
+            canvas.drawRoundRect(x, 940f, x + 27f, 1005f, 7f, 7f, paint)
+        }
+        val ammoLabel = if (ammo.reloading) "LOADING" else "%d / %d".format(ammo.loaded, ammo.spare)
+        ArcadeArt.drawOutlinedText(canvas, ammoLabel, 258f, 981f, 39f, Color.WHITE)
+        ArcadeArt.drawOutlinedText(canvas, "LOADED / SPARE", 258f, 1011f, 19f, mint)
+        val danger = street.walkers.minByOrNull { it.arrives }
+        if (danger != null && danger.arrives - street.now <= warningMs) {
+            val x = StreetAim.CENTER + danger.side * 660f
+            ArcadeArt.drawOutlinedText(canvas, if (danger.side < 0) "‹ ATTACK" else "ATTACK ›",
+                x, 275f, 48f, 0xFFFF9672.toInt())
+        }
+        if (street.holdout) ArcadeArt.drawOutlinedText(canvas, "EXIT HOLDOUT", 960f, 212f, 42f, kind.secondaryColor)
+    }
+
 }

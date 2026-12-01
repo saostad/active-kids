@@ -87,6 +87,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         ArcadeArt.drawOutlinedText(canvas, cue.text, 960f, 828f, 34f, cue.textColor, outlineWidth = 4f)
         val startLabel = when {
             retryZone != null -> "Retry zone ${retryZone.ordinal + 1}"
+            engine.retryZombieBuilding -> "Retry building"
             replay -> "Play again"
             else -> "Start"
         }

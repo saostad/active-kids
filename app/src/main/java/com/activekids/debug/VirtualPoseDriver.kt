@@ -148,7 +148,8 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         game: com.activekids.game.Game?,
     ): List<Landmark> {
         val baseCx = when {
-            game is com.activekids.game.motion.ZombieStreetGame -> GameSpace.WIDTH * (0.5f + 0.26f * sin(t * 0.62f))
+            game is com.activekids.game.motion.ZombieStreetGame -> GameSpace.WIDTH *
+                (0.5f + 0.26f * (game.supplySide?.toFloat() ?: sin(t * 0.62f)))
             totalPlayers == 1 -> GameSpace.WIDTH / 2f
             slot == 0 -> GameSpace.WIDTH * 0.30f
             else -> GameSpace.WIDTH * 0.70f
@@ -186,9 +187,9 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 val leftX = baseCx + bump - torso * 0.36f
                 val rightX = baseCx + bump + torso * 0.36f
                 val aimY = baseHipY - torso + (zone / 3 - 1) * torso * 0.62f
-                val idleY = baseHipY - torso * 0.08f
-                val leftHand = if (column == 0) Point(leftX + reach, aimY) else Point(leftX, idleY)
-                val rightHand = if (column == 0) Point(rightX, idleY) else Point(rightX + reach, aimY)
+                val idleY = baseHipY + torso * if (street?.simulateReload == true) 0.22f else -0.08f
+                val leftHand = if (column == 0 && street?.simulateReload != true) Point(leftX + reach, aimY) else Point(leftX, idleY)
+                val rightHand = if (column == 0 || street?.simulateReload == true) Point(rightX, idleY) else Point(rightX + reach, aimY)
                 buildStandingPose(baseCx + bump, baseHipY, torso, leftHand, rightHand, mirror,
                     leftFootTarget = Point(baseCx - torso * 0.28f - 18f, footY - kickLift),
                     rightFootTarget = Point(baseCx + torso * 0.28f + 18f, footY))

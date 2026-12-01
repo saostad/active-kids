@@ -36,7 +36,7 @@ internal class MidnightStreet(resources: Resources, private val speed: Float, pr
     private fun x(world: Float, z: Float) = 960f + (world - cameraX) * scale(z)
     private fun y(height: Float, z: Float) = HORIZON + (eye - height) * scale(z)
 
-    fun draw(canvas: Canvas, now: Long) {
+    fun draw(canvas: Canvas, now: Long, holdout: Boolean) {
         val travel = now / 1000.0 * speed
         val block = floor(travel / BLOCK).toInt()
         val offset = (travel - block * BLOCK).toFloat()
@@ -74,6 +74,23 @@ internal class MidnightStreet(resources: Resources, private val speed: Float, pr
                 lamp(canvas, side, near + stagger)
             }
         }
+        if (holdout) drawExit(canvas)
+    }
+
+    private fun drawExit(canvas: Canvas) {
+        val distance = 15f
+        val left = x(-1.8f, distance)
+        val right = x(1.8f, distance)
+        val top = y(3.05f, distance)
+        val floor = y(0f, distance)
+        paint.color = 0xFF74756A.toInt()
+        canvas.drawRect(left, top, right, floor, paint)
+        paint.color = 0xFF272E2A.toInt()
+        canvas.drawRect(left + 9f, top + 10f, right - 9f, floor, paint)
+        paint.color = 0xFF798373.toInt()
+        canvas.drawRect(left + 16f, floor - 76f, right - 16f, floor - 67f, paint)
+        com.activekids.game.ArcadeArt.drawOutlinedText(canvas, "EXIT", (left + right) / 2f, top - 15f,
+            31f, 0xFF8BE9AD.toInt())
     }
 
     private fun floorQuad(canvas: Canvas, left: Float, right: Float, near: Float, far: Float, h: Float, color: Int) {

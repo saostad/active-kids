@@ -304,7 +304,11 @@ private fun GameCard(
                 val retryZone = engine.retryTrailZone
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { onStart(running) }) {
-                        Text(if (retryZone != null) "Retry zone ${retryZone.ordinal + 1}" else "Play again")
+                        Text(when {
+                            retryZone != null -> "Retry zone ${retryZone.ordinal + 1}"
+                            engine.retryZombieBuilding -> "Retry building"
+                            else -> "Play again"
+                        })
                     }
                     OutlinedButton(onClick = onStop) { Text("Games") }
                 }

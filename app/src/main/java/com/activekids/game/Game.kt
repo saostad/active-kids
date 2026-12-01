@@ -241,7 +241,7 @@ enum class GameKind(
         settings: AppSettings, sound: SoundFx, progress: GameProgressRepository? = null, context: Context? = null,
         trailCharacter: TrailCharacter = TrailCharacter.DASH, trailCampaign: Boolean = true,
         trailStartZone: TrailZone = TrailZone.EMERALD_COAST,
-        horseFullCourse: Boolean = true,
+        horseFullCourse: Boolean = true, zombieStartIndoors: Boolean = false,
     ): Game {
         val campaign = this == TRAIL_DASH && trailCampaign
         val horseCourse = this == HORSE_JUMP && horseFullCourse
@@ -286,16 +286,20 @@ enum class GameKind(
             FREEZE_DANCE -> FreezeDanceGame(tuned, sound)
             PENGUIN_PARADE -> PenguinParadeGame(tuned, sound, context)
             METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context)
-            ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context)
+            ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = zombieStartIndoors)
             DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound, context)
             SHAPE_GATE -> ShapeGateGame(tuned, sound)
             YOGA_TRAINER, YOGA_FLOW, BEAT_STUDIO, MORNING_WORKOUT, TAEKWONDO_DOJO -> error("Handled above")
         }
         if (this == ZOMBIE_STREET) {
-            return ZombieStreetCampaign(ObjectiveGame(game, limitedRound, sound, progress)) {
+            val buildingSettings = limitedRound.copy(playFullRound = true)
+            val building: () -> ObjectiveGame = {
                 ObjectiveGame(com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = true),
-                    limitedRound, sound, progress)
+                    buildingSettings, sound, progress)
             }
+            val first = if (zombieStartIndoors) ObjectiveGame(game, buildingSettings, sound, progress)
+                else ObjectiveGame(game, limitedRound, sound)
+            return ZombieStreetCampaign(first, building, zombieStartIndoors)
         }
         return ObjectiveGame(game, limitedRound, sound, progress.takeIf { checkpointMs == 0L }, playableMs)
     }

@@ -123,4 +123,34 @@ class ZombieStreetLogicTest {
         assertEquals(RoundResult.WON, play(true))
         assertEquals(RoundResult.TOO_MANY_MISTAKES, play(false))
     }
+    @Test fun indoorGroupHasRunnerAndHeavyAndOnlyClearedGroupOpensSupplyBreak() {
+        val s = ZombieStreetLogic(6000, 1700, 400, 3000, 30000, 1f, Random(17), indoors = true)
+        s.advance(5100)
+        val heavy = s.walkers.last()
+        assertEquals(StreetEnemy.HEAVY, heavy.enemy)
+        val runner = s.walkers.single { it.enemy == StreetEnemy.RUNNER }
+        assertTrue(runner.travel < s.walkers.first().travel)
+        assertFalse(s.supplyBreak)
+        for (walker in s.walkers.filter { it != heavy }.sortedBy { it.arrives }) {
+            s.fire(aim(walker.side))
+            s.advance(400)
+        }
+        assertEquals(3, s.cleared)
+        val firstShot = checkNotNull(s.fire(aim(heavy.side)))
+        s.advance(firstShot.arrives - s.now)
+        assertEquals(1, heavy.health)
+        val position = heavy.depth(s.now)
+        s.advance(100)
+        assertEquals(position, heavy.depth(s.now), 0.0001f)
+        assertTrue(heavy.staggered(s.now))
+        assertFalse(s.supplyBreak)
+        s.fire(aim(heavy.side))
+        s.advance(400)
+        assertEquals(4, s.cleared)
+        assertTrue(s.supplyBreak)
+        assertFalse(s.claimSupply(490f))
+        assertTrue(s.claimSupply(1430f))
+        assertFalse(s.claimSupply(1430f))
+    }
+
 }

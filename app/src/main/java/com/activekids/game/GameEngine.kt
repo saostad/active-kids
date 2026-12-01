@@ -38,6 +38,7 @@ data class EngineStatus(
     val proximityPaused: Boolean = false,
     val trailCharacterSelection: TrailCharacter? = null,
     val retryTrailZone: TrailZone? = null,
+    val retryZombieBuilding: Boolean = false,
     val menuPage: ArcadePage = ArcadePage.GAMES,
 )
 
@@ -83,6 +84,8 @@ class GameEngine(
     internal var trailCharacterSelection: TrailCharacter? = null
         private set
     private var lastTrailCharacter = TrailCharacter.DASH
+    internal val retryZombieBuilding get() = selectedGame == GameKind.ZOMBIE_STREET &&
+        (game as? ZombieStreetCampaign)?.retryBuilding == true
     internal val retryTrailZone get() = (game as? ObjectiveGame)?.retryTrailZone
     internal var menuPage = ArcadePage.GAMES
         private set
@@ -158,7 +161,7 @@ class GameEngine(
             publishStatus(_status.value.trackingFps)
             return
         }
-        startGameInternal(kind, settings, starterTrackId)
+        startGameInternal(kind, settings, starterTrackId, zombieStartIndoors = kind == GameKind.ZOMBIE_STREET && retryCheckpoint && retryZombieBuilding)
     }
 
     internal fun cancelTrailCharacterSelection() {
@@ -213,11 +216,12 @@ class GameEngine(
     private fun startGameInternal(
         kind: GameKind, effectiveSettings: AppSettings, starterTrackId: Int? = null, trailCampaign: Boolean = true,
         trailStartZone: TrailZone = TrailZone.EMERALD_COAST, horseFullCourse: Boolean = true,
+        zombieStartIndoors: Boolean = false,
     ) {
         game?.release()
         val character = trailCharacterSelection ?: lastTrailCharacter
         val next = try {
-            kind.create(effectiveSettings, sound, progress, appContext, character, trailCampaign, trailStartZone, horseFullCourse)
+            kind.create(effectiveSettings, sound, progress, appContext, character, trailCampaign, trailStartZone, horseFullCourse, zombieStartIndoors)
         } catch (e: RuntimeException) {
             notices.error("game-start", "${kind.title} could not start. Try selecting it again.", "game", "start failed", e,
                 mapOf("game" to kind.name))
@@ -427,7 +431,11 @@ class GameEngine(
         if (g != null && !prox.isGamePaused && !waitingForFirstJoin && !menuSuspended) {
             try {
                 if (finishedBeforeUpdate) g.animateResults(dtMs)
-                else g.update(dtMs, players, currentFrame?.let(::transformFor), s)
+                else {
+                    val stale = g.kind == GameKind.ZOMBIE_STREET &&
+                        now - lastFrameReceivedMs > (s.zombieTrackingGrace * 1000).toLong()
+                    g.update(dtMs, if (stale) emptyList() else players, currentFrame?.let(::transformFor), s)
+                }
             } catch (e: RuntimeException) {
                 notices.error("game-crash", "${g.kind.title} hit a problem and was stopped.", "game", "update failed", e, mapOf("game" to g.kind.name))
                 stopGame()
@@ -529,6 +537,7 @@ class GameEngine(
             proximityPaused = proximity.isGamePaused,
             trailCharacterSelection = trailCharacterSelection,
             retryTrailZone = retryTrailZone,
+            retryZombieBuilding = retryZombieBuilding,
             menuPage = menuPage,
         )
     }

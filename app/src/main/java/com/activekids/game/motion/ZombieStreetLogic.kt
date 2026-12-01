@@ -7,19 +7,38 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
 
-internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, val born: Long, val travel: Long, val indoors: Boolean = false) {
-    val arrives get() = born + travel
+internal enum class StreetEnemy(val hits: Int) { WALKER(1), HEAVY(2), RUNNER(1) }
+internal enum class StreetHit { MISS, STAGGER, DEFEAT }
+
+internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, val born: Long, val travel: Long, val indoors: Boolean = false, val enemy: StreetEnemy = StreetEnemy.WALKER) {
+    private var staggerStart = Long.MAX_VALUE
+    private var staggerMs = 0L
+    var health = enemy.hits
+        private set
+    val arrives get() = born + travel + staggerMs
+
+    fun strike(at: Long, stun: Long): StreetHit {
+        health--
+        if (health == 0) return StreetHit.DEFEAT
+        staggerStart = at
+        staggerMs = stun
+        return StreetHit.STAGGER
+    }
+
+    fun staggered(at: Long) = at >= staggerStart && at - staggerStart < staggerMs
 
     // Perspective projection accelerates the last few steps into the glass.
     fun depth(time: Long): Float {
-        val t = ((time - born).toFloat() / travel).coerceIn(0f, 1f)
+        val delay = if (time < staggerStart) 0L else (time - staggerStart).coerceAtMost(staggerMs)
+        val t = ((time - born - delay).toFloat() / travel).coerceIn(0f, 1f)
         return t / (3f - 2f * t)
     }
 
     fun x(time: Long): Float {
         val z = depth(time)
         val sway = sin((time - born) / 190f) * (4f + 13f * z)
-        return 960f + side * (470f + 180f * sin(z * Math.PI.toFloat()) - 150f * z) + sway
+        val doorwayOffset = if (indoors) 190f * (1f - z * 8f).coerceAtLeast(0f) else 0f
+        return 960f + side * (470f + doorwayOffset + 180f * sin(z * Math.PI.toFloat()) - 150f * z) + sway
     }
 
     fun feet(time: Long) = if (indoors) 716f + 630f * depth(time) else 615f + 730f * depth(time)
@@ -79,6 +98,10 @@ internal class ZombieStreetLogic(
     private val finalSpeed: Float,
     private val random: Random = Random.Default,
     private val indoors: Boolean = false,
+    private val waveSize: Int = 4,
+    private val breakMs: Long = 4000L,
+    holdoutMs: Long = 12000L,
+    private val staggerMs: Long = 600L,
 ) {
     val walkers = mutableListOf<StreetWalker>()
     val pulses = mutableListOf<StreetPulse>()
@@ -92,8 +115,24 @@ internal class ZombieStreetLogic(
     private var nextSpawn = 0L
     private var nextId = 0
     private var lastSide = 1
+    val holdoutStart = roundMs - minOf(holdoutMs, roundMs / 3)
+    val holdout get() = indoors && now >= holdoutStart
+    private var waitingForClear = false
+    var supplyUntil = 0L
+        private set
+    var supplySide: Int? = null
+        private set
+    val supplyBreak get() = now < supplyUntil
+    val wave get() = (nextId - 1).coerceAtLeast(0) / waveSize + 1
 
-    fun nearest(side: Int) = walkers.firstOrNull { it.side == side }
+    fun claimSupply(stanceX: Float): Boolean {
+        val side = supplySide ?: return false
+        if (!supplyBreak || (stanceX - StreetAim.CENTER) * side < (StreetAim.RIGHT_ALLEY - StreetAim.CENTER) / 2) return false
+        supplySide = null
+        return true
+    }
+
+    fun nearest(side: Int) = walkers.asSequence().filter { it.side == side }.minByOrNull { it.arrives }
 
     fun sight(aim: StreetAim): Point {
         val walker = aim.side?.let(::nearest)
@@ -118,9 +157,10 @@ internal class ZombieStreetLogic(
 
     fun advance(
         dt: Long,
-        onShot: (StreetPulse, Boolean) -> Unit = { _, _ -> },
+        onShot: (StreetPulse, StreetHit) -> Unit = { _, _ -> },
         onContact: (StreetWalker, Boolean) -> Unit = { _, _ -> },
         onSpawn: (StreetWalker) -> Unit = {},
+        onSupply: () -> Unit = {},
     ) {
         val end = now + dt
         while (true) {
@@ -130,8 +170,14 @@ internal class ZombieStreetLogic(
             now = eventTime
             pulses.removeAll { pulse ->
                 if (pulse.arrives != now) return@removeAll false
-                val hit = pulse.target != null && walkers.remove(pulse.target)
-                if (hit) cleared++
+                val target = pulse.target
+                val hit = if (target != null && target in walkers) {
+                    target.strike(now, staggerMs)
+                } else StreetHit.MISS
+                if (hit == StreetHit.DEFEAT) {
+                    walkers.remove(target)
+                    cleared++
+                }
                 onShot(pulse, hit)
                 true
             }
@@ -145,13 +191,37 @@ internal class ZombieStreetLogic(
                 onContact(walker, damaged)
                 true
             }
+            if (waitingForClear && walkers.isEmpty()) {
+                waitingForClear = false
+                nextSpawn = now + if (holdout) breakMs / 2 else breakMs
+                supplyUntil = nextSpawn
+                supplySide = if (nextId / waveSize % 2 == 0) -1 else 1
+                onSupply()
+            }
             if (nextSpawn == now) {
                 val speed = 1f + (finalSpeed - 1f) * (now.toFloat() / roundMs).coerceIn(0f, 1f)
                 lastSide = if (nextId % 2 == 0) if (random.nextBoolean()) 1 else -1 else -lastSide
-                val walker = StreetWalker(nextId++, lastSide, random.nextInt(6), now, (approachMs / speed).toLong(), indoors)
+                val position = nextId % waveSize
+                val enemy = when {
+                    position == waveSize - 1 -> StreetEnemy.HEAVY
+                    indoors && position == 1 -> StreetEnemy.RUNNER
+                    else -> StreetEnemy.WALKER
+                }
+                val pace = when (enemy) {
+                    StreetEnemy.HEAVY -> .85f
+                    StreetEnemy.RUNNER -> 1.4f
+                    StreetEnemy.WALKER -> 1f
+                }
+                val walker = StreetWalker(nextId++, lastSide, random.nextInt(6), now,
+                    (approachMs / (speed * pace)).toLong(), indoors, enemy)
                 walkers += walker
+                supplySide = null
                 onSpawn(walker)
-                nextSpawn += (intervalMs / speed).toLong()
+                nextSpawn += (intervalMs / (if (holdout) speed * 1.2f else speed)).toLong()
+                if (nextId % waveSize == 0) {
+                    nextSpawn = Long.MAX_VALUE
+                    waitingForClear = true
+                }
             }
         }
         now = end

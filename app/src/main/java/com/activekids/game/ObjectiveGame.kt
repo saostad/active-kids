@@ -133,7 +133,13 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
             opportunities(travel, PenguinParadeLogic.rowSpacingMs(travel, tuned.penguinSteerSpeed))
         }
         GameKind.METEOR_SHIELD -> opportunities(ms(tuned.meteorTravelSeconds), ms(tuned.meteorSpacingSeconds))
-        GameKind.ZOMBIE_STREET -> opportunities(ms(tuned.zombiePulseSeconds), ms(tuned.zombieIntervalSeconds))
+        GameKind.ZOMBIE_STREET -> {
+            val interval = ms(tuned.zombieIntervalSeconds)
+            val group = tuned.zombieWaveSize
+            val cycle = (group - 1) * interval + 3 * ms(tuned.zombiePulseSeconds) + ms(tuned.zombieBreakSeconds)
+            val possible = (duration / cycle) * group + minOf(group.toLong(), (duration % cycle) / interval + 1)
+            possible.toInt()
+        }
         GameKind.DUCK_POND -> opportunities(ms(tuned.duckHoldSeconds), ms(tuned.duckFlightSeconds))
         GameKind.SHAPE_GATE -> (duration / ms(tuned.gateTravelSeconds)).toInt()
         GameKind.YOGA_TRAINER, GameKind.YOGA_FLOW, GameKind.BEAT_STUDIO, GameKind.MORNING_WORKOUT, GameKind.TAEKWONDO_DOJO -> Int.MAX_VALUE

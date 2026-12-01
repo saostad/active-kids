@@ -208,6 +208,14 @@ fun SettingsScreen(repo: SettingsRepository, onBack: () -> Unit) {
                     ) + SettingSpecs.partyGames
                     for ((title, specs) in sections) {
                         if (category == SettingsCategory.GAMES) item { Section(title) }
+                        if (title == "Zombie Street") {
+                            item("zombieAutoReload") {
+                                SwitchRow("Automatic reload", s.zombieAutoReload,
+                                    "Easy always reloads automatically. Enable this for Medium and Hard too.") { v ->
+                                    update { it.copy(zombieAutoReload = v) }
+                                }
+                            }
+                        }
                         specs.forEach { spec ->
                             if (spec.key == "exitHoldSeconds") {
                                 item("exitGestureEnabled") {
