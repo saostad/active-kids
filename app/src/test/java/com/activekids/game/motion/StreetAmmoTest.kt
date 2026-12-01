@@ -5,19 +5,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StreetAmmoTest {
-    private val settings = AppSettings(zombieReserve = 4, zombieReloadSeconds = 1f, zombieReloadHold = .5f)
+    private val settings = AppSettings(zombieReserve = 4, zombieReloadSeconds = 1f)
 
     @Test fun manualReloadTakesTimeAndTransfersOnlyMissingShells() {
         val ammo = StreetAmmo(settings, automatic = false, emergency = false)
         assertTrue(ammo.consume())
-        assertNull(ammo.advance(499, handsLow = true))
-        ammo.interruptHold()
-        assertNull(ammo.advance(499, handsLow = true))
-        assertEquals(StreetAmmo.Event.STARTED, ammo.advance(1, handsLow = true))
+        assertNull(ammo.advance(500, jumped = false))
+        assertEquals(StreetAmmo.Event.STARTED, ammo.advance(16, jumped = true))
         assertFalse(ammo.consume())
-        assertNull(ammo.advance(999, handsLow = false))
+        assertNull(ammo.advance(999, jumped = false))
         assertEquals(1, ammo.loaded)
-        assertEquals(StreetAmmo.Event.READY, ammo.advance(1, handsLow = false))
+        assertEquals(StreetAmmo.Event.READY, ammo.advance(1, jumped = false))
         assertEquals(2, ammo.loaded)
         assertEquals(3, ammo.spare)
     }
@@ -32,13 +30,33 @@ class StreetAmmoTest {
             assertFalse(ammo.consume())
             assertTrue(ammo.dry)
         }
-        assertNull(hard.advance(2000, handsLow = true))
-        assertEquals(StreetAmmo.Event.EMERGENCY, easy.advance(10, handsLow = false))
-        assertEquals(StreetAmmo.Event.STARTED, easy.advance(10, handsLow = false))
-        assertEquals(StreetAmmo.Event.READY, easy.advance(1000, handsLow = false))
+        assertNull(hard.advance(2000, jumped = true))
+        assertEquals(StreetAmmo.Event.EMERGENCY, easy.advance(10, jumped = false))
+        assertEquals(StreetAmmo.Event.STARTED, easy.advance(10, jumped = false))
+        assertEquals(StreetAmmo.Event.READY, easy.advance(1000, jumped = false))
         assertEquals(2, easy.loaded)
         assertEquals(0, easy.spare)
         hard.supply(6)
         assertEquals(6, hard.spare)
     }
+    @Test fun oneFootKickAndHipMovementDoNotReloadButTwoFootHopDoes() {
+        val jump = StreetReloadJump(.1f)
+        fun pose(leftLift: Float, rightLift: Float, hipY: Float = 650f): MotionPose {
+            val hip = Point(500f, hipY)
+            val arm = Arm(Point(450f, 450f), Point(350f, 450f))
+            return MotionPose(arm, arm, hip, 200f,
+                Leg(hip, null, Point(450f, 950f - leftLift)),
+                Leg(hip, null, Point(550f, 950f - rightLift)))
+        }
+        assertFalse(jump.update(16, 16, pose(0f, 0f)))
+        assertFalse(jump.update(32, 16, pose(100f, 0f)))
+        assertFalse(jump.update(48, 16, pose(0f, 0f, 600f)))
+        assertTrue(jump.update(64, 16, pose(23f, 34f)))
+        assertTrue(jump.airborne)
+        assertFalse(jump.update(80, 16, pose(30f, 40f)))
+        assertFalse(jump.update(96, 16, pose(0f, 0f)))
+        assertFalse(jump.airborne)
+        assertTrue(jump.update(112, 16, pose(28f, 30f)))
+    }
+
 }

@@ -72,6 +72,7 @@ internal class MusicJukebox(private val random: Random = Random.Default) {
 /** Game audio shares Android's media volume and output route. All calls run on the main thread. */
 class SoundFx(context: Context, private val notices: NoticeCenter) {
     enum class Sfx {
+        STREET_SHOT, STREET_EMPTY, STREET_RELOAD, STREET_READY, STREET_STAGGER, STREET_DEFEAT,
         BUBBLE_SHOT, POND_IMPACT, POP, TICK, GO, FINISH, LOSS, FREEZE,
         BROWSE, SELECT, SPARKLE, MATCH, CLEAR, COLLECT, SHIELD, UNLOCK, HIT, JUMP, MOVE,
         DANCE_BASS, DANCE_CHORD, DANCE_HIGH, BACKBEAT,
@@ -398,6 +399,12 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     }
 
     private fun assetPcmPath(sfx: Sfx): String? = when (sfx) {
+        Sfx.STREET_SHOT -> "zombie_street/shot.pcm"
+        Sfx.STREET_EMPTY -> "zombie_street/empty.pcm"
+        Sfx.STREET_RELOAD -> "zombie_street/reload.pcm"
+        Sfx.STREET_READY -> "zombie_street/ready.pcm"
+        Sfx.STREET_STAGGER -> "zombie_street/stagger.pcm"
+        Sfx.STREET_DEFEAT -> "zombie_street/defeat.pcm"
         Sfx.SLICE -> "fruit_punch/sfx_slice.pcm"
         Sfx.PUNCH -> "fruit_punch/sfx_punch.pcm"
         Sfx.FEVER -> "fruit_punch/sfx_frenzy.pcm"
@@ -463,6 +470,12 @@ internal object SoundSamples {
     private const val AMPLITUDE = 20000.0
 
     fun render(sfx: SoundFx.Sfx): ShortArray = when (sfx) {
+        SoundFx.Sfx.STREET_SHOT -> stoneCrack(240)
+        SoundFx.Sfx.STREET_EMPTY -> snare(75)
+        SoundFx.Sfx.STREET_RELOAD -> sequence(740.0 to 75, 410.0 to 85)
+        SoundFx.Sfx.STREET_READY -> chirp(570.0, 900.0, 125)
+        SoundFx.Sfx.STREET_STAGGER -> punch(185)
+        SoundFx.Sfx.STREET_DEFEAT -> roar(380)
         SoundFx.Sfx.BUBBLE_SHOT -> chirp(920.0, 82.0, 175)
         SoundFx.Sfx.POP -> chirp(1240.0, 310.0, 140)
         SoundFx.Sfx.TICK -> chord(125, 740.0, 1480.0)

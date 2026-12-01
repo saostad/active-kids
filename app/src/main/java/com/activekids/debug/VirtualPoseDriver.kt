@@ -187,12 +187,15 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 val leftX = baseCx + bump - torso * 0.36f
                 val rightX = baseCx + bump + torso * 0.36f
                 val aimY = baseHipY - torso + (zone / 3 - 1) * torso * 0.62f
-                val idleY = baseHipY + torso * if (street?.simulateReload == true) 0.22f else -0.08f
-                val leftHand = if (column == 0 && street?.simulateReload != true) Point(leftX + reach, aimY) else Point(leftX, idleY)
-                val rightHand = if (column == 0 || street?.simulateReload == true) Point(rightX, idleY) else Point(rightX + reach, aimY)
-                buildStandingPose(baseCx + bump, baseHipY, torso, leftHand, rightHand, mirror,
-                    leftFootTarget = Point(baseCx - torso * 0.28f - 18f, footY - kickLift),
-                    rightFootTarget = Point(baseCx + torso * 0.28f + 18f, footY))
+                val jump = if (street?.simulateReload == true && phase in 0.3f..0.82f) {
+                    torso * .3f * sin((phase - .3f) / .52f * Math.PI).toFloat()
+                } else 0f
+                val idleY = baseHipY - torso * 0.08f
+                val leftHand = if (column == 0) Point(leftX + reach, aimY - jump) else Point(leftX, idleY - jump)
+                val rightHand = if (column == 0) Point(rightX, idleY - jump) else Point(rightX + reach, aimY - jump)
+                buildStandingPose(baseCx + bump, baseHipY - jump, torso, leftHand, rightHand, mirror,
+                    leftFootTarget = Point(baseCx - torso * 0.28f - 18f, footY - kickLift - jump),
+                    rightFootTarget = Point(baseCx + torso * 0.28f + 18f, footY - jump))
             }
             is PoseMatchGame -> {
                 val guide = game.currentPrompt.guide

@@ -63,3 +63,11 @@ Level two uses original indoor wall art (`zombie_hall.webp`) and a three-frame p
 > Wide straight-on orthographic game texture of one entire interior corridor wall of an abandoned 1930s municipal building at night. All verticals and horizontals parallel. 3:1 landscape. Camera looks squarely at the wall. Fill entire frame from baseboard at very bottom to crown molding at very top. Four bays of peeling gray cream plaster walls, dark olive and walnut wainscoting, open pitch-black doorway, old brass framed elevator, battered closed wood door, recessed bookshelves. Dusty amber practical wall sconces. Chilling atmospheric realistic survival horror game art; readable, soft dim lighting. No floor, no ceiling, no vanishing point, no people or text. Seamless ends.
 
 > Game character animation sprite atlas on transparent background. Wide landscape strip of exactly THREE equal width cells, same identical lanky undead hotel porter in torn dark green uniform in every cell, facing directly toward the camera. Three full body frames of a creeping walking cycle: left foot forward, feet together, right foot forward. Asymmetric reaching arms, gray gaunt face, eerie pale glowing eyes. Scary realistic illustrated survival-horror video game art, moody warm side lighting with enough highlights on face, shoes and silhouette. No blood. All three figures aligned with identical height, scale and foot baseline, centered within each third with transparent margins. No shadows on ground, labels, borders, words or props.
+
+## Zombie Street combat audio
+
+The following CC0 recordings were trimmed, level-adjusted, and converted to mono 22.05 kHz PCM for the game's sound-effects player.
+
+- The shot uses `bang_07.ogg` by rubberduck. [25 CC0 bang / firework SFX](https://opengameart.org/content/25-cc0-bang-firework-sfx)
+- The reload, ready, and empty cues use toy shotgun recordings by JumboSizedFish. [Toy Double Barrel Shotgun Sounds](https://opengameart.org/content/toy-double-barrel-shotgun-sounds)
+- The stagger and defeat cues use the zombie clips edited by AbNormalHumanBeing from Proxy Games’ CC0 recordings. [Enemy sounds](https://opengameart.org/content/enemy-sounds)

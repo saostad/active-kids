@@ -19,7 +19,6 @@ import com.activekids.pose.FrameTransform
 import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
-import kotlin.math.abs
 import kotlin.math.sin
 
 internal object StreetZombieArt {
@@ -46,12 +45,13 @@ internal object StreetZombieArt {
 internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private val context: Context?, private val indoors: Boolean = false) :
     TimedMotionGame(settings, sound) {
     override val kind = GameKind.ZOMBIE_STREET
-    override val countdownCaption = if (indoors) "Level 2 • Clear the hall and defend the exit" else "Level 1 • Point to aim. Kick or hip bump to fire!"
+    override val countdownCaption = if (indoors) "Level 2 • Clear the hall and defend the exit" else "Level 1 • Point to aim. Kick to fire. Hop to reload."
     override val waitingCaption = "Keep your hands, hips and feet in view"
     override val scoreSound = null
     private val easy = settings.difficultyFor(kind) == GameDifficulty.EASY
     private val autoReload = easy || settings.zombieAutoReload
     private val ammo = StreetAmmo(settings, autoReload, easy)
+    private val reloadJump = StreetReloadJump(settings.zombieReloadLiftPercent / 100f)
     private val warningMs = (1000 * settings.zombieWarningSeconds).toLong()
     private val crateShells = settings.zombieCrateShells
     private var lastWarned = -1
@@ -93,7 +93,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             (pose.left.hand != null || pose.right.hand != null)
         if (!visible) {
             controls.update(null)
-            ammo.interruptHold()
+            reloadJump.reset()
             aim = StreetAim(aim.stanceX, aim.stanceX, null)
         }
         return visible
@@ -101,7 +101,8 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
         val pose = poses.getValue(0)
-        val move = controls.update(pose)
+        val jumped = reloadJump.update(playTimeMs, dtMs, pose)
+        val move = if (reloadJump.airborne) controls.update(null) else controls.update(pose)
         val stanceX = (checkNotNull(pose.leftLeg?.ankle).x + checkNotNull(pose.rightLeg?.ankle).x) / 2f
         aim = StreetAim.from(stanceX, controls.horizontalReach, fullReach, aim.side, lockMargin)
         if (street.claimSupply(stanceX)) {
@@ -109,29 +110,25 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             fx.popup("+%d shells".format(crateShells), stanceX, 665f, mint, 55f, 850L)
             cue(SoundFx.Sfx.COLLECT)
         }
-        fun lowered(arm: Arm) = arm.hand?.let {
-            it.y >= pose.hipCenter.y && abs(it.x - arm.shoulder.x) <= fullReach * pose.torsoHeight
-        } == true
-        val handsLow = lowered(pose.left) && lowered(pose.right)
-        when (ammo.advance(dtMs, handsLow)) {
-            StreetAmmo.Event.STARTED -> cue(SoundFx.Sfx.MOVE)
-            StreetAmmo.Event.READY -> cue(SoundFx.Sfx.SELECT)
+        when (ammo.advance(dtMs, jumped)) {
+            StreetAmmo.Event.STARTED -> cue(SoundFx.Sfx.STREET_RELOAD)
+            StreetAmmo.Event.READY -> cue(SoundFx.Sfx.STREET_READY)
             StreetAmmo.Event.EMERGENCY -> {
                 fx.popup("Emergency shells", 960f, 665f, mint, 55f, 1100L)
-                cue(SoundFx.Sfx.COLLECT)
+                cue(SoundFx.Sfx.POWERUP)
             }
             null -> Unit
         }
-        if (move != null && aim.side != null && !handsLow && !ammo.reloading) {
+        if (move != null && aim.side != null && !ammo.reloading) {
             if (ammo.consume()) {
                 street.fire(aim)?.let { shot ->
                     fx.burst(shot.origin.x, shot.origin.y, ParticleStyle.EMBER, 7, kind.secondaryColor,
                         speed = 215f, size = 10f, lifeMs = 150L)
-                    cue(SoundFx.Sfx.STONE_CRACK)
+                    cue(SoundFx.Sfx.STREET_SHOT)
                 }
             } else {
                 emptyAt = street.now
-                cue(SoundFx.Sfx.TICK)
+                cue(SoundFx.Sfx.STREET_EMPTY)
             }
         }
         street.advance(dtMs, onShot = { pulse, hit ->
@@ -139,9 +136,9 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
                 StreetHit.DEFEAT -> {
                     scores[0]++
                     fx.burst(pulse.x, pulse.y, ParticleStyle.SPARKLE, 18, mint)
-                    "Down +1" to SoundFx.Sfx.REEF_ZAP
+                    "Down +1" to SoundFx.Sfx.STREET_DEFEAT
                 }
-                StreetHit.STAGGER -> "Staggered" to SoundFx.Sfx.SHIELD
+                StreetHit.STAGGER -> "Staggered" to SoundFx.Sfx.STREET_STAGGER
                 StreetHit.MISS -> "Miss" to SoundFx.Sfx.WHOOSH
             }
             fx.popup(message, pulse.x, pulse.y - 35f, mint, 52f, 650L)
@@ -151,7 +148,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             fx.shake(shake, 320L)
             cue(if (damaged) SoundFx.Sfx.POND_IMPACT else SoundFx.Sfx.SHIELD)
         }, onSpawn = { walker ->
-            cue(if (walker.enemy == StreetEnemy.RUNNER) SoundFx.Sfx.WHOOSH else SoundFx.Sfx.ROAR)
+            cue(if (walker.enemy == StreetEnemy.RUNNER) SoundFx.Sfx.MOVE else SoundFx.Sfx.ROAR)
         }, onSupply = { cue(SoundFx.Sfx.SPARKLE) })
         val danger = street.walkers.minByOrNull { it.arrives }
         if (danger != null && danger.id != lastWarned && danger.arrives - street.now <= warningMs) {
@@ -212,9 +209,9 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             ammo.reloading -> "Reloading"
             now - emptyAt < 650L -> "EMPTY"
             ammo.dry -> "Out of shells • Step to the next ammo crate"
-            ammo.loaded == 0 || ammo.holdProgress > 0f -> "Hold both hands by your hips to reload"
-            street.supplyBreak && street.walkers.isEmpty() -> "Supply break • Reload now"
-            aimed == null && ammo.needsReload && !autoReload -> "Hold both hands by your hips to reload"
+            ammo.loaded == 0 -> "Jump to reload"
+            street.supplyBreak && street.walkers.isEmpty() -> if (ammo.needsReload) "Supply break • Jump to reload" else "Supply break"
+            aimed == null && ammo.needsReload && !autoReload -> "Jump to reload"
             aimed == null -> "Point left or right"
             !controls.ready -> "Set both feet down to fire again"
             target != null -> "Locked  •  Kick or hip bump to fire"
@@ -299,7 +296,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
 
     private fun drawCombatHud(canvas: Canvas) {
         ArcadeArt.drawGlassPill(canvas, 55f, 912f, 390f, 1044f, 21f, 0xE31C2731.toInt(), mint, 3f)
-        val fill = if (ammo.reloading) ammo.progress else ammo.holdProgress
+        val fill = ammo.progress
         for (slot in 0..1) {
             val x = 89f + slot * 41f
             paint.color = if (slot < ammo.loaded || fill * 2 > slot) kind.secondaryColor else 0xFF4F606D.toInt()
