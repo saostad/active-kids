@@ -5,10 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Path
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import androidx.core.graphics.withRotation
 import com.activekids.R
 import com.activekids.audio.SoundFx
 import com.activekids.game.GameKind
@@ -42,10 +42,12 @@ internal object StreetZombieArt {
 internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private val context: Context?) :
     TimedMotionGame(settings, sound) {
     override val kind = GameKind.ZOMBIE_STREET
-    override val countdownCaption = "Point to an alley. Kick or bump your hips to fire light!"
+    override val countdownCaption = "Step to move. Point to aim. Kick or hip bump to fire!"
     override val waitingCaption = "Step back until your shoulders, hips and feet are visible"
     override val scoreSound = SoundFx.Sfx.REEF_ZAP
-    private val controls = DuckControls(settings.duckCenterPercent / 100f, settings.duckMiddlePercent / 100f,
+    private val fullReach = settings.duckCenterPercent / 100f
+    private val lockMargin = settings.zombieAimLockPercent / 100f
+    private val controls = DuckControls(fullReach, settings.duckMiddlePercent / 100f,
         settings.duckKickPercent / 100f, settings.duckBumpPercent / 100f)
     private val street = ZombieStreetLogic((settings.zombieApproachSeconds * 1000).toLong(),
         (settings.zombieIntervalSeconds * 1000).toLong(), (settings.zombiePulseSeconds * 1000).toLong(),
@@ -54,10 +56,10 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     private val bounds = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val mint = 0xFFB5FFF1.toInt()
-    private val beam = Path()
+    private val shotgun = context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.zombie_shotgun) }
+    private var aim = StreetAim.from(StreetAim.CENTER, null, fullReach)
     private val shake = settings.zombieShake
     private var lastContact: StreetWalker? = null
-    private val side get() = controls.aim?.let { it % 3 - 1 }
     internal val targetZone get() = 4 + (street.walkers.firstOrNull()?.side ?: 0)
     internal val simulateShot get() = street.walkers.firstOrNull()?.id?.rem(5) != 0
     override val mistakes get() = street.impacts
@@ -68,15 +70,24 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     override fun readyToPlay(poses: Map<Int, MotionPose>): Boolean {
         val pose = poses[0]
         val visible = pose?.leftLeg?.ankle != null && pose.rightLeg?.ankle != null
-        if (!visible) controls.update(null)
+        if (!visible) {
+            controls.update(null)
+            aim = StreetAim(aim.stanceX, aim.stanceX, null)
+        }
         return visible
     }
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
         val previous = street.cleared
-        if (controls.update(poses[0]) != null) side?.let {
-            street.fire(it)
-            cue(SoundFx.Sfx.BUBBLE_SHOT)
+        val pose = poses.getValue(0)
+        val move = controls.update(pose)
+        // The feet stay planted during a hip bump, so a firing gesture won't slide the stock sideways.
+        val stanceX = (checkNotNull(pose.leftLeg?.ankle).x + checkNotNull(pose.rightLeg?.ankle).x) / 2f
+        aim = StreetAim.from(stanceX, controls.horizontalReach, fullReach, aim.side, lockMargin)
+        if (move != null) street.fire(aim)?.let { shot ->
+            fx.burst(shot.origin.x, shot.origin.y, ParticleStyle.EMBER, 7, kind.secondaryColor,
+                speed = 215f, size = 10f, lifeMs = 150L)
+            cue(SoundFx.Sfx.STONE_CRACK)
         }
         street.advance(dtMs, onShot = { pulse, hit ->
             if (hit) {
@@ -96,10 +107,9 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         val now = street.now
         drawStreet(canvas, now)
         for (i in street.walkers.indices.reversed()) drawWalker(canvas, street.walkers[i], now)
-        val aimed = side
+        val aimed = aim.side
         val target = aimed?.let(street::nearest)
-        val aimX = target?.x(now) ?: (960f + (aimed ?: 0) * 470f)
-        val aimY = target?.chest(now) ?: 550f
+        val (aimX, aimY) = street.sight(aim)
         if (aimed != null) {
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 5f
@@ -108,46 +118,34 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             paint.style = Paint.Style.FILL
             canvas.drawCircle(aimX, aimY, 4f, paint)
         }
-        val muzzle = 960f + (aimX - 960f) * 0.22f
-        if (aimed != null) {
-            beam.rewind()
-            beam.moveTo(muzzle - 14f, 955f)
-            beam.lineTo(aimX - 62f, aimY)
-            beam.lineTo(aimX + 62f, aimY)
-            beam.lineTo(muzzle + 14f, 955f)
-            beam.close()
-            paint.color = 0x1891FFED
-            canvas.drawPath(beam, paint)
+        val gun = StreetGun(aim.stanceX, aimX, aimY)
+        shotgun?.let { image ->
+            val halfWidth = gun.length * image.width / image.height * .5f
+            bounds.set(gun.baseX - halfWidth, gun.baseY - gun.length, gun.baseX + halfWidth, gun.baseY)
+            paint.color = Color.WHITE
+            canvas.withRotation(gun.rotation, gun.baseX, gun.baseY) {
+                drawBitmap(image, null, bounds, paint)
+            }
         }
-        paint.color = 0xFF142431.toInt()
         paint.strokeCap = Paint.Cap.ROUND
-        paint.strokeWidth = 84f
-        canvas.drawLine(960f, 1100f, muzzle, 957f, paint)
-        paint.strokeWidth = 48f
-        paint.color = 0xFF415568.toInt()
-        canvas.drawLine(960f, 1090f, muzzle, 957f, paint)
-        paint.color = 0xFF102634.toInt()
-        canvas.drawRoundRect(muzzle - 42f, 941f, muzzle + 42f, 991f, 16f, 16f, paint)
-        paint.color = mint
-        canvas.drawOval(muzzle - 30f, 943f, muzzle + 30f, 970f, paint)
         for (pulse in street.pulses) {
             val t = (now - pulse.fired).toFloat() / (pulse.arrives - pulse.fired).coerceAtLeast(1)
             val tail = (t - 0.28f).coerceAtLeast(0f)
-            val startX = 960f + (pulse.x - 960f) * 0.22f
+            val (startX, startY) = pulse.origin
             val dx = pulse.x - startX
-            val dy = pulse.y - 957f
+            val dy = pulse.y - startY
             paint.color = mint
             paint.strokeWidth = 13f - 7f * t
-            canvas.drawLine(startX + dx * tail, 957f + dy * tail, startX + dx * t, 957f + dy * t, paint)
-            canvas.drawCircle(startX + dx * t, 957f + dy * t, 12f - 4f * t, paint)
+            canvas.drawLine(startX + dx * tail, startY + dy * tail, startX + dx * t, startY + dy * t, paint)
+            canvas.drawCircle(startX + dx * t, startY + dy * t, 12f - 4f * t, paint)
         }
         val hint = when {
             aimed == null -> "Point left or right"
-            !controls.ready -> "Set both feet down to recharge"
+            !controls.ready -> "Set both feet down to fire again"
             target != null -> "Locked  •  Kick or hip bump to fire"
-            else -> "Sweep the alleys"
+            else -> "Point toward an alley"
         }
-        label(canvas, hint, 960f, 882f, 36f, if (target == null) Color.WHITE else mint)
+        label(canvas, hint, 960f, 792f, 36f, if (target == null) Color.WHITE else mint)
         lastContact?.let { walker ->
             val fade = (1f - (now - walker.arrives) / 390f).coerceIn(0f, 1f)
             if (fade > 0f) {

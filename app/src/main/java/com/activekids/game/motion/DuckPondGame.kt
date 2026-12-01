@@ -34,15 +34,19 @@ internal class DuckControls(
         private set
     var feetVisible = false
         private set
+    var horizontalReach: Float? = null
+        private set
     private var aimLeft: Boolean? = null
 
     fun update(pose: MotionPose?): DuckShotMove? {
         val previousAim = aim
+        val previousReach = horizontalReach
         val leftFoot = pose?.leftLeg?.ankle
         val rightFoot = pose?.rightLeg?.ankle
         feetVisible = leftFoot != null && rightFoot != null
         if (pose == null || pose.torsoHeight <= 0f) {
             aim = null
+            horizontalReach = null
             aimLeft = null
             ready = false
             return null
@@ -73,7 +77,9 @@ internal class DuckControls(
             offset > halfWidth * pose.torsoHeight -> 2
             else -> 1
         }
-        aim = arm.hand?.takeIf { aimLeft != null }?.let {
+        val pointingHand = arm.hand?.takeIf { aimLeft != null }
+        horizontalReach = pointingHand?.let { (it.x - arm.shoulder.x) / pose.torsoHeight }
+        aim = pointingHand?.let {
             3 * band(it.y - arm.shoulder.y, middleFraction) + band(it.x - arm.shoulder.x, centerFraction)
         }
         if (leftFoot == null || rightFoot == null || aim == null) {
@@ -95,6 +101,7 @@ internal class DuckControls(
         if (!ready) return null
         ready = false
         aim = previousAim ?: aim
+        horizontalReach = previousReach ?: horizontalReach
         return move
     }
 }

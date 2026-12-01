@@ -190,7 +190,7 @@ enum class GameKind(
         "ARCADE", 1, 0xFF50E0CB.toInt(), 0xFFFFB745.toInt(),
     ),
     ZOMBIE_STREET(
-        "Zombie Street", "Walk the midnight road. Point left or right and kick or bump your hips to fire light at the approaching zombies!",
+        "Zombie Street", "Step sideways to move your shotgun. Point with either hand, then kick or hip bump to shoot the approaching zombies!",
         "ARCADE", 1, 0xFFA5FBDD.toInt(), 0xFFFFAC68.toInt(),
     );
 

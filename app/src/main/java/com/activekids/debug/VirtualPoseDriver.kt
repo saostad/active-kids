@@ -143,6 +143,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         game: com.activekids.game.Game?,
     ): List<Landmark> {
         val baseCx = when {
+            game is com.activekids.game.motion.ZombieStreetGame -> GameSpace.WIDTH * (0.5f + 0.26f * sin(t * 0.62f))
             totalPlayers == 1 -> GameSpace.WIDTH / 2f
             slot == 0 -> GameSpace.WIDTH * 0.30f
             else -> GameSpace.WIDTH * 0.70f

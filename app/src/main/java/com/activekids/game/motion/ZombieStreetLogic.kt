@@ -1,6 +1,9 @@
 package com.activekids.game.motion
 
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.ceil
+import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -24,7 +27,48 @@ internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, v
     fun chest(time: Long) = feet(time) - height(time) * 0.60f
 }
 
-internal data class StreetPulse(val fired: Long, val arrives: Long, val target: StreetWalker?, val x: Float, val y: Float)
+/** Camera mirroring has already been applied to both the stance and the pointing hand. */
+internal data class StreetAim(val stanceX: Float, val sightX: Float, val side: Int?) {
+    companion object {
+        const val CENTER = 960f
+        const val LEFT_ALLEY = 490f
+        const val RIGHT_ALLEY = 1430f
+
+        fun from(
+            stanceX: Float, reach: Float?, fullReach: Float, previousSide: Int? = null, lockMargin: Float = 0f,
+        ): StreetAim {
+            val base = stanceX.coerceIn(0f, CENTER * 2f)
+            val turn = ((reach ?: 0f) / fullReach).coerceIn(-1f, 1f)
+            val alley = if (turn < 0) minOf(base, LEFT_ALLEY) else maxOf(base, RIGHT_ALLEY)
+            val x = base + (alley - base) * abs(turn)
+            val margin = (RIGHT_ALLEY - CENTER) * lockMargin
+            val leftEdge = (CENTER + LEFT_ALLEY) / 2f + if (previousSide == -1) margin else 0f
+            val rightEdge = (CENTER + RIGHT_ALLEY) / 2f - if (previousSide == 1) margin else 0f
+            val side = when {
+                reach == null -> null
+                x < leftEdge -> -1
+                x > rightEdge -> 1
+                else -> 0
+            }
+            return StreetAim(base, x, side)
+        }
+    }
+}
+
+/** Position the first-person sprite and launch the tracer from the same barrel tip. */
+internal class StreetGun(val baseX: Float, sightX: Float, sightY: Float) {
+    val baseY = 1180f
+    val length = 345f
+    private val dx = sightX - baseX
+    private val dy = sightY - baseY
+    private val scale = length / hypot(dx, dy)
+    val tip = Point(baseX + dx * scale, baseY + dy * scale)
+    val rotation = Math.toDegrees(atan2(dx, -dy).toDouble()).toFloat()
+}
+
+internal data class StreetPulse(
+    val fired: Long, val arrives: Long, val target: StreetWalker?, val origin: Point, val x: Float, val y: Float,
+)
 
 internal class ZombieStreetLogic(
     private val approachMs: Long,
@@ -50,15 +94,25 @@ internal class ZombieStreetLogic(
 
     fun nearest(side: Int) = walkers.firstOrNull { it.side == side }
 
-    fun fire(side: Int) {
+    fun sight(aim: StreetAim): Point {
+        val walker = aim.side?.let(::nearest)
+        return if (walker == null) Point(aim.sightX, 550f) else Point(walker.x(now), walker.chest(now))
+    }
+
+    fun fire(aim: StreetAim): StreetPulse? {
+        val side = aim.side ?: return null
         val target = nearest(side)
+        val sight = sight(aim)
+        val origin = StreetGun(aim.stanceX, sight.x, sight.y).tip
         // The pulse moves from the player to the alley while the walker moves toward the player.
         val delay = if (target == null) pulseMs else ceil(
             (target.arrives - now).toDouble() * pulseMs / (target.travel + pulseMs)
         ).toLong()
         val contactTime = now + delay
-        pulses += StreetPulse(now, contactTime, target, target?.x(contactTime) ?: (960f + side * 470f),
-            target?.chest(contactTime) ?: 550f)
+        val pulse = StreetPulse(now, contactTime, target, origin, target?.x(contactTime) ?: sight.x,
+            target?.chest(contactTime) ?: sight.y)
+        pulses += pulse
+        return pulse
     }
 
     fun advance(

@@ -13,6 +13,55 @@ import org.junit.Test
 class ZombieStreetLogicTest {
     private fun street() = ZombieStreetLogic(6000, 1700, 400, 3000, 30000, 1f, Random(17))
 
+    private fun aim(side: Int) = StreetAim.from(StreetAim.CENTER, side.toFloat(), 0.38f)
+
+    @Test fun aChildOrAdultCanPointAcrossTheStreetFromEitherStanceWithEitherHand() {
+        for (size in listOf(95f, 230f)) for (useLeft in listOf(true, false)) {
+            val controls = DuckControls(.38f, .28f, .2f, .22f)
+            for (stance in listOf(430f, 1490f)) for (side in listOf(-1, 1)) {
+                fun arm(x: Float, active: Boolean) = Arm(Point(x, 420f),
+                    if (active) Point(x + side * size * .55f, 420f) else Point(x, 420f + size))
+                fun leg(offset: Float) = Leg(Point(stance + offset, 420f + size), null, Point(stance + offset, 420f + 2 * size))
+                val pose = MotionPose(arm(stance - size / 3, useLeft), arm(stance + size / 3, !useLeft),
+                    Point(stance, 420f + size), size, leg(-size / 3), leg(size / 3))
+                assertNull(controls.update(pose))
+                val aim = StreetAim.from(stance, controls.horizontalReach, .38f)
+                assertEquals(stance, aim.stanceX, .01f)
+                assertEquals(side, aim.side)
+            }
+        }
+    }
+
+    @Test fun sightTracksStraightAheadAndKeepsAnAlleyThroughMinorWristDrift() {
+        assertEquals(420f, StreetAim.from(420f, 0f, .38f).sightX, .01f)
+        assertEquals(1500f, StreetAim.from(1500f, 0f, .38f).sightX, .01f)
+        val entered = StreetAim.from(960f, -.22f, .38f)
+        assertEquals(-1, entered.side)
+        assertEquals(-1, StreetAim.from(960f, -.17f, .38f, entered.side, .1f).side)
+        assertEquals(0, StreetAim.from(960f, -.10f, .38f, entered.side, .1f).side)
+        assertNull(StreetAim.from(420f, null, .38f, entered.side, .1f).side)
+    }
+
+    @Test fun movingAcrossTheRoomCannotMoveAShotAlreadyInFlight() {
+        val s = street()
+        s.advance(0)
+        val target = s.walkers.single()
+        val across = if (target.side < 0) 1480f else 440f
+        val aim = StreetAim.from(across, target.side.toFloat(), .38f)
+        val sight = s.sight(aim)
+        val muzzle = StreetGun(across, sight.x, sight.y).tip
+        s.fire(aim)
+        val first = s.pulses.single()
+        assertEquals(muzzle, first.origin)
+        assertTrue((muzzle.x - across) * target.side > 0f)
+        s.fire(StreetAim.from(1920f - across, target.side.toFloat(), .38f))
+        assertNotEquals(first.origin, s.pulses.last().origin)
+        s.fire(StreetAim.from(across, null, .38f))
+        assertEquals(2, s.pulses.size)
+        s.advance(first.arrives)
+        assertEquals(1, s.cleared)
+    }
+
     @Test fun bothAlleysSendWalkersAndOnlyForegroundContactCostsAHeart() {
         val s = street()
         s.advance(5999)
@@ -33,11 +82,11 @@ class ZombieStreetLogicTest {
         val s = street()
         s.advance(0)
         val first = s.walkers.single()
-        s.fire(-first.side)
+        s.fire(aim(-first.side))
         s.advance(400)
         assertEquals(0, s.cleared)
-        s.fire(first.side)
-        s.fire(first.side)
+        s.fire(aim(first.side))
+        s.fire(aim(first.side))
         val pulse = s.pulses.first()
         assertEquals(first.x(pulse.arrives), pulse.x, 0.001f)
         assertEquals(first.chest(pulse.arrives), pulse.y, 0.001f)
@@ -64,7 +113,7 @@ class ZombieStreetLogicTest {
             val s = street()
             val objective = ObjectiveLogic(GameKind.ZOMBIE_STREET.roundGoal(settings))
             repeat(300) {
-                if (aim && s.pulses.isEmpty()) s.walkers.firstOrNull()?.let { s.fire(it.side) }
+                if (aim && s.pulses.isEmpty()) s.walkers.firstOrNull()?.let { s.fire(aim(it.side)) }
                 s.advance(100)
                 val left = ((30000 - s.now + 999) / 1000).toInt()
                 objective.advance(GameSummary("Playing", left, listOf(s.cleared), s.impacts), 100)
