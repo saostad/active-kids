@@ -21,6 +21,23 @@ class DuckPondTest {
         }
     }
 
+    @Test fun leftHandTakesOverInAllRowsWhileRightHandRestsAboveWaist() {
+        for (size in listOf(90f, 210f)) {
+            val controls = DuckControls(.38f, .28f, .2f, .22f)
+            val hip = Point(500f, 500f)
+            val left = Point(500f - size / 3, 500f - size)
+            val right = Point(500f + size / 3, left.y)
+            val idleY = hip.y - size * .1f
+            fun frame(l: Point, r: Point) = controls.update(MotionPose(Arm(left, l), Arm(right, r), hip, size))
+            frame(Point(left.x, idleY), Point(right.x + size, right.y))
+            assertEquals(5, controls.aim)
+            for (row in 0..2) {
+                frame(Point(left.x - size, left.y + (row - 1) * size * .65f), Point(right.x, idleY))
+                assertEquals(row * 3, controls.aim)
+            }
+        }
+    }
+
     @Test fun eitherFootOrHipDirectionFiresOnceAfterCentering() {
         val controls = DuckControls(0.38f, 0.28f, 0.2f, 0.22f)
         fun frame(leftLift: Int = 0, rightLift: Int = 0, bump: Int = 0, armUp: Boolean = false): DuckShotMove? {

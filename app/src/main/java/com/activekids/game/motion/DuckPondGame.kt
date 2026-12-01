@@ -34,10 +34,10 @@ internal class DuckControls(
         private set
     var feetVisible = false
         private set
-    private var centeredAim: Int? = null
     private var aimLeft: Boolean? = null
 
     fun update(pose: MotionPose?): DuckShotMove? {
+        val previousAim = aim
         val leftFoot = pose?.leftLeg?.ankle
         val rightFoot = pose?.rightLeg?.ankle
         feetVisible = leftFoot != null && rightFoot != null
@@ -47,13 +47,25 @@ internal class DuckControls(
             ready = false
             return null
         }
-        val leftHeight = pose.left.hand?.let { pose.hipCenter.y - it.y } ?: 0f
-        val rightHeight = pose.right.hand?.let { pose.hipCenter.y - it.y } ?: 0f
+        // A resting hand can sit above the hip. Prefer the hand actually reaching out,
+        // and keep the current hand when the two reaches are almost equal.
+        fun reach(arm: Arm): Float {
+            val hand = arm.hand ?: return 0f
+            val lift = pose.hipCenter.y - hand.y
+            val sideways = kotlin.math.abs(hand.x - arm.shoulder.x)
+            if (lift <= 0f && sideways <= centerFraction * pose.torsoHeight) return 0f
+            return kotlin.math.hypot(lift.coerceAtLeast(0f), sideways)
+        }
+        val leftReach = reach(pose.left)
+        val rightReach = reach(pose.right)
+        val handMargin = middleFraction * pose.torsoHeight / 2f
         aimLeft = when {
-            aimLeft == true && leftHeight > 0f -> true
-            aimLeft == false && rightHeight > 0f -> false
-            maxOf(leftHeight, rightHeight) <= 0f -> null
-            else -> leftHeight >= rightHeight
+            maxOf(leftReach, rightReach) == 0f -> null
+            leftReach == 0f -> false
+            rightReach == 0f -> true
+            aimLeft == true && rightReach <= leftReach + handMargin -> true
+            aimLeft == false && leftReach <= rightReach + handMargin -> false
+            else -> leftReach >= rightReach
         }
         val arm = if (aimLeft == true) pose.left else pose.right
         fun band(offset: Float, halfWidth: Float) = when {
@@ -72,11 +84,9 @@ internal class DuckControls(
         val stanceCenter = (leftFoot.x + rightFoot.x) / 2f
         val bump = kotlin.math.abs(pose.hipCenter.x - stanceCenter) / pose.torsoHeight
         if (kick < kickFraction / 2f && bump < bumpFraction / 2f) {
-            centeredAim = aim
             ready = true
             return null
         }
-        if (ready) aim = centeredAim
         val move = when {
             kick >= kickFraction -> DuckShotMove.KICK
             bump >= bumpFraction -> DuckShotMove.HIP_BUMP
@@ -84,6 +94,7 @@ internal class DuckControls(
         }
         if (!ready) return null
         ready = false
+        aim = previousAim ?: aim
         return move
     }
 }
