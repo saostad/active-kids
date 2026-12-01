@@ -170,7 +170,7 @@ class DuckPondTest {
         for (easy in listOf(true, false)) {
             val flight = DuckFlight(4000, 200, Random(9), assisted = easy, capacity = 3, trafficInterval = 2)
             for (aircraft in 0..1) {
-                if (aircraft == 0) flight.advance(6000) else flight.advance(7984)
+                if (aircraft == 0) flight.advance(4450) else flight.advance(7984)
                 assertTrue(flight.trafficVisible)
                 assertEquals(aircraft == 0, flight.plane)
                 assertEquals(aircraft, flight.impacts)
