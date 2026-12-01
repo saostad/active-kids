@@ -223,6 +223,25 @@ class DuckPondTest {
         assertEquals(0, flight.impacts)
     }
 
+    @Test fun hazardsReachTheForegroundBeforeDamageAndKeepTheirImpactPoseAcrossPassChanges() {
+        val flight = DuckFlight(4000, 200, Random(9), assisted = false, incomingInterval = 2, finalSpeed = 1f)
+        val contacts = mutableListOf<PondScreenContact>()
+        for ((index, hazard) in PondHazard.entries.withIndex()) {
+            flight.advance(flight.duration - flight.age)
+            assertEquals(hazard, flight.hazard)
+            flight.advance(3999, onScreenContact = { fail("Early screen contact") })
+            assertEquals(index, flight.impacts)
+            assertTrue(flight.y + flight.floatRadius > 1078f)
+            flight.advance(65, onScreenContact = { contacts.add(it) })
+            val contact = contacts.last()
+            assertEquals(index + 1, contacts.size)
+            assertEquals(index + 1, flight.impacts)
+            assertEquals(hazard, contact.hazard)
+            assertEquals(1080f, contact.y + contact.radius, 0.01f)
+            assertEquals(4000L, contact.age)
+        }
+    }
+
     @Test fun shorterApproachScaleAndHalfTurnUseTheSelectedSettings() {
         val flight = DuckFlight(4000, 200, Random(9), assisted = false, incomingInterval = 2,
             impactScale = 2f, rollTurns = 0.5f, finalSpeed = 1f)

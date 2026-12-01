@@ -72,7 +72,7 @@ internal class MusicJukebox(private val random: Random = Random.Default) {
 /** Game audio shares Android's media volume and output route. All calls run on the main thread. */
 class SoundFx(context: Context, private val notices: NoticeCenter) {
     enum class Sfx {
-        BUBBLE_SHOT, POP, TICK, GO, FINISH, LOSS, FREEZE,
+        BUBBLE_SHOT, POND_IMPACT, POP, TICK, GO, FINISH, LOSS, FREEZE,
         BROWSE, SELECT, SPARKLE, MATCH, CLEAR, COLLECT, SHIELD, UNLOCK, HIT, JUMP, MOVE,
         DANCE_BASS, DANCE_CHORD, DANCE_HIGH, BACKBEAT,
         COMBO_UP, POWERUP, FEVER, BOMB, PERFECT, STAR_AWARD, CLAP, WARNING,
@@ -496,6 +496,14 @@ internal object SoundSamples {
         SoundFx.Sfx.STUDIO_BELL -> chord(290, 880.00, 1318.51, 1760.00)
         SoundFx.Sfx.BOING -> boing(230)
         SoundFx.Sfx.HOOFBEAT -> hoofbeat(165)
+        SoundFx.Sfx.POND_IMPACT -> {
+            val thud = kick(195)
+            val splash = waterSplash(360)
+            ShortArray(splash.size) { i ->
+                (0.65 * thud.getOrElse(i) { 0 } + 0.55 * splash[i]).toInt()
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
+        }
         SoundFx.Sfx.WATER_SPLASH -> waterSplash(260)
         SoundFx.Sfx.WHOOSH -> whoosh(190)
         SoundFx.Sfx.PADDLE -> paddle(175)
