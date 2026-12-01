@@ -106,15 +106,40 @@ internal class PondBubble(
     val radius = 22f
 }
 
+internal enum class PondHazard(val warning: String) {
+    FLOAT("Incoming float!"), GOOSE("Goose swoop!"), FROG("Incoming frog!")
+}
+
 internal class DuckFlight(
     val duration: Long, val hold: Long, private val random: Random = Random.Default,
     val assisted: Boolean = true, val capacity: Int = 0, private val incomingInterval: Int = 4,
     private val protectionMs: Long = 3000,
+    private val maxDogs: Int = 2,
     private val impactScale: Float = 3f, private val rollTurns: Float = 1f,
 ) {
     var pass = 1
         private set
     val incoming get() = !assisted && pass % incomingInterval == 0
+    private var animalWave = 0
+    val dogs get() = !incoming && animalWave % 3 != 0
+    val dogCount get() = if (dogs) minOf(maxDogs, 1 + (animalWave % 3) % 2) else 0
+    private val caught = BooleanArray(2)
+    fun dogCaught(index: Int) = caught[index]
+    private val firstApproach = random.nextInt(3)
+    private val encounter get() = pass / incomingInterval - 1
+    val hazard get() = PondHazard.entries[encounter.coerceAtLeast(0) % PondHazard.entries.size]
+    private val approachColumn get() = (firstApproach + encounter + encounter / 3) % 3
+    fun dogX(index: Int) = ((destination + index) % 3 + 0.5f) * 640f + direction * (t - 0.5f) * 190f
+    fun jumpPhase(index: Int, ms: Long = age) =
+        ((ms.toFloat() / duration - index * 0.16f) / (1f - index * 0.16f)).coerceIn(0f, 1f)
+    fun dogY(index: Int, ms: Long = age): Float {
+        val phase = jumpPhase(index, ms)
+        return 830f - 4f * phase * (1f - phase) * (505f + ((destination + index) % 3) * 35f)
+    }
+    private fun dogIn(cell: Int?): Int? = (0 until dogCount).firstOrNull { index ->
+        !caught[index] && cell == laneAt(dogX(index), dogY(index))
+    }
+
     var ammo = capacity
         private set
     var shots = 0
@@ -129,7 +154,8 @@ internal class DuckFlight(
     // Approach from the neighboring column, then coast through the destination.
     private val approach get() = (t / ((duration - hold).toFloat() / duration * 0.5f)).coerceIn(0f, 1f)
     val x: Float get() {
-        if (incoming) return 960f + (destination % 3 - 1) * (150f + 445f * approachDepth) + 45f * sin(t * PI.toFloat())
+        if (incoming) return 960f + (approachColumn - 1) * (495f + 235f * approachDepth) + 45f * sin(t * PI.toFloat())
+        if (dogs) return dogX(if (caught[0] && dogCount == 2) 1 else 0)
         if (!assisted) {
             val progress = if (direction > 0) t else 1f - t
             return -120f + 2160f * progress
@@ -137,8 +163,14 @@ internal class DuckFlight(
         return ((destination % 3 + 0.5f) * 640f +
         direction * (-730f * (1f - approach) * (1f - approach) + 220f * (t - 0.5f))).coerceIn(85f, 1835f)
     }
-    val y get() = if (incoming) 602f + 215f * approachDepth - 0.34f * floatRadius else 300f + destination / 3 * 244f + 64f * (1f - approach) - 38f * sin(PI.toFloat() * t)
-    val lane get() = ((y - 178f) / 244f).toInt().coerceIn(0, 2) * 3 + (x / 640f).toInt().coerceIn(0, 2)
+    val y get() = if (incoming) incomingY else if (dogs) dogY(if (caught[0] && dogCount == 2) 1 else 0) else 300f + destination / 3 * 244f + 64f * (1f - approach) - 38f * sin(PI.toFloat() * t)
+    private val incomingY get() = when (hazard) {
+        PondHazard.FLOAT -> 602f + 215f * approachDepth - 0.34f * floatRadius
+        PondHazard.GOOSE -> 355f + 300f * approachDepth - 40f * sin(t * PI.toFloat())
+        PondHazard.FROG -> 740f + 80f * approachDepth - 150f * kotlin.math.abs(sin(t * 2f * PI.toFloat()))
+    }
+    val lane get() = laneAt(x, y)
+    private fun laneAt(x: Float, y: Float) = ((y - 178f) / 244f).toInt().coerceIn(0, 2) * 3 + (x / 640f).toInt().coerceIn(0, 2)
     var age = 0L
         private set
     var tagged = false
@@ -148,7 +180,7 @@ internal class DuckFlight(
     var escaped = 0
         private set
 
-    fun onTarget(cell: Int?) = !tagged && (assisted || ammo > 0) && cell == lane && x in 0f..1920f
+    fun onTarget(cell: Int?) = !tagged && (assisted || ammo > 0) && (if (dogs) dogIn(cell) != null else cell == lane) && x in 0f..1920f
 
     var contact: PondBubble? = null
         private set
@@ -160,10 +192,11 @@ internal class DuckFlight(
     val floatRoll get() = direction * 360f * rollTurns * t
     fun sightX(cell: Int): Float {
         if (!onTarget(cell)) return (cell % 3 + 0.5f) * 640f
+        dogIn(cell)?.let { return dogX(it) }
         val lead = if (!assisted && !incoming) direction * 2160f * hold / duration else 0f
         return (x + lead).coerceIn(0f, 1920f)
     }
-    fun sightY(cell: Int) = if (onTarget(cell)) y else 300f + cell / 3 * 244f
+    fun sightY(cell: Int) = if (onTarget(cell)) dogIn(cell)?.let { dogY(it, age + hold) } ?: y else 300f + cell / 3 * 244f
     private fun barrelScale(cell: Int) = 120f / kotlin.math.hypot(sightX(cell) - 960f, sightY(cell) - 1030f)
     fun muzzleX(cell: Int) = 960f + (sightX(cell) - 960f) * barrelScale(cell)
     fun muzzleY(cell: Int) = 1030f + (sightY(cell) - 1030f) * barrelScale(cell)
@@ -183,6 +216,7 @@ internal class DuckFlight(
         while (remaining > 0) {
             val end = if (tagged) taggedAt + hold else duration
             val step = minOf(remaining, end - age, if (bubbles.isEmpty()) remaining else 16L)
+            val oldAge = age
             val oldX = x
             val oldY = y
             protectedMs = (protectedMs - step).coerceAtLeast(0L)
@@ -196,32 +230,46 @@ internal class DuckFlight(
                 bubble.x += bubble.vx * step
                 bubble.y += bubble.vy * step
                 // Sweep the visible bubble relative to the moving body, including between frames.
-                val rx = bubble.radius + if (incoming) floatRadius * 0.91f else 67f
-                val ry = bubble.radius + if (incoming) floatRadius * 0.88f else 37f
-                val ax = (startX - oldX) / rx
-                val ay = (startY - oldY) / ry
-                val dx = (bubble.x - x) / rx - ax
-                val dy = (bubble.y - y) / ry - ay
-                val lengthSq = dx * dx + dy * dy
-                val closest = if (lengthSq > 0f) (-(ax * dx + ay * dy) / lengthSq).coerceIn(0f, 1f) else 0f
-                val gapX = ax + closest * dx
-                val gapY = ay + closest * dy
-                val hit = !tagged && x in 0f..1920f && gapX * gapX + gapY * gapY <= 1f
+                var firstContact = Float.POSITIVE_INFINITY
+                var hitDog = -1
+                for (index in 0 until (if (dogs) dogCount else 1)) {
+                    if (tagged || (dogs && caught[index])) continue
+                    val targetX = if (dogs) dogX(index) else x
+                    if (targetX !in 0f..1920f) continue
+                    val targetY = if (dogs) dogY(index) else y
+                    val prevX = if (dogs) targetX - direction * 190f * step / duration else oldX
+                    val prevY = if (dogs) dogY(index, oldAge) else oldY
+                    val rx = bubble.radius + if (incoming) floatRadius * 0.91f else 67f
+                    val ry = bubble.radius + if (incoming) floatRadius * 0.88f else if (dogs) 60f else 37f
+                    val ax = (startX - prevX) / rx
+                    val ay = (startY - prevY) / ry
+                    val dx = (bubble.x - targetX) / rx - ax
+                    val dy = (bubble.y - targetY) / ry - ay
+                    val lengthSq = dx * dx + dy * dy
+                    val dot = ax * dx + ay * dy
+                    val c = ax * ax + ay * ay - 1f
+                    val discriminant = dot * dot - lengthSq * c
+                    val entry = when {
+                        c <= 0f -> 0f
+                        lengthSq == 0f || discriminant < 0f -> continue
+                        else -> (-dot - kotlin.math.sqrt(discriminant)) / lengthSq
+                    }
+                    if (entry in 0f..1f && entry < firstContact) {
+                        firstContact = entry
+                        hitDog = index
+                    }
+                }
+                val hit = firstContact.isFinite()
                 val outside = bubble.x < -bubble.radius || bubble.x > 1920f + bubble.radius || bubble.y < -bubble.radius
                 if (hit || outside) {
                     iterator.remove()
                     if (hit) {
-                        val dot = ax * dx + ay * dy
-                        val c = ax * ax + ay * ay - 1f
-                        val firstContact = if (c <= 0f || lengthSq == 0f) 0f else {
-                            val discriminant = (dot * dot - lengthSq * c).coerceAtLeast(0f)
-                            ((-dot - kotlin.math.sqrt(discriminant)) / lengthSq).coerceIn(0f, 1f)
-                        }
                         bubble.x = startX + (bubble.x - startX) * firstContact
                         bubble.y = startY + (bubble.y - startY) * firstContact
                         contact = bubble
                         taggedAt = age
-                        tagged = true
+                        if (dogs) caught[hitDog] = true
+                        tagged = !dogs || (0 until dogCount).all { caught[it] }
                     }
                     resolved(bubble, hit)
                 }
@@ -235,6 +283,8 @@ internal class DuckFlight(
                     }
                 }
                 pass++
+                if (!incoming) animalWave++
+                caught.fill(false)
                 ammo = capacity
                 destination = (destination + random.nextInt(1, 9)) % 9
                 direction = when (destination % 3) {
@@ -275,6 +325,9 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
     override val scoreSound = SoundFx.Sfx.POP
     private val background = context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.duck_pond_marsh) }
     private val netFloat = context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.duck_pond_net_float) }
+    private val animals = context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.duck_pond_animals) }
+    private val animalSrc = Rect()
+    private val animalDst = RectF()
     private val floatBounds = RectF()
     private var splashAt = Long.MIN_VALUE / 2
     private var splashX = 960f
@@ -284,7 +337,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         (settings.duckFlightSeconds * 1000).toLong(), (settings.duckHoldSeconds * 1000).toLong(),
         assisted = difficulty == GameDifficulty.EASY,
         capacity = settings.duckShotsPerPass - if (difficulty == GameDifficulty.HARD) 1 else 0,
-        impactScale = settings.duckImpactScale, rollTurns = settings.duckRollTurns,
+        maxDogs = settings.duckMaxDogs, impactScale = settings.duckImpactScale, rollTurns = settings.duckRollTurns,
         incomingInterval = settings.duckBalloonInterval, protectionMs = settings.duckProtectionSeconds * 1000L,
     )
     private val centerFraction = settings.duckCenterPercent / 100f
@@ -304,6 +357,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         val move = controls.update(poses[0])
         val previousMisses = flight.escaped
         val wasIncoming = flight.incoming
+        val wereDogs = flight.dogs
         var scored = false
         val beforeX = flight.x
         flight.advance(dtMs) { bubble, hit ->
@@ -311,7 +365,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
                 scored = true
                 scores[0]++
                 fx.popup(if (bubble.move == DuckShotMove.HIP_BUMP) "Hip pop! +1" else "+1",
-                    flight.x, flight.y - 65f, Color.WHITE, 78f, 800L)
+                    bubble.x, bubble.y - 65f, Color.WHITE, 78f, 800L)
             } else {
                 fx.popup("MISS", bubble.x.coerceIn(120f, 1800f), bubble.y.coerceIn(225f, 880f),
                     0xFFFFCE88.toInt(), 64f, 700L)
@@ -324,7 +378,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         }
         if (flight.incoming && !wasIncoming) {
             cue(SoundFx.Sfx.WARNING)
-            fx.popup("Incoming float!", flight.x, flight.y - 70f, Color.WHITE, 58f, 950L)
+            fx.popup(flight.hazard.warning, flight.x, flight.y - 70f, Color.WHITE, 58f, 950L)
         }
         if (flight.escaped > previousMisses) {
             cue(SoundFx.Sfx.WHOOSH)
@@ -332,7 +386,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
                 splashAt = playTimeMs
                 splashX = beforeX
             }
-            fx.popup(if (wasIncoming) "Splash!" else "Flew away", 960f, 390f, 0xFFFFE7B3.toInt(), 52f, 800L)
+            fx.popup(if (wasIncoming) "Splash!" else if (wereDogs) "Back to the bank" else "Flew away", 960f, 390f, 0xFFFFE7B3.toInt(), 52f, 800L)
         }
         return scored
     }
@@ -354,21 +408,38 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         }
         val x = flight.x
         val y = flight.y
-        if (!flight.tagged) {
+        if (flight.dogs && !flight.tagged) {
+            for (i in 0 until flight.dogCount) {
+                if (flight.dogCaught(i)) continue
+                val cx = flight.dogX(i)
+                val cy = flight.dogY(i)
+                val phase = flight.jumpPhase(i)
+                paint.color = 0x55312F27
+                canvas.drawOval(cx - 54f, 891f, cx + 54f, 904f, paint)
+                val frame = when {
+                    phase < 0.07f || phase > 0.94f -> 0
+                    phase < 0.50f -> 1
+                    else -> 2
+                }
+                drawAnimal(canvas, frame, cx, cy, 112f, flight.direction.toFloat())
+            }
+        } else if (!flight.tagged) {
             val t = flight.age.toFloat() / flight.duration
             val wingFrame = if (flight.assisted && t > 0.72f) 2 else ((flight.age / 75) % 8).toInt()
             if (flight.incoming) {
                 val radius = flight.floatRadius
-                val surface = y + radius * 0.74f
-                paint.color = 0x60304D49
-                canvas.drawOval(x - radius, surface - radius * 0.16f, x + radius, surface + radius * 0.18f, paint)
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 2f + radius * 0.02f
-                paint.color = 0x99E3F7EA.toInt()
-                canvas.drawArc(x - 1.45f * radius, surface - radius * 0.24f,
-                    x + 1.45f * radius, surface + radius * 0.32f, 12f, 156f, false, paint)
-                paint.style = Paint.Style.FILL
-                drawFloat(canvas, x, y, radius, flight.floatRoll)
+                if (flight.hazard != PondHazard.GOOSE) {
+                    val surface = y + radius * 0.74f
+                    paint.color = 0x60304D49
+                    canvas.drawOval(x - radius, surface - radius * 0.16f, x + radius, surface + radius * 0.18f, paint)
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 2f + radius * 0.02f
+                    paint.color = 0x99E3F7EA.toInt()
+                    canvas.drawArc(x - 1.45f * radius, surface - radius * 0.24f,
+                        x + 1.45f * radius, surface + radius * 0.32f, 12f, 156f, false, paint)
+                    paint.style = Paint.Style.FILL
+                }
+                drawHazard(canvas, x, y, radius, flight.floatRoll)
             } else canvas.withSave {
                 translate(x, y)
                 scale(flight.direction.toFloat(), 1f)
@@ -378,9 +449,9 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         } else {
             val burst = flight.burstProgress
             if (flight.incoming) {
-                drawFloat(canvas, x + flight.direction * 240f * burst, y - 160f * sin(burst * PI.toFloat()),
+                drawHazard(canvas, x + flight.direction * 240f * burst, y - 160f * sin(burst * PI.toFloat()),
                     flight.floatRadius * (1f - burst), flight.floatRoll + flight.direction * 95f * burst)
-            } else canvas.withSave {
+            } else if (!flight.dogs) canvas.withSave {
                 translate(x, y + 36f * burst)
                 scale(flight.direction.toFloat(), 1f)
                 rotate(24f * burst)
@@ -470,7 +541,28 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         }
     }
 
-    private fun drawFloat(canvas: Canvas, x: Float, y: Float, radius: Float, angle: Float) {
+    private fun drawAnimal(canvas: Canvas, frame: Int, x: Float, y: Float, radius: Float, facing: Float) {
+        val sheet = animals ?: return
+        val edge = sheet.width / 3
+        val left = frame % 3 * edge
+        val top = frame / 3 * edge
+        animalSrc.set(left, top, left + edge, top + edge)
+        animalDst.set(-radius, -radius, radius, radius)
+        paint.color = Color.WHITE
+        canvas.withSave {
+            translate(x, y)
+            scale(facing, 1f)
+            drawBitmap(sheet, animalSrc, animalDst, paint)
+        }
+    }
+
+    private fun drawHazard(canvas: Canvas, x: Float, y: Float, radius: Float, angle: Float) {
+        if (flight.hazard != PondHazard.FLOAT) {
+            val frog = flight.hazard == PondHazard.FROG
+            val frame = if (frog) 5 else 3 + ((flight.age / 165L) % 2).toInt()
+            drawAnimal(canvas, frame, x, y, radius * 1.2f, 1f)
+            return
+        }
         val bitmap = netFloat ?: return
         val width = radius * bitmap.width / bitmap.height
         floatBounds.set(-width, -radius, width, radius)

@@ -146,6 +146,42 @@ class DuckPondTest {
         assertTrue(flight.tagged)
     }
 
+    @Test fun twoDogsCanBeTaggedSeparatelyDuringAJump() {
+        val flight = DuckFlight(5000, 300, Random(42))
+        flight.advance(5000)
+        assertEquals(2, flight.dogCount)
+        val ground = flight.dogY(0)
+        flight.advance(2000)
+        assertTrue(flight.dogY(0) < ground - 400f)
+        assertNotEquals(flight.dogX(0).toInt() / 640, flight.dogX(1).toInt() / 640)
+        repeat(2) { index ->
+            assertTrue(flight.shoot(flight.lane))
+            flight.advance(300)
+            assertTrue(flight.dogCaught(index))
+        }
+        assertTrue(flight.tagged)
+        flight.advance(300)
+        assertEquals(1, flight.dogCount)
+    }
+
+    @Test fun everyIncomingSpeciesApproachesFromEveryColumnAndCanBeDeflected() {
+        val flight = DuckFlight(4000, 200, Random(7), assisted = false, capacity = 3, incomingInterval = 2)
+        val lanes = mutableSetOf<Pair<PondHazard, Int>>()
+        repeat(9) {
+            while (!flight.incoming) flight.advance(flight.duration - flight.age)
+            val column = flight.lane % 3
+            lanes += flight.hazard to column
+            flight.advance(2100)
+            assertEquals(column, flight.lane % 3)
+            assertTrue(flight.shoot(flight.lane))
+            flight.advance(200)
+            assertTrue(flight.tagged)
+            flight.advance(200)
+        }
+        assertEquals(9, lanes.size)
+        assertEquals(0, flight.impacts)
+    }
+
     @Test fun shorterApproachScaleAndHalfTurnUseTheSelectedSettings() {
         val flight = DuckFlight(4000, 200, Random(9), assisted = false, incomingInterval = 2,
             impactScale = 2f, rollTurns = 0.5f)

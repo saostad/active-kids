@@ -186,7 +186,7 @@ enum class GameKind(
         "MARTIAL ARTS", 4, 0xFFEF4444.toInt(), 0xFFF59E0B.toInt(),
     ),
     DUCK_POND(
-        "Duck Pond", "Aim at a duck with one hand. When the ring turns gold, give a little kick or bump your hips sideways to pop a bubble!",
+        "Duck Pond", "Point at flying ducks and jumping dogs. Kick or bump your hips to tag them with a bubble!",
         "ARCADE", 1, 0xFF50E0CB.toInt(), 0xFFFFB745.toInt(),
     );
 
