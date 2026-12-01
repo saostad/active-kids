@@ -187,6 +187,8 @@ internal class YogaTrainerGame(
     private val shapes = PartyCanvas()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
+    private val coachCue = CoachCue(536, 38f)
+
     internal val currentYogaPose: YogaPose get() = logic.currentPose
 
     override val roundFinished: Boolean get() = logic.isComplete
@@ -357,11 +359,13 @@ internal class YogaTrainerGame(
 
     private fun drawStudioCard(canvas: Canvas, pose: YogaPose, accent: Int) {
         val cardBorder = if (logic.stage == YogaTrainerStage.MASTERED) 0xFF4ADE80.toInt() else accent
-        ArcadeArt.drawGlassPill(canvas, 260f, 206f, 1660f, 600f, 40f, 0xD80F1E32.toInt(), cardBorder, 4f)
+        ArcadeArt.drawGlassPill(canvas, 52f, 230f, 550f, 875f, 40f, 0xD80F1E32.toInt(), cardBorder, 4f)
+
+        ArcadeArt.drawGlassPill(canvas, 1260f, 230f, 1868f, 735f, 40f, 0xDE0F1E32.toInt(), cardBorder, 4f)
 
         // Breathing Halo + Morphing Pose Skeleton on Left
-        val gx = 485f
-        val gy = 408f
+        val gx = 301f
+        val gy = 465f
         val breathCycle = (logic.sessionElapsedMs % 8000L) / 8000f
         val breathPhase = if (breathCycle < 0.5f) breathCycle * 2f else (1f - breathCycle) * 2f
         val haloR = 122f + breathPhase * 34f
@@ -376,19 +380,19 @@ internal class YogaTrainerGame(
         val fb = logic.lastFeedback.firstOrNull()
         val morphT = (morphMs.toFloat() / MORPH_MS).coerceIn(0f, 1f)
         val drawGuide = if (morphT < 1f) previousGuide.lerp(pose.guide, morphT) else pose.guide
-        drawGuide.draw(canvas, shapes, gx, gy, 80f, Color.WHITE, fb?.status, (logic.sessionElapsedMs / 250f))
+        drawGuide.draw(canvas, shapes, gx, gy, 106f, Color.WHITE, fb?.status, (logic.sessionElapsedMs / 250f))
 
-        // Center Guidance Info
-        val infoX = 1030f
-        ArcadeArt.drawGlassPill(canvas, infoX - 220f, 228f, infoX + 220f, 274f, 18f, 0xFF193048.toInt(), accent, 2f)
+        // Coaching sits beside the live player.
+        val infoX = 1564f
+        ArcadeArt.drawGlassPill(canvas, infoX - 220f, 260f, infoX + 220f, 306f, 18f, 0xFF193048.toInt(), accent, 2f)
         val badgeText = "YOGA TRAINER  •  ${pose.phase.title.uppercase()}"
-        ArcadeArt.drawOutlinedText(canvas, badgeText, infoX, 260f, 22f, accent, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, badgeText, infoX, 292f, 26f, accent, outlineWidth = 3f)
 
-        ArcadeArt.drawOutlinedText(canvas, pose.title, infoX, 344f, 62f, Color.WHITE, outlineWidth = 6f)
-        ArcadeArt.drawOutlinedText(canvas, pose.sanskrit, infoX, 386f, 28f, 0xFF99F6E4.toInt(), outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, pose.title, infoX, 385f, 48f, Color.WHITE, outlineWidth = 6f)
+        ArcadeArt.drawOutlinedText(canvas, pose.sanskrit, infoX, 428f, 32f, 0xFF99F6E4.toInt(), outlineWidth = 3f)
 
         val primaryCue = when (logic.stage) {
-            YogaTrainerStage.TRANSITION -> "Step gently into ${pose.title}"
+            YogaTrainerStage.TRANSITION -> pose.cue
             YogaTrainerStage.MASTERED -> "Beautiful form! Take a calm breath..."
             else -> fb?.coachingCue ?: pose.cue
         }
@@ -397,16 +401,13 @@ internal class YogaTrainerGame(
             logic.stage == YogaTrainerStage.TRANSITION -> 0xFFBAE6FD.toInt()
             else -> 0xFFFDE047.toInt()
         }
-        ArcadeArt.drawOutlinedText(canvas, primaryCue, infoX, 452f, 33f, cueColor, outlineWidth = 4f)
-        ArcadeArt.drawOutlinedText(canvas, pose.cue, infoX, 500f, 27f, 0xFFD9E6F7.toInt(), outlineWidth = 3f)
-
+        coachCue.draw(canvas, primaryCue, infoX, 464f, cueColor)
         logic.nextPose?.let { nxt ->
-            ArcadeArt.drawOutlinedText(canvas, "NEXT POSE: ${nxt.title}", infoX, 560f, 26f, 0xFF93C5FD.toInt(), outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, "Next: ${nxt.title}", infoX, 695f, 30f, 0xFF93C5FD.toInt(), outlineWidth = 3f)
         }
 
-        // Right Circular Mastery Ring
-        val rx = 1495f
-        val ry = 404f
+        val rx = gx
+        val ry = 750f
         val ringVal = when (logic.stage) {
             YogaTrainerStage.TRANSITION -> 1f - (logic.stageSecondsLeft / 4f).coerceIn(0f, 1f)
             YogaTrainerStage.MASTERED -> 1f

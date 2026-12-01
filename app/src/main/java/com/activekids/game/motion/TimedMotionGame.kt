@@ -32,6 +32,7 @@ internal abstract class TimedMotionGame(
     private var soundEnabled = false
     private var hasPlayed = false
     private val lastTorsoHeights = HashMap<Int, Float>()
+    protected val participants = sortedSetOf<Int>()
     protected val scores = IntArray(settings.maxPlayers)
     protected val fx = GameEffects()
     protected var playTimeMs = 0L
@@ -64,6 +65,7 @@ internal abstract class TimedMotionGame(
         latestSettings = settings
         if (finished) return
         soundEnabled = settings.soundOn
+        players.forEach { if (it.slot in scores.indices) participants.add(it.slot) }
         val poses = if (transform == null) emptyMap() else buildMap {
             players.forEach { player ->
                 if (player.slot in scores.indices) {
@@ -164,8 +166,8 @@ internal abstract class TimedMotionGame(
             finished -> {
                 canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, scrim)
                 label(canvas, "Time’s up!", GameSpace.WIDTH / 2f, 320f, 128f)
-                scores.forEachIndexed { slot, score ->
-                    label(canvas, "Player ${slot + 1}: $score", GameSpace.WIDTH / 2f, 480f + slot * 115f, 82f, Palette.player(slot))
+                participants.forEachIndexed { index, slot ->
+                    label(canvas, "Player ${slot + 1}: ${scores[slot]}", GameSpace.WIDTH / 2f, 480f + index * 115f, 82f, Palette.player(slot))
                 }
             }
             waiting -> drawWaitingOverlay(canvas)
@@ -237,14 +239,14 @@ internal abstract class TimedMotionGame(
         if (showPlayerScorePills) {
             val pillW = 200f
             val gap = 22f
-            val totalW = scores.size * pillW + (scores.size - 1).coerceAtLeast(0) * gap
+            val totalW = participants.size * pillW + (participants.size - 1).coerceAtLeast(0) * gap
             val startX = cx - totalW / 2f
-            scores.forEachIndexed { slot, score ->
-                val l = startX + slot * (pillW + gap)
+            participants.forEachIndexed { index, slot ->
+                val l = startX + index * (pillW + gap)
                 val r = l + pillW
                 val pColor = Palette.player(slot)
                 ArcadeArt.drawGlassPill(canvas, l, 118f, r, 174f, 22f, 0xD8101C30.toInt(), pColor, 2.5f)
-                ArcadeArt.drawOutlinedText(canvas, "P${slot + 1}  $score", (l + r) / 2f, 159f, 38f, pColor, outlineWidth = 4f)
+                ArcadeArt.drawOutlinedText(canvas, "P${slot + 1}  ${scores[slot]}", (l + r) / 2f, 159f, 38f, pColor, outlineWidth = 4f)
             }
         }
     }

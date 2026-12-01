@@ -190,9 +190,7 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
     private val beamPath = Path()
     private var started = false
     private var lastBeat = -1
-    private var winners = emptyList<Int>()
     private var streakCount = 0
-    private var lastFreezeWon = emptyList<Int>()
 
     internal val isFreezing: Boolean get() = dance.freezing
     override val currentMusic: SoundFx.Music? get() = if (musicActive && !dance.freezing) djDeck.current else null
@@ -221,8 +219,6 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
             lastBeat = -1
         } else {
             if (wasFrozen) {
-                winners = awarded
-                lastFreezeWon = awarded
                 djDeck.next()
                 if (awarded.isNotEmpty()) {
                     streakCount++
@@ -292,34 +288,29 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
             dance.warningWindow -> 0xFFFB7185.toInt()
             else -> 0xFFFFCB74.toInt()
         }
-        ArcadeArt.drawGlassPill(canvas, 410f, 295f, 1510f, 680f, 48f, 0xCF18223C.toInt(), bannerColor, 4.5f)
-
-        if (!dance.freezing) {
-            ArcadeArt.drawGlassPill(canvas, cx - 235f, 314f, cx + 235f, 360f, 20f, 0xE626193E.toInt(), 0xFFF472B6.toInt(), 2.5f)
-            ArcadeArt.drawOutlinedText(canvas, "♪ DJ: ${djDeck.current.title.uppercase()}", cx, 347f, 25f, 0xFFFBCFE8.toInt(), outlineWidth = 3f)
-        }
-
+        // Keep the phase cue at the side so kids can see themselves stop and hold.
+        val cueX = 370f
+        ArcadeArt.drawGlassPill(canvas, 65f, 250f, 675f, 565f, 36f, 0xDE18223C.toInt(), bannerColor, 4f)
         val styleTitle = STYLES[dance.freezeIndex % STYLES.size]
         val mainTitle = when {
             dance.freezing -> "FREEZE!"
-            dance.warningWindow -> "GET READY..."
+            dance.warningWindow -> "GET READY"
             else -> "DANCE!"
         }
-        val titleY = if (dance.freezing) 468f else 486f
-        ArcadeArt.drawOutlinedText(canvas, mainTitle, cx, titleY, 140f, bannerColor, outlineWidth = 9f)
+        ArcadeArt.drawOutlinedText(canvas, styleTitle, cueX, 316f, 38f, Color.WHITE, outlineWidth = 4f)
+        ArcadeArt.drawOutlinedText(canvas, mainTitle, cueX, 412f, 86f, bannerColor, outlineWidth = 7f)
         val subtitle = when {
-            dance.settling -> "$styleTitle  •  Stop now — locking pose!"
-            dance.freezing -> "$styleTitle  •  Hold still until the ice melts!"
-            dance.warningWindow -> "Freeze incoming!"
-            lastFreezeWon.isEmpty() -> "Move to charge your Groove Meter for +2!"
-            else -> "+1 for " + lastFreezeWon.joinToString { "P${it + 1}" }
+            dance.settling -> "Stop moving now"
+            dance.freezing -> "Hold still"
+            dance.warningWindow -> "Get ready to freeze"
+            else -> "Fill your groove for +2"
         }
-        ArcadeArt.drawOutlinedText(canvas, subtitle, cx, 564f, 40f, Color.WHITE, outlineWidth = 4f)
-        shapes.bar(canvas, 530f, 610f, 860f, dance.remaining, bannerColor)
+        ArcadeArt.drawOutlinedText(canvas, subtitle, cueX, 482f, 42f, Color.WHITE, outlineWidth = 4f)
+        shapes.bar(canvas, 130f, 518f, 480f, dance.remaining, bannerColor)
 
         // Per-player bottom Groove / Stability cards
-        scores.indices.forEach { slot ->
-            val cardX = GameSpace.WIDTH * (slot + 1) / (scores.size + 1)
+        participants.forEachIndexed { index, slot ->
+            val cardX = GameSpace.WIDTH * (index + 1) / (participants.size + 1)
             val pColor = Palette.player(slot)
             if (dance.settling) {
                 val col = 0xFFBAE6FD.toInt()

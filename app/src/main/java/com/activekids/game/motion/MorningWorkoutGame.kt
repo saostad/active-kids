@@ -193,6 +193,7 @@ internal class MorningWorkoutGame(
     private var lastStageTick = -1
     private var sparkleTimerMs = 0L
     private var outcomeRecord: RoundOutcomeRecord? = null
+    private val coachCue = CoachCue(610, 37f)
     private val participants = sortedSetOf<Int>()
     private var completeElapsedMs = 0L
 
@@ -430,6 +431,11 @@ internal class MorningWorkoutGame(
         }
     }
 
+    private fun drawCoachPanels(canvas: Canvas, accent: Int) {
+        ArcadeArt.drawGlassPill(canvas, 50f, 200f, 560f, 860f, 40f, 0xDE0F1E32.toInt(), accent, 4f)
+        ArcadeArt.drawGlassPill(canvas, 1190f, 200f, 1870f, 690f, 40f, 0xDE0F1E32.toInt(), accent, 4f)
+    }
+
     private fun drawCoachCard(canvas: Canvas, step: ScheduledWorkoutStep, accent: Int) {
         if (logic.stage == WorkoutStage.REST) {
             drawRestCoachCard(canvas, step)
@@ -437,10 +443,10 @@ internal class MorningWorkoutGame(
         }
 
         val ex = step.exercise
-        ArcadeArt.drawGlassPill(canvas, 250f, 200f, 1670f, 615f, 40f, 0xD80F1E32.toInt(), accent, 4f)
+        drawCoachPanels(canvas, accent)
 
         // Left: Animated coach guide + floor mat (when seated) + motion hint
-        val gx = 485f
+        val gx = 305f
         val gy = if (ex.seated) 432f else 398f
         val pulse = 0.5f + 0.5f * sin(logic.elapsedMs / 320f)
         paint.style = Paint.Style.STROKE
@@ -461,29 +467,28 @@ internal class MorningWorkoutGame(
         ArcadeArt.drawOutlinedText(canvas, ex.motionHint, gx, 586f, 21f, 0xFFFDE68A.toInt(), outlineWidth = 3f)
 
         // Center: Exercise info & live form feedback
-        val infoX = 1030f
+        val infoX = 1530f
         ArcadeArt.drawGlassPill(canvas, infoX - 270f, 222f, infoX + 270f, 268f, 18f, 0xFF193048.toInt(), accent, 2f)
         ArcadeArt.drawOutlinedText(canvas, "$durationMinutes MIN MORNING  •  ${ex.phase.title.uppercase()}", infoX, 254f, 21f, accent, outlineWidth = 3f)
 
-        ArcadeArt.drawOutlinedText(canvas, ex.title, infoX, 342f, 54f, Color.WHITE, outlineWidth = 6f)
+        ArcadeArt.drawOutlinedText(canvas, ex.title, infoX, 342f, 43f, Color.WHITE, outlineWidth = 6f)
 
         val liveLine = firstUpdate?.cue ?: ex.cue
         val liveColor = if (firstUpdate?.stretchAligned == true) 0xFF4ADE80.toInt() else 0xFFFDE047.toInt()
-        ArcadeArt.drawOutlinedText(canvas, liveLine, infoX, 412f, 30f, liveColor, outlineWidth = 4f)
-        ArcadeArt.drawOutlinedText(canvas, ex.cue, infoX, 458f, 22f, 0xFFD9E6F7.toInt(), outlineWidth = 3f)
+        coachCue.draw(canvas, liveLine, infoX, 374f, liveColor)
 
         if (ex.seated) {
-            ArcadeArt.drawGlassPill(canvas, infoX - 185f, 480f, infoX + 185f, 520f, 16f, 0xFF132E3C.toInt(), 0xFF5EEAD4.toInt(), 2.5f)
-            ArcadeArt.drawOutlinedText(canvas, "⬇  SIT ON THE GROUND", infoX, 508f, 21f, 0xFF5EEAD4.toInt(), outlineWidth = 3f)
+            ArcadeArt.drawGlassPill(canvas, infoX - 185f, 550f, infoX + 185f, 592f, 16f, 0xFF132E3C.toInt(), 0xFF5EEAD4.toInt(), 2.5f)
+            ArcadeArt.drawOutlinedText(canvas, "⬇  SIT ON THE GROUND", infoX, 580f, 21f, 0xFF5EEAD4.toInt(), outlineWidth = 3f)
         }
 
         logic.nextStep?.let { nxt ->
-            ArcadeArt.drawOutlinedText(canvas, "COMING UP NEXT: ${nxt.exercise.title} (${nxt.exercise.phase.title})", infoX, 566f, 23f, 0xFF93C5FD.toInt(), outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, "Next: ${nxt.exercise.title}", infoX, 645f, 30f, 0xFF93C5FD.toInt(), outlineWidth = 3f)
         }
 
         // Right: Work interval countdown ring
-        val rx = 1495f
-        val ry = 404f
+        val rx = gx
+        val ry = 740f
         val ringProg = 1f - logic.stageProgress
         ArcadeArt.drawArcRing(canvas, rx, ry, 88f, 16f, ringProg, 0x5529405C, accent)
         ArcadeArt.drawOutlinedText(canvas, "${logic.stageSecondsLeft}s", rx, ry + 14f, 48f, Color.WHITE, outlineWidth = 4f)
@@ -495,10 +500,10 @@ internal class MorningWorkoutGame(
         val ex = step.exercise
         val breath = currentBreath()
         val breathColor = if (breath.inhaling) 0xFF5EEAD4.toInt() else 0xFF7DD3FC.toInt()
-        ArcadeArt.drawGlassPill(canvas, 250f, 200f, 1670f, 615f, 40f, 0xE4092336.toInt(), breathColor, 4f)
+        drawCoachPanels(canvas, breathColor)
 
         // Left: Calm breathing-in / breathing-out coach stage
-        val gx = 485f
+        val gx = 305f
         val gy = if (ex.seated) 434f else 400f
         val chestCenterY = gy - 44f
         val haloR = 62f + breath.level * 70f
@@ -526,7 +531,7 @@ internal class MorningWorkoutGame(
         ArcadeArt.drawOutlinedText(canvas, breathCaption, gx, 586f, 23f, breathColor, outlineWidth = 3f)
 
         // Center: Clear breathing prompt + breath bar + Up Next preview
-        val infoX = 1030f
+        val infoX = 1530f
         ArcadeArt.drawGlassPill(canvas, infoX - 285f, 222f, infoX + 285f, 268f, 18f, 0xFF0E2C3E.toInt(), breathColor, 2.5f)
         ArcadeArt.drawOutlinedText(canvas, "REST TIME  •  DEEP BREATH & RELAX", infoX, 254f, 21f, breathColor, outlineWidth = 3f)
 
@@ -553,8 +558,8 @@ internal class MorningWorkoutGame(
         ArcadeArt.drawOutlinedText(canvas, prepLine, infoX, 556f, 22f, prepColor, outlineWidth = 3f)
 
         // Right: Calm rest countdown ring
-        val rx = 1495f
-        val ry = 404f
+        val rx = gx
+        val ry = 740f
         ArcadeArt.drawArcRing(canvas, rx, ry, 88f, 16f, 1f - logic.stageProgress, 0x551F3B4D, breathColor)
         ArcadeArt.drawOutlinedText(canvas, "${logic.stageSecondsLeft}s", rx, ry + 14f, 48f, Color.WHITE, outlineWidth = 4f)
         ArcadeArt.drawOutlinedText(canvas, "REST", rx, ry + 54f, 21f, breathColor, outlineWidth = 3f)
@@ -570,8 +575,8 @@ internal class MorningWorkoutGame(
         val gap = 18f
         val totalW = phases.size * chipW + (phases.size - 1) * gap
         val startX = (GameSpace.WIDTH - totalW) / 2f
-        val top = 634f
-        val bottom = 684f
+        val top = 966f
+        val bottom = 1016f
         phases.forEachIndexed { idx, p ->
             val l = startX + idx * (chipW + gap)
             val r = l + chipW
