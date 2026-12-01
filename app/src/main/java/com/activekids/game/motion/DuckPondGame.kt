@@ -123,31 +123,36 @@ private fun contactFraction(ax: Float, ay: Float, dx: Float, dy: Float): Float {
 }
 
 internal class DuckFlight(
-    val duration: Long, val hold: Long, private val random: Random = Random.Default,
+    private val baseDuration: Long, val hold: Long, private val random: Random = Random.Default,
     val assisted: Boolean = true, val capacity: Int = 0, private val incomingInterval: Int = 4,
     private val protectionMs: Long = 3000,
     trafficInterval: Int = 3,
-    private val maxBirds: Int = 2,
+    private val maxBirds: Int = 3, private val roundMs: Long = 120_000L,
+    private val finalSpeed: Float = 1.6f,
     private val impactScale: Float = 3f, private val rollTurns: Float = 1f,
 ) {
     var pass = 1
         private set
     val incoming get() = !assisted && pass % incomingInterval == 0
-    private val trafficPeriod = duration * trafficInterval
+    var duration = baseDuration
+        private set
+    private var waveSize = 1
+    private val trafficPeriod = baseDuration * trafficInterval
     private var trafficClock = 0L
-    private val trafficAge get() = trafficClock % trafficPeriod - (trafficPeriod - duration)
+    private val trafficAge get() = trafficClock % trafficPeriod - (trafficPeriod - baseDuration)
     val trafficVisible get() = trafficAge >= 0
     val plane get() = (trafficClock / trafficPeriod) % 2 == 0L
     val trafficX get() = trafficXAt(trafficAge, plane)
     val trafficY get() = if (plane) 476f else 350f
     private fun trafficXAt(age: Long, plane: Boolean): Float {
-        val x = -130f + 2180f * age / duration
+        val x = -130f + 2180f * age / baseDuration
         return if (plane) x else 1920f - x
     }
     private var animalWave = 0
-    val flock get() = !incoming && animalWave % 3 != 0
-    val birdCount get() = if (flock) minOf(maxBirds, 1 + (animalWave % 3) % 2) else 0
-    private val caught = BooleanArray(2)
+    val flock get() = !incoming && (waveSize > 1 || animalWave % 3 != 0)
+    val birdCount get() = if (flock) waveSize else 0
+    private val caught = BooleanArray(maxBirds)
+    private val leadingBird get() = (0 until birdCount).firstOrNull { !caught[it] } ?: 0
     fun birdCaught(index: Int) = caught[index]
     private val firstApproach = random.nextInt(3)
     private val encounter get() = pass / incomingInterval - 1
@@ -191,7 +196,7 @@ internal class DuckFlight(
     private val approach get() = (t / ((duration - hold).toFloat() / duration * 0.5f)).coerceIn(0f, 1f)
     val x: Float get() {
         if (incoming) return 960f + (approachColumn - 1) * (495f + 235f * approachDepth) + 45f * sin(t * PI.toFloat())
-        if (flock) return birdX(if (caught[0] && birdCount == 2) 1 else 0)
+        if (flock) return birdX(leadingBird)
         if (!assisted) {
             val progress = if (direction > 0) t else 1f - t
             return -120f + 2160f * progress
@@ -199,7 +204,7 @@ internal class DuckFlight(
         return ((destination % 3 + 0.5f) * 640f +
         direction * (-730f * (1f - approach) * (1f - approach) + 220f * (t - 0.5f))).coerceIn(85f, 1835f)
     }
-    val y get() = if (incoming) incomingY else if (flock) birdY(if (caught[0] && birdCount == 2) 1 else 0) else 300f + destination / 3 * 244f + 64f * (1f - approach) - 38f * sin(PI.toFloat() * t)
+    val y get() = if (incoming) incomingY else if (flock) birdY(leadingBird) else 300f + destination / 3 * 244f + 64f * (1f - approach) - 38f * sin(PI.toFloat() * t)
     private val incomingY get() = when (hazard) {
         PondHazard.FLOAT -> 602f + 215f * approachDepth - 0.34f * floatRadius
         PondHazard.GOOSE -> 355f + 300f * approachDepth - 40f * sin(t * PI.toFloat())
@@ -335,7 +340,15 @@ internal class DuckFlight(
                     }
                 }
                 pass++
-                if (!incoming) animalWave++
+                if (incoming) {
+                    duration = baseDuration
+                } else {
+                    animalWave++
+                    val progress = (trafficClock.toFloat() / roundMs).coerceIn(0f, 1f)
+                    val speed = 1f + (finalSpeed - 1f) * progress
+                    duration = (baseDuration / speed).toLong().coerceAtLeast(hold + 1)
+                    waveSize = (1 + (progress * maxBirds).toInt()).coerceAtMost(maxBirds)
+                }
                 caught.fill(false)
                 ammo = capacity
                 destination = (destination + random.nextInt(1, 9)) % 9
@@ -390,7 +403,8 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         (settings.duckFlightSeconds * 1000).toLong(), (settings.duckHoldSeconds * 1000).toLong(),
         assisted = difficulty == GameDifficulty.EASY,
         capacity = settings.duckShotsPerPass - if (difficulty == GameDifficulty.HARD) 1 else 0,
-        trafficInterval = settings.duckTrafficInterval,
+        trafficInterval = settings.duckTrafficInterval, roundMs = settings.roundSeconds * 1000L,
+        finalSpeed = settings.duckFinalSpeed,
         maxBirds = settings.duckMaxBirds, impactScale = settings.duckImpactScale, rollTurns = settings.duckRollTurns,
         incomingInterval = settings.duckBalloonInterval, protectionMs = settings.duckProtectionSeconds * 1000L,
     )

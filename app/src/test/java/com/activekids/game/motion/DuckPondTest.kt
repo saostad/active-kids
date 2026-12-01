@@ -147,7 +147,7 @@ class DuckPondTest {
     }
 
     @Test fun mixedFlockTakesOffAndBothBirdsCanBeTagged() {
-        val flight = DuckFlight(5000, 300, Random(42))
+        val flight = DuckFlight(5000, 300, Random(42), roundMs = 14000L)
         flight.advance(5000)
         assertEquals(2, flight.birdCount)
         assertNotEquals(flight.birdFrame(0) / 3, flight.birdFrame(1) / 3)
@@ -163,7 +163,27 @@ class DuckPondTest {
         }
         assertTrue(flight.tagged)
         flight.advance(300)
-        assertEquals(1, flight.birdCount)
+        assertEquals(2, flight.birdCount)
+    }
+
+    @Test fun birdPassesAccelerateAndGrowToTheConfiguredCap() {
+        for (cap in 1..3) {
+            val flight = DuckFlight(4000, 250, Random(13), maxBirds = cap, roundMs = 24_000L, finalSpeed = 1.6f)
+            var previousTime = flight.duration
+            var previousSize = 1
+            val sizes = mutableSetOf(1)
+            repeat(12) {
+                flight.advance(flight.duration)
+                val size = maxOf(1, flight.birdCount)
+                assertTrue(size in previousSize..cap)
+                assertTrue(flight.duration <= previousTime)
+                previousTime = flight.duration
+                previousSize = size
+                sizes += size
+            }
+            assertEquals((1..cap).toSet(), sizes)
+            assertEquals(2500L, flight.duration)
+        }
     }
 
     @Test fun protectedAircraftOnlyCostAHeartOnContactAndShareDamageProtection() {
@@ -186,7 +206,7 @@ class DuckPondTest {
     }
 
     @Test fun everyIncomingSpeciesApproachesFromEveryColumnAndCanBeDeflected() {
-        val flight = DuckFlight(4000, 200, Random(7), assisted = false, capacity = 3, incomingInterval = 2)
+        val flight = DuckFlight(4000, 200, Random(7), assisted = false, capacity = 3, incomingInterval = 2, finalSpeed = 1f)
         val lanes = mutableSetOf<Pair<PondHazard, Int>>()
         repeat(9) {
             while (!flight.incoming) flight.advance(flight.duration - flight.age)
@@ -205,7 +225,7 @@ class DuckPondTest {
 
     @Test fun shorterApproachScaleAndHalfTurnUseTheSelectedSettings() {
         val flight = DuckFlight(4000, 200, Random(9), assisted = false, incomingInterval = 2,
-            impactScale = 2f, rollTurns = 0.5f)
+            impactScale = 2f, rollTurns = 0.5f, finalSpeed = 1f)
         flight.advance(4000)
         val initialRadius = flight.floatRadius
         flight.advance(3999)
@@ -217,7 +237,7 @@ class DuckPondTest {
     }
 
     @Test fun ducksFlyOffscreenAndOnlyAnIncomingFloatCostsAHeart() {
-        val flight = DuckFlight(4000, 200, Random(9), assisted = false, capacity = 3, incomingInterval = 2)
+        val flight = DuckFlight(4000, 200, Random(9), assisted = false, capacity = 3, incomingInterval = 2, finalSpeed = 1f)
         val start = flight.x
         flight.advance(2000)
         val middle = flight.x
