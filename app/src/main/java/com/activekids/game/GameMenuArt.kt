@@ -707,6 +707,7 @@ internal object GameMenuArt {
                     canvas.drawCircle(cx + radius * 0.16f, cy - radius * 0.22f + bob, radius * 0.14f, fill)
                 }
             }
+            GameKind.DUCK_POND -> com.activekids.game.motion.drawPondDuck(canvas, cx, cy + bob, radius * 0.7f, 1f, fill)
             GameKind.SHAPE_GATE -> {
                 stroke.color = 0xFFC084FC.toInt()
                 stroke.strokeWidth = 9f

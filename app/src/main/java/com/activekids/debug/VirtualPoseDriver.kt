@@ -166,6 +166,12 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         val buttOnly = limbMode == com.activekids.settings.LimbInputMode.BUTT_ONLY
 
         return when (game) {
+            is com.activekids.game.motion.DuckPondGame -> {
+                val shoulder = baseCx + torso * 0.36f
+                val reach = (game.targetZone - 1) * torso
+                buildStandingPose(baseCx, baseHipY, torso, Point(baseCx - torso * 0.4f, baseHipY),
+                    Point(shoulder + reach, baseHipY - torso * 1.45f), mirror)
+            }
             is PoseMatchGame -> {
                 val guide = game.currentPrompt.guide
                 buildPoseFromGuide(baseCx, baseHipY, torso, guide, mirror)

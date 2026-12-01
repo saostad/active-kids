@@ -184,6 +184,10 @@ enum class GameKind(
     TAEKWONDO_DOJO(
         "Taekwondo Dojo", "Train in a Korean dojang with kicking paddles, reactive blocks, velocity power scoring & pine board breaking!",
         "MARTIAL ARTS", 4, 0xFFEF4444.toInt(), 0xFFF59E0B.toInt(),
+    ),
+    DUCK_POND(
+        "Duck Pond", "Steer a bubble shot with either hand. Hold the glowing zone around a flying carnival duck to score!",
+        "ARCADE", 1, 0xFF50E0CB.toInt(), 0xFFFFB745.toInt(),
     );
 
     fun playerLimit(configuredPlayers: Int): Int = minOf(configuredPlayers, supportedPlayers)
@@ -205,7 +209,7 @@ enum class GameKind(
 
     internal val backgroundMusic: SoundFx.Music?
         get() = when (this) {
-            BUBBLE_POP, STAR_REACH, METEOR_SHIELD, FRUIT_NINJA, DINO_STOMP -> SoundFx.Music.ARCADE
+            BUBBLE_POP, STAR_REACH, METEOR_SHIELD, FRUIT_NINJA, DINO_STOMP, DUCK_POND -> SoundFx.Music.ARCADE
             SKY_GLIDER -> SoundFx.Music.SKY_GLIDER
             TRAIL_DASH, HORSE_JUMP, ALPINE_SKI, RIVER_KAYAK, COASTER_RUSH, PENGUIN_PARADE, SOCCER_GOALIE, FLOOR_IS_LAVA -> SoundFx.Music.TRAIL
             POSE_MATCH, SHAPE_GATE, REEF_DIVE, BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.DREAM
@@ -218,7 +222,7 @@ enum class GameKind(
 
     internal val backgroundPlaylist: List<SoundFx.Music>
         get() = when (this) {
-            BUBBLE_POP, STAR_REACH, METEOR_SHIELD, FRUIT_NINJA, DINO_STOMP -> SoundFx.Music.ARCADE_PLAYLIST
+            BUBBLE_POP, STAR_REACH, METEOR_SHIELD, FRUIT_NINJA, DINO_STOMP, DUCK_POND -> SoundFx.Music.ARCADE_PLAYLIST
             TRAIL_DASH, HORSE_JUMP, SKY_GLIDER, ALPINE_SKI, RIVER_KAYAK, COASTER_RUSH, PENGUIN_PARADE, SOCCER_GOALIE, FLOOR_IS_LAVA -> SoundFx.Music.RUNNER_PLAYLIST
             POSE_MATCH, SHAPE_GATE, BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.PARTY_PLAYLIST
             YOGA_TRAINER, YOGA_FLOW, REEF_DIVE -> SoundFx.Music.ZEN_PLAYLIST
@@ -276,6 +280,7 @@ enum class GameKind(
             FREEZE_DANCE -> FreezeDanceGame(tuned, sound)
             PENGUIN_PARADE -> PenguinParadeGame(tuned, sound, context)
             METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context)
+            DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound)
             SHAPE_GATE -> ShapeGateGame(tuned, sound)
             YOGA_TRAINER, YOGA_FLOW, BEAT_STUDIO, MORNING_WORKOUT, TAEKWONDO_DOJO -> error("Handled above")
         }
@@ -364,6 +369,10 @@ fun AppSettings.effectiveFor(kind: GameKind): AppSettings {
             meteorSpacingSeconds = sScale("meteorSpacingSeconds", 1.35f, 0.68f),
             meteorRadiusPercent = sScale("meteorRadiusPercent", 1.20f, 0.80f),
             mistakeLimit = sShift("mistakeLimit", 3f, -3f).roundToInt(),
+        )
+        GameKind.DUCK_POND -> copy(
+            duckFlightSeconds = sScale("duckFlightSeconds", 1.25f, 0.75f),
+            duckHoldSeconds = sScale("duckHoldSeconds", 0.75f, 1.25f),
         )
         GameKind.SHAPE_GATE -> copy(
             gateTravelSeconds = sScale("gateTravelSeconds", 1.35f, 0.70f),
