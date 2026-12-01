@@ -52,4 +52,39 @@ class DuckPondTest {
         assertEquals((0..8).toSet(), taggedCells)
         assertEquals(0, flight.escaped)
     }
+
+    @Test fun missedShotConsumesOneBubbleAndRequiresNewAimToFireAgain() {
+        val flight = DuckFlight(4000, 100, Random(4), assisted = false, capacity = 2)
+        val wrongRow = (flight.lane + 3) % 9
+        assertFalse(flight.advance(100, wrongRow))
+        assertEquals(1, flight.shots)
+        assertEquals(1, flight.ammo)
+        flight.advance(100, wrongRow)
+        assertEquals(1, flight.ammo)
+        flight.advance(100, (wrongRow + 1) % 3 + wrongRow / 3 * 3)
+        assertEquals(0, flight.ammo)
+        flight.advance(3700, null)
+        assertEquals(2, flight.ammo)
+        assertEquals(0, flight.impacts)
+    }
+
+    @Test fun ducksFlyOffscreenAndOnlyAnIncomingBalloonCostsAHeart() {
+        val flight = DuckFlight(4000, 200, Random(9), assisted = false, capacity = 3, balloonInterval = 2)
+        val start = flight.x
+        flight.advance(2000, null)
+        val middle = flight.x
+        flight.advance(1999, null)
+        assertTrue(flight.x < 0f || flight.x > 1920f)
+        assertEquals(kotlin.math.abs(middle - start), kotlin.math.abs(flight.x - middle), 2f)
+        flight.advance(1, null)
+        assertTrue(flight.balloon)
+        assertEquals(0, flight.impacts)
+        flight.advance(4000, null)
+        assertEquals(1, flight.impacts)
+        flight.advance(4000, null)
+        assertTrue(flight.balloon)
+        assertTrue(flight.advance(200, flight.lane))
+        flight.advance(200, null)
+        assertEquals(1, flight.impacts)
+    }
 }

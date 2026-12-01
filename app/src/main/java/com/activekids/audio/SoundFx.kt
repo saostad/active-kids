@@ -72,7 +72,7 @@ internal class MusicJukebox(private val random: Random = Random.Default) {
 /** Game audio shares Android's media volume and output route. All calls run on the main thread. */
 class SoundFx(context: Context, private val notices: NoticeCenter) {
     enum class Sfx {
-        POP, TICK, GO, FINISH, LOSS, FREEZE,
+        BUBBLE_SHOT, POP, TICK, GO, FINISH, LOSS, FREEZE,
         BROWSE, SELECT, SPARKLE, MATCH, CLEAR, COLLECT, SHIELD, UNLOCK, HIT, JUMP, MOVE,
         DANCE_BASS, DANCE_CHORD, DANCE_HIGH, BACKBEAT,
         COMBO_UP, POWERUP, FEVER, BOMB, PERFECT, STAR_AWARD, CLAP, WARNING,
@@ -458,6 +458,7 @@ internal object SoundSamples {
     private const val AMPLITUDE = 20000.0
 
     fun render(sfx: SoundFx.Sfx): ShortArray = when (sfx) {
+        SoundFx.Sfx.BUBBLE_SHOT -> chirp(920.0, 82.0, 175)
         SoundFx.Sfx.POP -> chirp(1240.0, 310.0, 140)
         SoundFx.Sfx.TICK -> chord(125, 740.0, 1480.0)
         SoundFx.Sfx.GO -> sequence(659.25 to 95, 830.61 to 95, 1108.73 to 240)
