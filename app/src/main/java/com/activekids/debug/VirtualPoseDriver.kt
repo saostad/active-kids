@@ -170,8 +170,8 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 val shoulder = baseCx + torso * 0.36f
                 val reach = (game.targetZone % 3 - 1) * torso
                 val phase = t % 4f
-                val kickLift = if (phase in 1f..1.5f) torso * 0.55f else 0f
-                val bump = if (phase in 3f..3.5f) torso * 0.55f else 0f
+                val kickLift = if (game.simulateShot && phase in 1f..1.5f) torso * 0.55f else 0f
+                val bump = if (game.simulateShot && phase in 3f..3.5f) torso * 0.55f else 0f
                 val footY = baseHipY + torso * 1.28f + 12f
                 buildStandingPose(baseCx + bump, baseHipY, torso, Point(baseCx + bump - torso * 0.4f, baseHipY),
                     Point(shoulder + bump + reach, baseHipY - torso + (game.targetZone / 3 - 1) * torso * 0.62f), mirror,

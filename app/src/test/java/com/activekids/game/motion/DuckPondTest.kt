@@ -129,8 +129,8 @@ class DuckPondTest {
         assertTrue(flight.tagged)
     }
 
-    @Test fun ducksFlyOffscreenAndOnlyAnIncomingBalloonCostsAHeart() {
-        val flight = DuckFlight(4000, 200, Random(9), assisted = false, capacity = 3, balloonInterval = 2)
+    @Test fun ducksFlyOffscreenAndOnlyAnIncomingFloatCostsAHeart() {
+        val flight = DuckFlight(4000, 200, Random(9), assisted = false, capacity = 3, incomingInterval = 2)
         val start = flight.x
         flight.advance(2000)
         val middle = flight.x
@@ -138,14 +138,23 @@ class DuckPondTest {
         assertTrue(flight.x < 0f || flight.x > 1920f)
         assertEquals(kotlin.math.abs(middle - start), kotlin.math.abs(flight.x - middle), 2f)
         flight.advance(1)
-        assertTrue(flight.balloon)
+        assertTrue(flight.incoming)
         assertEquals(0, flight.impacts)
-        flight.advance(4000)
+        val distantRadius = flight.floatRadius
+        val horizon = flight.y
+        flight.advance(3000)
+        assertTrue(flight.floatRadius > distantRadius * 3f)
+        assertTrue(flight.y > horizon)
+        flight.advance(999)
+        assertTrue(flight.floatRadius > distantRadius * 15f)
+        assertEquals(0, flight.impacts)
+        flight.advance(1)
         assertEquals(1, flight.impacts)
         flight.advance(4000)
-        assertTrue(flight.balloon)
+        assertTrue(flight.incoming)
         assertTrue(flight.shoot(flight.lane))
         flight.advance(200)
+        assertTrue(flight.tagged)
         assertEquals(1, flight.impacts)
     }
 }

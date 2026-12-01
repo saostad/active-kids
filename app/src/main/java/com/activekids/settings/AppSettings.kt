@@ -459,9 +459,9 @@ object SettingSpecs {
         "Duck Pond" to listOf(
             gameNumber("duckShotsPerPass", "Shots per target", "Bubble shots available on each Medium or Hard pass. Hard removes one.", 2f..6f, 1f, "",
                 { it.duckShotsPerPass.toFloat() }, { s, v -> s.copy(duckShotsPerPass = v.roundToInt()) }),
-            gameNumber("duckBalloonInterval", "Storm balloon interval", "Every Nth target approaches the shore on Medium and Hard.", 2f..8f, 1f, " targets",
+            gameNumber("duckBalloonInterval", "Incoming float interval", "Every Nth target is a fishing float rushing toward you on Medium and Hard.", 2f..8f, 1f, " targets",
                 { it.duckBalloonInterval.toFloat() }, { s, v -> s.copy(duckBalloonInterval = v.roundToInt()) }),
-            gameNumber("duckProtectionSeconds", "Protection after impact", "Seconds before another storm balloon can cost a heart.", 3f..8f, 1f, " s",
+            gameNumber("duckProtectionSeconds", "Protection after impact", "Seconds before another incoming float can cost a heart.", 3f..8f, 1f, " s",
                 { it.duckProtectionSeconds.toFloat() }, { s, v -> s.copy(duckProtectionSeconds = v.roundToInt()) }),
             gameNumber("duckFlightSeconds", "Duck flight time", "Time to tag a duck before it escapes.", 2f..8f, 0.5f, " s",
                 { it.duckFlightSeconds }, { s, v -> s.copy(duckFlightSeconds = v) }),
