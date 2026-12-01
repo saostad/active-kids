@@ -12,8 +12,8 @@ import kotlin.random.Random
 class MusicJukeboxTest {
     @Test
     fun allMusicTracksHaveTitlesDistinctResourcesAndGamesHaveMultiTrackPlaylists() {
-        assertEquals(16, SoundFx.Music.entries.size)
-        assertEquals(16, SoundFx.Music.entries.map { it.resource }.toSet().size)
+        assertEquals(20, SoundFx.Music.entries.size)
+        assertEquals(20, SoundFx.Music.entries.map { it.resource }.toSet().size)
         assertTrue(SoundFx.Music.entries.all { it.title.isNotBlank() })
 
         for (kind in GameKind.entries) {

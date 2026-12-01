@@ -41,3 +41,11 @@ All files below were trimmed/cropped, scaled to `768×432` at `24 fps` H.264 Mai
 | `app/src/main/assets/pov_adventures/coaster_rush.mp4` | [`File:Reptilian Bobsled Kings Dominion POV.webm`](https://commons.wikimedia.org/wiki/File:Reptilian_Bobsled_Kings_Dominion_POV.webm) | The Coaster Scoop • CC BY 3.0 (<https://creativecommons.org/licenses/by/3.0>) | Trimmed `0:23.0–1:22.0` (59.0s), scaled `768×432`, audio removed |
 | `app/src/main/assets/pov_adventures/reef_dive.mp4` | [`File:Blaupunktrochen (Taeniura lymma). Сине-пятнистый скат-хвостокол DSCF1121.webm`](https://commons.wikimedia.org/wiki/File:Blaupunktrochen_%28Taeniura_lymma%29._%D0%A1%D0%B8%D0%BD%D0%B5-%D0%BF%D1%8F%D1%82%D0%BD%D0%B8%D1%81%D1%82%D1%8B%D0%B9_%D1%81%D0%BA%D0%B0%D1%82-%D1%85%D0%B2%D0%BE%D1%81%D1%82%D0%BE%D0%BA%D0%BE%D0%BB_DSCF1121.webm) | Kora27 • CC BY-SA 4.0 (<https://creativecommons.org/licenses/by-sa/4.0>) | Trimmed `0:02.0–1:08.0` (66.0s), scaled `768×432`, audio removed |
 
+
+## Zombie Street walking animations
+
+“Zombie RPG sprites” by Curt is available under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The game uses the three front-facing walk frames from each of the six characters in the author's archive, repacked in `zombie_walk.png`. [Original artwork and download](https://opengameart.org/content/zombie-rpg-sprites)
+
+The backdrop in `zombie_street.webp` was created with the built-in image generator. Generation prompt:
+
+> Widescreen 16:9 background plate for an eerie pixel-art arcade survival game. First-person view walking down the middle of a long abandoned city street on a rainy night. Single vanishing point at center, 45% from the top. Deep indigo and petrol blue shadows, pale fog, warm orange pools from old streetlamps, black brick storefronts and dark alley openings on both sides, silhouettes of fire escapes, wet asphalt with reflections. Bright enough to read on a TV. Detailed cinematic retro adventure game pixel art with a restrained palette and crisp chunky pixels. Clear empty street and open foreground, no people, creatures, lettering, interface or weapons.

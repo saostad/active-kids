@@ -188,6 +188,10 @@ enum class GameKind(
     DUCK_POND(
         "Duck Pond", "Look for mallards, wood ducks and geese lifting off the pond. Kick or hip bump to tag birds. Let aircraft marked SKIP pass safely!",
         "ARCADE", 1, 0xFF50E0CB.toInt(), 0xFFFFB745.toInt(),
+    ),
+    ZOMBIE_STREET(
+        "Zombie Street", "Walk the midnight road. Point left or right and kick or bump your hips to fire light at the approaching zombies!",
+        "ARCADE", 1, 0xFFA5FBDD.toInt(), 0xFFFFAC68.toInt(),
     );
 
     fun playerLimit(configuredPlayers: Int): Int = minOf(configuredPlayers, supportedPlayers)
@@ -217,6 +221,7 @@ enum class GameKind(
             BEAT_STUDIO -> SoundFx.Music.STUDIO_GROOVE
             TAEKWONDO_DOJO -> SoundFx.Music.DOJO_PULSE
             MORNING_WORKOUT -> SoundFx.Music.DANCE_TROPICAL
+            ZOMBIE_STREET -> SoundFx.Music.MIDNIGHT_ROAD
             FREEZE_DANCE -> null
         }
 
@@ -228,6 +233,7 @@ enum class GameKind(
             YOGA_TRAINER, YOGA_FLOW, REEF_DIVE -> SoundFx.Music.ZEN_PLAYLIST
             BEAT_STUDIO, TAEKWONDO_DOJO -> SoundFx.Music.GROOVE_PLAYLIST
             MORNING_WORKOUT -> SoundFx.Music.WORKOUT_WARMUP_PLAYLIST
+            ZOMBIE_STREET -> SoundFx.Music.MIDNIGHT_PLAYLIST
             FREEZE_DANCE -> emptyList()
         }
 
@@ -280,6 +286,7 @@ enum class GameKind(
             FREEZE_DANCE -> FreezeDanceGame(tuned, sound)
             PENGUIN_PARADE -> PenguinParadeGame(tuned, sound, context)
             METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context)
+            ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context)
             DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound, context)
             SHAPE_GATE -> ShapeGateGame(tuned, sound)
             YOGA_TRAINER, YOGA_FLOW, BEAT_STUDIO, MORNING_WORKOUT, TAEKWONDO_DOJO -> error("Handled above")
@@ -369,6 +376,10 @@ fun AppSettings.effectiveFor(kind: GameKind): AppSettings {
             meteorSpacingSeconds = sScale("meteorSpacingSeconds", 1.35f, 0.68f),
             meteorRadiusPercent = sScale("meteorRadiusPercent", 1.20f, 0.80f),
             mistakeLimit = sShift("mistakeLimit", 3f, -3f).roundToInt(),
+        )
+        GameKind.ZOMBIE_STREET -> copy(
+            zombieApproachSeconds = sScale("zombieApproachSeconds", 1.25f, 0.75f),
+            zombieIntervalSeconds = sScale("zombieIntervalSeconds", 1.30f, 0.70f),
         )
         GameKind.DUCK_POND -> copy(
             duckFlightSeconds = sScale("duckFlightSeconds", 1.25f, 0.75f),

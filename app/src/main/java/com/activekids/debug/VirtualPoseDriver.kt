@@ -166,16 +166,20 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         val buttOnly = limbMode == com.activekids.settings.LimbInputMode.BUTT_ONLY
 
         return when (game) {
-            is com.activekids.game.motion.DuckPondGame -> {
-                val column = game.targetZone % 3
+            is com.activekids.game.motion.DuckPondGame, is com.activekids.game.motion.ZombieStreetGame -> {
+                val pond = game as? com.activekids.game.motion.DuckPondGame
+                val street = game as? com.activekids.game.motion.ZombieStreetGame
+                val zone = pond?.targetZone ?: checkNotNull(street).targetZone
+                val simulateShot = pond?.simulateShot ?: checkNotNull(street).simulateShot
+                val column = zone % 3
                 val reach = (column - 1) * torso
                 val phase = t % 4f
-                val kickLift = if (game.simulateShot && phase in 1f..1.5f) torso * 0.55f else 0f
-                val bump = if (game.simulateShot && phase in 3f..3.5f) torso * 0.55f else 0f
+                val kickLift = if (simulateShot && phase in 1f..1.5f) torso * 0.55f else 0f
+                val bump = if (simulateShot && phase in 3f..3.5f) torso * 0.55f else 0f
                 val footY = baseHipY + torso * 1.28f + 12f
                 val leftX = baseCx + bump - torso * 0.36f
                 val rightX = baseCx + bump + torso * 0.36f
-                val aimY = baseHipY - torso + (game.targetZone / 3 - 1) * torso * 0.62f
+                val aimY = baseHipY - torso + (zone / 3 - 1) * torso * 0.62f
                 val idleY = baseHipY - torso * 0.08f
                 val leftHand = if (column == 0) Point(leftX + reach, aimY) else Point(leftX, idleY)
                 val rightHand = if (column == 0) Point(rightX, idleY) else Point(rightX + reach, aimY)

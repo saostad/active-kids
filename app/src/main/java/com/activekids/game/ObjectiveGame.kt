@@ -133,6 +133,7 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
             opportunities(travel, PenguinParadeLogic.rowSpacingMs(travel, tuned.penguinSteerSpeed))
         }
         GameKind.METEOR_SHIELD -> opportunities(ms(tuned.meteorTravelSeconds), ms(tuned.meteorSpacingSeconds))
+        GameKind.ZOMBIE_STREET -> opportunities(ms(tuned.zombiePulseSeconds), ms(tuned.zombieIntervalSeconds))
         GameKind.DUCK_POND -> opportunities(ms(tuned.duckHoldSeconds), ms(tuned.duckFlightSeconds))
         GameKind.SHAPE_GATE -> (duration / ms(tuned.gateTravelSeconds)).toInt()
         GameKind.YOGA_TRAINER, GameKind.YOGA_FLOW, GameKind.BEAT_STUDIO, GameKind.MORNING_WORKOUT, GameKind.TAEKWONDO_DOJO -> Int.MAX_VALUE
@@ -148,7 +149,7 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
             GameKind.SKY_GLIDER, GameKind.ALPINE_SKI, GameKind.RIVER_KAYAK, GameKind.COASTER_RUSH, GameKind.REEF_DIVE,
             GameKind.FRUIT_NINJA, GameKind.SOCCER_GOALIE, GameKind.FLOOR_IS_LAVA, GameKind.DINO_STOMP, GameKind.BALLOON_VOLLEY,
             GameKind.PENGUIN_PARADE, GameKind.METEOR_SHIELD -> tuned.mistakeLimit
-            GameKind.DUCK_POND -> tuned.mistakeLimit
+            GameKind.DUCK_POND, GameKind.ZOMBIE_STREET -> tuned.mistakeLimit
             else -> null
         },
         returnMs = tuned.playerReturnSeconds * 1000L,

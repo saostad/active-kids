@@ -91,6 +91,10 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
+        MIDNIGHT_ROAD(R.raw.music_zombie_1, "Midnight Road"),
+        ALLEY_ECHO(R.raw.music_zombie_2, "Alley Echo"),
+        FOG_SIGNAL(R.raw.music_zombie_3, "Fog Signal"),
+        LAST_LANTERN(R.raw.music_zombie_4, "Last Lantern"),
         ARCADE(R.raw.music_arcade, "Arcade"),
         TRAIL(R.raw.music_trail, "Trail"),
         DREAM(R.raw.music_dream, "Dream"),
@@ -109,6 +113,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         ZEN_BREEZE(R.raw.music_zen_breeze, "Zen Breeze");
 
         companion object {
+            val MIDNIGHT_PLAYLIST = listOf(MIDNIGHT_ROAD, ALLEY_ECHO, FOG_SIGNAL, LAST_LANTERN)
             val FREEZE_DANCE_PLAYLIST = listOf(
                 DANCE_DISCO, DANCE_POP, DANCE_TROPICAL, DANCE_ROBOT, DANCE_FIESTA,
             )
