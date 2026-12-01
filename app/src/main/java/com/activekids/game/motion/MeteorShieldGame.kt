@@ -315,6 +315,7 @@ internal class MeteorShieldGame(
     context: Context? = null,
 ) : TimedMotionGame(settings.copy(maxPlayers = settings.maxPlayers.coerceAtMost(2)), sound) {
     override val kind = GameKind.METEOR_SHIELD
+    override val countdownCaption = "Touch falling meteors to shield your base."
     override val scoreSound = SoundFx.Sfx.SHIELD
     private val meteorField = MeteorShieldLogic(
         (settings.meteorTravelSeconds * 1000).toLong(),

@@ -190,6 +190,7 @@ internal class ObjectiveGame(
     private var current = innerGame.summary()
     private var maxStreak = 0
     private var outcomeRecord: RoundOutcomeRecord? = null
+    private val participants = sortedSetOf<Int>()
     private var resultElapsedMs = 0L
     private var celebratedGoal = false
     private var goalBannerMs = 0L
@@ -205,12 +206,14 @@ internal class ObjectiveGame(
         innerGame.release()
     }
 
+    override fun animateResults(dtMs: Long) {
+        resultElapsedMs += dtMs
+        celebrationFx.update(dtMs)
+    }
+
     override fun update(dtMs: Long, players: List<TrackedPlayer>, transform: FrameTransform?, settings: AppSettings) {
-        if (objective.result != null) {
-            resultElapsedMs += dtMs
-            celebrationFx.update(dtMs)
-            return
-        }
+        if (roundFinished) return
+        players.forEach { if (it.slot in current.scores.indices) participants.add(it.slot) }
         celebrationFx.update(dtMs)
         goalBannerMs = (goalBannerMs - dtMs).coerceAtLeast(0L)
         eliminatedBannerMs = (eliminatedBannerMs - dtMs).coerceAtLeast(0L)
@@ -262,6 +265,8 @@ internal class ObjectiveGame(
         }
     }
 
+    private val threeStarTarget = maxOf(goal.target + 2, ceil(goal.target * 1.85).toInt())
+
     private val progressLabel: String
         get() = when {
             objective.goalMet && objective.result == null && !goal.playFullRound && objective.winSecondsLeft > 0 ->
@@ -269,7 +274,7 @@ internal class ObjectiveGame(
             objective.goalMet && objective.result == null && StarRating.compute(objective.points, goal.target, true) >= 3 ->
                 "3★ MAX!  ${objective.points}"
             objective.goalMet && objective.result == null ->
-                "3★ Chase: ${objective.points}"
+                "3★: ${objective.points} / $threeStarTarget"
             else ->
                 "${if (goal.shared) "Team" else "Goal"}: ${objective.points} / ${goal.target}"
         }
@@ -352,7 +357,7 @@ internal class ObjectiveGame(
         )
         ArcadeArt.drawOutlinedText(
             canvas,
-            "★ GOAL MET! CHASE 3★! ★",
+            "★ GOAL REACHED! ★",
             292f,
             146f,
             25f,
@@ -370,7 +375,6 @@ internal class ObjectiveGame(
         ArcadeArt.drawGlassPill(canvas, left, top, right, bottom, 28f, 0xD8111D32.toInt(), accent, 3f)
 
         val starCount = StarRating.compute(objective.points, goal.target, objective.goalMet)
-        val threeStarTarget = maxOf(goal.target + 2, ceil(goal.target * 1.85).toInt())
         val barLeft = left + 22f
         val barRight = right - 22f
         val barTop = top + 64f
@@ -516,7 +520,13 @@ internal class ObjectiveGame(
         val headlineSize = if (headline.length > 12) 92f else 110f
         ArcadeArt.drawOutlinedText(canvas, headline, center, 245f, headlineSize, headlineColor, outlineWidth = 9f)
         val retryZone = retryTrailZone
-        val reason = if (retryZone != null) "${retryZone.title} · Retry with full hearts" else result.reason
+        val reason = when {
+            retryZone != null -> "${retryZone.title} · Retry with full hearts"
+            result == RoundResult.PLAYER_LEFT || won -> result.reason
+            innerGame is com.activekids.game.motion.TimedMotionGame -> innerGame.countdownCaption
+            kind == GameKind.BUBBLE_POP -> "Pop a rainbow bubble to double your points."
+            else -> result.reason
+        }
         ArcadeArt.drawOutlinedText(canvas, reason, center, 308f, 38f, 0xFFDCE8FA.toInt(), outlineWidth = 4f)
 
         // 3 Star Medals
@@ -550,13 +560,14 @@ internal class ObjectiveGame(
 
         // Player podium chips
         val scores = current.scores
-        val bestScore = scores.maxOrNull() ?: 0
-        val cardW = if (scores.size >= 4) 256f else 280f
-        val gap = if (scores.size >= 4) 18f else 26f
-        val totalW = scores.size * cardW + (scores.size - 1).coerceAtLeast(0) * gap
+        val bestScore = participants.maxOfOrNull { scores[it] } ?: 0
+        val cardW = if (participants.size >= 4) 256f else 280f
+        val gap = if (participants.size >= 4) 18f else 26f
+        val totalW = participants.size * cardW + (participants.size - 1).coerceAtLeast(0) * gap
         val startX = center - totalW / 2f
-        scores.forEachIndexed { slot, score ->
-            val l = startX + slot * (cardW + gap)
+        participants.forEachIndexed { index, slot ->
+            val score = scores[slot]
+            val l = startX + index * (cardW + gap)
             val r = l + cardW
             val pColor = Palette.player(slot)
             val eliminated = slot in objective.eliminatedSlots && objective.playerRemainingMistakes.size >= 2

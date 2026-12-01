@@ -227,7 +227,8 @@ class BubblePopLogic(
     private fun collide(hands: List<HandPoint>, events: MutableList<BubbleEvent>) {
         for (hand in hands) {
             if (hand.slot !in scores.indices) continue
-            val hit = _bubbles.firstOrNull {
+            // Match the painter’s order when several bubbles overlap under one hand.
+            val hit = _bubbles.lastOrNull {
                 !(hand.isFoot && it.kind == BubbleKind.SPIKY && it.y > height - it.radius) &&
                     !(hand.isButt && it.kind == BubbleKind.SPIKY && !config.buttHitsSpiky) &&
                     hypot(it.x - hand.x, it.y - hand.y) < it.radius + config.handRadius

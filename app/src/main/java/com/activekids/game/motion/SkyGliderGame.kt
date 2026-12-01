@@ -34,7 +34,7 @@ internal class SkyGliderGame(
     override val showPlayerScorePills = false
     override val showWavePill = false
     override val feverPillLabel: String? = null
-    override val countdownCaption = "Spread arms like wings • Tilt to bank • Raise arms to climb!"
+    override val countdownCaption = "Stretch out your arms. Tilt toward the ring."
 
     private val assets = SkyGliderAssets.load(context)
     private val logic = SkyGliderLogic(settings.difficultyFor(GameKind.SKY_GLIDER))

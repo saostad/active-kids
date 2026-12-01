@@ -337,6 +337,7 @@ internal class BeatStudioGame(
     private var hasStarted = false
     private var lastTick = -1
     private var outcomeRecord: RoundOutcomeRecord? = null
+    private val participants = sortedSetOf<Int>()
     private var completeElapsedMs = 0L
 
     private var roles = emptyList<Int>()
@@ -384,6 +385,11 @@ internal class BeatStudioGame(
     override val currentMusicPlaylist: List<SoundFx.Music>
         get() = if (musicActive) SoundFx.Music.GROOVE_PLAYLIST else emptyList()
 
+    override fun animateResults(dtMs: Long) {
+        completeElapsedMs += dtMs
+        fx.update(dtMs)
+    }
+
     override fun update(dtMs: Long, players: List<TrackedPlayer>, transform: FrameTransform?, settings: AppSettings) {
         fx.update(dtMs)
         for (i in padFlashMs.indices) {
@@ -391,10 +397,8 @@ internal class BeatStudioGame(
         }
         if (wrongNudgeMs > 0L) wrongNudgeMs = (wrongNudgeMs - dtMs).coerceAtLeast(0L)
 
-        if (logic.isComplete) {
-            completeElapsedMs += dtMs
-            return
-        }
+        if (logic.isComplete) return
+        players.forEach { if (it.slot in logic.totalNotesBySlot.indices) participants.add(it.slot) }
 
         val poses = if (transform == null) emptyMap() else buildMap {
             players.forEach { p ->
@@ -917,13 +921,13 @@ internal class BeatStudioGame(
         }
         ArcadeArt.drawOutlinedText(canvas, "Total Foot Kicks: ${logic.kicksBySlot.sum()}", center, 555f, 40f, 0xFF7DD3FC.toInt(), outlineWidth = 4f)
 
-        val count = logic.totalNotesBySlot.size
+        val count = participants.size
         val cardW = 280f
         val gap = 26f
         val totalW = count * cardW + (count - 1).coerceAtLeast(0) * gap
         val startX = center - totalW / 2f
-        for (slot in 0 until count) {
-            val l = startX + slot * (cardW + gap)
+        for ((index, slot) in participants.withIndex()) {
+            val l = startX + index * (cardW + gap)
             val r = l + cardW
             val pColor = Palette.player(slot)
             ArcadeArt.drawGlassPill(canvas, l, 624f, r, 748f, 26f, 0xEE182644.toInt(), pColor, 3f)

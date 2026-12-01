@@ -36,7 +36,7 @@ internal class BalloonVolleyGame(
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val feverPillLabel: String? = null
-    override val countdownCaption = "Keep balloons & beach balls off the sand with hands, feet, or your head!"
+    override val countdownCaption = "Tap the ball up before it touches the sand."
 
     private val assets = BalloonVolleyAssets.load(context)
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)

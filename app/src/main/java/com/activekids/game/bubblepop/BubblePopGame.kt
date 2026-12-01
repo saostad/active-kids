@@ -4,6 +4,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
 import androidx.core.graphics.ColorUtils
@@ -58,6 +60,15 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx) : Game {
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val bubbleFilm = Array(BubblePopLogic.BUBBLE_COLORS) { index ->
+        val tint = Palette.bubble(index)
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(-0.18f, -0.22f, 1.35f,
+                intArrayOf(ColorUtils.setAlphaComponent(tint, 44), ColorUtils.setAlphaComponent(tint, 92),
+                    ColorUtils.blendARGB(tint, Color.WHITE, 0.48f), tint),
+                floatArrayOf(0f, 0.62f, 0.86f, 1f), Shader.TileMode.CLAMP)
+        }
+    }
     private val spikePath = Path()
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -273,8 +284,11 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx) : Game {
                 }
                 else -> {
                     val c = Palette.bubble(b.colorIndex)
-                    fill.color = ColorUtils.setAlphaComponent(c, 118)
-                    canvas.drawCircle(b.x, b.y, b.radius, fill)
+                    canvas.withSave {
+                        translate(b.x, b.y)
+                        scale(b.radius, b.radius)
+                        drawCircle(0f, 0f, 1f, bubbleFilm[b.colorIndex])
+                    }
                     stroke.color = ColorUtils.setAlphaComponent(c, 245)
                     stroke.strokeWidth = b.radius * 0.085f
                     canvas.drawCircle(b.x, b.y, b.radius, stroke)
@@ -334,7 +348,7 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx) : Game {
         }
         if (logic.feverActive) {
             ArcadeArt.drawGlassPill(canvas, 1176f, 26f, 1342f, 98f, 24f, 0xE642124D.toInt(), 0xFFE879F9.toInt(), 3f)
-            ArcadeArt.drawOutlinedText(canvas, "FEVER ×2", 1259f, 73f, 28f, 0xFFF5D0FE.toInt(), outlineWidth = 4f)
+            ArcadeArt.drawOutlinedText(canvas, "×2 · ${(logic.feverRemainingMs + 999L) / 1000L}s", 1259f, 73f, 28f, 0xFFF5D0FE.toInt(), outlineWidth = 4f)
         }
 
         val scores = logic.scores

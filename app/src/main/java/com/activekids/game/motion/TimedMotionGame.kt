@@ -202,7 +202,9 @@ internal abstract class TimedMotionGame(
             scale(pulse, pulse)
             ArcadeArt.drawOutlinedText(this, num.toString(), 0f, 0f, 175f, 0xFFFFE066.toInt(), outlineWidth = 10f)
         }
-        ArcadeArt.drawOutlinedText(canvas, countdownCaption, cx, 718f, 52f, Color.WHITE, outlineWidth = 5f)
+        text.textSize = 46f
+        val captionSize = 46f * minOf(1f, 1040f / text.measureText(countdownCaption).coerceAtLeast(1f))
+        ArcadeArt.drawOutlinedText(canvas, countdownCaption, cx, 718f, captionSize, Color.WHITE, outlineWidth = 5f)
         ArcadeArt.drawOutlinedText(canvas, kind.title.uppercase(), cx, 296f, 36f, kind.accentColor, outlineWidth = 4f)
     }
 
@@ -247,7 +249,7 @@ internal abstract class TimedMotionGame(
         }
     }
 
-    protected open val countdownCaption get() = kind.title
+    internal abstract val countdownCaption: String
 
     protected fun label(canvas: Canvas, value: String, x: Float, y: Float, size: Float, color: Int = Color.WHITE) {
         text.textSize = size

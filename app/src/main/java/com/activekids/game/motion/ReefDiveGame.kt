@@ -32,7 +32,7 @@ internal class ReefDiveGame(
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val feverPillLabel: String? = null
-    override val countdownCaption = "Swim with your hands to collect pearls • Dodge jellyfish!"
+    override val countdownCaption = "Reach for pearls. Let jellyfish drift past."
 
     private val assets = ReefDiveAssets.load(context)
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)

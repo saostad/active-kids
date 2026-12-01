@@ -38,7 +38,7 @@ internal class SoccerGoalieGame(
     override val kind = GameKind.SOCCER_GOALIE
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
-    override val countdownCaption = "Watch the striker's kick. Reach, dive, or kick to block!"
+    override val countdownCaption = "Watch the kick. Meet the ball with a hand or foot."
 
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
     private val logic = SoccerGoalieLogic(playerCount, settings.difficultyFor(GameKind.SOCCER_GOALIE))

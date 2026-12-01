@@ -201,9 +201,9 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
             null
         }
 
-        val drawSkeletonOverMenu = engine.menuVisible && !calibrationPreview
+        val drawSkeletonOverMenu = engine.menuVisible && !calibrationPreview && engine.game?.roundFinished != true
         if (frame != null && transform != null && s.showSkeleton && !drawSkeletonOverMenu) {
-            drawSkeletons(canvas, transform, activePlayerLimit, menuOverlay = false)
+            drawSkeletons(canvas, transform, activePlayerLimit, menuOverlay = engine.menuVisible && !calibrationPreview)
         }
 
         if (!calibrationPreview) {

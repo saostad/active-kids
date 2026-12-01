@@ -29,7 +29,7 @@ internal class CoasterRushGame(
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val feverPillLabel: String? = null
-    override val countdownCaption = "Hands up on drops • Lean into turns • Duck low!"
+    override val countdownCaption = "Lean into turns. Lift your hands on drops."
 
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
     private val logic = CoasterRushLogic(playerCount, settings.difficultyFor(GameKind.COASTER_RUSH))

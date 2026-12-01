@@ -216,7 +216,6 @@ internal class PoseMatchGame(settings: AppSettings, sound: SoundFx) : TimedMotio
 
     override fun drawPlay(canvas: Canvas) {
         ArcadeArt.drawAmbientVignette(canvas, 0x5A0A2226, 0x7A092224.toInt(), kind.accentColor)
-        val center = GameSpace.WIDTH / 2f
         val prompt = logic.prompt
         val t = (SystemClock.uptimeMillis() % 6000L) / 6000f
 
@@ -232,13 +231,13 @@ internal class PoseMatchGame(settings: AppSettings, sound: SoundFx) : TimedMotio
             }
         }
 
-        // Zen Dojo Guide Card (y = 216..592) leaving lower body visible on camera!
+        // Keep the example and instructions to either side of the live player.
         val cardBorder = if (logic.celebrating) 0xFF4ADE80.toInt() else kind.accentColor
-        ArcadeArt.drawGlassPill(canvas, 290f, 216f, 1630f, 592f, 38f, 0xD6101F33.toInt(), cardBorder, 4f)
+        ArcadeArt.drawGlassPill(canvas, 36f, 216f, 433f, 628f, 38f, 0xD6101F33.toInt(), cardBorder, 4f)
 
         // Mandala ring behind guide skeleton
-        val guideX = 510f
-        val guideY = 408f
+        val guideX = 234f
+        val guideY = 452f
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 3f
         paint.color = ColorUtils.setAlphaComponent(cardBorder, 85)
@@ -254,12 +253,13 @@ internal class PoseMatchGame(settings: AppSettings, sound: SoundFx) : TimedMotio
         drawGuide.draw(canvas, shapes, guideX, guideY, 82f, Color.WHITE, limbStatus, t * 12f)
 
         // Right side info + hold progress ring
-        val textCenter = 1040f
+        val textCenter = 1562f
+        ArcadeArt.drawGlassPill(canvas, 1244f, 216f, 1880f, 628f, 38f, 0xEB101F33.toInt(), cardBorder, 4f)
         ArcadeArt.drawGlassPill(canvas, textCenter - 165f, 236f, textCenter + 165f, 282f, 18f, 0xFF1A314A.toInt(), kind.accentColor, 2f)
         ArcadeArt.drawOutlinedText(canvas, "${prompt.tier}  •  ${prompt.ordinal + 1}/${PosePrompt.entries.size}", textCenter, 268f, 24f, kind.accentColor, outlineWidth = 3f)
 
-        ArcadeArt.drawOutlinedText(canvas, prompt.label, textCenter, 360f, 68f, Color.WHITE, outlineWidth = 6f)
-        ArcadeArt.drawOutlinedText(canvas, prompt.tip, textCenter, 418f, 35f, 0xFFCCE7F5.toInt(), outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, prompt.label, textCenter, 352f, 48f, Color.WHITE, outlineWidth = 6f)
+        ArcadeArt.drawOutlinedText(canvas, prompt.tip, textCenter, 416f, 26f, 0xFFCCE7F5.toInt(), outlineWidth = 3f)
 
         val statusLine = when {
             logic.celebrating -> "POSE HELD! NEXT POSE..."
@@ -273,10 +273,10 @@ internal class PoseMatchGame(settings: AppSettings, sound: SoundFx) : TimedMotio
             limbStatus?.allMatched == true -> 0xFF4ADE80.toInt()
             else -> 0xFFBAE6FD.toInt()
         }
-        ArcadeArt.drawOutlinedText(canvas, statusLine, textCenter, 476f, 32f, statusColor, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, statusLine, textCenter, 480f, 24f, statusColor, outlineWidth = 3f)
 
         // Prompt timer bar inside bottom of Dojo card
-        shapes.bar(canvas, 730f, 514f, 620f, logic.promptFractionRemaining, kind.accentColor)
+        shapes.bar(canvas, 1300f, 528f, 524f, logic.promptFractionRemaining, kind.accentColor)
         val timerLabel = if (logic.celebrating) "Next pose coming up..." else "${logic.promptSecondsLeft}s left for this pose"
         val timerColor = when {
             logic.celebrating -> 0xFF7BF1A8.toInt()
@@ -288,10 +288,10 @@ internal class PoseMatchGame(settings: AppSettings, sound: SoundFx) : TimedMotio
         // Hold Completion Ring on far right
         val bestHold = scores.indices.maxOf { logic.progress(it) }
         val matchRatio = limbStatus?.ratio ?: 0f
-        ArcadeArt.drawArcRing(canvas, 1495f, 404f, 88f, 16f, bestHold, 0x5529405C, if (bestHold >= 1f) 0xFF4ADE80.toInt() else 0xFFFFD166.toInt())
+        ArcadeArt.drawArcRing(canvas, guideX, guideY, 168f, 10f, if (bestHold > 0f) bestHold else matchRatio, 0x5529405C, if (bestHold >= 1f) 0xFF4ADE80.toInt() else 0xFFFFD166.toInt())
         val pct = ((if (bestHold > 0f) bestHold else matchRatio) * 100).toInt()
-        ArcadeArt.drawOutlinedText(canvas, "$pct%", 1495f, 418f, 44f, Color.WHITE, outlineWidth = 4f)
-        ArcadeArt.drawOutlinedText(canvas, if (bestHold > 0f) "HOLD" else "FIT", 1495f, 456f, 22f, 0xFF93C5FD.toInt(), outlineWidth = 3f)
+        val meter = if (bestHold > 0f) "Hold" else "Match"
+        ArcadeArt.drawOutlinedText(canvas, "$meter · $pct%", guideX, 264f, 31f, Color.WHITE, outlineWidth = 4f)
     }
 
     private companion object {

@@ -45,6 +45,18 @@ class BubblePopLogicTest {
     }
 
     @Test
+    fun overlappingBubblesPopTheOneDrawnOnTop() {
+        val game = logic()
+        game.update(1000, emptyList())
+        val (back, front) = game.bubbles
+        back.x = front.x
+        back.y = front.y
+        val events = game.update(0, listOf(HandPoint(0, front.x, front.y)))
+        assertEquals(listOf(BubbleEvent.Popped(0, front.id)), events)
+        assertEquals(back.id, game.bubbles.single().id)
+    }
+
+    @Test
     fun handOutsideReachDoesNotPop() {
         val game = logic()
         repeat(6) { game.update(100, emptyList()) }

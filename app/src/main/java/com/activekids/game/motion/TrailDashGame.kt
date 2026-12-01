@@ -45,7 +45,7 @@ internal class TrailDashGame(
 ) : TimedMotionGame(settings.copy(maxPlayers = settings.maxPlayers.coerceAtMost(2)), sound, roundDurationMs) {
     override val kind = GameKind.TRAIL_DASH
     override val scoreSound = SoundFx.Sfx.CLEAR
-    override val countdownCaption = "Stand centered • Lean or Step, Jump, Slide & Raise Hand!"
+    override val countdownCaption = "Step to steer. Jump low barriers and duck high ones."
     override val showPlayerScorePills = false
 
     private val jumpDurationMs = (settings.runnerJumpSeconds * 1000f).toLong()

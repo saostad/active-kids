@@ -37,7 +37,7 @@ internal class HorseJumpGame(
     override val scoreSound: SoundFx.Sfx? = null
     override val showPlayerScorePills = false
     override val showWavePill = false
-    override val countdownCaption = "Stand in view • Jump at every fence & water splash!"
+    override val countdownCaption = "Stand tall. Jump as the fence reaches you."
 
     private val logic = HorseJumpLogic(
         jumpFraction = settings.runnerJumpPercent / 100f,

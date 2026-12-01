@@ -193,6 +193,7 @@ internal class MorningWorkoutGame(
     private var lastStageTick = -1
     private var sparkleTimerMs = 0L
     private var outcomeRecord: RoundOutcomeRecord? = null
+    private val participants = sortedSetOf<Int>()
     private var completeElapsedMs = 0L
 
     private val fx = GameEffects()
@@ -243,12 +244,15 @@ internal class MorningWorkoutGame(
     override val currentMusicPlaylist: List<SoundFx.Music>
         get() = if (musicActive) logic.currentStep.exercise.phase.playlist else emptyList()
 
+    override fun animateResults(dtMs: Long) {
+        completeElapsedMs += dtMs
+        fx.update(dtMs)
+    }
+
     override fun update(dtMs: Long, players: List<TrackedPlayer>, transform: FrameTransform?, settings: AppSettings) {
         fx.update(dtMs)
-        if (logic.isComplete) {
-            completeElapsedMs += dtMs
-            return
-        }
+        if (logic.isComplete) return
+        players.forEach { if (it.slot in logic.totalReps.indices) participants.add(it.slot) }
 
         val poses = if (transform == null) emptyMap() else buildMap {
             players.forEach { p ->
@@ -410,14 +414,14 @@ internal class MorningWorkoutGame(
         ArcadeArt.drawOutlinedText(canvas, "$totalAllReps REPS  •  ~$kcal KCAL", 1628f, 75f, 32f, 0xFF7BF1A8.toInt(), outlineWidth = 4f)
 
         // Per-player live pill row
-        val count = logic.totalReps.size
+        val count = participants.size
         val pillW = 240f
         val gap = 20f
         val totalW = count * pillW + (count - 1).coerceAtLeast(0) * gap
         val startX = cx - totalW / 2f
         val isStretch = step.exercise.trackingKind == ExerciseTrackingKind.HOLD_STRETCH
-        for (slot in 0 until count) {
-            val l = startX + slot * (pillW + gap)
+        for ((index, slot) in participants.withIndex()) {
+            val l = startX + index * (pillW + gap)
             val r = l + pillW
             val pColor = Palette.player(slot)
             val statLabel = if (isStretch) "P${slot + 1}  ${logic.stretchSeconds[slot]}s" else "P${slot + 1}  ${logic.stepReps[slot]} REPS"
@@ -619,13 +623,13 @@ internal class MorningWorkoutGame(
         }
         ArcadeArt.drawOutlinedText(canvas, "Warm-Up, Cardio, Strength & Stretch Complete!", center, 555f, 36f, 0xFF99F6E4.toInt(), outlineWidth = 4f)
 
-        val count = logic.totalReps.size
+        val count = participants.size
         val cardW = if (count >= 4) 256f else 280f
         val gap = if (count >= 4) 18f else 26f
         val totalW = count * cardW + (count - 1).coerceAtLeast(0) * gap
         val startX = center - totalW / 2f
-        for (slot in 0 until count) {
-            val l = startX + slot * (cardW + gap)
+        for ((index, slot) in participants.withIndex()) {
+            val l = startX + index * (cardW + gap)
             val r = l + cardW
             val pColor = Palette.player(slot)
             ArcadeArt.drawGlassPill(canvas, l, 624f, r, 748f, 26f, 0xEE152940.toInt(), pColor, 3f)

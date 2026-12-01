@@ -71,6 +71,7 @@ interface Game {
     val currentMusic: SoundFx.Music? get() = if (musicActive) kind.backgroundMusic else null
     val currentMusicPlaylist: List<SoundFx.Music> get() = if (musicActive) kind.backgroundPlaylist else emptyList()
     fun update(dtMs: Long, players: List<TrackedPlayer>, transform: FrameTransform?, settings: AppSettings)
+    fun animateResults(dtMs: Long) {}
     fun draw(canvas: Canvas)
     fun summary(): GameSummary
     fun release() {}
@@ -97,7 +98,7 @@ enum class GameKind(
         "YOGA & FIT", 4, 0xFF34D399.toInt(), 0xFF0D9488.toInt(),
     ),
     TRAIL_DASH(
-        "Trail Dash", "Dash across 3 high-speed zones solo or race a friend! Lean or step, jump, slide, grab rings & boost pads, and raise a hand for power-ups!",
+        "Trail Dash", "Race through ${TrailZone.entries.size} zones solo or with a friend! Lean or step, jump, slide, grab rings & boost pads, and raise a hand for power-ups!",
         "RUNNER", 2, 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(),
     ),
     HORSE_JUMP(

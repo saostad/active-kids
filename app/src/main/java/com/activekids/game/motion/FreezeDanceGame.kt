@@ -175,6 +175,7 @@ internal class FreezeDanceLogic(
 
 internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMotionGame(settings, sound) {
     override val kind = GameKind.FREEZE_DANCE
+    override val countdownCaption = "Move to the music. Freeze when it stops."
     override val scoreSound = SoundFx.Sfx.MATCH
     private val dance = FreezeDanceLogic(
         (settings.danceSeconds * 1000).toLong(),

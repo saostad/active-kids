@@ -35,7 +35,7 @@ internal class FloorIsLavaGame(
     override val kind = GameKind.FLOOR_IS_LAVA
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
-    override val countdownCaption = "Grab volcanic gems • Step onto green rock islands or jump before lava erupts!"
+    override val countdownCaption = "Step onto green rocks before the lava rises."
 
     private val assets = FloorIsLavaAssets.load(context)
     private val playerCount = minOf(settings.maxPlayers, 3).coerceAtLeast(1)

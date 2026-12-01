@@ -73,6 +73,7 @@ internal class ShapeGateLogic(
 internal class ShapeGateGame(settings: AppSettings, sound: SoundFx) :
     TimedMotionGame(settings.copy(maxPlayers = settings.maxPlayers.coerceAtMost(2)), sound) {
     override val kind = GameKind.SHAPE_GATE
+    override val countdownCaption = "Copy the shape before the gate reaches you."
     override val scoreSound = SoundFx.Sfx.MATCH
     private val gates = ShapeGateLogic(
         (settings.gateTravelSeconds * 1000).toLong(),

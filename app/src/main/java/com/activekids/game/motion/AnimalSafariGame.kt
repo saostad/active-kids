@@ -30,7 +30,7 @@ internal class AnimalSafariGame(
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val feverPillLabel: String? = null
-    override val countdownCaption = "Strike each wildlife pose to snap photos & fill your Safari Album!"
+    override val countdownCaption = "Copy the animal and hold still for the photo."
 
     private val assets = AnimalSafariAssets.load(context)
     private val playerCount = minOf(settings.maxPlayers, 4).coerceAtLeast(1)

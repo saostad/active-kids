@@ -605,13 +605,15 @@ internal class TaekwondoDojoGame(
         }
     }
 
+    override fun animateResults(dtMs: Long) {
+        completeElapsedMs += dtMs
+        fx.update(dtMs)
+    }
+
     override fun update(dtMs: Long, players: List<TrackedPlayer>, transform: FrameTransform?, settings: AppSettings) {
         fx.update(dtMs)
         updateSplinters(dtMs)
-        if (logic.isComplete) {
-            completeElapsedMs += dtMs
-            return
-        }
+        if (logic.isComplete) return
 
         for (slot in 0 until maxSlots) {
             if (paddleRecoil[slot] > 0f) {

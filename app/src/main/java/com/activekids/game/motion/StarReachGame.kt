@@ -100,6 +100,7 @@ internal fun starLifetimeMsFor(difficulty: GameDifficulty): Long = when (difficu
 
 internal class StarReachGame(settings: AppSettings, sound: SoundFx) : TimedMotionGame(settings, sound) {
     override val kind = GameKind.STAR_REACH
+    override val countdownCaption = "Touch the stars in your color."
     override val scoreSound = SoundFx.Sfx.SPARKLE
 
     private val difficulty = settings.difficultyFor(GameKind.STAR_REACH)

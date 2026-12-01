@@ -29,7 +29,7 @@ internal class RiverKayakGame(
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val feverPillLabel: String? = null
-    override val countdownCaption = "Paddle left & right arms to steer through rapids gates!"
+    override val countdownCaption = "Paddle on either side to steer through gates."
 
     private val assets = RiverKayakAssets.load(context)
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)

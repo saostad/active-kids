@@ -179,6 +179,7 @@ internal class YogaTrainerGame(
     private var lastPoseShown = curriculum.first()
     private var morphMs = MORPH_MS
     private var outcomeRecord: RoundOutcomeRecord? = null
+    private val participants = sortedSetOf<Int>()
     private var completeElapsedMs = 0L
     private var petalTimerMs = 0L
 
@@ -194,12 +195,15 @@ internal class YogaTrainerGame(
     override val currentMusicPlaylist: List<SoundFx.Music>
         get() = if (musicActive) SoundFx.Music.ZEN_PLAYLIST else emptyList()
 
+    override fun animateResults(dtMs: Long) {
+        completeElapsedMs += dtMs
+        fx.update(dtMs)
+    }
+
     override fun update(dtMs: Long, players: List<TrackedPlayer>, transform: FrameTransform?, settings: AppSettings) {
         fx.update(dtMs)
-        if (logic.isComplete) {
-            completeElapsedMs += dtMs
-            return
-        }
+        if (logic.isComplete) return
+        players.forEach { if (it.slot in logic.masteredCounts.indices) participants.add(it.slot) }
 
         val poses = if (transform == null) emptyMap() else buildMap {
             players.forEach { p ->
@@ -337,13 +341,13 @@ internal class YogaTrainerGame(
         ArcadeArt.drawOutlinedText(canvas, "FORM $alignPct%  •  $breathWord", 1628f, 75f, 33f, rColor, outlineWidth = 4f)
 
         // Player mastered counts row
-        val count = logic.masteredCounts.size
+        val count = participants.size
         val pillW = 210f
         val gap = 22f
         val totalW = count * pillW + (count - 1).coerceAtLeast(0) * gap
         val startX = cx - totalW / 2f
-        for (slot in 0 until count) {
-            val l = startX + slot * (pillW + gap)
+        for ((index, slot) in participants.withIndex()) {
+            val l = startX + index * (pillW + gap)
             val r = l + pillW
             val pColor = Palette.player(slot)
             ArcadeArt.drawGlassPill(canvas, l, 118f, r, 174f, 22f, 0xD8101C30.toInt(), pColor, 2.5f)
@@ -437,7 +441,7 @@ internal class YogaTrainerGame(
         ArcadeArt.drawOutlinedText(canvas, "NAMASTE!", center, 245f, 110f, 0xFF7BF1A8.toInt(), outlineWidth = 9f)
 
         val bestMastered = logic.masteredCounts.maxOrNull() ?: 0
-        val avgAlign = logic.masteredCounts.indices.maxOfOrNull { logic.averageAlignmentPercent(it) } ?: 0
+        val avgAlign = if (participants.isEmpty()) 0 else participants.sumOf { logic.averageAlignmentPercent(it) } / participants.size
         val mins = (logic.sessionElapsedMs / 60_000L).toInt()
         val secs = ((logic.sessionElapsedMs / 1000L) % 60L).toInt()
         ArcadeArt.drawOutlinedText(canvas, "Session Time: %d:%02d  •  Poses Mastered: $bestMastered / ${curriculum.size}".format(mins, secs), center, 315f, 36f, 0xFFDCE8FA.toInt(), outlineWidth = 4f)
@@ -455,13 +459,13 @@ internal class YogaTrainerGame(
         }
         ArcadeArt.drawOutlinedText(canvas, "Average Alignment: $avgAlign%", center, 555f, 44f, 0xFF99F6E4.toInt(), outlineWidth = 4f)
 
-        val count = logic.masteredCounts.size
+        val count = participants.size
         val cardW = if (count >= 4) 256f else 280f
         val gap = if (count >= 4) 18f else 26f
         val totalW = count * cardW + (count - 1).coerceAtLeast(0) * gap
         val startX = center - totalW / 2f
-        for (slot in 0 until count) {
-            val l = startX + slot * (cardW + gap)
+        for ((index, slot) in participants.withIndex()) {
+            val l = startX + index * (cardW + gap)
             val r = l + cardW
             val pColor = Palette.player(slot)
             ArcadeArt.drawGlassPill(canvas, l, 624f, r, 748f, 26f, 0xEE152940.toInt(), pColor, 3f)

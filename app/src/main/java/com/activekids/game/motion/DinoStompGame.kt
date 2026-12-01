@@ -34,7 +34,7 @@ internal class DinoStompGame(
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val feverPillLabel: String? = null
-    override val countdownCaption = "Stomp mecha-bugs with your feet • Punch UFOs • Hands up to MEGA ROAR!"
+    override val countdownCaption = "Stomp the bugs. Reach up for the UFOs."
 
     private val assets = DinoStompAssets.load(context)
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)

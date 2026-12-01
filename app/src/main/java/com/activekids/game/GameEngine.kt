@@ -424,14 +424,15 @@ class GameEngine(
             if (prox.playResumeCue) sound.play(SoundFx.Sfx.GO)
         }
         val waitingForFirstJoin = !simulatedInputActive && !menuVisible && roster.waitingForFirstPlayer
-        if (g != null && !finishedBeforeUpdate && !prox.isGamePaused && !waitingForFirstJoin && !menuSuspended) {
+        if (g != null && !prox.isGamePaused && !waitingForFirstJoin && !menuSuspended) {
             try {
-                g.update(dtMs, players, currentFrame?.let(::transformFor), s)
+                if (finishedBeforeUpdate) g.animateResults(dtMs)
+                else g.update(dtMs, players, currentFrame?.let(::transformFor), s)
             } catch (e: RuntimeException) {
                 notices.error("game-crash", "${g.kind.title} hit a problem and was stopped.", "game", "update failed", e, mapOf("game" to g.kind.name))
                 stopGame()
             }
-            if (g.roundFinished) {
+            if (!finishedBeforeUpdate && g.roundFinished) {
                 roster.reset()
                 menuGestures.reset()
                 exitTracker.reset()

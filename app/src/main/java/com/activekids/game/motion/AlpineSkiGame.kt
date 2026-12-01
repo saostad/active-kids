@@ -31,7 +31,7 @@ internal class AlpineSkiGame(
     override val showPlayerScorePills = false
     override val showWavePill = false
     override val feverPillLabel: String? = null
-    override val countdownCaption = "Lean to carve gates • Crouch to speed tuck • Jump off snow ramps!"
+    override val countdownCaption = "Lean through gates. Jump at the ramps."
 
     private val assets = AlpineSkiAssets.load(context)
     private val logic = AlpineSkiLogic(
