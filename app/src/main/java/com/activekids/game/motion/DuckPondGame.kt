@@ -114,30 +114,42 @@ internal class DuckFlight(
     val duration: Long, val hold: Long, private val random: Random = Random.Default,
     val assisted: Boolean = true, val capacity: Int = 0, private val incomingInterval: Int = 4,
     private val protectionMs: Long = 3000,
-    private val maxDogs: Int = 2,
+    private val maxBirds: Int = 2,
     private val impactScale: Float = 3f, private val rollTurns: Float = 1f,
 ) {
     var pass = 1
         private set
     val incoming get() = !assisted && pass % incomingInterval == 0
     private var animalWave = 0
-    val dogs get() = !incoming && animalWave % 3 != 0
-    val dogCount get() = if (dogs) minOf(maxDogs, 1 + (animalWave % 3) % 2) else 0
+    val flock get() = !incoming && animalWave % 3 != 0
+    val birdCount get() = if (flock) minOf(maxBirds, 1 + (animalWave % 3) % 2) else 0
     private val caught = BooleanArray(2)
-    fun dogCaught(index: Int) = caught[index]
+    fun birdCaught(index: Int) = caught[index]
     private val firstApproach = random.nextInt(3)
     private val encounter get() = pass / incomingInterval - 1
     val hazard get() = PondHazard.entries[encounter.coerceAtLeast(0) % PondHazard.entries.size]
     private val approachColumn get() = (firstApproach + encounter + encounter / 3) % 3
-    fun dogX(index: Int) = ((destination + index) % 3 + 0.5f) * 640f + direction * (t - 0.5f) * 190f
-    fun jumpPhase(index: Int, ms: Long = age) =
+    fun birdX(index: Int, ms: Long = age) =
+        ((destination + index) % 3 + 0.5f) * 640f + direction * (ms.toFloat() / duration - 0.5f) * 510f
+
+    fun takeoffPhase(index: Int, ms: Long = age) =
         ((ms.toFloat() / duration - index * 0.16f) / (1f - index * 0.16f)).coerceIn(0f, 1f)
-    fun dogY(index: Int, ms: Long = age): Float {
-        val phase = jumpPhase(index, ms)
-        return 830f - 4f * phase * (1f - phase) * (505f + ((destination + index) % 3) * 35f)
+
+    fun birdY(index: Int, ms: Long = age): Float {
+        val phase = takeoffPhase(index, ms)
+        val climb = 1f - (1f - phase) * (1f - phase)
+        val altitude = 435f + ((destination + index) % 3) * 72f
+        return 830f - climb * altitude + 10f * sin(phase * 4f * PI.toFloat())
     }
-    private fun dogIn(cell: Int?): Int? = (0 until dogCount).firstOrNull { index ->
-        !caught[index] && cell == laneAt(dogX(index), dogY(index))
+
+    fun birdFrame(index: Int): Int {
+        val speciesRow = (animalWave + index) % 2
+        val beat = ((age / 110L + index) % 4).toInt()
+        return speciesRow * 3 + if (beat == 3) 1 else beat
+    }
+
+    private fun birdIn(cell: Int?): Int? = (0 until birdCount).firstOrNull { index ->
+        !caught[index] && cell == laneAt(birdX(index), birdY(index))
     }
 
     var ammo = capacity
@@ -155,7 +167,7 @@ internal class DuckFlight(
     private val approach get() = (t / ((duration - hold).toFloat() / duration * 0.5f)).coerceIn(0f, 1f)
     val x: Float get() {
         if (incoming) return 960f + (approachColumn - 1) * (495f + 235f * approachDepth) + 45f * sin(t * PI.toFloat())
-        if (dogs) return dogX(if (caught[0] && dogCount == 2) 1 else 0)
+        if (flock) return birdX(if (caught[0] && birdCount == 2) 1 else 0)
         if (!assisted) {
             val progress = if (direction > 0) t else 1f - t
             return -120f + 2160f * progress
@@ -163,7 +175,7 @@ internal class DuckFlight(
         return ((destination % 3 + 0.5f) * 640f +
         direction * (-730f * (1f - approach) * (1f - approach) + 220f * (t - 0.5f))).coerceIn(85f, 1835f)
     }
-    val y get() = if (incoming) incomingY else if (dogs) dogY(if (caught[0] && dogCount == 2) 1 else 0) else 300f + destination / 3 * 244f + 64f * (1f - approach) - 38f * sin(PI.toFloat() * t)
+    val y get() = if (incoming) incomingY else if (flock) birdY(if (caught[0] && birdCount == 2) 1 else 0) else 300f + destination / 3 * 244f + 64f * (1f - approach) - 38f * sin(PI.toFloat() * t)
     private val incomingY get() = when (hazard) {
         PondHazard.FLOAT -> 602f + 215f * approachDepth - 0.34f * floatRadius
         PondHazard.GOOSE -> 355f + 300f * approachDepth - 40f * sin(t * PI.toFloat())
@@ -180,7 +192,7 @@ internal class DuckFlight(
     var escaped = 0
         private set
 
-    fun onTarget(cell: Int?) = !tagged && (assisted || ammo > 0) && (if (dogs) dogIn(cell) != null else cell == lane) && x in 0f..1920f
+    fun onTarget(cell: Int?) = !tagged && (assisted || ammo > 0) && (if (flock) birdIn(cell) != null else cell == lane) && x in 0f..1920f
 
     var contact: PondBubble? = null
         private set
@@ -192,11 +204,11 @@ internal class DuckFlight(
     val floatRoll get() = direction * 360f * rollTurns * t
     fun sightX(cell: Int): Float {
         if (!onTarget(cell)) return (cell % 3 + 0.5f) * 640f
-        dogIn(cell)?.let { return dogX(it) }
+        birdIn(cell)?.let { return birdX(it, (age + hold).coerceAtMost(duration)) }
         val lead = if (!assisted && !incoming) direction * 2160f * hold / duration else 0f
         return (x + lead).coerceIn(0f, 1920f)
     }
-    fun sightY(cell: Int) = if (onTarget(cell)) dogIn(cell)?.let { dogY(it, age + hold) } ?: y else 300f + cell / 3 * 244f
+    fun sightY(cell: Int) = if (onTarget(cell)) birdIn(cell)?.let { birdY(it, age + hold) } ?: y else 300f + cell / 3 * 244f
     private fun barrelScale(cell: Int) = 120f / kotlin.math.hypot(sightX(cell) - 960f, sightY(cell) - 1030f)
     fun muzzleX(cell: Int) = 960f + (sightX(cell) - 960f) * barrelScale(cell)
     fun muzzleY(cell: Int) = 1030f + (sightY(cell) - 1030f) * barrelScale(cell)
@@ -231,16 +243,16 @@ internal class DuckFlight(
                 bubble.y += bubble.vy * step
                 // Sweep the visible bubble relative to the moving body, including between frames.
                 var firstContact = Float.POSITIVE_INFINITY
-                var hitDog = -1
-                for (index in 0 until (if (dogs) dogCount else 1)) {
-                    if (tagged || (dogs && caught[index])) continue
-                    val targetX = if (dogs) dogX(index) else x
+                var hitBird = -1
+                for (index in 0 until (if (flock) birdCount else 1)) {
+                    if (tagged || (flock && caught[index])) continue
+                    val targetX = if (flock) birdX(index) else x
                     if (targetX !in 0f..1920f) continue
-                    val targetY = if (dogs) dogY(index) else y
-                    val prevX = if (dogs) targetX - direction * 190f * step / duration else oldX
-                    val prevY = if (dogs) dogY(index, oldAge) else oldY
+                    val targetY = if (flock) birdY(index) else y
+                    val prevX = if (flock) birdX(index, oldAge) else oldX
+                    val prevY = if (flock) birdY(index, oldAge) else oldY
                     val rx = bubble.radius + if (incoming) floatRadius * 0.91f else 67f
-                    val ry = bubble.radius + if (incoming) floatRadius * 0.88f else if (dogs) 60f else 37f
+                    val ry = bubble.radius + if (incoming) floatRadius * 0.88f else if (flock) 60f else 37f
                     val ax = (startX - prevX) / rx
                     val ay = (startY - prevY) / ry
                     val dx = (bubble.x - targetX) / rx - ax
@@ -256,7 +268,7 @@ internal class DuckFlight(
                     }
                     if (entry in 0f..1f && entry < firstContact) {
                         firstContact = entry
-                        hitDog = index
+                        hitBird = index
                     }
                 }
                 val hit = firstContact.isFinite()
@@ -268,8 +280,8 @@ internal class DuckFlight(
                         bubble.y = startY + (bubble.y - startY) * firstContact
                         contact = bubble
                         taggedAt = age
-                        if (dogs) caught[hitDog] = true
-                        tagged = !dogs || (0 until dogCount).all { caught[it] }
+                        if (flock) caught[hitBird] = true
+                        tagged = !flock || (0 until birdCount).all { caught[it] }
                     }
                     resolved(bubble, hit)
                 }
@@ -337,7 +349,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         (settings.duckFlightSeconds * 1000).toLong(), (settings.duckHoldSeconds * 1000).toLong(),
         assisted = difficulty == GameDifficulty.EASY,
         capacity = settings.duckShotsPerPass - if (difficulty == GameDifficulty.HARD) 1 else 0,
-        maxDogs = settings.duckMaxDogs, impactScale = settings.duckImpactScale, rollTurns = settings.duckRollTurns,
+        maxBirds = settings.duckMaxBirds, impactScale = settings.duckImpactScale, rollTurns = settings.duckRollTurns,
         incomingInterval = settings.duckBalloonInterval, protectionMs = settings.duckProtectionSeconds * 1000L,
     )
     private val centerFraction = settings.duckCenterPercent / 100f
@@ -357,7 +369,6 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         val move = controls.update(poses[0])
         val previousMisses = flight.escaped
         val wasIncoming = flight.incoming
-        val wereDogs = flight.dogs
         var scored = false
         val beforeX = flight.x
         flight.advance(dtMs) { bubble, hit ->
@@ -386,7 +397,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
                 splashAt = playTimeMs
                 splashX = beforeX
             }
-            fx.popup(if (wasIncoming) "Splash!" else if (wereDogs) "Back to the bank" else "Flew away", 960f, 390f, 0xFFFFE7B3.toInt(), 52f, 800L)
+            fx.popup(if (wasIncoming) "Splash!" else "Flew away", 960f, 390f, 0xFFFFE7B3.toInt(), 52f, 800L)
         }
         return scored
     }
@@ -408,20 +419,12 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         }
         val x = flight.x
         val y = flight.y
-        if (flight.dogs && !flight.tagged) {
-            for (i in 0 until flight.dogCount) {
-                if (flight.dogCaught(i)) continue
-                val cx = flight.dogX(i)
-                val cy = flight.dogY(i)
-                val phase = flight.jumpPhase(i)
-                paint.color = 0x55312F27
-                canvas.drawOval(cx - 54f, 891f, cx + 54f, 904f, paint)
-                val frame = when {
-                    phase < 0.07f || phase > 0.94f -> 0
-                    phase < 0.50f -> 1
-                    else -> 2
-                }
-                drawAnimal(canvas, frame, cx, cy, 112f, flight.direction.toFloat())
+        if (flight.flock && !flight.tagged) {
+            for (i in 0 until flight.birdCount) {
+                if (flight.birdCaught(i)) continue
+                val cx = flight.birdX(i)
+                val cy = flight.birdY(i)
+                drawAnimal(canvas, flight.birdFrame(i), cx, cy, 112f, flight.direction.toFloat())
             }
         } else if (!flight.tagged) {
             val t = flight.age.toFloat() / flight.duration
@@ -451,7 +454,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
             if (flight.incoming) {
                 drawHazard(canvas, x + flight.direction * 240f * burst, y - 160f * sin(burst * PI.toFloat()),
                     flight.floatRadius * (1f - burst), flight.floatRoll + flight.direction * 95f * burst)
-            } else if (!flight.dogs) canvas.withSave {
+            } else if (!flight.flock) canvas.withSave {
                 translate(x, y + 36f * burst)
                 scale(flight.direction.toFloat(), 1f)
                 rotate(24f * burst)
@@ -559,7 +562,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
     private fun drawHazard(canvas: Canvas, x: Float, y: Float, radius: Float, angle: Float) {
         if (flight.hazard != PondHazard.FLOAT) {
             val frog = flight.hazard == PondHazard.FROG
-            val frame = if (frog) 5 else 3 + ((flight.age / 165L) % 2).toInt()
+            val frame = if (frog) 8 else 6 + ((flight.age / 165L) % 2).toInt()
             drawAnimal(canvas, frame, x, y, radius * 1.2f, 1f)
             return
         }

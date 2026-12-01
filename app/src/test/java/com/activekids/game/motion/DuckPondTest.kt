@@ -146,22 +146,24 @@ class DuckPondTest {
         assertTrue(flight.tagged)
     }
 
-    @Test fun twoDogsCanBeTaggedSeparatelyDuringAJump() {
+    @Test fun mixedFlockTakesOffAndBothBirdsCanBeTagged() {
         val flight = DuckFlight(5000, 300, Random(42))
         flight.advance(5000)
-        assertEquals(2, flight.dogCount)
-        val ground = flight.dogY(0)
+        assertEquals(2, flight.birdCount)
+        assertNotEquals(flight.birdFrame(0) / 3, flight.birdFrame(1) / 3)
+        assertTrue(flight.birdY(0, 4900) < flight.birdY(0, 2500))
+        val ground = flight.birdY(0)
         flight.advance(2000)
-        assertTrue(flight.dogY(0) < ground - 400f)
-        assertNotEquals(flight.dogX(0).toInt() / 640, flight.dogX(1).toInt() / 640)
+        assertTrue(flight.birdY(0) < ground - 250f)
+        assertNotEquals(flight.birdX(0).toInt() / 640, flight.birdX(1).toInt() / 640)
         repeat(2) { index ->
             assertTrue(flight.shoot(flight.lane))
             flight.advance(300)
-            assertTrue(flight.dogCaught(index))
+            assertTrue(flight.birdCaught(index))
         }
         assertTrue(flight.tagged)
         flight.advance(300)
-        assertEquals(1, flight.dogCount)
+        assertEquals(1, flight.birdCount)
     }
 
     @Test fun everyIncomingSpeciesApproachesFromEveryColumnAndCanBeDeflected() {
