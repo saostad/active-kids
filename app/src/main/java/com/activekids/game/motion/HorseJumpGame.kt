@@ -376,7 +376,8 @@ internal class HorseJumpGame(
     }
 
     private fun drawCourseProgress(canvas: Canvas) {
-        val total = logic.fences.size.coerceAtLeast(1)
+        val total = logic.fences.size
+        if (total == 0) return
         val cleared = logic.clearedCount
         val currentIdx = minOf(logic.nextFenceIndex + 1, total)
         val l = 1368f
