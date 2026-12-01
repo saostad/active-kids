@@ -186,7 +186,7 @@ enum class GameKind(
         "MARTIAL ARTS", 4, 0xFFEF4444.toInt(), 0xFFF59E0B.toInt(),
     ),
     DUCK_POND(
-        "Duck Pond", "Steer a bubble shot with either hand. Hold the glowing zone around a flying carnival duck to score!",
+        "Duck Pond", "Aim across nine pond windows with either hand. Follow the mallard and hold to tag it with a bubble!",
         "ARCADE", 1, 0xFF50E0CB.toInt(), 0xFFFFB745.toInt(),
     );
 
@@ -280,7 +280,7 @@ enum class GameKind(
             FREEZE_DANCE -> FreezeDanceGame(tuned, sound)
             PENGUIN_PARADE -> PenguinParadeGame(tuned, sound, context)
             METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context)
-            DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound)
+            DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound, context)
             SHAPE_GATE -> ShapeGateGame(tuned, sound)
             YOGA_TRAINER, YOGA_FLOW, BEAT_STUDIO, MORNING_WORKOUT, TAEKWONDO_DOJO -> error("Handled above")
         }

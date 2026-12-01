@@ -1,5 +1,10 @@
 package com.activekids.game.motion
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.graphics.BitmapFactory
+import android.graphics.RectF
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -8,26 +13,36 @@ import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
 import com.activekids.settings.AppSettings
+import com.activekids.R
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
 
 /** Select by screen-space reach, relative to this player's own shoulder and torso. */
-internal fun MotionPose.duckZone(centerFraction: Float): Int? {
-    val arm = listOf(left, right).filter { it.hand != null && it.hand.y <= it.shoulder.y }
-        .maxByOrNull { it.hand!!.distanceTo(it.shoulder) } ?: return null
-    val reach = arm.hand!!.x - arm.shoulder.x
-    val center = torsoHeight * centerFraction
-    return when {
-        reach < -center -> 0
-        reach > center -> 2
+internal fun MotionPose.duckZone(centerFraction: Float, middleFraction: Float): Int? {
+    if (torsoHeight <= 0f) return null
+    val arm = listOf(left, right).filter { it.hand != null && it.hand.y < hipCenter.y }
+        .minByOrNull { it.hand!!.y - it.shoulder.y } ?: return null
+    val hand = arm.hand!!
+    fun band(offset: Float, halfWidth: Float) = when {
+        offset < -halfWidth * torsoHeight -> 0
+        offset > halfWidth * torsoHeight -> 2
         else -> 1
     }
+    return 3 * band(hand.y - arm.shoulder.y, middleFraction) + band(hand.x - arm.shoulder.x, centerFraction)
 }
 
 internal class DuckFlight(val duration: Long, val hold: Long, private val random: Random = Random.Default) {
-    var lane = random.nextInt(3)
+    private var destination = random.nextInt(9)
+    var direction = if (destination % 3 == 0) -1 else 1
         private set
+    private val t get() = (if (tagged) taggedAt else age).toFloat() / duration
+    // Approach from the neighboring column, then coast through the destination.
+    private val approach get() = (t / ((duration - hold).toFloat() / duration * 0.5f)).coerceIn(0f, 1f)
+    val x get() = ((destination % 3 + 0.5f) * 640f +
+        direction * (-730f * (1f - approach) * (1f - approach) + 220f * (t - 0.5f))).coerceIn(85f, 1835f)
+    val y get() = 300f + destination / 3 * 244f + 64f * (1f - approach) - 38f * sin(PI.toFloat() * t)
+    val lane get() = ((y - 178f) / 244f).toInt().coerceIn(0, 2) * 3 + (x / 640f).toInt().coerceIn(0, 2)
     var age = 0L
         private set
     var charge = 0L
@@ -61,7 +76,12 @@ internal class DuckFlight(val duration: Long, val hold: Long, private val random
             }
             if (age == end) {
                 if (!tagged) escaped++
-                lane = (lane + random.nextInt(1, 3)) % 3
+                destination = (destination + random.nextInt(1, 9)) % 9
+                direction = when (destination % 3) {
+                    0 -> -1
+                    2 -> 1
+                    else -> if (random.nextBoolean()) 1 else -1
+                }
                 age = 0
                 charge = 0
                 tagged = false
@@ -71,38 +91,39 @@ internal class DuckFlight(val duration: Long, val hold: Long, private val random
     }
 }
 
-internal fun drawPondDuck(canvas: Canvas, x: Float, y: Float, size: Float, flap: Float, paint: Paint) {
-    canvas.withSave {
-        translate(x, y)
-        scale(size, size)
-        paint.color = 0xFFFFBF49.toInt()
-        drawOval(-1f, -0.34f, 0.65f, 0.56f, paint)
-        paint.color = 0xFF167D72.toInt()
-        drawCircle(0.47f, -0.32f, 0.48f, paint)
-        paint.color = 0xFFFF914F.toInt()
-        drawOval(0.73f, -0.32f, 1.17f, -0.13f, paint)
-        paint.color = Color.WHITE
-        drawCircle(0.60f, -0.45f, 0.105f, paint)
-        paint.color = 0xFF183640.toInt()
-        drawCircle(0.63f, -0.45f, 0.055f, paint)
-        rotate(25f * flap, -0.3f, 0.06f)
-        paint.color = 0xFFFFEBA2.toInt()
-        drawOval(-0.87f, -0.33f, 0.10f, 0.14f, paint)
+internal object MallardArt {
+    private var atlas: Bitmap? = null
+    private val src = Rect()
+    private val dest = RectF()
+    private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+    fun draw(canvas: Canvas, context: Context?, x: Float, y: Float, radius: Float, frame: Int) {
+        val resources = context?.resources ?: return
+        val sheet = atlas ?: BitmapFactory.decodeResource(resources, R.drawable.duck_pond_mallard).also { atlas = it }
+        val edge = sheet.width / 4
+        val left = frame % 4 * edge
+        val top = frame / 4 * edge
+        src.set(left, top, left + edge, top + edge)
+        dest.set(x - radius, y - radius, x + radius, y + radius)
+        canvas.drawBitmap(sheet, src, dest, brush)
     }
 }
 
-internal class DuckPondGame(settings: AppSettings, sound: SoundFx) : TimedMotionGame(settings, sound) {
+internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val context: Context?) : TimedMotionGame(settings, sound) {
     override val kind = GameKind.DUCK_POND
-    override val countdownCaption = "Lift one hand. Reach left, up, or right to tag a duck."
+    override val countdownCaption = "Move one hand high, level or low. Hold over the duck."
+    private val background = context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.duck_pond_marsh) }
+    private val bounds = RectF(0f, 0f, 1920f, 1080f)
+    private val middleFraction = settings.duckMiddlePercent / 100f
     private val flight = DuckFlight((settings.duckFlightSeconds * 1000).toLong(), (settings.duckHoldSeconds * 1000).toLong())
     private val centerFraction = settings.duckCenterPercent / 100f
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private var aim: Int? = null
     internal val targetZone get() = flight.lane
     override val mistakes get() = flight.escaped
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
-        aim = poses[0]?.duckZone(centerFraction)
+        aim = poses[0]?.duckZone(centerFraction, middleFraction)
         val previousMisses = flight.escaped
         val tagged = flight.advance(dtMs, aim)
         if (flight.escaped > previousMisses) {
@@ -111,49 +132,38 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx) : TimedMotion
         }
         if (!tagged) return false
         scores[0]++
-        fx.popup("+1", flight.lane * 640f + 320f, 455f, Color.WHITE, 78f, 800L)
+        fx.popup("+1", flight.x, flight.y - 65f, Color.WHITE, 78f, 800L)
         return true
     }
 
     override fun drawPlay(canvas: Canvas) {
-        ArcadeArt.drawGradientBackdrop(canvas, 0xFF19597B.toInt(), 0xFFA6E7CC.toInt())
-        paint.color = 0xFFFFDD94.toInt()
-        canvas.drawCircle(1650f, 310f, 90f, paint)
-        for (i in 0..4) {
-            paint.color = 0xFF559F8E.toInt()
-            canvas.drawOval(i * 490f - 290f, 724f - (i % 2) * 65f, i * 490f + 530f, 1050f, paint)
+        paint.color = Color.WHITE
+        background?.let { canvas.drawBitmap(it, null, bounds, paint) }
+        for (cell in 0 until 9) {
+            val left = cell % 3 * 640f
+            val top = 178f + cell / 3 * 244f
+            val selected = aim == cell
+            paint.color = if (selected) 0x6652EED1 else 0x1815333C
+            canvas.drawRoundRect(left + 6f, top + 5f, left + 634f, top + 239f, 24f, 24f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = if (selected) 7f else 2.5f
+            paint.color = if (selected) 0xFF92FFDE.toInt() else 0x77F8EDCA
+            canvas.drawRoundRect(left + 6f, top + 5f, left + 634f, top + 239f, 24f, 24f, paint)
+            paint.style = Paint.Style.FILL
         }
-        paint.color = 0xFF247E89.toInt()
-        canvas.drawRect(0f, 850f, 1920f, 1080f, paint)
-        paint.strokeWidth = 5f
-        for (i in 0 until 16) {
-            val x = i * 131f + 17f * sin(playTimeMs / 1000f + i)
-            val y = 876f + (i % 3) * 66f
-            paint.color = 0x668EE5DA
-            canvas.drawLine(x, y, x + 65f, y, paint)
-        }
-        for (i in 0 until 20) {
-            val x = if (i < 10) i * 16f else 1920f - (i - 10) * 16f
-            val top = 825f + (i * 47 % 108)
-            paint.color = 0xFF165B55.toInt()
-            canvas.drawLine(x, 1080f, x - 12f, top, paint)
-            paint.color = 0xFFA66943.toInt()
-            canvas.drawRoundRect(x - 18f, top - 30f, x - 6f, top + 15f, 6f, 6f, paint)
-        }
-        for (i in 0..2) {
-            val left = i * 640f
-            val selected = aim == i
-            paint.color = if (selected) 0x6049FFCF else 0x28133950
-            canvas.drawRoundRect(left + 14f, 280f, left + 626f, 835f, 54f, 54f, paint)
-            val direction = when (i) { 0 -> "LEFT"; 1 -> "UP"; else -> "RIGHT" }
-            ArcadeArt.drawOutlinedText(canvas, direction, left + 320f, 795f, 44f, if (selected) 0xFF9CFFDF.toInt() else Color.WHITE)
-        }
-        val t = flight.age.toFloat() / flight.duration
-        val x = flight.lane * 640f + 140f + 350f * t
-        val y = 552f + 62f * sin(t * 2 * PI).toFloat()
+        val x = flight.x
+        val y = flight.y
         if (!flight.tagged) {
-            drawPondDuck(canvas, x, y, 92f, sin(t * 10 * PI).toFloat(), paint)
-            ArcadeArt.drawArcRing(canvas, x, y, 128f, 12f, flight.charge.toFloat() / flight.hold, 0x444B7381, 0xFFFFED85.toInt())
+            val t = flight.age.toFloat() / flight.duration
+            val wingFrame = if (t > 0.72f) 2 else ((flight.age / 75) % 8).toInt()
+            canvas.withSave {
+                translate(x, y)
+                scale(flight.direction.toFloat(), 1f)
+                rotate(-14f * (1f - t) + 8f * sin(t * PI.toFloat()))
+                MallardArt.draw(this, context, 0f, 0f, 112f, wingFrame)
+            }
+            if (flight.charge > 0) ArcadeArt.drawArcRing(canvas, x, y, 105f, 8f,
+                flight.charge.toFloat() / flight.hold, 0x55425965, 0xFFFFE58A.toInt())
         } else {
             paint.color = 0xAAADFFF3.toInt()
             val burst = flight.burstProgress
@@ -167,12 +177,12 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx) : TimedMotion
         // Bubbles rise from the selected zone to the tagged carnival target.
         if (flight.tagged) {
             val burst = flight.burstProgress
-            val origin = flight.lane * 640f + 320f
+            val origin = flight.lane % 3 * 640f + 320f
             for (i in 0..3) {
                 val progress = (burst * 2f - i * 0.1f).coerceIn(0f, 1f)
                 if (progress >= 1f) continue
                 val bx = origin + (x - origin) * progress
-                val by = 815f + (y - 815f) * progress
+                val by = 910f + (y - 910f) * progress
                 paint.color = 0xB883ECE3.toInt()
                 canvas.drawCircle(bx, by, 17f + i * 2f, paint)
                 paint.color = Color.WHITE
@@ -181,10 +191,11 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx) : TimedMotion
         }
         val cue = when {
             flight.tagged -> "Tagged! Watch for the next duck"
-            aim == null -> "Raise one hand to aim"
+            aim == null -> "Lift either hand above your hip"
             aim == flight.lane -> "Hold steady!"
             else -> "Reach toward the duck’s zone"
         }
-        ArcadeArt.drawOutlinedText(canvas, cue, 960f, 974f, 54f, Color.WHITE)
+        ArcadeArt.drawGlassPill(canvas, 535f, 928f, 1385f, 1034f, 42f, 0xE118393B.toInt(), 0xFFC8E6C1.toInt(), 2f)
+        ArcadeArt.drawOutlinedText(canvas, cue, 960f, 996f, 46f, Color.WHITE)
     }
 }
