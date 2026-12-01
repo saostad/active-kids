@@ -146,6 +146,19 @@ class DuckPondTest {
         assertTrue(flight.tagged)
     }
 
+    @Test fun shorterApproachScaleAndHalfTurnUseTheSelectedSettings() {
+        val flight = DuckFlight(4000, 200, Random(9), assisted = false, incomingInterval = 2,
+            impactScale = 2f, rollTurns = 0.5f)
+        flight.advance(4000)
+        val initialRadius = flight.floatRadius
+        flight.advance(3999)
+        assertEquals(initialRadius * 2f, flight.floatRadius, 0.1f)
+        assertEquals(180f, kotlin.math.abs(flight.floatRoll), 0.1f)
+        assertEquals(0, flight.impacts)
+        flight.advance(1)
+        assertEquals(1, flight.impacts)
+    }
+
     @Test fun ducksFlyOffscreenAndOnlyAnIncomingFloatCostsAHeart() {
         val flight = DuckFlight(4000, 200, Random(9), assisted = false, capacity = 3, incomingInterval = 2)
         val start = flight.x
@@ -160,10 +173,12 @@ class DuckPondTest {
         val distantRadius = flight.floatRadius
         val horizon = flight.y
         flight.advance(3000)
-        assertTrue(flight.floatRadius > distantRadius * 3f)
+        assertEquals(distantRadius * 2f, flight.floatRadius, 0.01f)
+        assertEquals(270f, kotlin.math.abs(flight.floatRoll), 0.01f)
         assertTrue(flight.y > horizon)
         flight.advance(999)
-        assertTrue(flight.floatRadius > distantRadius * 15f)
+        assertEquals(distantRadius * 3f, flight.floatRadius, 0.1f)
+        assertTrue(flight.floatRadius <= distantRadius * 3f)
         assertEquals(0, flight.impacts)
         flight.advance(1)
         assertEquals(1, flight.impacts)

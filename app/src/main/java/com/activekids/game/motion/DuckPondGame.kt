@@ -110,6 +110,7 @@ internal class DuckFlight(
     val duration: Long, val hold: Long, private val random: Random = Random.Default,
     val assisted: Boolean = true, val capacity: Int = 0, private val incomingInterval: Int = 4,
     private val protectionMs: Long = 3000,
+    private val impactScale: Float = 3f, private val rollTurns: Float = 1f,
 ) {
     var pass = 1
         private set
@@ -153,10 +154,10 @@ internal class DuckFlight(
         private set
     val bubbles = mutableListOf<PondBubble>()
     // Perspective projection as the float travels from the far bank to the camera.
-    private val perspective get() = 1f / (1f - 0.95f * t.coerceIn(0f, 1f))
-    private val approachDepth get() = (perspective - 1f) / 19f
+    private val perspective get() = impactScale / (impactScale + (1f - impactScale) * t.coerceIn(0f, 1f))
+    private val approachDepth get() = (perspective - 1f) / (impactScale - 1f)
     val floatRadius get() = 26f * perspective
-    val floatYaw get() = 14f * sin(t * 2f * PI.toFloat())
+    val floatRoll get() = direction * 360f * rollTurns * t
     fun sightX(cell: Int): Float {
         if (!onTarget(cell)) return (cell % 3 + 0.5f) * 640f
         val lead = if (!assisted && !incoming) direction * 2160f * hold / duration else 0f
@@ -283,6 +284,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         (settings.duckFlightSeconds * 1000).toLong(), (settings.duckHoldSeconds * 1000).toLong(),
         assisted = difficulty == GameDifficulty.EASY,
         capacity = settings.duckShotsPerPass - if (difficulty == GameDifficulty.HARD) 1 else 0,
+        impactScale = settings.duckImpactScale, rollTurns = settings.duckRollTurns,
         incomingInterval = settings.duckBalloonInterval, protectionMs = settings.duckProtectionSeconds * 1000L,
     )
     private val centerFraction = settings.duckCenterPercent / 100f
@@ -366,7 +368,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
                 canvas.drawArc(x - 1.45f * radius, surface - radius * 0.24f,
                     x + 1.45f * radius, surface + radius * 0.32f, 12f, 156f, false, paint)
                 paint.style = Paint.Style.FILL
-                drawFloat(canvas, x, y, radius, flight.floatYaw)
+                drawFloat(canvas, x, y, radius, flight.floatRoll)
             } else canvas.withSave {
                 translate(x, y)
                 scale(flight.direction.toFloat(), 1f)
@@ -377,7 +379,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
             val burst = flight.burstProgress
             if (flight.incoming) {
                 drawFloat(canvas, x + flight.direction * 240f * burst, y - 160f * sin(burst * PI.toFloat()),
-                    flight.floatRadius * (1f - burst), flight.floatYaw + 95f * burst)
+                    flight.floatRadius * (1f - burst), flight.floatRoll + flight.direction * 95f * burst)
             } else canvas.withSave {
                 translate(x, y + 36f * burst)
                 scale(flight.direction.toFloat(), 1f)
