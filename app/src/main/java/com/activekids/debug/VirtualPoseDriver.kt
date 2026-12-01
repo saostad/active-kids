@@ -179,7 +179,12 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 val zone = pond?.targetZone ?: checkNotNull(street).targetZone
                 val simulateShot = pond?.simulateShot ?: checkNotNull(street).simulateShot
                 val column = zone % 3
-                val reach = (column - 1) * torso
+                val reach = if (street != null && column == 1) {
+                    val center = GameSpace.WIDTH / 2f
+                    val edge = if (baseCx < center) 1430f else 490f
+                    val fullReach = engine.settings.duckCenterPercent / 100f
+                    torso * fullReach * (center - baseCx) / kotlin.math.abs(edge - baseCx)
+                } else (column - 1) * torso
                 val phase = t % 4f
                 val kickLift = if (simulateShot && phase in 1f..1.5f) torso * 0.55f else 0f
                 val bump = if (simulateShot && phase in 3f..3.5f) torso * 0.55f else 0f

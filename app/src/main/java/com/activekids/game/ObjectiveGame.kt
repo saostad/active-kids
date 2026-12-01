@@ -136,9 +136,17 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
         GameKind.ZOMBIE_STREET -> {
             val interval = ms(tuned.zombieIntervalSeconds)
             val group = tuned.zombieWaveSize
-            val cycle = (group - 1) * interval + 3 * ms(tuned.zombiePulseSeconds) + ms(tuned.zombieBreakSeconds)
-            val possible = (duration / cycle) * group + minOf(group.toLong(), (duration % cycle) / interval + 1)
-            possible.toInt()
+            val opening = minOf(group, 4)
+            val recovery = 3 * ms(tuned.zombiePulseSeconds) + ms(tuned.zombieBreakSeconds)
+            val openingEnd = (opening - 1) * interval + recovery
+            if (duration < openingEnd) {
+                minOf(opening.toLong(), maxOf(0L, duration - ms(tuned.zombiePulseSeconds)) / interval + 1).toInt()
+            } else {
+                val remaining = duration - openingEnd
+                val spacing = interval / 3
+                val cycle = (group - 1) * spacing + recovery
+                (opening + (remaining / cycle) * group + minOf(group.toLong(), (remaining % cycle) / spacing + 1)).toInt()
+            }
         }
         GameKind.DUCK_POND -> opportunities(ms(tuned.duckHoldSeconds), ms(tuned.duckFlightSeconds))
         GameKind.SHAPE_GATE -> (duration / ms(tuned.gateTravelSeconds)).toInt()

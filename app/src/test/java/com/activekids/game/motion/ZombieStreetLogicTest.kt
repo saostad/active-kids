@@ -47,14 +47,15 @@ class ZombieStreetLogicTest {
         s.advance(0)
         val target = s.walkers.single()
         val across = if (target.side < 0) 1480f else 440f
-        val aim = StreetAim.from(across, target.side.toFloat(), .38f)
+        fun centerFrom(x: Float) = StreetAim(x, StreetAim.CENTER, 0)
+        val aim = centerFrom(across)
         val sight = s.sight(aim)
         val muzzle = StreetGun(across, sight.x, sight.y).tip
         s.fire(aim)
         val first = s.pulses.single()
         assertEquals(muzzle, first.origin)
-        assertTrue((muzzle.x - across) * target.side > 0f)
-        s.fire(StreetAim.from(1920f - across, target.side.toFloat(), .38f))
+        assertTrue(muzzle.x > across)
+        s.fire(centerFrom(1920f - across))
         assertNotEquals(first.origin, s.pulses.last().origin)
         s.fire(StreetAim.from(across, null, .38f))
         assertEquals(2, s.pulses.size)
@@ -65,7 +66,7 @@ class ZombieStreetLogicTest {
     @Test fun bothAlleysSendWalkersAndOnlyForegroundContactCostsAHeart() {
         val s = street()
         s.advance(5999)
-        assertEquals(setOf(-1, 1), s.walkers.map { it.side }.toSet())
+        assertEquals(setOf(-1, 0, 1), s.walkers.map { it.side }.toSet())
         assertEquals(0, s.impacts)
         val first = s.walkers.first()
         assertTrue(first.height(s.now) > 1080f)
@@ -82,7 +83,7 @@ class ZombieStreetLogicTest {
         val s = street()
         s.advance(0)
         val first = s.walkers.single()
-        s.fire(aim(-first.side))
+        s.fire(aim(1))
         s.advance(400)
         assertEquals(0, s.cleared)
         s.fire(aim(first.side))
@@ -151,6 +152,25 @@ class ZombieStreetLogicTest {
         assertFalse(s.claimSupply(490f))
         assertTrue(s.claimSupply(1430f))
         assertFalse(s.claimSupply(1430f))
+    }
+
+    @Test fun centerOpensSmallAndLaterWavesStackBothSides() {
+        val s = street()
+        s.advance(0)
+        val center = s.walkers.single()
+        assertEquals(0, center.side)
+        assertTrue(center.height(0) < 100f)
+        assertTrue(center.height(2400) > center.height(0))
+        s.advance(17300)
+        assertEquals(2, s.wave)
+        s.advance(3000)
+        for (lane in listOf(-1, 1)) {
+            val column = s.walkers.filter { it.side == lane }.sortedBy { it.row }
+            assertEquals(2, column.size)
+            assertTrue(column[0].depth(s.now) > column[1].depth(s.now))
+            assertTrue(kotlin.math.abs(column[0].x(s.now) - column[1].x(s.now)) > 20f)
+            assertEquals(column[0], s.nearest(lane))
+        }
     }
 
 }

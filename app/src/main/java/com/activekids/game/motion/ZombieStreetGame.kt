@@ -212,7 +212,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             ammo.loaded == 0 -> "Jump to reload"
             street.supplyBreak && street.walkers.isEmpty() -> if (ammo.needsReload) "Supply break • Jump to reload" else "Supply break"
             aimed == null && ammo.needsReload && !autoReload -> "Jump to reload"
-            aimed == null -> "Point left or right"
+            aimed == null -> "Point left, center, or right"
             !controls.ready -> "Set both feet down to fire again"
             target != null -> "Locked  •  Kick or hip bump to fire"
             else -> if (indoors) "Watch the doorways" else "Watch the alleys"
@@ -308,7 +308,12 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         val danger = street.walkers.minByOrNull { it.arrives }
         if (danger != null && danger.arrives - street.now <= warningMs) {
             val x = StreetAim.CENTER + danger.side * 660f
-            ArcadeArt.drawOutlinedText(canvas, if (danger.side < 0) "‹ ATTACK" else "ATTACK ›",
+            val warning = when (danger.side) {
+                -1 -> "‹ ATTACK"
+                1 -> "ATTACK ›"
+                else -> "ATTACK AHEAD"
+            }
+            ArcadeArt.drawOutlinedText(canvas, warning,
                 x, 275f, 48f, 0xFFFF9672.toInt())
         }
         if (street.holdout) ArcadeArt.drawOutlinedText(canvas, "EXIT HOLDOUT", 960f, 212f, 42f, kind.secondaryColor)
