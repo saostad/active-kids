@@ -20,18 +20,68 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Select by screen-space reach, relative to this player's own shoulder and torso. */
-internal fun MotionPose.duckZone(centerFraction: Float, middleFraction: Float): Int? {
-    if (torsoHeight <= 0f) return null
-    val arm = listOf(left, right).filter { it.hand != null && it.hand.y < hipCenter.y }
-        .minByOrNull { it.hand!!.y - it.shoulder.y } ?: return null
-    val hand = arm.hand!!
-    fun band(offset: Float, halfWidth: Float) = when {
-        offset < -halfWidth * torsoHeight -> 0
-        offset > halfWidth * torsoHeight -> 2
-        else -> 1
+/** The first aiming hand keeps the sight while the opposite hand operates the trigger. */
+internal class DuckControls(private val centerFraction: Float, private val middleFraction: Float) {
+    private var leftAims: Boolean? = null
+    var aim: Int? = null
+        private set
+    var ready = false
+        private set
+
+    /** Returns true only on a deliberate low-to-high trigger stroke with a visible aim. */
+    fun update(pose: MotionPose?): Boolean {
+        aim = null
+        if (pose == null || pose.torsoHeight <= 0f) {
+            ready = false
+            return false
+        }
+        val left = pose.left
+        val right = pose.right
+        val leftHand = left.hand
+        val rightHand = right.hand
+        if (leftHand != null && rightHand != null) {
+            if (leftHand.y >= pose.hipCenter.y && rightHand.y >= pose.hipCenter.y) leftAims = null
+            if (leftAims == null) {
+                val leftHeight = left.shoulder.y - leftHand.y
+                val rightHeight = right.shoulder.y - rightHand.y
+                val restHeight = -middleFraction * pose.torsoHeight
+                leftAims = when {
+                    leftHand.y < pose.hipCenter.y && rightHeight < restHeight && leftHeight > rightHeight -> true
+                    rightHand.y < pose.hipCenter.y && leftHeight < restHeight && rightHeight > leftHeight -> false
+                    else -> null
+                }
+            }
+        }
+        val arm = when (leftAims) {
+            true -> left
+            false -> right
+            null -> {
+                ready = false
+                return false
+            }
+        }
+        val hand = arm.hand
+        if (hand == null || hand.y >= pose.hipCenter.y) {
+            ready = false
+            return false
+        }
+        fun band(offset: Float, halfWidth: Float) = when {
+            offset < -halfWidth * pose.torsoHeight -> 0
+            offset > halfWidth * pose.torsoHeight -> 2
+            else -> 1
+        }
+        aim = 3 * band(hand.y - arm.shoulder.y, middleFraction) + band(hand.x - arm.shoulder.x, centerFraction)
+        val trigger = if (leftAims == true) right else left
+        val triggerY = trigger.hand?.y
+        if (triggerY == null) {
+            ready = false
+            return false
+        }
+        val position = band(triggerY - trigger.shoulder.y, middleFraction)
+        val fired = ready && position == 0
+        if (position != 1) ready = position == 2
+        return fired
     }
-    return 3 * band(hand.y - arm.shoulder.y, middleFraction) + band(hand.x - arm.shoulder.x, centerFraction)
 }
 
 internal class DuckFlight(
@@ -49,8 +99,6 @@ internal class DuckFlight(
     var impacts = 0
         private set
     private var protectedMs = 0L
-    private var heldCell: Int? = null
-    private var firedCell: Int? = null
     private var destination = random.nextInt(9)
     var direction = if (destination % 3 == 0) -1 else 1
         private set
@@ -70,8 +118,6 @@ internal class DuckFlight(
     val lane get() = ((y - 178f) / 244f).toInt().coerceIn(0, 2) * 3 + (x / 640f).toInt().coerceIn(0, 2)
     var age = 0L
         private set
-    var charge = 0L
-        private set
     var tagged = false
         private set
     private var taggedAt = 0L
@@ -79,36 +125,27 @@ internal class DuckFlight(
     var escaped = 0
         private set
 
-    fun advance(dt: Long, aim: Int?): Boolean {
+    fun onTarget(cell: Int?) = !tagged && (assisted || ammo > 0) && cell == lane && x in 0f..1920f
+
+    fun shoot(cell: Int): Boolean {
+        if (tagged || (!assisted && ammo == 0)) return false
+        val hit = onTarget(cell)
+        shots++
+        if (!assisted) ammo--
+        if (!hit) return false
+        taggedAt = age
+        tagged = true
+        return true
+    }
+
+    fun advance(dt: Long) {
         var remaining = dt
-        var hit = false
         while (remaining > 0) {
             val end = if (tagged) minOf(duration, taggedAt + hold) else duration
             val step = minOf(remaining, end - age)
             protectedMs = (protectedMs - step).coerceAtLeast(0L)
             age += step
             remaining -= step
-            if (!tagged) {
-                if (aim != heldCell && aim != null) charge = 0
-                if (aim != firedCell) firedCell = null
-                if (aim != null) heldCell = aim
-                charge = when {
-                    aim == null -> (charge - step).coerceAtLeast(0L)
-                    firedCell == aim || (!assisted && ammo == 0) -> 0
-                    else -> charge + step
-                }
-                if (aim != null && charge >= hold) {
-                    shots++
-                    if (!assisted) ammo--
-                    firedCell = aim
-                    charge = 0
-                    if (aim == lane && x in 0f..1920f) {
-                        taggedAt = age
-                        tagged = true
-                        hit = true
-                    }
-                }
-            }
             if (age == end) {
                 if (!tagged) {
                     escaped++
@@ -119,8 +156,6 @@ internal class DuckFlight(
                 }
                 pass++
                 ammo = capacity
-                heldCell = null
-                firedCell = null
                 destination = (destination + random.nextInt(1, 9)) % 9
                 direction = when (destination % 3) {
                     0 -> -1
@@ -128,11 +163,9 @@ internal class DuckFlight(
                     else -> if (random.nextBoolean()) 1 else -1
                 }
                 age = 0
-                charge = 0
                 tagged = false
             }
         }
-        return hit
     }
 }
 
@@ -157,8 +190,7 @@ internal object MallardArt {
 internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val context: Context?) : TimedMotionGame(settings, sound) {
     override val kind = GameKind.DUCK_POND
     private val difficulty = settings.difficultyFor(kind)
-    override val countdownCaption = if (difficulty == GameDifficulty.EASY) "Hold a zone to fire a bubble!"
-        else "Hold to fire. Stop storm balloons before they reach shore!"
+    override val countdownCaption = "Aim with one hand. Raise your other hand to fire!"
     override val scoreSound = SoundFx.Sfx.POP
     private val background = context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.duck_pond_marsh) }
     private val bounds = RectF(0f, 0f, 1920f, 1080f)
@@ -171,31 +203,32 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
     )
     private val centerFraction = settings.duckCenterPercent / 100f
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private var aim: Int? = null
+    private val controls = DuckControls(centerFraction, middleFraction)
+    private val aim get() = controls.aim
     internal val targetZone get() = flight.lane
     override val mistakes get() = flight.impacts
     private var shotCell = 4
     private var shotX = 960f
     private var shotY = 544f
-    private var missed = false
     private var shotAt = Long.MIN_VALUE / 2
     private val shotProgress get() = ((playTimeMs - shotAt).toFloat() / flight.hold).coerceIn(0f, 1f)
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
-        aim = poses[0]?.duckZone(centerFraction, middleFraction)
+        val fired = controls.update(poses[0])
         val previousMisses = flight.escaped
         val previousShots = flight.shots
         val wasBalloon = flight.balloon
-        val tagged = flight.advance(dtMs, aim)
+        // Resolve the shot against the target position the player saw on the last frame.
+        val tagged = fired && aim?.let(flight::shoot) == true
         if (flight.shots != previousShots) {
             shotAt = playTimeMs
             shotCell = aim ?: shotCell
-            missed = !tagged
             shotX = if (tagged) flight.x else (shotCell % 3 + 0.5f) * 640f
             shotY = if (tagged) flight.y else 300f + shotCell / 3 * 244f
             cue(SoundFx.Sfx.BUBBLE_SHOT)
             if (!tagged) fx.popup("MISS", (shotCell % 3 + 0.5f) * 640f, 300f + shotCell / 3 * 244f, 0xFFFFCE88.toInt(), 64f, 700L)
         }
+        flight.advance(dtMs)
         if (flight.balloon && !wasBalloon) cue(SoundFx.Sfx.WARNING)
         if (flight.escaped > previousMisses) {
             cue(SoundFx.Sfx.WHOOSH)
@@ -203,7 +236,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         }
         if (!tagged) return false
         scores[0]++
-        fx.popup("+1", flight.x, flight.y - 65f, Color.WHITE, 78f, 800L)
+        fx.popup("+1", shotX, shotY - 65f, Color.WHITE, 78f, 800L)
         return true
     }
 
@@ -240,8 +273,6 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
                 rotate(-14f * (1f - t) + 8f * sin(t * PI.toFloat()))
                 MallardArt.draw(this, context, 0f, 0f, 112f, wingFrame)
             }
-            if (flight.assisted && flight.charge > 0) ArcadeArt.drawArcRing(canvas, x, y, 105f, 8f,
-                flight.charge.toFloat() / flight.hold, 0x55425965, 0xFFFFE58A.toInt())
         } else {
             paint.color = 0xAAADFFF3.toInt()
             val burst = flight.burstProgress
@@ -254,6 +285,20 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         }
         val cell = aim ?: shotCell
         val tx = (cell % 3 + 0.5f) * 640f
+        if (aim != null && !flight.tagged) {
+            val locked = flight.onTarget(cell)
+            val cx = if (locked) x else tx
+            val cy = if (locked) y else 300f + cell / 3 * 244f
+            val radius = if (locked) 84f else 33f
+            paint.style = Paint.Style.STROKE
+            paint.color = 0xFF19383F.toInt()
+            paint.strokeWidth = 10f
+            canvas.drawCircle(cx, cy, radius, paint)
+            paint.color = if (locked) 0xFFFFD65C.toInt() else Color.WHITE
+            paint.strokeWidth = 5f
+            canvas.drawCircle(cx, cy, radius, paint)
+            paint.style = Paint.Style.FILL
+        }
         if (shotProgress < 1f) {
             val progress = shotProgress
             val startX = 960f + ((shotCell % 3 + 0.5f) * 640f - 960f) * 0.17f
@@ -283,10 +328,10 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         }
         val cue = when {
             !flight.assisted && flight.ammo == 0 -> "Reload on next pass"
-            missed && shotProgress < 1f -> "Miss! Change aim to retry"
-            flight.balloon && !flight.tagged -> "Stop the storm balloon!"
-            aim == null -> "Lift a hand to aim"
-            else -> "Hold to fire"
+            aim == null -> "Point with one hand"
+            !controls.ready -> "Lower your other hand"
+            flight.tagged -> "Tagged!"
+            else -> "Raise other hand to fire"
         }
         ArcadeArt.drawGlassPill(canvas, 48f, 934f, 665f, 1020f, 30f, 0xDD18393B.toInt(), 0xFFBEDCCA.toInt(), 2f)
         ArcadeArt.drawOutlinedText(canvas, cue, 356f, 992f, 40f, Color.WHITE)
