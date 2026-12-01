@@ -2,8 +2,6 @@ package com.activekids.pose
 
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.exp
-import kotlin.math.hypot
 
 /**
  * Multi-person One-Euro landmark smoother. Keeps static holds rock-solid (Freeze Dance, Yoga)
@@ -13,7 +11,6 @@ class PoseSmoother(
     private val minCutoff: Float = 1.8f,
     private val beta: Float = 9.0f,
     private val dCutoff: Float = 2.0f,
-    private val maxMatchDist: Float = 0.25f,
     private val expireMs: Long = 650L,
 ) {
     private class ScalarFilter {
@@ -46,85 +43,44 @@ class PoseSmoother(
         }
     }
 
-    private class TrackState(var lastTsMs: Long, var center: Pair<Float, Float>, var size: Float) {
+    private class TrackState(var lastTsMs: Long) {
         val xFilters = Array(LANDMARK_COUNT) { ScalarFilter() }
         val yFilters = Array(LANDMARK_COUNT) { ScalarFilter() }
+        var lastLandmarks: List<Landmark> = emptyList()
     }
 
-    private val tracks = mutableListOf<TrackState>()
+    private val tracks = HashMap<Int, TrackState>()
 
     fun reset() {
         tracks.clear()
     }
 
-    fun smooth(poses: List<List<Landmark>>, timestampMs: Long, aspectRatio: Float = 16f / 9f): List<List<Landmark>> {
-        tracks.removeAll { timestampMs - it.lastTsMs > expireMs }
-        if (poses.isEmpty()) return emptyList()
-
-        val centers = poses.map(::torsoCenter)
-        val sizes = poses.map { PlayerTracker.apparentTorsoHeight(it, aspectRatio) }
-        val assigned = HashMap<Int, TrackState>()
-        val usedTracks = HashSet<TrackState>()
-
-        val pairs = buildList {
-            centers.forEachIndexed { idx, c ->
-                val size = sizes[idx]
-                tracks.forEach { t ->
-                    val d = hypot(c.first - t.center.first, c.second - t.center.second)
-                    if (d > maxMatchDist) return@forEach
-                    val sizePenalty = if (size > 0.02f && t.size > 0.02f) {
-                        val ratio = maxOf(size, t.size) / minOf(size, t.size)
-                        if (ratio > MAX_SIZE_SWAP_RATIO && d > 0.08f) return@forEach
-                        abs(size - t.size) * 0.6f
-                    } else {
-                        0f
-                    }
-                    add(Triple(idx, t, d + sizePenalty))
-                }
+    fun smooth(players: List<TrackedPlayer>, timestampMs: Long): List<TrackedPlayer> {
+        tracks.entries.removeIf { timestampMs - it.value.lastTsMs > expireMs }
+        return players.map { player ->
+            val track = if (player.isCoasting) tracks[player.trackId] else {
+                tracks.getOrPut(player.trackId) { TrackState(timestampMs) }
             }
-        }.sortedBy { it.third }
-
-        for ((idx, track, _) in pairs) {
-            if (idx !in assigned && track !in usedTracks) {
-                assigned[idx] = track
-                usedTracks += track
-            }
-        }
-
-        return poses.mapIndexed { idx, lmList ->
-            val center = centers[idx]
-            val size = sizes[idx]
-            val track = assigned[idx] ?: TrackState(timestampMs, center, size).also { tracks += it }
-            val dtSec = ((timestampMs - track.lastTsMs).coerceAtLeast(1L)) / 1000f
-            track.lastTsMs = timestampMs
-            track.center = center
-            if (track.size > 0.01f && size > 0.01f) {
-                track.size = track.size * 0.7f + size * 0.3f
+            val filtered = if (track == null || player.isCoasting) {
+                track?.lastLandmarks ?: player.landmarks
             } else {
-                track.size = size
+                val dtSec = ((timestampMs - track.lastTsMs).coerceAtLeast(1L)) / 1000f
+                track.lastTsMs = timestampMs
+                player.landmarks.mapIndexed { index, point ->
+                    if (index !in 0 until LANDMARK_COUNT || point.visibility <= 0.05f) {
+                        point
+                    } else {
+                        val x = track.xFilters[index].filter(point.x, dtSec, minCutoff, beta, dCutoff).coerceIn(0f, 1f)
+                        val y = track.yFilters[index].filter(point.y, dtSec, minCutoff, beta, dCutoff).coerceIn(0f, 1f)
+                        point.copy(x = x, y = y)
+                    }
+                }.also { track.lastLandmarks = it }
             }
-
-            lmList.mapIndexed { lmIdx, lm ->
-                if (lmIdx !in 0 until LANDMARK_COUNT || lm.visibility <= 0.05f) {
-                    lm
-                } else {
-                    val sx = track.xFilters[lmIdx].filter(lm.x, dtSec, minCutoff, beta, dCutoff).coerceIn(0f, 1f)
-                    val sy = track.yFilters[lmIdx].filter(lm.y, dtSec, minCutoff, beta, dCutoff).coerceIn(0f, 1f)
-                    lm.copy(x = sx, y = sy)
-                }
-            }
+            player.copy(landmarks = filtered)
         }
-    }
-
-    private fun torsoCenter(pose: List<Landmark>): Pair<Float, Float> {
-        val torso = PoseLandmarks.TORSO.mapNotNull { pose.getOrNull(it)?.takeIf { lm -> lm.visibility > 0.1f } }
-        val pts = torso.ifEmpty { pose.filter { it.visibility > 0.1f } }
-        if (pts.isEmpty()) return 0.5f to 0.5f
-        return pts.map { it.x }.average().toFloat() to pts.map { it.y }.average().toFloat()
     }
 
     private companion object {
         const val LANDMARK_COUNT = 33
-        const val MAX_SIZE_SWAP_RATIO = 1.85f
     }
 }

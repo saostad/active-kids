@@ -315,10 +315,10 @@ class TaekwondoDojoTest {
     }
 
     @Test
-    fun gameRosterIntegrationEnforcesRaisedHandJoinBystanderExclusionAndDepartureReset() {
+    fun gameRosterIntegrationEnforcesRaisedHandJoinAndKeepsTheDepartedSeatReserved() {
         val settings = AppSettings(maxPlayers = 2, countdownSeconds = 0, soundOn = false, taekwondoBelt = TaekwondoBelt.WHITE_BELT, taekwondoRepsPerMove = 2)
         val transform = FrameTransform(1920f, 1080f, 1280f, 960f, mirror = false)
-        val roster = GameRoster(coastGraceMs = 200L, leaveGraceMs = 200L, joinHoldMs = 500L)
+        val roster = GameRoster(joinHoldMs = 500L)
         val game = TaekwondoDojoGame(settings, sound = null)
 
         fun simPerson(trackId: Int, x: Float, raised: Boolean): TrackedPlayer {
@@ -339,7 +339,7 @@ class TaekwondoDojoTest {
 
         // Touch start -> waits even with unenrolled bystander present (arms down)
         roster.startRound(maxGameSlots = 2, starter = null, timestampMs = 0L)
-        val bystanderOnly = roster.update(100L, 100L, listOf(simPerson(10, 0.35f, raised = false)), transform, 0.5f, emptySet(), 16f / 9f, 2)
+        val bystanderOnly = roster.update(100L, 100L, listOf(simPerson(10, 0.35f, raised = false)), transform, 0.5f, emptySet(), 2)
         assertTrue(bystanderOnly.activePlayers.isEmpty())
         game.update(100L, bystanderOnly.activePlayers, transform, settings)
         assertEquals("Waiting for player", game.summary().phase)
@@ -349,7 +349,7 @@ class TaekwondoDojoTest {
         var active = emptyList<TrackedPlayer>()
         repeat(8) {
             t += 100L
-            val upd = roster.update(100L, t, listOf(simPerson(1, 0.35f, raised = true), simPerson(2, 0.65f, raised = false)), transform, 0.5f, emptySet(), 16f / 9f, 2)
+            val upd = roster.update(100L, t, listOf(simPerson(1, 0.35f, raised = true), simPerson(2, 0.65f, raised = false)), transform, 0.5f, emptySet(), 2)
             active = upd.activePlayers
         }
         assertEquals(1, active.size)
@@ -357,24 +357,26 @@ class TaekwondoDojoTest {
         game.update(100L, active, transform, settings)
         assertTrue(game.summary().phase.contains("Watch Demo"))
 
-        // Second player holds raised hand to join slot 1; bystander leaving retires slot cleanly
+        // Second player holds a hand up to claim slot 1
         repeat(8) {
             t += 100L
-            val upd = roster.update(100L, t, listOf(simPerson(1, 0.35f, raised = false), simPerson(2, 0.65f, raised = true)), transform, 0.5f, emptySet(), 16f / 9f, 2)
+            val upd = roster.update(100L, t, listOf(simPerson(1, 0.35f, raised = false), simPerson(2, 0.65f, raised = true)), transform, 0.5f, emptySet(), 2)
             active = upd.activePlayers
         }
         assertEquals(2, active.size)
         game.update(100L, active, transform, settings)
 
-        // Player 2 leaves frame beyond leave grace -> retired from activePlayers and from game HUD slots
+        // Player 2 goes missing, but retains ownership of that seat
         repeat(4) {
             t += 150L
-            val upd = roster.update(150L, t, listOf(simPerson(1, 0.35f, raised = false)), transform, 0.5f, emptySet(), 16f / 9f, 2)
+            val upd = roster.update(150L, t, listOf(simPerson(1, 0.35f, raised = false)), transform, 0.5f, emptySet(), 2)
             active = upd.activePlayers
         }
         assertEquals(1, active.size)
         game.update(150L, active, transform, settings)
         assertEquals(0, game.summary().scores.getOrElse(1) { 0 })
+        assertEquals(listOf(1), roster.missingSlots)
+        assertEquals(null, roster.nextOpenSlot)
     }
 
     @Test

@@ -157,7 +157,7 @@ class MainActivity : ComponentActivity() {
             val count = intent.getIntExtra("sim_count", 1)
             if (enable) {
                 permission.value = CameraPermission.GRANTED
-                sim.start(count)
+                sim.start(count, testRoster = intent.getBooleanExtra("sim_roster", false))
             } else {
                 sim.stop()
             }

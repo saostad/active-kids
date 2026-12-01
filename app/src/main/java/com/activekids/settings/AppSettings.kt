@@ -91,6 +91,8 @@ data class AppSettings(
     val detectionConfidence: Float = 0.5f,
     val trackingConfidence: Float = 0.5f,
     val landmarkVisibility: Float = 0.5f,
+    val playerLockPercent: Int = 75,
+    val playerSignalGapSeconds: Float = 0.35f,
     val roundSeconds: Int = 120,
     val playFullRound: Boolean = true,
     val minimumWinSeconds: Int = 45,
@@ -382,7 +384,19 @@ object SettingSpecs {
     )
 
     val playZone = listOf(detectionDepthPercent, closestDepthPercent, playerJoinZonePercent)
-    val tracking = listOf(maxPlayers, detectionConfidence, trackingConfidence, landmarkVisibility)
+    val playerLock = NumberSpec(
+        "playerLockPercent", "Player lock strength",
+        "Higher values are more cautious when two people overlap. Each player keeps their seat for the round.",
+        50f, 100f, 5f, unit = " %",
+        read = { it.playerLockPercent.toFloat() }, write = { s, v -> s.copy(playerLockPercent = v.roundToInt()) },
+    )
+    val playerSignalGap = NumberSpec(
+        "playerSignalGapSeconds", "Camera input grace",
+        "How long a game uses the last confirmed pose while waiting for a camera frame. Zombie Street has its own delay.",
+        0.15f, 0.6f, 0.05f, unit = " s",
+        read = { it.playerSignalGapSeconds }, write = { s, v -> s.copy(playerSignalGapSeconds = v) },
+    )
+    val tracking = listOf(maxPlayers, detectionConfidence, trackingConfidence, landmarkVisibility, playerLock, playerSignalGap)
     val minimumWinSeconds = NumberSpec(
         "minimumWinSeconds", "Earliest win", "Keep playing until this time, even if you hit the goal early. Short rounds cap this at their time limit.",
         0f, 120f, 5f, unit = " s", read = { it.minimumWinSeconds.toFloat() },

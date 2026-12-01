@@ -1,9 +1,16 @@
 package com.activekids.pose
 
+import com.activekids.settings.AppSettings
 import kotlin.math.abs
 import kotlin.math.hypot
 
-data class TrackedPlayer(val slot: Int, val landmarks: List<Landmark>, val isCoasting: Boolean = false)
+data class TrackedPlayer(
+    val slot: Int,
+    val landmarks: List<Landmark>,
+    val isCoasting: Boolean = false,
+    val trackId: Int = slot,
+    val canEnroll: Boolean = true,
+)
 
 /**
  * Keeps each person on a consistent "player slot" (colour, character, and score) across frames.
@@ -17,6 +24,8 @@ class PlayerTracker {
         var size: Float,
         var lastSeenMs: Long,
         var lastLandmarks: List<Landmark>,
+        val trackId: Int,
+        val appearance: TorsoAppearance?,
     )
 
     private data class PendingEntry(
@@ -30,6 +39,7 @@ class PlayerTracker {
 
     private val slots = HashMap<Int, SlotState>()
     private val pendingEntries = mutableListOf<PendingEntry>()
+    private var nextTrackId = 0
 
     fun reset() {
         slots.clear()
@@ -46,28 +56,75 @@ class PlayerTracker {
         preferSmallerBodies: Boolean = true,
         joinZoneHalfWidth: Float = 0.5f,
         joinMinVisibility: Float? = null,
+        reservedTrackIds: Set<Int> = emptySet(),
+        appearances: List<TorsoAppearance?> = emptyList(),
+        lockPercent: Int = AppSettings().playerLockPercent,
+        signalGraceMs: Long = (AppSettings().playerSignalGapSeconds * 1000).toLong(),
+        trackSpectators: Boolean = false,
     ): List<TrackedPlayer> {
-        slots.keys.removeAll { it >= maxSlots }
+        val reserved = slots.filterValues { it.trackId in reservedTrackIds }
+        slots.keys.removeAll { it >= maxSlots && it !in reserved }
         if (timestampMs > 0L) {
-            slots.entries.removeIf { (_, s) -> s.lastSeenMs > 0L && timestampMs - s.lastSeenMs > SLOT_EXPIRE_MS }
+            slots.entries.removeIf { (id, s) ->
+                id !in reserved && s.lastSeenMs > 0L && timestampMs - s.lastSeenMs > SLOT_EXPIRE_MS
+            }
             pendingEntries.removeAll { timestampMs - it.lastSeenMs > PENDING_EXPIRE_MS }
         }
         if (maxSlots <= 0) return emptyList()
 
-        val activePoses = deduplicatePoses(poses, aspectRatio)
+        val usable = poses.indices.filter { i ->
+            poses[i].count { it.visibility > VISIBILITY_THRESHOLD && it.x.isFinite() && it.y.isFinite() } >= 2
+        }
+        // Keep overlapping detections during play so a lock can reject an ambiguous match.
+        val indices = if (reserved.isEmpty()) deduplicatePoses(poses, usable, aspectRatio) else usable
+        val activePoses = indices.map(poses::get)
+        val colors = indices.map(appearances::getOrNull)
         val centres = activePoses.map(::centre)
         val sizes = activePoses.map { apparentTorsoHeight(it, aspectRatio) }
+        val eligible = activePoses.indices.map { pose ->
+            sizes[pose] >= minTorsoHeight && canJoin(activePoses[pose], joinZoneHalfWidth, joinMinVisibility)
+        }
 
         val poseToSlot = HashMap<Int, Int>()
         val usedSlots = HashSet<Int>()
         val walkedOutOfDepthSlots = HashSet<Int>()
         val reassignedSlots = HashSet<Int>()
 
+        val tolerance = 1f - lockPercent / 200f
+        val locked = lockedMatches(
+            reserved, centres, sizes, colors, aspectRatio, timestampMs, signalGraceMs, tolerance,
+        )
+        val protectedPoses = locked.mapTo(HashSet()) { it.pose }
+        val margin = (1f - tolerance) / 2f
+        for (best in locked.sortedBy { it.score }) {
+            if (sizes[best.pose] < minTorsoHeight * DEPTH_HYSTERESIS_FACTOR) continue
+            if (locked.any { other -> other != best &&
+                    (other.slot == best.slot || other.pose == best.pose) && other.score <= best.score + margin
+                }
+            ) continue
+            // An already tracked bystander with an equally plausible claim makes the pose unsafe to use.
+            if (slots.any { (slot, other) ->
+                    slot !in reserved && other.appearance != null &&
+                        timestampMs - other.lastSeenMs <= signalGraceMs &&
+                        identityScore(other, centres[best.pose], sizes[best.pose], colors[best.pose],
+                            aspectRatio, timestampMs, signalGraceMs, tolerance)?.let {
+                            it <= best.score + margin
+                        } == true
+                }
+            ) continue
+            poseToSlot[best.pose] = best.slot
+            usedSlots += best.slot
+        }
+
         // Stage B: Bounded, scale-aware matching to existing active or recently seen slots.
         val candidates = buildList {
             centres.forEachIndexed { pose, c ->
+                if (pose in poseToSlot) return@forEachIndexed
                 val size = sizes[pose]
                 slots.forEach { (slotId, seen) ->
+                    if (slotId in reserved) return@forEach
+                    val colorDiff = seen.appearance?.let { previous -> colors[pose]?.difference(previous) }
+                    if (colorDiff != null && colorDiff > tolerance * tolerance / 2f) return@forEach
                     val dist = hypot(c.first - seen.x, c.second - seen.y)
                     val missingMs = if (timestampMs > 0L && seen.lastSeenMs > 0L) {
                         (timestampMs - seen.lastSeenMs).coerceAtLeast(0L)
@@ -82,7 +139,7 @@ class PlayerTracker {
                     }
                     if (dist > maxDist) return@forEach
 
-                    val withinDepth = minTorsoHeight <= 0f ||
+                    val withinDepth = trackSpectators || minTorsoHeight <= 0f ||
                         size >= minTorsoHeight ||
                         (dist <= DEPTH_HYSTERESIS_DIST && size >= minTorsoHeight * DEPTH_HYSTERESIS_FACTOR)
                     if (!withinDepth) {
@@ -97,7 +154,7 @@ class PlayerTracker {
                     } else {
                         0f
                     }
-                    add(Triple(pose, slotId, dist + sizePenalty))
+                    add(Triple(pose, slotId, dist + sizePenalty + (colorDiff ?: 0f)))
                 }
             }
         }.sortedBy { it.third }
@@ -111,8 +168,7 @@ class PlayerTracker {
 
         // Stage C: Track and confirm newcomers before handing out slots (blocks 1-frame ghost glitches).
         val eligibleNew = activePoses.indices.filter { pose ->
-            pose !in poseToSlot && (minTorsoHeight <= 0f || sizes[pose] >= minTorsoHeight) &&
-                canJoin(activePoses[pose], joinZoneHalfWidth, joinMinVisibility)
+            pose !in poseToSlot && pose !in protectedPoses && (eligible[pose] || (trackSpectators && colors[pose] != null))
         }
         val poseToPending = HashMap<Int, PendingEntry>()
         val confirmedNew = if (timestampMs <= 0L) {
@@ -132,6 +188,7 @@ class PlayerTracker {
             (0 until maxSlots)
                 .filter {
                     it !in usedSlots &&
+                        it !in reserved &&
                         it in slots &&
                         slots[it]!!.lastSeenMs > 0L &&
                         timestampMs - slots[it]!!.lastSeenMs >= VACATE_RECLAIM_MS
@@ -168,6 +225,7 @@ class PlayerTracker {
                     centres = centres,
                     sizes = sizes,
                     timestampMs = timestampMs,
+                    reservedSlots = reserved.keys,
                 ) ?: continue
                 poseToSlot.entries.removeIf { it.value == victimSlot }
                 poseToSlot[newPose] = victimSlot
@@ -192,12 +250,21 @@ class PlayerTracker {
             } else {
                 size
             }
-            slots[slotId] = SlotState(c.first, c.second, smoothedSize, timestampMs, activePoses[pose])
+            val previous = prev?.takeUnless { slotId in reassignedSlots }
+            val appearance = if (slotId in reserved) previous?.appearance ?: colors[pose]
+                else colors[pose] ?: previous?.appearance
+            slots[slotId] = SlotState(
+                c.first, c.second, smoothedSize, timestampMs, activePoses[pose],
+                previous?.trackId ?: nextTrackId++, appearance,
+            )
         }
 
         val result = ArrayList<TrackedPlayer>(poseToSlot.size + slots.size)
         poseToSlot.forEach { (pose, slotId) ->
-            result += TrackedPlayer(slotId, activePoses[pose])
+            result += TrackedPlayer(
+                slotId, activePoses[pose], trackId = slots.getValue(slotId).trackId,
+                canEnroll = !trackSpectators || eligible[pose],
+            )
         }
         if (timestampMs > 0L) {
             slots.forEach { (slotId, state) ->
@@ -207,12 +274,64 @@ class PlayerTracker {
                     state.lastSeenMs > 0L &&
                     (timestampMs - state.lastSeenMs) in 1L..COAST_MS
                 ) {
-                    result += TrackedPlayer(slotId, state.lastLandmarks, isCoasting = true)
+                    result += TrackedPlayer(slotId, state.lastLandmarks, isCoasting = true, trackId = state.trackId)
                 }
             }
         }
         result.sortBy { it.slot }
         return result
+    }
+
+    private data class LockedMatch(val pose: Int, val slot: Int, val score: Float)
+
+    private fun lockedMatches(
+        reserved: Map<Int, SlotState>,
+        centres: List<Pair<Float, Float>>,
+        sizes: List<Float>,
+        colors: List<TorsoAppearance?>,
+        aspectRatio: Float,
+        timestampMs: Long,
+        signalGraceMs: Long,
+        tolerance: Float,
+    ): List<LockedMatch> = buildList {
+        for ((slot, state) in reserved) {
+            for (pose in centres.indices) {
+                val score = identityScore(
+                    state, centres[pose], sizes[pose], colors[pose], aspectRatio, timestampMs, signalGraceMs, tolerance,
+                ) ?: continue
+                add(LockedMatch(pose, slot, score))
+            }
+        }
+    }
+
+    private fun identityScore(
+        state: SlotState,
+        centre: Pair<Float, Float>,
+        size: Float,
+        color: TorsoAppearance?,
+        aspectRatio: Float,
+        timestampMs: Long,
+        signalGraceMs: Long,
+        tolerance: Float,
+    ): Float? {
+        if (minOf(size, state.size) <= MIN_COMPARABLE_SIZE) return null
+        val scaleChange = abs(size - state.size) / maxOf(size, state.size)
+        if (scaleChange > tolerance / 2f) return null
+
+        val colorChange = state.appearance?.let { reference -> color?.difference(reference) ?: return null }
+        val colorTolerance = tolerance * tolerance / 2f
+        if (colorChange != null && colorChange > colorTolerance) return null
+
+        val returning = timestampMs - state.lastSeenMs > signalGraceMs
+        // Reconnecting after a longer gap requires a shirt match as well as a plausible position.
+        if (returning && colorChange == null) return null
+        val reach = maxOf(size, state.size) * tolerance * when {
+            !returning -> 1.5f
+            else -> 3f
+        }
+        val distance = hypot((centre.first - state.x) * aspectRatio, centre.second - state.y)
+        if (distance > reach) return null
+        return distance / reach + scaleChange / tolerance + (colorChange ?: 0f) / colorTolerance
     }
 
     private fun matchPendingEntries(
@@ -284,6 +403,7 @@ class PlayerTracker {
         centres: List<Pair<Float, Float>>,
         sizes: List<Float>,
         timestampMs: Long,
+        reservedSlots: Set<Int>,
     ): Int? {
         val slotToPose = HashMap<Int, Int>(poseToSlot.size)
         poseToSlot.forEach { (pose, slotId) -> slotToPose[slotId] = pose }
@@ -295,6 +415,7 @@ class PlayerTracker {
         // Priority 1: A steady in-band center-zone player preempts outer corner/sofa spectators or too-close passersby.
         if (newInCenter && !newTooClose) {
             for (slotId in 0 until maxSlots) {
+                if (slotId in reservedSlots) continue
                 val holder = activeOrCoastingHolder(slotId, slotToPose, centres, sizes, timestampMs) ?: continue
                 val holderOutsideCenter = !isInCenterZone(holder.centre) && holder.centerDist > newCenterDist + CENTER_PREEMPT_MARGIN
                 val holderTooClose = isTooClose(holder.size, maxTorsoHeight)
@@ -309,6 +430,7 @@ class PlayerTracker {
         var bestSlot: Int? = null
         var largestHolderSize = newSize * KID_PREEMPT_RATIO
         for (slotId in 0 until maxSlots) {
+            if (slotId in reservedSlots) continue
             val holder = activeOrCoastingHolder(slotId, slotToPose, centres, sizes, timestampMs) ?: continue
             val holderInCenter = isInCenterZone(holder.centre)
             val holderTooClose = isTooClose(holder.size, maxTorsoHeight)
@@ -441,15 +563,16 @@ class PlayerTracker {
         return selected + overflow
     }
 
-    private fun deduplicatePoses(poses: List<List<Landmark>>, aspectRatio: Float): List<List<Landmark>> {
-        val usable = poses.filter { pose ->
-            pose.count { it.visibility > VISIBILITY_THRESHOLD && it.x.isFinite() && it.y.isFinite() } >= 2
-        }
+    private fun deduplicatePoses(
+        poses: List<List<Landmark>>,
+        usable: List<Int>,
+        aspectRatio: Float,
+    ): List<Int> {
         if (usable.size <= 1) return usable
 
-        val centres = usable.map(::centre)
-        val sizes = usable.map { apparentTorsoHeight(it, aspectRatio) }
-        val qualities = usable.map(::poseQuality)
+        val centres = usable.map { centre(poses[it]) }
+        val sizes = usable.map { apparentTorsoHeight(poses[it], aspectRatio) }
+        val qualities = usable.map { poseQuality(poses[it]) }
         val order = usable.indices.sortedByDescending { qualities[it] }
         val kept = ArrayList<Int>(usable.size)
 
@@ -467,7 +590,7 @@ class PlayerTracker {
             }
             if (!isDuplicate) kept += idx
         }
-        return kept.map { usable[it] }
+        return kept.map(usable::get)
     }
 
     private fun poseQuality(pose: List<Landmark>): Float {

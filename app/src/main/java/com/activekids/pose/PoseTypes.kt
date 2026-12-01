@@ -12,6 +12,7 @@ class PoseFrame(
     val timestampMs: Long,
     val latencyMs: Long,
     val rotationDegrees: Int = 0,
+    val appearances: List<TorsoAppearance?> = emptyList(),
 ) {
     val width: Int get() = if (rotationDegrees == 90 || rotationDegrees == 270) bitmap.height else bitmap.width
     val height: Int get() = if (rotationDegrees == 90 || rotationDegrees == 270) bitmap.width else bitmap.height

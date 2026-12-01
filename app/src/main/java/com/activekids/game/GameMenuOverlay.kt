@@ -83,7 +83,8 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             ArcadeArt.drawOutlinedText(canvas, "${selected.ordinal + 1} / ${GameKind.entries.size}",
                 960f, 782f, 27f, accent, outlineWidth = 3f)
         }
-        val cue = mainMenuStatusCue(engine.players.size, gestures.playerSlot, gestures.armed)
+        val controller = engine.players.firstOrNull { it.trackId == gestures.playerSlot }?.slot
+        val cue = mainMenuStatusCue(engine.players.size, controller, gestures.armed)
         ArcadeArt.drawOutlinedText(canvas, cue.text, 960f, 828f, 34f, cue.textColor, outlineWidth = 4f)
         val startLabel = when {
             retryZone != null -> "Retry zone ${retryZone.ordinal + 1}"

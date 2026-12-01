@@ -429,4 +429,38 @@ class PlayerTrackerTest {
             assertEquals("lost the player at x=$x", listOf(0), result.map { it.slot })
         }
     }
+
+    @Test
+    fun aKnownLookalikeCannotTakeOverWhenThePlayerIsObscured() {
+        val tracker = PlayerTracker()
+        val shirt = TorsoAppearance.sample(poseWithTorso(0.5f, 0.5f, 0.22f), 0.5f) { _, _ -> 0x261936 }
+        fun frame(time: Long, vararg positions: Float, reserved: Set<Int> = emptySet()) = tracker.assign(
+            positions.map { poseWithTorso(it, 0.5f, 0.22f) }, maxSlots = 2,
+            timestampMs = time, reservedTrackIds = reserved, appearances = positions.map { shirt },
+            trackSpectators = true,
+        ).filterNot { it.isCoasting }
+        val tracked = frame(100L, 0.40f, 0.60f)
+        val player = tracked[0].trackId
+        val spectator = tracked[1].trackId
+        val reserved = setOf(player)
+
+        frame(133L, 0.40f, 0.55f, reserved = reserved)
+        frame(166L, 0.40f, 0.50f, reserved = reserved)
+        val occluded = frame(200L, 0.46f, reserved = reserved)
+        assertEquals(listOf(spectator), occluded.map { it.trackId })
+        assertEquals(listOf(spectator), frame(233L, 0.42f, reserved = reserved).map { it.trackId })
+
+        frame(266L, 0.53f, reserved = reserved)
+        val returned = frame(300L, 0.58f, 0.40f, reserved = reserved)
+        assertEquals(listOf(player, spectator), returned.map { it.trackId })
+    }
+
+    @Test
+    fun reclaimingAnUnreservedCameraSlotCreatesANewIdentity() {
+        val tracker = PlayerTracker()
+        val initial = tracker.assign(listOf(pose(0.2f)), maxSlots = 1, timestampMs = 100L).single()
+        val next = tracker.assign(listOf(pose(0.8f)), maxSlots = 1, timestampMs = 4200L).single()
+        assertEquals(initial.slot, next.slot)
+        assertTrue(initial.trackId != next.trackId)
+    }
 }

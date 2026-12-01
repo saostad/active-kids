@@ -155,7 +155,7 @@ class Yolo26PoseTest {
         val deltas = mutableListOf<Float>()
         for (i in 0 until 12) {
             val jitter = if (i % 2 == 0) 0.012f else -0.012f
-            val out = smoother.smooth(listOf(makePose(0.5f + jitter, 0.5f)), i * 33L).single()
+            val out = smoother.smooth(listOf(TrackedPlayer(0, makePose(0.5f + jitter, 0.5f))), i * 33L).single().landmarks
             if (i > 2) deltas += kotlin.math.abs(out[PoseLandmarks.LEFT_WRIST].x - prevOut)
             prevOut = out[PoseLandmarks.LEFT_WRIST].x
         }
@@ -164,37 +164,25 @@ class Yolo26PoseTest {
 
         // During a directional jump (hips rising consistently by 0.075f across 2 frames), adaptive beta must respond rapidly.
         val jumpSmoother = PoseSmoother()
-        jumpSmoother.smooth(listOf(makePose(0.5f, 0.70f)), 0L)
-        jumpSmoother.smooth(listOf(makePose(0.5f, 0.70f)), 33L)
-        jumpSmoother.smooth(listOf(makePose(0.5f, 0.65f)), 66L)
-        val fJump2 = jumpSmoother.smooth(listOf(makePose(0.5f, 0.625f)), 99L).single()
+        jumpSmoother.smooth(listOf(TrackedPlayer(0, makePose(0.5f, 0.70f))), 0L)
+        jumpSmoother.smooth(listOf(TrackedPlayer(0, makePose(0.5f, 0.70f))), 33L)
+        jumpSmoother.smooth(listOf(TrackedPlayer(0, makePose(0.5f, 0.65f))), 66L)
+        val fJump2 = jumpSmoother.smooth(listOf(TrackedPlayer(0, makePose(0.5f, 0.625f))), 99L).single().landmarks
         val trackedFraction = (0.70f - fJump2[PoseLandmarks.LEFT_HIP].y) / 0.075f
         assertTrue("Expected >50% jump tracking within 2 frames, got $trackedFraction", trackedFraction > 0.50f)
     }
 
     @Test
-    fun smootherPreventsScaleMismatchedTrackSwapsAndDetectorProvidesCandidateHeadroom() {
+    fun smootherFollowsTrackIdentityWhenAVisualSlotIsReused() {
         val smoother = PoseSmoother()
-        fun makeSizedPose(x: Float, y: Float, torsoHeight: Float) = MutableList(33) { Landmark(x, y, 0.95f) }.apply {
-            val halfW = (torsoHeight * 0.25f) / (16f / 9f)
-            val halfH = torsoHeight * 0.5f
-            set(PoseLandmarks.LEFT_SHOULDER, Landmark(x - halfW, y - halfH, 0.95f))
-            set(PoseLandmarks.RIGHT_SHOULDER, Landmark(x + halfW, y - halfH, 0.95f))
-            set(PoseLandmarks.LEFT_HIP, Landmark(x - halfW, y + halfH, 0.95f))
-            set(PoseLandmarks.RIGHT_HIP, Landmark(x + halfW, y + halfH, 0.95f))
-        }
+        val first = TrackedPlayer(0, List(33) { Landmark(0.45f, 0.72f, 0.95f) }, trackId = 12)
+        val replacement = TrackedPlayer(0, List(33) { Landmark(0.48f, 0.40f, 0.95f) }, trackId = 13)
+        smoother.smooth(listOf(first), 100L)
+        assertEquals(replacement.landmarks, smoother.smooth(listOf(replacement), 133L).single().landmarks)
+    }
 
-        // Frame 1: track kid (0.16f) at x=0.35 and adult (0.34f) at x=0.65
-        val f1 = smoother.smooth(listOf(makeSizedPose(0.35f, 0.5f, 0.16f), makeSizedPose(0.65f, 0.5f, 0.34f)), 100L)
-        assertEquals(0.35f, f1[0][PoseLandmarks.NOSE].x, 1e-3f)
-
-        // Frame 2: kid drops out while adult shifts slightly closer (0.48f, dist 0.13 from kid's spot and 0.17 from adult's spot).
-        // Because of scale affinity, the adult must NOT snap onto the kid's filter track.
-        val f2 = smoother.smooth(listOf(makeSizedPose(0.48f, 0.5f, 0.34f)), 133L)
-        val outY = f2.single()[PoseLandmarks.RIGHT_HIP].y - f2.single()[PoseLandmarks.RIGHT_SHOULDER].y
-        assertTrue("Adult track height should stay near 0.34f, got $outY", outY > 0.28f)
-
-        // Verify candidate headroom, tracking confidence helpers, and downscaled MediaPipe inference size
+    @Test
+    fun detectorProvidesCandidateHeadroom() {
         assertTrue(PoseTracker.mediaPipeCandidateLimit(2) >= 4)
         assertTrue(PoseTracker.yoloCandidateLimit(2) >= 6)
         assertTrue(PoseTracker.mediaPipePresenceConfidence(0.5f) < 0.5f)

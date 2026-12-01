@@ -270,7 +270,7 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
         for (p in engine.players) {
             val color = Palette.player(p.slot)
             val isActivePlayer = if (menuOverlay) {
-                controllerSlot == null || p.slot == controllerSlot
+                controllerSlot == null || p.trackId == controllerSlot
             } else {
                 activePlayerLimit == null || p.slot < activePlayerLimit
             }
@@ -343,7 +343,7 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
                 canvas.drawCircle(jx, jy, 5f, joint)
             }
             if (menuOverlay && isActivePlayer) {
-                val showHoldRing = activeGesture && controllerSlot == p.slot
+                val showHoldRing = activeGesture && controllerSlot == p.trackId
                 for (wristIdx in WRIST_JOINTS) {
                     val pt = lm.getOrNull(wristIdx)?.takeIf { it.visibility >= handVis } ?: continue
                     val wx = transform.mapX(pt.x)
@@ -640,7 +640,7 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
     }
 
     private fun drawRosterOverlays(canvas: Canvas, engine: GameEngine) {
-        if (engine.simulatedInputActive) return
+        if (!engine.usesLiveRoster) return
         val roster = engine.roster
 
         if (roster.waitingForFirstPlayer) {
@@ -656,6 +656,14 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
                 0xFFBAE6FD.toInt(),
                 outlineWidth = 4f,
             )
+        }
+
+        val missing = roster.missingSlots
+        if (missing.isNotEmpty() && !engine.proximity.isGamePaused && !engine.exitTracker.isOverlayVisible) {
+            val cx = GameSpace.WIDTH / 2f
+            val names = missing.joinToString(" & ") { "P${it + 1}" }
+            ArcadeArt.drawGlassPill(canvas, cx - 325f, 96f, cx + 325f, 152f, 22f, 0xE80D182A.toInt(), 0xFF38BDF8.toInt(), 3f)
+            ArcadeArt.drawOutlinedText(canvas, "Waiting for $names · Step back into view", cx, 133f, 27f, Color.WHITE, outlineWidth = 3f)
         }
 
         for (cand in roster.joinCandidates) {

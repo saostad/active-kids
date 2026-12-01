@@ -57,6 +57,7 @@ import com.activekids.game.motion.YogaTrainerGame
 import com.activekids.pose.Landmark
 import com.activekids.pose.PoseFrame
 import com.activekids.pose.PoseLandmarks
+import com.activekids.pose.TorsoAppearance
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.PI
@@ -85,6 +86,10 @@ class VirtualPoseDriver(private val engine: GameEngine) {
     private val volleyBodyCx = FloatArray(4) { Float.NaN }
 
     private val backdrop: Bitmap by lazy { createLivingRoomBackdrop() }
+    private val rosterBackdrops by lazy {
+        List(3) { Bitmap.createBitmap(backdrop.width, backdrop.height, Bitmap.Config.ARGB_8888) }
+    }
+    private var rosterBackdropIndex = 0
 
     private val tick = object : Runnable {
         override fun run() {
@@ -94,12 +99,13 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         }
     }
 
-    fun start(players: Int = 1) {
+    fun start(players: Int = 1, testRoster: Boolean = false) {
         playerCount = players.coerceIn(1, 2)
         lavaBodyCx.fill(Float.NaN)
         dinoBodyCx.fill(Float.NaN)
         volleyBodyCx.fill(Float.NaN)
         engine.simulatedInputActive = true
+        engine.simulatedRosterActive = testRoster
         if (!_running.value) {
             startMs = SystemClock.uptimeMillis()
             _running.value = true
@@ -112,6 +118,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         simulateExitGesture = false
         handler.removeCallbacks(tick)
         engine.simulatedInputActive = false
+        engine.simulatedRosterActive = false
     }
 
     fun setPlayerCount(count: Int) {
@@ -126,6 +133,10 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         val now = SystemClock.uptimeMillis()
         val elapsedSec = (now - startMs) / 1000f
         val mirror = engine.settings.mirrorView
+        if (engine.simulatedRosterActive) {
+            emitRosterFrame(now, elapsedSec, mirror)
+            return
+        }
         val session = engine.game
         val activeGame = when (session) {
             is ObjectiveGame -> session.innerGame
@@ -138,6 +149,47 @@ class VirtualPoseDriver(private val engine: GameEngine) {
             buildPlayerPose(slot, playerCount, elapsedSec, mirror, drivingGame)
         }
         engine.submitSimulatedFrame(PoseFrame(backdrop, poses, now, 8L))
+    }
+
+    /** Two players join in order, then a third person walks through each player's spot during a dropout. */
+    private fun emitRosterFrame(now: Long, elapsed: Float, mirror: Boolean) {
+        val bitmap = rosterBackdrops[rosterBackdropIndex]
+        rosterBackdropIndex = (rosterBackdropIndex + 1) % rosterBackdrops.size
+        val canvas = Canvas(bitmap)
+        canvas.drawBitmap(backdrop, 0f, 0f, null)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val poses = mutableListOf<List<Landmark>>()
+        val appearances = mutableListOf<TorsoAppearance?>()
+        fun person(fraction: Float, shirt: Int, raised: Boolean) {
+            val x = fraction * GameSpace.WIDTH
+            val nose = Point(x, 300f)
+            val ls = Point(x - 63f, 404f)
+            val rs = Point(x + 63f, 404f)
+            val lw = Point(x - 110f, 606f)
+            val rw = if (raised) Point(x + 78f, 246f) else Point(x + 110f, 606f)
+            val lm = packLandmarks(
+                nose, ls, rs, Point(x - 105f, 509f), Point(x + 100f, if (raised) 340f else 509f), lw, rw,
+                Point(x - 52f, 640f), Point(x + 52f, 640f), Point(x - 60f, 776f), Point(x + 60f, 776f),
+                Point(x - 70f, 923f), Point(x + 70f, 923f), mirror,
+            )
+            poses += lm
+            appearances += TorsoAppearance.sample(lm, 0.5f) { _, _ -> shirt }
+            val center = lm[PoseLandmarks.NOSE].x * bitmap.width
+            paint.color = shirt
+            canvas.drawRoundRect(center - 51f, 263f, center + 51f, 423f, 15f, 15f, paint)
+            canvas.drawCircle(center, 209f, 31f, paint)
+        }
+        if (elapsed !in 5f..6.8f) person(0.31f, 0xFFEF4454.toInt(), raised = elapsed < 2f)
+        if (elapsed !in 8.4f..10.6f) person(0.69f, 0xFF388CFF.toInt(), raised = elapsed in 2.6f..4.1f)
+        if (elapsed in 4.4f..7.2f) {
+            val x = 0.71f - ((elapsed - 4.4f) / 2.8f).coerceIn(0f, 1f) * 0.47f
+            person(x, 0xFFFFD53D.toInt(), raised = false)
+        }
+        if (elapsed in 7.8f..11f) {
+            val x = 0.38f + ((elapsed - 7.8f) / 3.2f).coerceIn(0f, 1f) * 0.42f
+            person(x, 0xFFFFD53D.toInt(), raised = false)
+        }
+        engine.submitSimulatedFrame(PoseFrame(bitmap, poses, now, 8L, appearances = appearances))
     }
 
     private fun buildPlayerPose(

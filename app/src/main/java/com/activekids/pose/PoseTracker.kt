@@ -53,7 +53,7 @@ internal class InFlightGate(private val timeoutMs: Long = 350L) {
 
 /**
  * Dual-engine pose tracker running either MediaPipe BlazePose (tasks-vision 1.2+ on LiteRT GPU/NPU/CPU)
- * or YOLO26-Pose directly on LiteRT 2.4 (`CompiledModel` targeting NPU -> GPU -> CPU) with One-Euro smoothing.
+ * or YOLO26-Pose directly on LiteRT 2.4 (`CompiledModel` targeting NPU -> GPU -> CPU).
  * All lifecycle & frame methods must run on the single camera-analysis thread.
  */
 class PoseTracker(
@@ -68,9 +68,12 @@ class PoseTracker(
         val maxPlayers: Int,
         val detectionConfidence: Float,
         val trackingConfidence: Float,
+        val landmarkVisibility: Float,
     ) {
         companion object {
-            fun from(s: AppSettings) = Config(s.poseBackend, s.model, s.processor, s.maxPlayers, s.detectionConfidence, s.trackingConfidence)
+            fun from(s: AppSettings) = Config(
+                s.poseBackend, s.model, s.processor, s.maxPlayers, s.detectionConfidence, s.trackingConfidence, s.landmarkVisibility,
+            )
         }
     }
 
@@ -85,7 +88,7 @@ class PoseTracker(
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status
 
-    private var activeConfig: Config? = null
+    @Volatile private var activeConfig: Config? = null
     private var lastTimestampMs = 0L
     private var detectErrorReported = false
 
@@ -95,8 +98,6 @@ class PoseTracker(
     private var landmarker: PoseLandmarker? = null
     private val pendingFrames = ConcurrentHashMap<Long, PendingFrame>()
     private val mediaPipeGate = InFlightGate(IN_FLIGHT_TIMEOUT_MS)
-    private val mediaPipeSmoother = PoseSmoother()
-    private val mediaPipeSmootherLock = Any()
     private val mpInputBitmaps = arrayOfNulls<Bitmap>(2)
     private val mpInputCanvases = arrayOfNulls<Canvas>(2)
     private var mpInputIndex = 0
@@ -113,7 +114,6 @@ class PoseTracker(
     private var yoloModel: CompiledModel? = null
     private var yoloInputs: List<TensorBuffer> = emptyList()
     private var yoloOutputs: List<TensorBuffer> = emptyList()
-    private val yoloSmoother = PoseSmoother()
     private var rawPixels = IntArray(0)
     private val inputFloats = FloatArray(YOLO_INPUT_SIZE * YOLO_INPUT_SIZE * 3)
 
@@ -149,12 +149,10 @@ class PoseTracker(
         landmarker = null
         pendingFrames.clear()
         mediaPipeGate.reset()
-        synchronized(mediaPipeSmootherLock) { mediaPipeSmoother.reset() }
         mpInputBitmaps.fill(null)
         mpInputCanvases.fill(null)
 
         closeYoloResources()
-        yoloSmoother.reset()
         activeConfig = null
         _status.value = Status()
     }
@@ -308,18 +306,12 @@ class PoseTracker(
                 Landmark(ux, uy, lm.visibility().orElse(1f))
             }
         }
-        val swapped = rot == 90 || rot == 270
-        val uprightW = if (swapped) bitmap.height else bitmap.width
-        val uprightH = if (swapped) bitmap.width else bitmap.height
-        val aspectRatio = uprightW.toFloat() / uprightH.coerceAtLeast(1)
-        val smoothed = synchronized(mediaPipeSmootherLock) {
-            mediaPipeSmoother.smooth(poses, result.timestampMs(), aspectRatio)
+        val visibility = activeConfig?.landmarkVisibility ?: return
+        try {
+            publishFrame(bitmap, poses, result.timestampMs(), rot, visibility)
+        } catch (e: RuntimeException) {
+            reportDetectError("could not sample camera frame", e)
         }
-        if (detectErrorReported) {
-            detectErrorReported = false
-            notices.clear(KEY_DETECT)
-        }
-        onFrame(PoseFrame(bitmap, smoothed, result.timestampMs(), SystemClock.uptimeMillis() - result.timestampMs(), rot))
     }
 
     private fun buildYoloWithFallback(config: Config) {
@@ -417,16 +409,28 @@ class PoseTracker(
                 minConfidence = yoloConfidence(config.detectionConfidence),
                 maxPlayers = yoloCandidateLimit(config.maxPlayers),
             )
-            val aspectRatio = uprightW.toFloat() / uprightH.coerceAtLeast(1)
-            val smoothed = yoloSmoother.smooth(rawPoses, ts, aspectRatio)
-            if (detectErrorReported) {
-                detectErrorReported = false
-                notices.clear(KEY_DETECT)
-            }
-            onFrame(PoseFrame(bitmap, smoothed, ts, SystemClock.uptimeMillis() - ts, rotationDegrees))
+            publishFrame(bitmap, rawPoses, ts, rotationDegrees, config.landmarkVisibility)
         } catch (e: Throwable) {
             reportDetectError("LiteRT inference failed", e)
         }
+    }
+
+    private fun publishFrame(
+        bitmap: Bitmap, poses: List<List<Landmark>>, timestamp: Long, rotation: Int, minVisibility: Float,
+    ) {
+        val appearances = poses.map { pose ->
+            TorsoAppearance.sample(pose, minVisibility) { x, y ->
+                val (rawX, rawY) = Yolo26PoseDecoder.rotateNormalized(x, y, -rotation)
+                val px = (rawX * bitmap.width).toInt().coerceIn(0, bitmap.width - 1)
+                val py = (rawY * bitmap.height).toInt().coerceIn(0, bitmap.height - 1)
+                bitmap.getPixel(px, py)
+            }
+        }
+        if (detectErrorReported) {
+            detectErrorReported = false
+            notices.clear(KEY_DETECT)
+        }
+        onFrame(PoseFrame(bitmap, poses, timestamp, SystemClock.uptimeMillis() - timestamp, rotation, appearances))
     }
 
     private fun fillYoloInput(bitmap: Bitmap, rotationDegrees: Int, lb: LetterboxInfo) {

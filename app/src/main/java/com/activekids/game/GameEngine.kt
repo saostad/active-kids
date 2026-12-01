@@ -15,10 +15,13 @@ import com.activekids.game.motion.shoulderCenter
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.PlayerTracker
 import com.activekids.pose.PoseFrame
+import com.activekids.pose.PoseSmoother
+import com.activekids.pose.PoseTracker
 import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
 import com.activekids.settings.LimbInputMode
+import com.activekids.settings.PoseBackend
 import com.activekids.settings.SettingsRepository
 import com.activekids.settings.YogaDuration
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +58,7 @@ class GameEngine(
 ) : Choreographer.FrameCallback {
     private val latest = AtomicReference<PoseFrame?>(null)
     private val tracker = PlayerTracker()
+    private val poseSmoother = PoseSmoother()
     private val views = LinkedHashSet<GameView>()
     private var running = false
     private var lastFrameNanos = 0L
@@ -92,6 +96,8 @@ class GameEngine(
     internal val menuSuspended get() = menuPage == ArcadePage.SETTINGS
     internal val menuVisible get() = menuSuspended || game?.roundFinished != false
     internal var simulatedInputActive = false
+    internal var simulatedRosterActive = false
+    internal val usesLiveRoster get() = !simulatedInputActive || simulatedRosterActive
     private var roundSettingsOverride: AppSettings? = null
     val settings: AppSettings get() = roundSettingsOverride ?: settingsRepo.settings.value
 
@@ -229,12 +235,13 @@ class GameEngine(
         }
         if (simulatedInputActive) {
             tracker.reset()
+            poseSmoother.reset()
             roster.reset()
-        } else {
+        }
+        if (usesLiveRoster) {
             val maxGameSlots = effectiveTrackerMaxSlots(effectiveSettings.maxPlayers, next)
-            val starter = starterTrackId?.let { id -> roomPlayers.firstOrNull { it.slot == id } }
-            val aspectRatio = currentFrame?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: (16f / 9f)
-            roster.startRound(maxGameSlots, starter, currentFrame?.timestampMs ?: 0L, aspectRatio)
+            val starter = starterTrackId?.let { id -> roomPlayers.firstOrNull { it.trackId == id } }
+            roster.startRound(maxGameSlots, starter, currentFrame?.timestampMs ?: 0L)
         }
         if (kind == GameKind.TRAIL_DASH) lastTrailCharacter = character
         trailCharacterSelection = null
@@ -328,7 +335,6 @@ class GameEngine(
         if (views.isEmpty() && running) {
             running = false
             lastFrameReceivedMs = 0L
-            roster.reset()
             rosterToastMs = 0L
             rosterToastText = null
             menuGestures.reset()
@@ -352,17 +358,29 @@ class GameEngine(
         }
 
         val frame = latest.get()
-        val freshFrame = frame != null && frame.timestampMs != lastFrameTs
+        val freshFrame = frame != null && frame.timestampMs > lastFrameTs
+        val signalGraceSeconds = if (game?.kind == GameKind.ZOMBIE_STREET) s.zombieTrackingGrace else s.playerSignalGapSeconds
+        val signalGraceMs = (signalGraceSeconds * 1000).toLong()
         if (frame != null && freshFrame) {
             lastFrameTs = frame.timestampMs
             lastFrameReceivedMs = now
             currentFrame = frame
-            val trackerMax = if (simulatedInputActive) {
-                effectiveTrackerMaxSlots(s.maxPlayers, game)
-            } else {
-                s.maxPlayers
+            val liveRound = usesLiveRoster && !menuVisible
+            val trackerMax = when {
+                !usesLiveRoster -> effectiveTrackerMaxSlots(s.maxPlayers, game)
+                !liveRound -> s.maxPlayers
+                s.poseBackend == PoseBackend.MEDIAPIPE -> PoseTracker.mediaPipeCandidateLimit(s.maxPlayers)
+                else -> PoseTracker.yoloCandidateLimit(s.maxPlayers)
             }
-            roomPlayers = tracker.assign(
+            val reservedIds = when {
+                !usesLiveRoster -> emptySet()
+                !menuVisible -> roster.reservedTrackIds + roster.pendingTrackIds
+                else -> {
+                    val confirming = menuGestures.playerSlot.takeIf { menuGestures.active == MenuGesture.CONFIRM }
+                    roster.reservedTrackIds + listOfNotNull(confirming)
+                }
+            }
+            val tracked = tracker.assign(
                 poses = frame.poses,
                 maxSlots = trackerMax,
                 minTorsoHeight = s.minPlayerTorsoHeight,
@@ -372,41 +390,37 @@ class GameEngine(
                 preferSmallerBodies = s.prioritizeSmallerBodies,
                 joinZoneHalfWidth = s.playerJoinZonePercent / 200f,
                 joinMinVisibility = s.landmarkVisibility,
+                reservedTrackIds = reservedIds,
+                appearances = frame.appearances,
+                lockPercent = s.playerLockPercent,
+                signalGraceMs = signalGraceMs,
+                trackSpectators = liveRound,
             )
+            roomPlayers = if (usesLiveRoster) poseSmoother.smooth(tracked, frame.timestampMs) else tracked
             statsFrames++
         }
 
         val currentGame = game
         val aspectRatio = currentFrame?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: (16f / 9f)
-        if (currentGame == null || currentGame.roundFinished || simulatedInputActive || menuSuspended) {
+        if (currentGame == null || currentGame.roundFinished || !usesLiveRoster || menuSuspended) {
             players = roomPlayers
         } else {
             val eliminated = (currentGame as? ObjectiveGame)?.eliminatedSlots ?: emptySet()
             val rosterUpdate = roster.update(
                 dtMs = dtMs,
                 timestampMs = currentFrame?.timestampMs ?: now,
-                roomPlayers = roomPlayers,
+                roomPlayers = if (now - lastFrameReceivedMs <= signalGraceMs) roomPlayers else emptyList(),
                 transform = currentFrame?.let(::transformFor),
                 landmarkVisibility = s.landmarkVisibility,
                 eliminatedGameSlots = eliminated,
                 configuredLimit = s.maxPlayers,
-                aspectRatio = aspectRatio,
             )
             players = rosterUpdate.activePlayers
-            for (ev in rosterUpdate.events) {
-                when (ev.type) {
-                    RosterEventType.JOINED -> {
-                        if (s.soundOn) sound.play(SoundFx.Sfx.POWERUP)
-                        rosterToastText = "★ PLAYER ${ev.gameSlot + 1} JOINED! ★"
-                        rosterToastColor = Palette.player(ev.gameSlot)
-                        rosterToastMs = 2_000L
-                    }
-                    RosterEventType.LEFT -> {
-                        rosterToastText = "PLAYER ${ev.gameSlot + 1} LEFT"
-                        rosterToastColor = 0xFFCBD5E1.toInt()
-                        rosterToastMs = 2_000L
-                    }
-                }
+            for (slot in rosterUpdate.joinedSlots) {
+                if (s.soundOn) sound.play(SoundFx.Sfx.POWERUP)
+                rosterToastText = "★ PLAYER ${slot + 1} JOINED! ★"
+                rosterToastColor = Palette.player(slot)
+                rosterToastMs = 2_000L
             }
         }
 
@@ -419,7 +433,7 @@ class GameEngine(
             enabled = s.pauseWhenTooClose && s.closestDepthPercent > 0 && s.maxPlayerTorsoHeight.isFinite(),
             inActiveGame = inActiveGame,
             players = players,
-            rawPoses = currentFrame?.poses.orEmpty(),
+            rawPoses = if (now - lastFrameReceivedMs <= signalGraceMs) currentFrame?.poses.orEmpty() else emptyList(),
             maxTorsoHeight = s.maxPlayerTorsoHeight,
             aspectRatio = aspectRatio,
         )
@@ -427,15 +441,11 @@ class GameEngine(
             if (prox.playWarningCue) sound.play(SoundFx.Sfx.WARNING)
             if (prox.playResumeCue) sound.play(SoundFx.Sfx.GO)
         }
-        val waitingForFirstJoin = !simulatedInputActive && !menuVisible && roster.waitingForFirstPlayer
+        val waitingForFirstJoin = usesLiveRoster && !menuVisible && roster.waitingForFirstPlayer
         if (g != null && !prox.isGamePaused && !waitingForFirstJoin && !menuSuspended) {
             try {
                 if (finishedBeforeUpdate) g.animateResults(dtMs)
-                else {
-                    val stale = g.kind == GameKind.ZOMBIE_STREET &&
-                        now - lastFrameReceivedMs > (s.zombieTrackingGrace * 1000).toLong()
-                    g.update(dtMs, if (stale) emptyList() else players, currentFrame?.let(::transformFor), s)
-                }
+                else g.update(dtMs, players, currentFrame?.let(::transformFor), s)
             } catch (e: RuntimeException) {
                 notices.error("game-crash", "${g.kind.title} hit a problem and was stopped.", "game", "update failed", e, mapOf("game" to g.kind.name))
                 stopGame()
@@ -493,11 +503,11 @@ class GameEngine(
             val pose = player.menuMotionPose(transform, settings.landmarkVisibility) ?: return@mapNotNull null
             val gesture = pose.menuGesture(
                 reach,
-                currentActive = if (player.slot == menuGestures.playerSlot) menuGestures.active else null,
+                currentActive = if (player.trackId == menuGestures.playerSlot) menuGestures.active else null,
                 leftReachFraction = settings.menuLeftReachPercent / 100f,
                 rightReachFraction = settings.menuRightReachPercent / 100f,
             ) ?: return@mapNotNull null
-            MenuCandidate(player.slot, gesture, abs(pose.shoulderCenter.x - GameSpace.WIDTH / 2f), player)
+            MenuCandidate(player.trackId, gesture, abs(pose.shoulderCenter.x - GameSpace.WIDTH / 2f), player)
         }
         val (slot, command) = menuGestures.advanceCandidates(
             candidates, frame.timestampMs, (settings.menuHoldSeconds * 1000).toLong(), gapMs,
@@ -556,14 +566,14 @@ class GameEngine(
 
         val transform = transformFor(frame)
         val matched = players.filter { player ->
-            player.menuMotionPose(transform, settings.landmarkVisibility)
+            !player.isCoasting && player.menuMotionPose(transform, settings.landmarkVisibility)
                 ?.let { pose ->
                     (!fromMenu || abs(pose.shoulderCenter.x - GameSpace.WIDTH / 2f) <= GameSpace.WIDTH * settings.menuCenterWidthPercent / 200f) &&
                         pose.isCrossedArmsExit(settings.exitPoseTolerancePercent / 100f)
                 } == true
         }
-        val preferredSlot = matched.firstOrNull { it.slot == exitTracker.playerSlot }?.slot
-            ?: matched.minByOrNull { it.slot }?.slot
+        val preferredSlot = matched.firstOrNull { it.trackId == exitTracker.playerSlot }?.trackId
+            ?: matched.minByOrNull { it.slot }?.trackId
         if (exitTracker.advance(preferredSlot, frame.timestampMs, (settings.exitHoldSeconds * 1000).toLong())) {
             sound.play(SoundFx.Sfx.SELECT)
             if (fromMenu) goBackInMenu() else stopGame()

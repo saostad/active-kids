@@ -78,6 +78,9 @@ The game screen opens with a hands-free picker. Stand in view and lower your han
 Hold a reach to the left or right to browse, then raise one hand to start. At the end of a round,
 raise a hand to replay or reach sideways to return to the picker. Lower your hands between actions.
 The same menu works on the phone screen when mirroring. Settings and touch controls are on the phone.
+The starter keeps Player 1 for the round. Additional players claim an open seat by holding one hand up.
+If the camera loses an enrolled player, that seat waits for the same player to come back into view.
+**Settings → Camera & tracking → Player lock strength** controls how cautious matching is during overlaps.
 
 Games have original looping music and distinct cues for countdowns, actions, and results.
 Freeze Dance uses music tied to its game timing. The music and effects
