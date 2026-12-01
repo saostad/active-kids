@@ -7,7 +7,7 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
 
-internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, val born: Long, val travel: Long) {
+internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, val born: Long, val travel: Long, val indoors: Boolean = false) {
     val arrives get() = born + travel
 
     // Perspective projection accelerates the last few steps into the glass.
@@ -22,8 +22,8 @@ internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, v
         return 960f + side * (470f + 180f * sin(z * Math.PI.toFloat()) - 150f * z) + sway
     }
 
-    fun feet(time: Long) = 615f + 730f * depth(time)
-    fun height(time: Long) = 108f + 1120f * depth(time)
+    fun feet(time: Long) = if (indoors) 716f + 630f * depth(time) else 615f + 730f * depth(time)
+    fun height(time: Long) = if (indoors) 218f + 1010f * depth(time) else 108f + 1120f * depth(time)
     fun chest(time: Long) = feet(time) - height(time) * 0.60f
 }
 
@@ -78,6 +78,7 @@ internal class ZombieStreetLogic(
     private val roundMs: Long,
     private val finalSpeed: Float,
     private val random: Random = Random.Default,
+    private val indoors: Boolean = false,
 ) {
     val walkers = mutableListOf<StreetWalker>()
     val pulses = mutableListOf<StreetPulse>()
@@ -147,7 +148,7 @@ internal class ZombieStreetLogic(
             if (nextSpawn == now) {
                 val speed = 1f + (finalSpeed - 1f) * (now.toFloat() / roundMs).coerceIn(0f, 1f)
                 lastSide = if (nextId % 2 == 0) if (random.nextBoolean()) 1 else -1 else -lastSide
-                val walker = StreetWalker(nextId++, lastSide, random.nextInt(6), now, (approachMs / speed).toLong())
+                val walker = StreetWalker(nextId++, lastSide, random.nextInt(6), now, (approachMs / speed).toLong(), indoors)
                 walkers += walker
                 onSpawn(walker)
                 nextSpawn += (intervalMs / speed).toLong()

@@ -16,7 +16,6 @@ import com.activekids.game.ParticleStyle
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
-import kotlin.math.sin
 
 internal object StreetZombieArt {
     private var sheet: Bitmap? = null
@@ -39,10 +38,10 @@ internal object StreetZombieArt {
     }
 }
 
-internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private val context: Context?) :
+internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private val context: Context?, private val indoors: Boolean = false) :
     TimedMotionGame(settings, sound) {
     override val kind = GameKind.ZOMBIE_STREET
-    override val countdownCaption = "Step to move. Point to aim. Kick or hip bump to fire!"
+    override val countdownCaption = if (indoors) "Street cleared! Level 2 • Enter the building" else "Level 1 • Step to move. Point to aim. Kick or hip bump to fire!"
     override val waitingCaption = "Step back until your shoulders, hips and feet are visible"
     override val scoreSound = SoundFx.Sfx.REEF_ZAP
     private val fullReach = settings.duckCenterPercent / 100f
@@ -51,8 +50,10 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         settings.duckKickPercent / 100f, settings.duckBumpPercent / 100f)
     private val street = ZombieStreetLogic((settings.zombieApproachSeconds * 1000).toLong(),
         (settings.zombieIntervalSeconds * 1000).toLong(), (settings.zombiePulseSeconds * 1000).toLong(),
-        (settings.zombieProtectionSeconds * 1000).toLong(), settings.roundSeconds * 1000L, settings.zombieFinalSpeed)
-    private val background = context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.zombie_street) }
+        (settings.zombieProtectionSeconds * 1000).toLong(), settings.roundSeconds * 1000L, settings.zombieFinalSpeed, indoors = indoors)
+    private val scenery = context?.let { MidnightStreet(it.resources, settings.zombieWalkSpeed, indoors) }
+    private val porter = if (indoors) context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.zombie_ghoul) } else null
+    private val porterFrame = Rect()
     private val bounds = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val mint = 0xFFB5FFF1.toInt()
@@ -105,7 +106,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
 
     override fun drawPlay(canvas: Canvas) {
         val now = street.now
-        drawStreet(canvas, now)
+        scenery?.draw(canvas, now)
         for (i in street.walkers.indices.reversed()) drawWalker(canvas, street.walkers[i], now)
         val aimed = aim.side
         val target = aimed?.let(street::nearest)
@@ -166,40 +167,19 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         val h = walker.height(time)
         paint.color = 0x99101B29.toInt()
         canvas.drawOval(x - h * .35f, y - h * .055f, x + h * .35f, y + h * .055f, paint)
-        StreetZombieArt.draw(canvas, context, x, y, h, walker.costume, time - walker.born, alpha)
-    }
-
-    private fun drawStreet(canvas: Canvas, now: Long) {
-        val stride = now / 360f
-        val sway = sin(stride) * 7f
-        val bob = sin(stride * 2f) * 4f
-        bounds.set(-10f + sway, -6f + bob, 1930f + sway, 1086f + bob)
-        paint.color = Color.WHITE
-        background?.let { canvas.drawBitmap(it, null, bounds, paint) }
-        // Reflector posts start near the vanishing point and pass the player's shoulders.
-        for (i in 0 until 5) {
-            val distance = (5f + i - (now / 2300f) % 5f) % 5f
-            val z = 1f / (0.5f + distance * 2f)
-            val ground = 574f + 434f * z + bob
-            for (sign in -1..1 step 2) {
-                val x = 960f + sign * 890f * z + sway
-                paint.color = 0xFF192A36.toInt()
-                canvas.drawRoundRect(x - 12f * z, ground - 110f * z, x + 12f * z, ground,
-                    5f * z, 5f * z, paint)
-                paint.color = 0xFFD89C60.toInt()
-                canvas.drawRect(x - 11f * z, ground - 95f * z, x + 11f * z, ground - 81f * z, paint)
-            }
-        }
-        // Reflective curb studs fan out from the vanishing point as the player walks.
-        for (i in 0 until 12) {
-            val depth = ((i + now / 650f) % 12) / 12f
-            val z = depth * depth
-            val y = 580f + 555f * z + bob
-            paint.color = Color.argb((z * 165).toInt(), 245, 163, 84)
-            for (sign in -1..1 step 2) {
-                val x = 960f + sign * (30f + 1270f * z) + sway
-                canvas.drawOval(x - z * 16f, y, x + z * 16f, y + 4f * z, paint)
-            }
+        val sheet = porter
+        if (sheet == null) {
+            StreetZombieArt.draw(canvas, context, x, y, h, walker.costume, time - walker.born, alpha)
+        } else {
+            val beat = (((time - walker.born) / 170L + walker.id) % 4).toInt()
+            val frame = if (beat == 3) 1 else beat
+            val width = sheet.width / 3
+            porterFrame.set(frame * width, 0, (frame + 1) * width, sheet.height)
+            val half = h * width / sheet.height * .5f
+            bounds.set(x - half, y - h, x + half, y)
+            paint.color = Color.WHITE
+            paint.alpha = alpha
+            canvas.drawBitmap(sheet, porterFrame, bounds, paint)
         }
     }
 }

@@ -291,6 +291,12 @@ enum class GameKind(
             SHAPE_GATE -> ShapeGateGame(tuned, sound)
             YOGA_TRAINER, YOGA_FLOW, BEAT_STUDIO, MORNING_WORKOUT, TAEKWONDO_DOJO -> error("Handled above")
         }
+        if (this == ZOMBIE_STREET) {
+            return ZombieStreetCampaign(ObjectiveGame(game, limitedRound, sound, progress)) {
+                ObjectiveGame(com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = true),
+                    limitedRound, sound, progress)
+            }
+        }
         return ObjectiveGame(game, limitedRound, sound, progress.takeIf { checkpointMs == 0L }, playableMs)
     }
 }

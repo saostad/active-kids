@@ -184,6 +184,7 @@ internal class ObjectiveGame(
     private val goal = kind.roundGoal(settings, playableMs)
     private val objective = ObjectiveLogic(goal)
     internal val eliminatedSlots: Set<Int> get() = objective.eliminatedSlots
+    internal val won get() = objective.result == RoundResult.WON
     override val roundFinished get() = objective.result != null
     val retryTrailZone
         get() = if (objective.result == RoundResult.TOO_MANY_MISTAKES) (innerGame as? TrailDashGame)?.retryZone else null

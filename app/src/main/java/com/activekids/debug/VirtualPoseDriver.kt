@@ -126,7 +126,12 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         val now = SystemClock.uptimeMillis()
         val elapsedSec = (now - startMs) / 1000f
         val mirror = engine.settings.mirrorView
-        val activeGame = (engine.game as? ObjectiveGame)?.innerGame ?: engine.game
+        val session = engine.game
+        val activeGame = when (session) {
+            is ObjectiveGame -> session.innerGame
+            is com.activekids.game.ZombieStreetCampaign -> session.level.innerGame
+            else -> session
+        }
         val drivingGame = if (engine.game?.roundFinished == true) null else activeGame
 
         val poses = (0 until playerCount).map { slot ->
