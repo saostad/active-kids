@@ -13,7 +13,6 @@ import com.activekids.game.motion.PenguinParadeLogic
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
-import com.activekids.settings.GameDifficulty
 import com.activekids.settings.GoalSetting
 import kotlin.math.ceil
 import kotlin.math.sin
@@ -149,7 +148,7 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
             GameKind.SKY_GLIDER, GameKind.ALPINE_SKI, GameKind.RIVER_KAYAK, GameKind.COASTER_RUSH, GameKind.REEF_DIVE,
             GameKind.FRUIT_NINJA, GameKind.SOCCER_GOALIE, GameKind.FLOOR_IS_LAVA, GameKind.DINO_STOMP, GameKind.BALLOON_VOLLEY,
             GameKind.PENGUIN_PARADE, GameKind.METEOR_SHIELD -> tuned.mistakeLimit
-            GameKind.DUCK_POND -> tuned.mistakeLimit.takeUnless { diff == GameDifficulty.EASY }
+            GameKind.DUCK_POND -> tuned.mistakeLimit
             else -> null
         },
         returnMs = tuned.playerReturnSeconds * 1000L,

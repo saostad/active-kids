@@ -186,7 +186,7 @@ enum class GameKind(
         "MARTIAL ARTS", 4, 0xFFEF4444.toInt(), 0xFFF59E0B.toInt(),
     ),
     DUCK_POND(
-        "Duck Pond", "Look for mallards, wood ducks and geese lifting off the pond. Kick or bump your hips to tag them with a bubble!",
+        "Duck Pond", "Look for mallards, wood ducks and geese lifting off the pond. Kick or hip bump to tag birds. Let aircraft marked SKIP pass safely!",
         "ARCADE", 1, 0xFF50E0CB.toInt(), 0xFFFFB745.toInt(),
     );
 

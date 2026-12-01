@@ -166,6 +166,25 @@ class DuckPondTest {
         assertEquals(1, flight.birdCount)
     }
 
+    @Test fun protectedAircraftOnlyCostAHeartOnContactAndShareDamageProtection() {
+        for (easy in listOf(true, false)) {
+            val flight = DuckFlight(4000, 200, Random(9), assisted = easy, capacity = 3, trafficInterval = 2)
+            for (aircraft in 0..1) {
+                if (aircraft == 0) flight.advance(6000) else flight.advance(7984)
+                assertTrue(flight.trafficVisible)
+                assertEquals(aircraft == 0, flight.plane)
+                assertEquals(aircraft, flight.impacts)
+                repeat(2) {
+                    flight.bubbles += PondBubble(flight.trafficX, flight.trafficY + 100, 0f, -10f, DuckShotMove.KICK)
+                }
+                var warnings = 0
+                flight.advance(16, onTrafficHit = { warnings++ }) { _, _ -> fail("Aircraft contact must not score") }
+                assertEquals(2, warnings)
+                assertEquals(aircraft + 1, flight.impacts)
+            }
+        }
+    }
+
     @Test fun everyIncomingSpeciesApproachesFromEveryColumnAndCanBeDeflected() {
         val flight = DuckFlight(4000, 200, Random(7), assisted = false, capacity = 3, incomingInterval = 2)
         val lanes = mutableSetOf<Pair<PondHazard, Int>>()

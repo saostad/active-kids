@@ -110,16 +110,40 @@ internal enum class PondHazard(val warning: String) {
     FLOAT("Incoming float!"), GOOSE("Goose swoop!"), FROG("Incoming frog!")
 }
 
+/** Earliest bubble contact with a moving ellipse during one simulation step. */
+private fun contactFraction(ax: Float, ay: Float, dx: Float, dy: Float): Float {
+    val c = ax * ax + ay * ay - 1f
+    if (c <= 0f) return 0f
+    val lengthSq = dx * dx + dy * dy
+    val dot = ax * dx + ay * dy
+    val discriminant = dot * dot - lengthSq * c
+    if (lengthSq == 0f || discriminant < 0f) return Float.POSITIVE_INFINITY
+    val entry = (-dot - kotlin.math.sqrt(discriminant)) / lengthSq
+    return if (entry in 0f..1f) entry else Float.POSITIVE_INFINITY
+}
+
 internal class DuckFlight(
     val duration: Long, val hold: Long, private val random: Random = Random.Default,
     val assisted: Boolean = true, val capacity: Int = 0, private val incomingInterval: Int = 4,
     private val protectionMs: Long = 3000,
+    trafficInterval: Int = 3,
     private val maxBirds: Int = 2,
     private val impactScale: Float = 3f, private val rollTurns: Float = 1f,
 ) {
     var pass = 1
         private set
     val incoming get() = !assisted && pass % incomingInterval == 0
+    private val trafficPeriod = duration * trafficInterval
+    private var trafficClock = 0L
+    private val trafficAge get() = trafficClock % trafficPeriod - (trafficPeriod - duration)
+    val trafficVisible get() = trafficAge >= 0
+    val plane get() = (trafficClock / trafficPeriod) % 2 == 0L
+    val trafficX get() = trafficXAt(trafficAge, plane)
+    val trafficY get() = if (plane) 476f else 350f
+    private fun trafficXAt(age: Long, plane: Boolean): Float {
+        val x = -130f + 2180f * age / duration
+        return if (plane) x else 1920f - x
+    }
     private var animalWave = 0
     val flock get() = !incoming && animalWave % 3 != 0
     val birdCount get() = if (flock) minOf(maxBirds, 1 + (animalWave % 3) % 2) else 0
@@ -223,7 +247,7 @@ internal class DuckFlight(
         return true
     }
 
-    fun advance(dt: Long, resolved: (PondBubble, Boolean) -> Unit = { _, _ -> }) {
+    fun advance(dt: Long, onTrafficHit: (PondBubble) -> Unit = {}, resolved: (PondBubble, Boolean) -> Unit = { _, _ -> }) {
         var remaining = dt
         while (remaining > 0) {
             val end = if (tagged) taggedAt + hold else duration
@@ -232,6 +256,9 @@ internal class DuckFlight(
             val oldX = x
             val oldY = y
             protectedMs = (protectedMs - step).coerceAtLeast(0L)
+            val trafficStart = trafficAge
+            val crossingPlane = plane
+            trafficClock += step
             age += step
             remaining -= step
             val iterator = bubbles.iterator()
@@ -257,18 +284,31 @@ internal class DuckFlight(
                     val ay = (startY - prevY) / ry
                     val dx = (bubble.x - targetX) / rx - ax
                     val dy = (bubble.y - targetY) / ry - ay
-                    val lengthSq = dx * dx + dy * dy
-                    val dot = ax * dx + ay * dy
-                    val c = ax * ax + ay * ay - 1f
-                    val discriminant = dot * dot - lengthSq * c
-                    val entry = when {
-                        c <= 0f -> 0f
-                        lengthSq == 0f || discriminant < 0f -> continue
-                        else -> (-dot - kotlin.math.sqrt(discriminant)) / lengthSq
-                    }
+                    val entry = contactFraction(ax, ay, dx, dy)
                     if (entry in 0f..1f && entry < firstContact) {
                         firstContact = entry
                         hitBird = index
+                    }
+                }
+                if (trafficStart >= 0) {
+                    val rx = bubble.radius + if (crossingPlane) 84f else 54f
+                    val ry = bubble.radius + if (crossingPlane) 31f else 72f
+                    val prev = trafficXAt(trafficStart, crossingPlane)
+                    val next = trafficXAt(trafficStart + step, crossingPlane)
+                    val cy = if (crossingPlane) 476f else 350f
+                    val ax = (startX - prev) / rx
+                    val ay = (startY - cy) / ry
+                    val entry = contactFraction(ax, ay, (bubble.x - next) / rx - ax, (bubble.y - startY) / ry)
+                    if (entry.isFinite() && entry <= firstContact) {
+                        iterator.remove()
+                        bubble.x = startX + (bubble.x - startX) * entry
+                        bubble.y = startY + (bubble.y - startY) * entry
+                        if (protectedMs == 0L) {
+                            impacts++
+                            protectedMs = protectionMs
+                        }
+                        onTrafficHit(bubble)
+                        continue
                     }
                 }
                 val hit = firstContact.isFinite()
@@ -337,6 +377,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
     override val scoreSound = SoundFx.Sfx.POP
     private val background = context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.duck_pond_marsh) }
     private val netFloat = context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.duck_pond_net_float) }
+    private val trafficArt = context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.duck_pond_air_traffic) }
     private val animals = context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.duck_pond_animals) }
     private val animalSrc = Rect()
     private val animalDst = RectF()
@@ -349,6 +390,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         (settings.duckFlightSeconds * 1000).toLong(), (settings.duckHoldSeconds * 1000).toLong(),
         assisted = difficulty == GameDifficulty.EASY,
         capacity = settings.duckShotsPerPass - if (difficulty == GameDifficulty.HARD) 1 else 0,
+        trafficInterval = settings.duckTrafficInterval,
         maxBirds = settings.duckMaxBirds, impactScale = settings.duckImpactScale, rollTurns = settings.duckRollTurns,
         incomingInterval = settings.duckBalloonInterval, protectionMs = settings.duckProtectionSeconds * 1000L,
     )
@@ -371,7 +413,10 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         val wasIncoming = flight.incoming
         var scored = false
         val beforeX = flight.x
-        flight.advance(dtMs) { bubble, hit ->
+        flight.advance(dtMs, onTrafficHit = { bubble ->
+            fx.popup("Let it pass!", bubble.x.coerceIn(150f, 1770f), bubble.y, 0xFFFFDC88.toInt(), 60f, 800L)
+            cue(SoundFx.Sfx.WARNING)
+        }) { bubble, hit ->
             if (hit) {
                 scored = true
                 scores[0]++
@@ -475,6 +520,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
             }
             ArcadeArt.drawOutlinedText(canvas, if (flight.incoming) "Deflected!" else "POP!", x, y + 15f, 46f, Color.WHITE)
         }
+        if (flight.trafficVisible) drawTraffic(canvas)
         val cell = aim ?: shotCell
         if (aim != null && !flight.tagged) {
             val locked = flight.onTarget(cell)
@@ -542,6 +588,21 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
             ArcadeArt.drawGlassPill(canvas, 1450f, 934f, 1872f, 1020f, 30f, 0xDD18393B.toInt(), 0xFFFFC663.toInt(), 2f)
             ArcadeArt.drawOutlinedText(canvas, "BUBBLES  ${flight.ammo} / ${flight.capacity}", 1661f, 992f, 39f, Color.WHITE)
         }
+    }
+
+    private fun drawTraffic(canvas: Canvas) {
+        val sheet = trafficArt ?: return
+        val cx = flight.trafficX
+        val cy = flight.trafficY
+        val edge = sheet.width / 2
+        val left = if (flight.plane) 0 else edge
+        animalSrc.set(left, 0, left + edge, edge)
+        animalDst.set(cx - 102f, cy - 102f, cx + 102f, cy + 102f)
+        paint.color = Color.WHITE
+        canvas.drawBitmap(sheet, animalSrc, animalDst, paint)
+        ArcadeArt.drawGlassPill(canvas, cx - 64f, cy - 146f, cx + 64f, cy - 95f, 20f,
+            0xFF77292D.toInt(), Color.WHITE, 3f)
+        ArcadeArt.drawOutlinedText(canvas, "SKIP", cx, cy - 109f, 33f, Color.WHITE)
     }
 
     private fun drawAnimal(canvas: Canvas, frame: Int, x: Float, y: Float, radius: Float, facing: Float) {
