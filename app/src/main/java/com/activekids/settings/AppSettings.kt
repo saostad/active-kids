@@ -133,6 +133,7 @@ data class AppSettings(
     val freezeTolerancePercent: Float = 40f,
     val fruitHeartProtectionSeconds: Int = 3,
     val fruitSwipeDistance: Float = 18f,
+    val fruitFlightSpeedPercent: Float = 100f,
     val freezeTrackingGraceSeconds: Float = 0.35f,
     val penguinLeanPercent: Float = 30f,
     val penguinTravelSeconds: Float = 2.8f,
@@ -452,6 +453,8 @@ object SettingSpecs {
                 { it.fruitHeartProtectionSeconds.toFloat() }, { s, v -> s.copy(fruitHeartProtectionSeconds = v.roundToInt()) }),
             gameNumber("fruitSwipeDistance", "Swipe distance", "How far a hand must move to slice. Lower this for smaller movements.", 6f..42f, 2f, " px",
                 { it.fruitSwipeDistance }, { s, v -> s.copy(fruitSwipeDistance = v) }),
+            gameNumber("fruitFlightSpeedPercent", "Fruit flight speed", "Lower this to give players more time to slice fruit entering from the edges.", 65f..125f, 5f, " %",
+                { it.fruitFlightSpeedPercent }, { s, v -> s.copy(fruitFlightSpeedPercent = v) }),
         ),
         "Freeze Dance" to listOf(
             gameNumber("freezeTolerancePercent", "Movement tolerance", "How much wiggle is allowed while frozen (% of torso height). Higher is less sensitive and easier.", 10f..85f, 5f, " %",

@@ -1,11 +1,15 @@
 package com.activekids.game.motion
 
+import com.activekids.game.GameSpace
 import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.random.Random
 
 internal enum class FruitKind(
     val label: String,
@@ -36,6 +40,8 @@ internal enum class FruitEventType {
     HEART_RECOVERED,
 }
 
+internal enum class FruitEdge { TOP, RIGHT, BOTTOM, LEFT }
+
 internal data class FruitEntity(
     val id: Int,
     val kind: FruitKind,
@@ -45,7 +51,10 @@ internal data class FruitEntity(
     val vy: Float,
     val angleDeg: Float = 0f,
     val spinDegPerSec: Float = 90f,
-)
+    val launchEdge: FruitEdge? = null,
+) {
+    val isOnScreen get() = x in 0f..GameSpace.WIDTH && y in 0f..GameSpace.HEIGHT
+}
 
 internal data class SlicedHalf(
     val x: Float,
@@ -112,7 +121,10 @@ internal class FruitNinjaLogic(
     difficulty: GameDifficulty = GameDifficulty.MEDIUM,
     private val protectionMs: Long = AppSettings().fruitHeartProtectionSeconds * 1000L,
     private val swipeDistance: Float = AppSettings().fruitSwipeDistance,
+    flightSpeedPercent: Float = AppSettings().fruitFlightSpeedPercent,
+    private val random: Random = Random.Default,
 ) {
+    private val flightSpeed = flightSpeedPercent / 100f
     private val spawnIntervalMs: Long = when (difficulty) {
         GameDifficulty.EASY -> 1_350L
         GameDifficulty.MEDIUM -> 1_050L
@@ -175,6 +187,8 @@ internal class FruitNinjaLogic(
 
     private var nextId = 1
     private var spawnTimerMs = 0L
+    private val launchEdges = ArrayDeque<FruitEdge>()
+    private var previousLaunchEdge: FruitEdge? = null
     private val cleanForHeal = IntArray(2)
     private val protectedUntilMs = LongArray(2)
     private val mistakesBySlot = IntArray(2)
@@ -233,7 +247,7 @@ internal class FruitNinjaLogic(
 
         val dtSec = (clampedDt / 1000f).coerceIn(0.008f, 0.15f)
         val motionScale = if (freezeMs > 0L) FREEZE_TIME_SCALE else 1.0f
-        val fruitDtSec = dtSec * motionScale
+        val fruitDtSec = dtSec * motionScale * flightSpeed
 
         decayVisualFx(clampedDt, dtSec, fruitDtSec)
 
@@ -266,7 +280,11 @@ internal class FruitNinjaLogic(
             val nx = f.x + f.vx * fruitDtSec
             val ny = f.y + f.vy * fruitDtSec
             val nvy = f.vy + GRAVITY * fruitDtSec
-            if (ny > 1180f && nvy > 0f) {
+            val exitMargin = f.kind.radius + LAUNCH_CLEARANCE
+            if ((ny > GameSpace.HEIGHT + exitMargin && nvy > 0f) ||
+                (nx < -exitMargin && f.vx < 0f) ||
+                (nx > GameSpace.WIDTH + exitMargin && f.vx > 0f)
+            ) {
                 fruitIt.remove()
                 continue
             }
@@ -277,6 +295,7 @@ internal class FruitNinjaLogic(
                 angleDeg = f.angleDeg + f.spinDegPerSec * fruitDtSec,
             )
             fruitIt.set(moved)
+            if (!moved.isOnScreen) continue
 
             var sliced = false
             for (slot in 0 until count) {
@@ -445,10 +464,31 @@ internal class FruitNinjaLogic(
             nextId % 3 == 0 -> 2
             else -> 1
         }
-        val wavePhase = nextId * 1.13
+        if (launchEdges.isEmpty()) {
+            launchEdges.addAll(FruitEdge.entries.shuffled(random))
+            if (launchEdges.first() == previousLaunchEdge) launchEdges.addLast(launchEdges.removeFirst())
+        }
+        val waveEdge = launchEdges.removeFirst()
+        previousLaunchEdge = waveEdge
+
+        val width = GameSpace.WIDTH
+        val height = GameSpace.HEIGHT
+        val waveAimX = width * (0.22f + random.nextFloat() * 0.56f)
+        val aimY = height * (0.38f + random.nextFloat() * 0.09f)
+        val driftX = width * (random.nextFloat() - 0.5f) * 0.16f
+        val sideStartY = height * (0.62f + random.nextFloat() * 0.08f)
+        val sideReach = width * (0.27f + random.nextFloat() * 0.16f)
+        val spacing = FruitKind.entries.maxOf { it.radius } * 2f
+        val halfFormation = (burst - 1) / 2f
+        // Keep the whole top-edge launch formation clear of the centered timer.
+        val topHudClearance = width * 0.12f + halfFormation * spacing
+        val topStartX = if (waveAimX < width / 2f) {
+            minOf(waveAimX + driftX, width / 2f - topHudClearance)
+        } else {
+            maxOf(waveAimX + driftX, width / 2f + topHudClearance)
+        }
         repeat(burst) { index ->
             val idx = nextId++
-            val phase = wavePhase
             val kind = when {
                 !frenzy && idx > 3 && idx % 6 == 0 -> FruitKind.BOMB
                 idx % 7 == 0 -> FruitKind.PINATA
@@ -460,26 +500,48 @@ internal class FruitNinjaLogic(
                 idx % 2 == 0 -> if (idx % 8 == 2) FruitKind.KIWI else FruitKind.ORANGE
                 else -> FruitKind.APPLE
             }
-            val spacing = FruitKind.WATERMELON.radius * 2f
-            val waveCenter = 420f + absModSin(phase) * 1080f
-            val startX = if (kind == FruitKind.BOMB) {
-                if (waveCenter < 960f) 1540f else 380f
-            } else {
-                waveCenter + (index - (burst - 1) / 2f) * spacing
+            // Keep a bomb apart from its wave's fruit at launch.
+            val pairedBomb = kind == FruitKind.BOMB && burst > 1
+            val edge = when {
+                pairedBomb && waveEdge == FruitEdge.LEFT -> FruitEdge.RIGHT
+                pairedBomb && waveEdge == FruitEdge.RIGHT -> FruitEdge.LEFT
+                else -> waveEdge
             }
-            val targetMidBias = if (kind == FruitKind.BOMB) 0f else (960f - waveCenter) * 0.42f
-            val vx = targetMidBias + sin(phase * 1.7).toFloat() * 140f
-            val vy = -(780f + absModSin(phase * 2.1) * 190f)
+            val offset = (index - halfFormation) * spacing
+            val clearance = kind.radius + LAUNCH_CLEARANCE
+            val flightX = if (!pairedBomb) waveAimX + offset else if (waveAimX < width / 2f) {
+                width * 0.83f
+            } else {
+                width * 0.17f
+            }
+            val start = when (edge) {
+                FruitEdge.TOP -> Point(if (pairedBomb) flightX + driftX else topStartX + offset, -clearance)
+                FruitEdge.BOTTOM -> Point(flightX + driftX, height + clearance)
+                FruitEdge.LEFT -> Point(-clearance, sideStartY + offset)
+                FruitEdge.RIGHT -> Point(width + clearance, sideStartY + offset)
+            }
+            val targetX = when (edge) {
+                FruitEdge.LEFT -> sideReach
+                FruitEdge.RIGHT -> width - sideReach
+                else -> flightX
+            }
+            val verticalDistance = when (edge) {
+                FruitEdge.LEFT, FruitEdge.RIGHT -> sideStartY - aimY
+                else -> abs(start.y - aimY)
+            }
+            // Side and bottom tosses reach their apex at the target. Top drops accelerate into it.
+            val travelSec = sqrt(2f * verticalDistance / GRAVITY)
             val spin = if (idx % 2 == 0) 115f else -115f
             _fruits += FruitEntity(
                 id = idx,
                 kind = kind,
-                x = startX,
-                y = 1040f,
-                vx = vx,
-                vy = vy,
+                x = start.x,
+                y = start.y,
+                vx = (targetX - start.x) / travelSec,
+                vy = if (edge == FruitEdge.TOP) 0f else -GRAVITY * travelSec,
                 angleDeg = (idx * 27f) % 360f,
                 spinDegPerSec = spin,
+                launchEdge = edge,
             )
         }
     }
@@ -541,11 +603,6 @@ internal class FruitNinjaLogic(
         _slashes += SlashFx(x = x, y = y, angleDeg = angleDeg, color = color, isPowerPunch = isPowerPunch)
     }
 
-    private fun absModSin(x: Double): Float {
-        val s = sin(x).toFloat()
-        return if (s < 0f) -s else s
-    }
-
     private fun pointToSegmentDistance(px: Float, py: Float, a: Point, b: Point): Float {
         val abx = b.x - a.x
         val aby = b.y - a.y
@@ -559,6 +616,7 @@ internal class FruitNinjaLogic(
 
     private companion object {
         const val GRAVITY = 680f
+        const val LAUNCH_CLEARANCE = 24f
         const val MAX_FRUITS = 7
         const val MAX_SPLATS = 22
         const val MAX_SLASHES = 12

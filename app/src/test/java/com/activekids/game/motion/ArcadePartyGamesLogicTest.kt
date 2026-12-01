@@ -1,10 +1,12 @@
 package com.activekids.game.motion
 
+import com.activekids.game.GameSpace
 import com.activekids.settings.GameDifficulty
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.sin
+import kotlin.random.Random
 
 class ArcadePartyGamesLogicTest {
     private val neutralPose = MotionPose(
@@ -15,25 +17,71 @@ class ArcadePartyGamesLogicTest {
     )
 
     @Test
+    fun tossesCoverAllFourEdgesInRandomOrderAndCrossThePlayfield() {
+        fun simulate(seed: Int): List<FruitEdge> {
+            val logic = FruitNinjaLogic(random = Random(seed))
+            val launches = linkedMapOf<Int, FruitEntity>()
+            val crossed = mutableSetOf<Int>()
+            repeat(900) {
+                logic.advance(16L, emptyMap())
+                for (fruit in logic.fruits) {
+                    if (fruit.id !in launches) {
+                        launches[fruit.id] = fruit
+                        assertTrue("Fruit ${fruit.id} should begin outside its entry edge", when (fruit.launchEdge) {
+                            FruitEdge.TOP -> fruit.y < 0f
+                            FruitEdge.RIGHT -> fruit.x > GameSpace.WIDTH
+                            FruitEdge.BOTTOM -> fruit.y > GameSpace.HEIGHT
+                            FruitEdge.LEFT -> fruit.x < 0f
+                            null -> false
+                        })
+                    }
+                    if (fruit.x in 320f..1600f && fruit.y in 300f..720f) crossed += fruit.id
+                }
+            }
+            val firstFourWaves = listOf(1, 2, 3, 5).map { checkNotNull(launches.getValue(it).launchEdge) }
+            assertEquals(FruitEdge.entries.toSet(), firstFourWaves.toSet())
+            val stillFlying = logic.fruits.map { it.id }
+            assertTrue("The opening tosses should be cleared", stillFlying.none { it <= 5 })
+            assertTrue("Every completed toss should reach the playfield", (launches.keys - stillFlying).all { it in crossed })
+            return firstFourWaves
+        }
+
+        assertTrue((1..6).map(::simulate).distinct().size > 1)
+    }
+
+    @Test
+    fun loweringFlightSpeedGivesMoreTimeBeforeTheSameTossArrives() {
+        val faster = FruitNinjaLogic(flightSpeedPercent = 125f, random = Random(3))
+        val slower = FruitNinjaLogic(flightSpeedPercent = 65f, random = Random(3))
+
+        assertEquals(waitForFirstFruit(faster).launchEdge, waitForFirstFruit(slower).launchEdge)
+        assertTrue("The slower toss should take longer to enter", slower.elapsedMs > faster.elapsedMs)
+    }
+
+    @Test
     fun aSingleSweepCanClearThePairedToss() {
-        val logic = FruitNinjaLogic()
-        while (logic.elapsedMs < 5000 && logic.fruits.none { it.id == 4 }) logic.advance(16, emptyMap())
-        val pair = logic.fruits.filter { it.id == 3 || it.id == 4 }.sortedBy { it.x }
+        val logic = FruitNinjaLogic(random = Random(3))
+        fun pairOnScreen() = logic.fruits.filter { it.id in 3..4 && it.isOnScreen }
+        while (logic.elapsedMs < 5000 && pairOnScreen().size < 2) logic.advance(16, emptyMap())
+        val pair = pairOnScreen()
         assertEquals(2, pair.size)
-        fun swipeAt(x: Float) = mapOf(0 to neutralPose.copy(right = neutralPose.right.copy(hand = Point(x, pair.first().y))))
-        logic.advance(16, swipeAt(pair.first().x - 140f))
-        logic.advance(16, swipeAt(pair.last().x + 140f))
+        val (first, second) = pair
+        val dx = second.x - first.x
+        val dy = second.y - first.y
+        fun swipeAt(x: Float, y: Float) = mapOf(0 to neutralPose.copy(right = neutralPose.right.copy(hand = Point(x, y))))
+        logic.advance(16, swipeAt(first.x - dx, first.y - dy))
+        logic.advance(16, swipeAt(second.x + dx, second.y + dy))
         assertTrue(logic.fruits.none { it.id == 3 || it.id == 4 })
         assertTrue(logic.events.any { it.type == FruitEventType.COMBO_BONUS && it.comboCount >= 2 })
     }
 
     @Test
     fun aBombCostsOnlyThePlayerWhoSwipedItAHeart() {
-        val logic = FruitNinjaLogic(playerCount = 2)
-        while (logic.elapsedMs < 10000 && logic.fruits.none { it.kind == FruitKind.BOMB }) {
+        val logic = FruitNinjaLogic(playerCount = 2, random = Random(3))
+        while (logic.elapsedMs < 10000 && logic.fruits.none { it.kind == FruitKind.BOMB && it.isOnScreen }) {
             logic.advance(16, mapOf(0 to neutralPose, 1 to neutralPose))
         }
-        val bomb = logic.fruits.first { it.kind == FruitKind.BOMB }
+        val bomb = logic.fruits.first { it.kind == FruitKind.BOMB && it.isOnScreen }
         val hitter = neutralPose.copy(right = neutralPose.right.copy(hand = Point(bomb.x, bomb.y)))
         logic.advance(16, mapOf(0 to neutralPose, 1 to hitter))
         assertEquals(0, logic.mistakesFor(0))
@@ -42,9 +90,8 @@ class ArcadePartyGamesLogicTest {
 
     @Test
     fun restingHandAndReacquiredHandDoNotCutFruit() {
-        val logic = FruitNinjaLogic()
-        logic.advance(16, emptyMap())
-        val fruit = logic.fruits.single()
+        val logic = FruitNinjaLogic(random = Random(3))
+        val fruit = waitForFirstFruit(logic)
         val hand = Point(fruit.x, fruit.y)
         fun pose(x: Float) = neutralPose.copy(right = neutralPose.right.copy(hand = Point(x, hand.y)))
         repeat(4) { tick ->
@@ -60,9 +107,8 @@ class ArcadePartyGamesLogicTest {
 
     @Test
     fun smallMovementsCanBuildASingleSwipe() {
-        val logic = FruitNinjaLogic(swipeDistance = 18f)
-        logic.advance(16, emptyMap())
-        val fruit = logic.fruits.single()
+        val logic = FruitNinjaLogic(swipeDistance = 18f, random = Random(3))
+        val fruit = waitForFirstFruit(logic)
         for (offset in listOf(0f, 8f, 16f, 24f)) {
             val pose = neutralPose.copy(right = neutralPose.right.copy(hand = Point(fruit.x + offset, fruit.y)))
             logic.advance(16, mapOf(0 to pose))
@@ -72,11 +118,10 @@ class ArcadePartyGamesLogicTest {
 
     @Test
     fun fruitNinjaSlicesFruitAwardsPunchComboAndChargesBombs() {
-        val logic = FruitNinjaLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
-        logic.advance(33L, mapOf(0 to neutralPose))
-        val target = logic.fruits.first { it.kind != FruitKind.BOMB }
+        val logic = FruitNinjaLogic(random = Random(3))
+        val target = waitForFirstFruit(logic)
 
-        // Swipe right hand through the active fruit
+        // Swipe through the fruit once both hand positions have been sampled.
         val pre = neutralPose.copy(right = Arm(Point(1060f, 450f), Point(target.x - 140f, target.y)))
         logic.advance(16L, mapOf(0 to pre))
         val curr = logic.fruits.first { it.id == target.id }
@@ -92,7 +137,7 @@ class ArcadePartyGamesLogicTest {
         var steps = 0
         while (bomb == null && steps < 180) {
             logic.advance(80L, mapOf(0 to neutralPose))
-            bomb = logic.fruits.firstOrNull { it.kind == FruitKind.BOMB }
+            bomb = logic.fruits.firstOrNull { it.kind == FruitKind.BOMB && it.isOnScreen }
             steps++
         }
         val b = checkNotNull(bomb)
@@ -104,9 +149,8 @@ class ArcadePartyGamesLogicTest {
 
     @Test
     fun fruitPunchFastSwipeTriggersPowerPunchSplatAndSlashFx() {
-        val logic = FruitNinjaLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
-        logic.advance(33L, mapOf(0 to neutralPose))
-        val target = logic.fruits.first { it.kind != FruitKind.BOMB }
+        val logic = FruitNinjaLogic(random = Random(3))
+        val target = waitForFirstFruit(logic)
 
         val pre = neutralPose.copy(right = Arm(Point(1060f, 450f), Point(target.x - 160f, target.y)))
         logic.advance(16L, mapOf(0 to pre))
@@ -124,11 +168,11 @@ class ArcadePartyGamesLogicTest {
 
     @Test
     fun fruitPunchMeterFillsAndActivatesBombFreeFrenzy() {
-        val logic = FruitNinjaLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
+        val logic = FruitNinjaLogic(random = Random(3))
         var activated = false
         var steps = 0
         while (!activated && steps < 220) {
-            val target = logic.fruits.firstOrNull { it.kind != FruitKind.BOMB }
+            val target = logic.fruits.firstOrNull { it.kind != FruitKind.BOMB && it.isOnScreen }
             if (target != null) {
                 val pre = neutralPose.copy(right = Arm(Point(1060f, 450f), Point(target.x - 150f, target.y)))
                 logic.advance(16L, mapOf(0 to pre))
@@ -156,13 +200,13 @@ class ArcadePartyGamesLogicTest {
 
     @Test
     fun fruitPunchFreezeBananaAndPinataTriggerSpecialEffects() {
-        val logic = FruitNinjaLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
+        val logic = FruitNinjaLogic(random = Random(3))
         var pinataBurstSeen = false
         var freezeSeen = false
         var steps = 0
         while ((!pinataBurstSeen || !freezeSeen) && steps < 300) {
             logic.advance(80L, mapOf(0 to neutralPose))
-            val pinata = if (!pinataBurstSeen) logic.fruits.firstOrNull { it.kind == FruitKind.PINATA } else null
+            val pinata = if (!pinataBurstSeen) logic.fruits.firstOrNull { it.kind == FruitKind.PINATA && it.isOnScreen } else null
             if (pinata != null) {
                 val idBefore = pinata.id
                 val pose = neutralPose.copy(right = Arm(Point(1060f, 450f), Point(pinata.x, pinata.y)))
@@ -173,7 +217,7 @@ class ArcadePartyGamesLogicTest {
                 )
                 pinataBurstSeen = true
             }
-            val banana = if (!freezeSeen) logic.fruits.firstOrNull { it.kind == FruitKind.FREEZE_BANANA } else null
+            val banana = if (!freezeSeen) logic.fruits.firstOrNull { it.kind == FruitKind.FREEZE_BANANA && it.isOnScreen } else null
             if (banana != null) {
                 val pose = neutralPose.copy(left = Arm(Point(860f, 450f), Point(banana.x, banana.y)))
                 logic.advance(16L, mapOf(0 to pose))
@@ -185,6 +229,14 @@ class ArcadePartyGamesLogicTest {
         }
         assertTrue("Expected Piñata burst during game", pinataBurstSeen)
         assertTrue("Expected Freeze Banana slow-mo during game", freezeSeen)
+    }
+
+    private fun waitForFirstFruit(logic: FruitNinjaLogic): FruitEntity {
+        repeat(60) {
+            logic.advance(16L, emptyMap())
+            logic.fruits.firstOrNull { it.isOnScreen }?.let { return it }
+        }
+        error("The first toss did not enter the screen")
     }
 
     @Test

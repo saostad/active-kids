@@ -359,10 +359,10 @@ class PlayabilitySimulationTest {
 
     @Test
     fun arcadePartyGamesCanAllWinRoundGoals() {
-        val fruit = FruitNinjaLogic(playerCount = 1)
+        val fruit = FruitNinjaLogic(playerCount = 1, random = Random(3))
         var fruitScore = 0
         runToGoal(GameKind.FRUIT_NINJA) { _, dt ->
-            val target = fruit.fruits.firstOrNull { it.kind != FruitKind.BOMB }
+            val target = fruit.fruits.firstOrNull { it.kind != FruitKind.BOMB && it.isOnScreen }
             val pose = if (target != null) {
                 body.copy(right = body.right.copy(hand = Point(target.x, target.y)))
             } else {

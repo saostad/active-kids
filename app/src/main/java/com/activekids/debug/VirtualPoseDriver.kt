@@ -462,7 +462,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 )
             }
             is FruitNinjaGame -> {
-                val fruits = game.activeFruitsForSim
+                val fruits = game.activeFruitsForSim.filter { it.isOnScreen }
                 val bombs = fruits.filter { it.kind == FruitKind.BOMB }
                 val candidates = fruits.filter { it.kind != FruitKind.BOMB && it.y < 1010f }
                 val primary = candidates

@@ -33,13 +33,14 @@ internal class FruitNinjaGame(
     override val kind = GameKind.FRUIT_NINJA
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
-    override val countdownCaption = "Swipe through fruit. Let bombs fall."
+    override val countdownCaption = "Swipe fruit from any edge. Avoid bombs."
 
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
     private val logic = FruitNinjaLogic(
         playerCount, settings.difficultyFor(GameKind.FRUIT_NINJA),
         protectionMs = settings.fruitHeartProtectionSeconds * 1000L,
         swipeDistance = settings.fruitSwipeDistance,
+        flightSpeedPercent = settings.fruitFlightSpeedPercent,
     )
     private val assets = FruitPunchAssets.load(context)
     private val displayTypeface = assets.displayTypeface ?: Typeface.DEFAULT_BOLD
@@ -318,7 +319,25 @@ internal class FruitNinjaGame(
 
     private fun drawLaunchTelegraphs(canvas: Canvas) {
         for (f in logic.fruits) {
-            if (f.y <= 900f || f.vy >= 0f) continue
+            val (x, y, rotation) = when (f.launchEdge) {
+                FruitEdge.TOP -> {
+                    if (f.y >= 0f) continue
+                    Triple(f.x, 46f, 180f)
+                }
+                FruitEdge.RIGHT -> {
+                    if (f.x <= GameSpace.WIDTH) continue
+                    Triple(GameSpace.WIDTH - 46f, f.y, -90f)
+                }
+                FruitEdge.BOTTOM -> {
+                    if (f.y <= GameSpace.HEIGHT || f.vy >= 0f) continue
+                    Triple(f.x, GameSpace.HEIGHT - 12f, 0f)
+                }
+                FruitEdge.LEFT -> {
+                    if (f.x >= 0f) continue
+                    Triple(46f, f.y, 90f)
+                }
+                null -> continue
+            }
             val col = when (f.kind) {
                 FruitKind.BOMB -> 0xFFEF4444.toInt()
                 FruitKind.PINATA -> 0xFFEC4899.toInt()
@@ -328,17 +347,20 @@ internal class FruitNinjaGame(
             val pulse = 0.65f + 0.35f * sin(playTimeMs * 0.02f)
             strokePaint.color = ColorUtils.setAlphaComponent(col, (pulse * 220f).toInt().coerceIn(60, 230))
             strokePaint.strokeWidth = 5f
-            rect.set(f.x - 34f, 1008f, f.x + 34f, 1034f)
-            canvas.drawOval(rect, strokePaint)
-
-            // Upward launch arrow triangle
-            path.rewind()
-            path.moveTo(f.x, 976f)
-            path.lineTo(f.x - 16f, 1000f)
-            path.lineTo(f.x + 16f, 1000f)
-            path.close()
-            paint.color = col
-            canvas.drawPath(path, paint)
+            canvas.withSave {
+                translate(x, y)
+                rotate(rotation)
+                if (f.launchEdge == FruitEdge.BOTTOM) scale(0.52f, 0.52f)
+                rect.set(-34f, -7f, 34f, 17f)
+                drawOval(rect, strokePaint)
+                path.rewind()
+                path.moveTo(0f, -38f)
+                path.lineTo(-16f, -14f)
+                path.lineTo(16f, -14f)
+                path.close()
+                paint.color = col
+                drawPath(path, paint)
+            }
         }
     }
 
