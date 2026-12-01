@@ -90,6 +90,8 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         List(3) { Bitmap.createBitmap(backdrop.width, backdrop.height, Bitmap.Config.ARGB_8888) }
     }
     private var rosterBackdropIndex = 0
+    private var rosterFirstJoinMs: Long? = null
+    private var rosterSecondJoinMs: Long? = null
 
     private val tick = object : Runnable {
         override fun run() {
@@ -106,6 +108,8 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         volleyBodyCx.fill(Float.NaN)
         engine.simulatedInputActive = true
         engine.simulatedRosterActive = testRoster
+        rosterFirstJoinMs = null
+        rosterSecondJoinMs = null
         if (!_running.value) {
             startMs = SystemClock.uptimeMillis()
             _running.value = true
@@ -134,7 +138,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         val elapsedSec = (now - startMs) / 1000f
         val mirror = engine.settings.mirrorView
         if (engine.simulatedRosterActive) {
-            emitRosterFrame(now, elapsedSec, mirror)
+            emitRosterFrame(now, mirror)
             return
         }
         val session = engine.game
@@ -152,7 +156,13 @@ class VirtualPoseDriver(private val engine: GameEngine) {
     }
 
     /** Two players join in order, then a third person walks through each player's spot during a dropout. */
-    private fun emitRosterFrame(now: Long, elapsed: Float, mirror: Boolean) {
+    private fun emitRosterFrame(now: Long, mirror: Boolean) {
+        val enrolled = engine.roster.reservedTrackIds.size
+        if (enrolled >= 1 && rosterFirstJoinMs == null) rosterFirstJoinMs = now
+        if (enrolled >= 2 && rosterSecondJoinMs == null) rosterSecondJoinMs = now
+        val firstHandUp = rosterFirstJoinMs == null
+        val secondHandUp = rosterFirstJoinMs?.let { now - it >= 1_400L } == true && rosterSecondJoinMs == null
+        val elapsed = rosterSecondJoinMs?.let { (now - it) / 1000f } ?: 0f
         val bitmap = rosterBackdrops[rosterBackdropIndex]
         rosterBackdropIndex = (rosterBackdropIndex + 1) % rosterBackdrops.size
         val canvas = Canvas(bitmap)
@@ -179,14 +189,14 @@ class VirtualPoseDriver(private val engine: GameEngine) {
             canvas.drawRoundRect(center - 51f, 263f, center + 51f, 423f, 15f, 15f, paint)
             canvas.drawCircle(center, 209f, 31f, paint)
         }
-        if (elapsed !in 5f..6.8f) person(0.31f, 0xFFEF4454.toInt(), raised = elapsed < 2f)
-        if (elapsed !in 8.4f..10.6f) person(0.69f, 0xFF388CFF.toInt(), raised = elapsed in 2.6f..4.1f)
-        if (elapsed in 4.4f..7.2f) {
-            val x = 0.71f - ((elapsed - 4.4f) / 2.8f).coerceIn(0f, 1f) * 0.47f
+        if (elapsed !in 2.5f..4.3f) person(0.31f, 0xFFEF4454.toInt(), raised = firstHandUp)
+        if (elapsed !in 5.9f..8.1f) person(0.69f, 0xFF388CFF.toInt(), raised = secondHandUp)
+        if (elapsed in 1.9f..4.7f) {
+            val x = 0.71f - ((elapsed - 1.9f) / 2.8f).coerceIn(0f, 1f) * 0.47f
             person(x, 0xFFFFD53D.toInt(), raised = false)
         }
-        if (elapsed in 7.8f..11f) {
-            val x = 0.38f + ((elapsed - 7.8f) / 3.2f).coerceIn(0f, 1f) * 0.42f
+        if (elapsed in 5.3f..8.5f) {
+            val x = 0.38f + ((elapsed - 5.3f) / 3.2f).coerceIn(0f, 1f) * 0.42f
             person(x, 0xFFFFD53D.toInt(), raised = false)
         }
         engine.submitSimulatedFrame(PoseFrame(bitmap, poses, now, 8L, appearances = appearances))

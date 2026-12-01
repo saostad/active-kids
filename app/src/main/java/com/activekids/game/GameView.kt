@@ -662,8 +662,8 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
         if (missing.isNotEmpty() && !engine.proximity.isGamePaused && !engine.exitTracker.isOverlayVisible) {
             val cx = GameSpace.WIDTH / 2f
             val names = missing.joinToString(" & ") { "P${it + 1}" }
-            ArcadeArt.drawGlassPill(canvas, cx - 325f, 96f, cx + 325f, 152f, 22f, 0xE80D182A.toInt(), 0xFF38BDF8.toInt(), 3f)
-            ArcadeArt.drawOutlinedText(canvas, "Waiting for $names · Step back into view", cx, 133f, 27f, Color.WHITE, outlineWidth = 3f)
+            ArcadeArt.drawGlassPill(canvas, cx - 325f, 254f, cx + 325f, 310f, 22f, 0xE80D182A.toInt(), 0xFF38BDF8.toInt(), 3f)
+            ArcadeArt.drawOutlinedText(canvas, "Waiting for $names · Step back into view", cx, 291f, 27f, Color.WHITE, outlineWidth = 3f)
         }
 
         for (cand in roster.joinCandidates) {
