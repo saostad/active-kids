@@ -61,6 +61,7 @@ internal class StreetKick(private val liftFraction: Float, private val confirmMs
                 leftLift <= -threshold / 2f || rightLift <= -threshold / 2f
             ) {
                 floor = left to right
+                quietSince = now
                 ready = false
             }
             return null
