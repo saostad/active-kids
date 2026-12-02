@@ -159,6 +159,36 @@ class GameRosterTest {
     }
 
     @Test
+    fun onlyOneStarterBecomesPlayerOneAndExtraPlayersRespectSettingsLimit() {
+        for (configuredMax in 1..4) {
+            val roster = GameRoster()
+            val room = (0..3).map { person(it, 0.2f + it * 0.18f, raiseRight = true) }
+            roster.startRound(maxGameSlots = configuredMax, starter = null, timestampMs = 100L)
+
+            // Even if all 4 people raise hands simultaneously, ONLY ONE becomes Player 1 on start.
+            var t = 100L
+            var started = emptyList<TrackedPlayer>()
+            repeat(8) {
+                t += 100L
+                val u = roster.update(100L, t, room, transform, 0.5f, emptySet(), configuredLimit = configuredMax)
+                if (u.joinedSlots.isNotEmpty()) {
+                    assertEquals("Exactly one starter should join as P1", listOf(0), u.joinedSlots)
+                    started = u.activePlayers
+                }
+            }
+            assertEquals(listOf(0), started.map { it.slot })
+
+            // Additional players join only by raising a hand, strictly capped by configuredMax.
+            repeat(12) {
+                t += 100L
+                roster.update(100L, t, room, transform, 0.5f, emptySet(), configuredLimit = configuredMax)
+            }
+            assertEquals((0 until configuredMax).toList(), roster.activePlayers.map { it.slot })
+            assertNull(roster.nextOpenSlot)
+        }
+    }
+
+    @Test
     fun aMissingPlayerKeepsTheirSeatWhileTheOtherPlayerContinuesAndCanReclaimAfterGrace() {
         val p1 = person(trackId = 0, x = 0.30f)
         val p2 = person(trackId = 1, x = 0.70f, raiseRight = true)

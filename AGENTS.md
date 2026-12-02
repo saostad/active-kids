@@ -4,8 +4,8 @@ These universal rules apply to **every game** in Active Kids (existing and futur
 
 ## 1. Starting and joining a round
 
-- Every game starts with **exactly one player**. The person who completes the raised-hand hold to start the round becomes **Player 1**. A touch or phone command can select a game, but the round must wait for someone to complete the raised-hand hold. Apply this rule to starts, replays, and retries.
-- Every additional player must complete their own raised-hand hold during the round to claim an open seat. Seeing someone on camera, choosing a multiplayer capacity, or another player starting the game does not enroll them. Single-player games admit only the starter.
+- **Only one player starts every game.** The single person who completes the raised-hand hold to start the round becomes **Player 1** (`slot 0`). Even if multiple people stand in frame or raise hands simultaneously, only one person starts as Player 1. A touch or phone command can select a game, but the round must wait for someone to complete the raised-hand hold. Apply this rule to starts, replays, and retries.
+- **Additional players join only by raising a hand, capped by Settings.** Every additional player must complete their own raised-hand hold during the round to claim an open seat (`P2`, `P3`, `P4`), strictly capped by `minOf(AppSettings.maxPlayers, GameKind.supportedPlayers)` (configured by **Players at once** on the Settings page). Seeing someone on camera, choosing a multiplayer capacity, or another player starting the game does not enroll them. Single-player games or `AppSettings.maxPlayers == 1` admit only Player 1.
 - Pass only enrolled players from `GameRoster` to game logic.
 
 ## 2. Auto-pause on player exit & raise-hand resume

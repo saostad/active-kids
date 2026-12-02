@@ -612,9 +612,10 @@ class GameEngine(
     }
 }
 
-/** Clamps tracker slots during an active game so players never land on an ignored slot. */
+/** Clamps tracker slots during an active game to both the Settings limit and the game's supported capacity. */
 internal fun effectiveTrackerMaxSlots(settingsMaxPlayers: Int, activeGame: Game?): Int {
     if (activeGame == null || activeGame.roundFinished) return settingsMaxPlayers
+    val kindLimit = activeGame.kind.playerLimit(settingsMaxPlayers)
     val gameSlots = activeGame.summary().scores.size
-    return if (gameSlots > 0) minOf(settingsMaxPlayers, gameSlots) else settingsMaxPlayers
+    return if (gameSlots > 0) minOf(kindLimit, gameSlots) else kindLimit
 }

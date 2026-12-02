@@ -651,14 +651,19 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
 
         if (roster.waitingForFirstPlayer) {
             val cx = GameSpace.WIDTH / 2f
-            ArcadeArt.drawGlassPill(canvas, 330f, 325f, 1590f, 705f, 44f, 0xE6101C32.toInt(), 0xFF38BDF8.toInt(), 4f)
+            val subtitle = if (roster.maxGameSlots <= 1) {
+                "Hold one hand up to start as Player 1"
+            } else {
+                "Hold one hand up to start as Player 1 • Up to ${roster.maxGameSlots} players can join by raising a hand"
+            }
+            ArcadeArt.drawGlassPill(canvas, 280f, 325f, 1640f, 705f, 44f, 0xE6101C32.toInt(), 0xFF38BDF8.toInt(), 4f)
             ArcadeArt.drawOutlinedText(canvas, "PLAYER 1: RAISE ONE HAND", cx, 470f, 76f, Color.WHITE, outlineWidth = 7f)
             ArcadeArt.drawOutlinedText(
                 canvas,
-                "Raise one hand to join as Player 1 • Other players can raise a hand anytime to join!",
+                subtitle,
                 cx,
                 575f,
-                34f,
+                31f,
                 0xFFBAE6FD.toInt(),
                 outlineWidth = 4f,
             )
