@@ -5,8 +5,6 @@ import kotlin.math.roundToInt
 
 enum class GoalSetting(val title: String, private val defaultRate: Int) {
     BUBBLE_POP("Bubble Pop", 10),
-    STAR_REACH("Star Reach", 8),
-    POSE_MATCH("Pose Match", 5),
     TRAIL_DASH("Trail Dash", 11),
     HORSE_JUMP("Horse Jump", 5),
     SKY_GLIDER("Sky Glider", 8),

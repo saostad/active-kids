@@ -216,7 +216,7 @@ class MenuGesturesTest {
         )
         assertTrue(crossed.isCrossedArmsExit())
 
-        // Crossed overhead -> should NOT trigger (normal overhead stretch / star reach)
+        // Crossed overhead -> should NOT trigger (normal overhead stretch)
         val overhead = base.copy(
             left = base.left.copy(hand = Point(1040f, 360f)),
             right = base.right.copy(hand = Point(880f, 360f)),

@@ -101,9 +101,6 @@ data class AppSettings(
     val bubbleSizePercent: Float = 9f,
     val handRadiusPercent: Float = 5f,
     val bubbleRiseSeconds: Float = 6f,
-    val starSizePercent: Float = 22f,
-    val posePromptSeconds: Int = 12,
-    val poseHoldSeconds: Float = 0.8f,
     val poseTolerancePercent: Float = 30f,
     val yogaSessionDuration: YogaDuration = YogaDuration.MIN_15,
     val yogaFlowHoldSeconds: Int = 25,
@@ -336,20 +333,6 @@ object SettingSpecs {
         "bubbleRiseSeconds", "Bubble float time", "Seconds for a bubble to float from bottom to top. Bigger is slower.",
         2f, 15f, 0.5f, unit = " s", decimals = 1, read = { it.bubbleRiseSeconds }, write = { s, v -> s.copy(bubbleRiseSeconds = v) },
     )
-    val starSizePercent = NumberSpec(
-        "starSizePercent", "Star size", "Star radius relative to your torso height. Bigger is easier.",
-        12f, 45f, 1f, unit = " %", read = { it.starSizePercent }, write = { s, v -> s.copy(starSizePercent = v) },
-    )
-    val posePromptSeconds = NumberSpec(
-        "posePromptSeconds", "Time per pose", "How long you have to match and hold each pose before Pose Match moves to the next one.",
-        3f, 30f, 1f, unit = " s",
-        read = { it.posePromptSeconds.toFloat() }, write = { s, v -> s.copy(posePromptSeconds = v.roundToInt()) },
-    )
-    val poseHoldSeconds = NumberSpec(
-        "poseHoldSeconds", "Hold time", "How long you must hold the pose steadily to score a point.",
-        0.2f, 5f, 0.1f, unit = " s", decimals = 1,
-        read = { it.poseHoldSeconds }, write = { s, v -> s.copy(poseHoldSeconds = v) },
-    )
     val poseTolerancePercent = NumberSpec(
         "poseTolerancePercent", "Pose tolerance", "How closely your arms and legs need to match the guide. Bigger is more forgiving.",
         15f, 45f, 5f, unit = " %",
@@ -407,8 +390,6 @@ object SettingSpecs {
     )
     val round = listOf(roundSeconds, minimumWinSeconds, countdownSeconds)
     val bubblePop = listOf(bubblesPerSecond, bubbleSizePercent, handRadiusPercent, bubbleRiseSeconds)
-    val starReach = listOf(starSizePercent)
-    val poseMatch = listOf(posePromptSeconds, poseHoldSeconds, poseTolerancePercent)
     val runnerZoneSeconds = NumberSpec(
         "runnerZoneSeconds", "Time per level", "Trail Dash runs through eight levels. This is the minimum time in each.",
         12f, 36f, 1f, unit = " s", read = { it.runnerZoneSeconds.toFloat() },
@@ -639,6 +620,7 @@ object SettingSpecs {
         ),
     ) + GoalSetting.entries.map { it.spec }
     val yogaSessions = listOf(
+        poseTolerancePercent,
         NumberSpec(
             "yogaFlowHoldSeconds", "Flow pose hold time", "How long you hold each pose during a 15, 20, or 30-minute Yoga Flow class.",
             15f, 45f, 5f, unit = " s",
@@ -692,7 +674,7 @@ object SettingSpecs {
         write = { s, v -> s.copy(idleAutoCloseMinutes = v.roundToInt()) },
     )
     val power = listOf(idleAutoCloseMinutes)
-    val all = playZone + tracking + round + bubblePop + starReach + poseMatch + yogaSessions + morningWorkout + taekwondo + trailDash + partyGames.flatMap { it.second } + goals + gestureMenu + display + audio + power
+    val all = playZone + tracking + round + bubblePop + yogaSessions + morningWorkout + taekwondo + trailDash + partyGames.flatMap { it.second } + goals + gestureMenu + display + audio + power
 }
 
 /** All validation problems, or an empty list when the settings are usable. */

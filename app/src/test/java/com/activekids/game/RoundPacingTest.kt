@@ -29,7 +29,7 @@ class RoundPacingTest {
     @Test
     fun aQuickScoreDoesNotEndTheRoundAndCountdownTimeDoesNotCount() {
         val settings = AppSettings(playFullRound = false)
-        val goal = GameKind.STAR_REACH.roundGoal(settings)
+        val goal = GameKind.BUBBLE_POP.roundGoal(settings)
         val objective = ObjectiveLogic(goal)
         objective.advance(GameSummary("Get ready", settings.roundSeconds, listOf(0)), 3_000)
         objective.advance(GameSummary("Playing", 100, listOf(goal.target)), 20_000)

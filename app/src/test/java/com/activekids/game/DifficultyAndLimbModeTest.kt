@@ -4,10 +4,7 @@ import com.activekids.game.motion.Arm
 import com.activekids.game.motion.Leg
 import com.activekids.game.motion.MotionPose
 import com.activekids.game.motion.Point
-import com.activekids.game.motion.StarTarget
 import com.activekids.game.motion.limbsNear
-import com.activekids.game.motion.starLifetimeMsFor
-import com.activekids.game.motion.starTarget
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.Landmark
 import com.activekids.pose.PoseLandmarks
@@ -88,74 +85,29 @@ class DifficultyAndLimbModeTest {
         assertFalse(neutralPose.limbsNear(handSpot, 40f, LimbInputMode.BUTT_ONLY))
         assertFalse(neutralPose.limbsNear(footSpot, 40f, LimbInputMode.BUTT_ONLY))
 
-        val highStar = StarTarget(handSpot, 50f)
-        val lowStar = StarTarget(footSpot, 50f)
-        val midStar = StarTarget(buttSpot, 50f)
-        assertFalse(highStar.reachedBy(neutralPose, LimbInputMode.FEET_ONLY))
-        assertTrue(lowStar.reachedBy(neutralPose, LimbInputMode.FEET_ONLY))
-        assertFalse(lowStar.reachedBy(neutralPose, LimbInputMode.HANDS_ONLY))
-        assertTrue(midStar.reachedBy(neutralPose, LimbInputMode.BUTT_ONLY))
-        assertFalse(highStar.reachedBy(neutralPose, LimbInputMode.BUTT_ONLY))
     }
 
     @Test
-    fun supportsLimbModeMatchesExpectedSixLimbGames() {
+    fun supportsLimbModeMatchesExpectedGames() {
         val supported = GameKind.entries.filter { it.supportsLimbMode }.toSet()
         assertEquals(
             setOf(
                 GameKind.BUBBLE_POP,
-                GameKind.STAR_REACH,
                 GameKind.METEOR_SHIELD,
                 GameKind.BEAT_STUDIO,
             ),
             supported,
         )
-        assertFalse(GameKind.POSE_MATCH.supportsLimbMode)
         assertFalse(GameKind.MORNING_WORKOUT.supportsLimbMode)
         assertFalse(GameKind.TAEKWONDO_DOJO.supportsLimbMode)
     }
 
     @Test
-    fun starReachFeetOnlyTargetsAreKickableAndDifficultyControlsLifetime() {
-        val defaults = AppSettings()
-        assertEquals(22f, defaults.starSizePercent, 0.001f)
-
-        // Every step in FEET_ONLY mode stays in the lower hip-to-ankle kickable zone
-        for (step in 0 until 8) {
-            val footTarget = starTarget(neutralPose, step, defaults.starSizePercent / 100f, LimbInputMode.FEET_ONLY)
-            assertTrue("Step $step y=${footTarget.center.y} should be >= hipY", footTarget.center.y >= neutralPose.hipCenter.y)
-        }
-
-        // Every step in BUTT_ONLY mode stays within comfortable hip-level range
-        for (step in 0 until 8) {
-            val buttTarget = starTarget(neutralPose, step, defaults.starSizePercent / 100f, LimbInputMode.BUTT_ONLY)
-            val dy = kotlin.math.abs(buttTarget.center.y - neutralPose.hipCenter.y)
-            val dx = kotlin.math.abs(buttTarget.center.x - neutralPose.hipCenter.x)
-            assertTrue("Butt star dy=$dy too large", dy <= neutralPose.torsoHeight * 0.35f)
-            assertTrue("Butt star dx=$dx too large", dx <= neutralPose.torsoHeight * 0.95f)
-        }
-
-        // Standard reach mode uses wide multi-zone athletic targets
-        val reachOffsets = (0 until 8).map { s ->
-            val target = starTarget(neutralPose, s, defaults.starSizePercent / 100f, LimbInputMode.HANDS_AND_FEET)
-            val sh = if (s % 2 == 0) neutralPose.left.shoulder else neutralPose.right.shoulder
-            sh.distanceTo(target.center) / neutralPose.torsoHeight
-        }
-        assertTrue("Expected wide athletic offsets > 0.85 * torsoHeight", reachOffsets.all { it > 0.85f })
-
-        val easyLife = starLifetimeMsFor(GameDifficulty.EASY)
-        val medLife = starLifetimeMsFor(GameDifficulty.MEDIUM)
-        val hardLife = starLifetimeMsFor(GameDifficulty.HARD)
-        assertTrue(hardLife < medLife)
-        assertTrue(medLife < easyLife)
-    }
-
-    @Test
-    fun perGameDifficultyIsIndependentValidAndMonotonicAcrossAllSixteenGames() {
+    fun perGameDifficultyIsIndependentValidAndMonotonicAcrossAllGames() {
         val custom = AppSettings()
-            .withDifficulty(GameKind.STAR_REACH, GameDifficulty.HARD)
+            .withDifficulty(GameKind.TRAIL_DASH, GameDifficulty.HARD)
             .withDifficulty(GameKind.FREEZE_DANCE, GameDifficulty.EASY)
-        assertEquals(GameDifficulty.HARD, custom.difficultyFor(GameKind.STAR_REACH))
+        assertEquals(GameDifficulty.HARD, custom.difficultyFor(GameKind.TRAIL_DASH))
         assertEquals(GameDifficulty.EASY, custom.difficultyFor(GameKind.FREEZE_DANCE))
         assertEquals(GameDifficulty.MEDIUM, custom.difficultyFor(GameKind.BUBBLE_POP))
 

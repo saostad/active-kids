@@ -114,7 +114,6 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
     fun opportunities(first: Long, gap: Long) = if (first > duration) 1 else (1 + (duration - first) / gap).toInt()
     val limit = when (this) {
         GameKind.BUBBLE_POP -> ((tuned.roundSeconds - tuned.bubbleRiseSeconds / 2) * tuned.bubblesPerSecond).toInt()
-        GameKind.POSE_MATCH -> opportunities(ms(tuned.poseHoldSeconds), tuned.posePromptSeconds * 1000L)
         GameKind.TRAIL_DASH -> opportunities(ms(tuned.runnerApproachSeconds), ms(tuned.runnerSpacingSeconds + tuned.runnerCrossTrackExtraSeconds))
         GameKind.HORSE_JUMP -> (HorseJumpCourse.fencesWithin(duration).size * 3).coerceAtLeast(1)
         GameKind.SKY_GLIDER -> opportunities(3_200L, 1_450L) * 4
@@ -152,7 +151,6 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
         GameKind.DUCK_POND -> opportunities(ms(tuned.duckHoldSeconds), ms(tuned.duckFlightSeconds))
         GameKind.SHAPE_GATE -> (duration / ms(tuned.gateTravelSeconds)).toInt()
         GameKind.YOGA_TRAINER, GameKind.YOGA_FLOW, GameKind.BEAT_STUDIO, GameKind.MORNING_WORKOUT, GameKind.TAEKWONDO_DOJO -> Int.MAX_VALUE
-        GameKind.STAR_REACH -> Int.MAX_VALUE
     }
     val durationFraction = duration.toDouble() / (tuned.roundSeconds * 1000L)
     val scaledTarget = ceil(GoalSetting.valueOf(name).target(tuned) * diff.goalMultiplier * durationFraction).toInt().coerceAtLeast(1)

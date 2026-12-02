@@ -19,10 +19,6 @@ Everything runs on the phone. Video is never saved or uploaded.
   full screen on the phone when using it by itself or mirroring it. Tap **Phone controls** for Settings.
 - **Bubble Pop**: a countdown, then bubbles float up for players to pop with their hands. Per-player
   scores, a timer, a results screen and synthesized sound effects.
-- **Star Reach**: touch stars in your player color. Targets move to a new spot after each hit and
-  are scaled to each player's body.
-- **Pose Match**: copy the pose shown on screen and hold it until your progress bar fills. Each
-  player can score once per prompt.
 - **Trail Dash**: choose Dash, Volt, Nova, or Blaze, then race through eight levels. Lean or step
   sideways to change lanes, hop over hurdles, and duck under gates. The default course lasts
   2 minutes 56 seconds if you stay in the race. Adjust **Time per level** in Trail Dash settings.

@@ -54,55 +54,6 @@ class PlayabilitySimulationTest {
     }
 
     @Test
-    fun starsFitWithinShoulderReachForPlayersOfDifferentSizes() {
-        for (scale in listOf(0.55f, 1f, 1.35f)) {
-            fun scaled(p: Point) = Point(960f + (p.x - 960f) * scale, 600f + (p.y - 600f) * scale)
-            val person = body.copy(
-                left = Arm(scaled(body.left.shoulder), null),
-                right = Arm(scaled(body.right.shoulder), null),
-                hipCenter = scaled(body.hipCenter),
-                torsoHeight = body.torsoHeight * scale,
-            )
-            var points = 0
-            var nextReach = 1200L
-            runToGoal(GameKind.STAR_REACH) { time, _ ->
-                if (time >= nextReach) {
-                    val star = starTarget(person, points, settings.starSizePercent / 100f)
-                    val left = star.center.x < 960f
-                    val arm = if (left) person.left else person.right
-                    assertTrue(arm.shoulder.distanceTo(star.center) <= person.torsoHeight * 1.12f)
-                    val reach = arm.copy(hand = star.center.copy(x = star.center.x + 7f * scale))
-                    val reached = if (left) person.copy(left = reach) else person.copy(right = reach)
-                    if (star.reachedBy(reached)) points++
-                    nextReach = time + 1200
-                }
-                listOf(points) to 0
-            }
-        }
-    }
-
-    @Test
-    fun poseMatchCanBeWonEvenWithOneMissedPromptAndDelayedResponses() {
-        val scores = IntArray(1)
-        val calls = PoseMatchLogic(
-            settings.posePromptSeconds * 1000L, ms(settings.poseHoldSeconds), settings.poseTolerancePercent / 100f, scores,
-            advanceEarlyOnAllScored = true,
-        )
-        runToGoal(GameKind.POSE_MATCH) { time, dt ->
-            val promptMs = settings.posePromptSeconds * 1000L
-            val pose = when (calls.prompt) {
-                PosePrompt.HANDS_UP -> poseWith(GateShape.ARCH.pose)
-                PosePrompt.ARMS_OUT -> poseWith(GateShape.WINGS.pose)
-                PosePrompt.HANDS_LOW -> body
-                else -> calls.prompt.guide.toTestPose()
-            }
-            val reacting = time % promptMs < 420 || time / promptMs == 1L
-            calls.update(dt, if (reacting) emptyMap() else mapOf(0 to pose))
-            scores.toList() to 0
-        }
-    }
-
-    @Test
     fun trailDashCanRecoverFromACollisionAndAccumulatesMistakes() {
         val trail = TrailDashLogic(
             ms(settings.runnerApproachSeconds), ms(settings.runnerSpacingSeconds), settings.runnerStepPercent / 100f,

@@ -45,15 +45,6 @@ class AppSettingsTest {
     }
 
     @Test
-    fun poseMatchTimingSettingsSupportExtendedWindows() {
-        assertEquals(12, AppSettings().posePromptSeconds)
-        assertNull(SettingSpecs.posePromptSeconds.validate(30f))
-        assertNotNull(SettingSpecs.posePromptSeconds.validate(31f))
-        assertNull(SettingSpecs.poseHoldSeconds.validate(5f))
-        assertNotNull(SettingSpecs.poseHoldSeconds.validate(5.5f))
-    }
-
-    @Test
     fun freezeDanceSensitivitySettingsAreForgivingAndWide() {
         val defaults = AppSettings()
         assertEquals(40f, defaults.freezeTolerancePercent, 1e-4f)

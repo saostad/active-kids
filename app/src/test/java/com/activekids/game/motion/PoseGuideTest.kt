@@ -14,26 +14,30 @@ internal fun PoseGuide.toTestPose(scale: Float = 200f): MotionPose {
 class PoseGuideTest {
     @Test
     fun advancedPosesMatchAtDifferentBodyScales() {
-        for (prompt in PosePrompt.entries.filter { it.advanced }) {
-            assertTrue(prompt.name, prompt.matches(prompt.guide.toTestPose(120f), 0.3f))
-            assertTrue(prompt.name, prompt.matches(prompt.guide.toTestPose(280f), 0.3f))
+        val guides = listOf(PoseGuide.WARRIOR, PoseGuide.TREE, PoseGuide.GODDESS, PoseGuide.TRIANGLE,
+            PoseGuide.CHAIR, PoseGuide.CRESCENT, PoseGuide.VICTORY_STAR)
+        for (guide in guides) {
+            for (version in listOf(guide, guide.mirrored())) {
+                assertTrue(version.matches(version.toTestPose(120f), 0.3f))
+                assertTrue(version.matches(version.toTestPose(280f), 0.3f))
+            }
         }
     }
 
     @Test
     fun warriorRequiresTheRequestedKneeAndVisibleFeet() {
-        val prompt = PosePrompt.WARRIOR_LEFT
-        val matching = prompt.guide.toTestPose()
-        assertFalse(prompt.matches(PoseGuide.WARRIOR.mirrored().toTestPose(), 0.3f))
-        assertFalse(prompt.matches(matching.copy(leftLeg = matching.leftLeg?.copy(ankle = null)), 0.3f))
-        assertFalse(prompt.matches(PoseGuide.WINGS.toTestPose(), 0.3f))
+        val guide = PoseGuide.WARRIOR
+        val matching = guide.toTestPose()
+        assertFalse(guide.matches(PoseGuide.WARRIOR.mirrored().toTestPose(), 0.3f))
+        assertFalse(guide.matches(matching.copy(leftLeg = matching.leftLeg?.copy(ankle = null)), 0.3f))
+        assertFalse(guide.matches(PoseGuide.WINGS.toTestPose(), 0.3f))
     }
 
     @Test
     fun goddessRequiresBentElbowsAndAWideStance() {
-        val prompt = PosePrompt.GODDESS
-        val matching = prompt.guide.toTestPose()
-        assertFalse(prompt.matches(matching.copy(right = PoseGuide.WINGS.toTestPose().right), 0.3f))
-        assertFalse(prompt.matches(matching.copy(rightLeg = PoseGuide.REST.toTestPose().rightLeg), 0.3f))
+        val guide = PoseGuide.GODDESS
+        val matching = guide.toTestPose()
+        assertFalse(guide.matches(matching.copy(right = PoseGuide.WINGS.toTestPose().right), 0.3f))
+        assertFalse(guide.matches(matching.copy(rightLeg = PoseGuide.REST.toTestPose().rightLeg), 0.3f))
     }
 }

@@ -36,7 +36,6 @@ import com.activekids.game.motion.MorningWorkoutGame
 import com.activekids.game.motion.PenguinParadeGame
 import com.activekids.game.motion.Point
 import com.activekids.game.motion.PoseGuide
-import com.activekids.game.motion.PoseMatchGame
 import com.activekids.game.motion.ReefDiveGame
 import com.activekids.game.motion.ReefItemKind
 import com.activekids.game.motion.RiverKayakGame
@@ -45,7 +44,6 @@ import com.activekids.game.motion.ShapeGateGame
 import com.activekids.game.motion.SkiFeatureKind
 import com.activekids.game.motion.SkyGliderGame
 import com.activekids.game.motion.SoccerGoalieGame
-import com.activekids.game.motion.StarReachGame
 import com.activekids.game.motion.StudioInstrument
 import com.activekids.game.motion.StudioStage
 import com.activekids.game.motion.TaekwondoDojoGame
@@ -284,10 +282,6 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                     leftFootTarget = Point(baseCx - torso * 0.28f - 18f, footY - kickLift - jump),
                     rightFootTarget = Point(baseCx + torso * 0.28f + 18f, footY - jump))
             }
-            is PoseMatchGame -> {
-                val guide = game.currentPrompt.guide
-                buildPoseFromGuide(baseCx, baseHipY, torso, guide, mirror)
-            }
             is YogaTrainerGame -> {
                 buildPoseFromGuide(baseCx, baseHipY, torso, game.currentYogaPose.guide, mirror)
             }
@@ -337,50 +331,6 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                         val ry = rightTarget?.y ?: (baseHipY - torso * 0.9f)
                         val lh = smoothHand(slot, 0, lx, ly, 42f)
                         val rh = smoothHand(slot, 1, rx, ry, 42f)
-                        buildStandingPose(baseCx, baseHipY, torso, lh, rh, mirror)
-                    }
-                }
-            }
-            is StarReachGame -> {
-                val target = game.debugActiveTarget(slot)
-                when {
-                    buttOnly -> {
-                        val tx = target?.center?.x ?: baseCx
-                        val ty = target?.center?.y?.coerceIn(450f, 890f) ?: baseHipY
-                        val hipPt = smoothHand(slot, 0, tx, ty, 52f)
-                        buildStandingPose(
-                            hipPt.x, hipPt.y, torso,
-                            Point(hipPt.x - torso * 0.55f, hipPt.y - torso * 0.05f),
-                            Point(hipPt.x + torso * 0.55f, hipPt.y - torso * 0.05f),
-                            mirror,
-                        )
-                    }
-                    feetOnly -> {
-                        val lf = target?.takeIf { it.center.x <= baseCx }?.center
-                        val rf = target?.takeIf { it.center.x > baseCx }?.center
-                        buildStandingPose(
-                            baseCx, baseHipY, torso,
-                            Point(baseCx - torso * 0.55f, baseHipY - torso * 0.05f),
-                            Point(baseCx + torso * 0.55f, baseHipY - torso * 0.05f),
-                            mirror, leftFootTarget = lf, rightFootTarget = rf,
-                        )
-                    }
-                    else -> {
-                        var lx = baseCx - torso * 0.6f
-                        var ly = baseHipY - torso * 0.2f
-                        var rx = baseCx + torso * 0.6f
-                        var ry = baseHipY - torso * 0.2f
-                        if (target != null) {
-                            if (target.center.x <= baseCx) {
-                                lx = target.center.x
-                                ly = target.center.y
-                            } else {
-                                rx = target.center.x
-                                ry = target.center.y
-                            }
-                        }
-                        val lh = smoothHand(slot, 0, lx, ly, 55f)
-                        val rh = smoothHand(slot, 1, rx, ry, 55f)
                         buildStandingPose(baseCx, baseHipY, torso, lh, rh, mirror)
                     }
                 }

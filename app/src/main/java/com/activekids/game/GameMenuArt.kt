@@ -60,30 +60,6 @@ internal object GameMenuArt {
                 drawBubble(canvas, cx + radius * 0.34f, cy + radius * 0.25f - bob, radius * 0.27f, 0xFFF472B6.toInt())
                 drawBubble(canvas, cx + radius * 0.26f, cy - radius * 0.38f + bob * 0.7f, radius * 0.22f, 0xFFFFD166.toInt())
             }
-            GameKind.STAR_REACH -> {
-                stroke.color = 0xAA60A5FA.toInt()
-                stroke.strokeWidth = 5f
-                canvas.drawLine(cx - radius * 0.42f, cy + radius * 0.2f, cx, cy - radius * 0.25f, stroke)
-                canvas.drawLine(cx, cy - radius * 0.25f, cx + radius * 0.42f, cy + radius * 0.1f, stroke)
-                ArcadeArt.drawStar(canvas, cx, cy - radius * 0.16f + bob, radius * 0.44f, radius * 0.2f, 0xFFFFD166.toInt(), Color.WHITE, 4f, t * 25f)
-                ArcadeArt.drawStar(canvas, cx - radius * 0.42f, cy + radius * 0.2f, radius * 0.2f, radius * 0.09f, 0xFF38BDF8.toInt())
-                ArcadeArt.drawStar(canvas, cx + radius * 0.42f, cy + radius * 0.1f, radius * 0.2f, radius * 0.09f, 0xFFF472B6.toInt())
-            }
-            GameKind.POSE_MATCH -> {
-                stroke.color = 0x5534D399.toInt()
-                stroke.strokeWidth = 4f
-                canvas.drawCircle(cx, cy, radius * 0.65f, stroke)
-                stroke.color = 0xFF34D399.toInt()
-                stroke.strokeWidth = 12f
-                // Warrior-like pose icon
-                fill.color = 0xFF99F6E4.toInt()
-                canvas.drawCircle(cx, cy - radius * 0.42f, radius * 0.13f, fill)
-                canvas.drawLine(cx, cy - radius * 0.28f, cx, cy + radius * 0.1f, stroke)
-                canvas.drawLine(cx - radius * 0.5f, cy - radius * 0.2f, cx + radius * 0.5f, cy - radius * 0.2f, stroke)
-                canvas.drawLine(cx, cy + radius * 0.1f, cx - radius * 0.35f, cy + radius * 0.25f, stroke)
-                canvas.drawLine(cx - radius * 0.35f, cy + radius * 0.25f, cx - radius * 0.36f, cy + radius * 0.54f, stroke)
-                canvas.drawLine(cx, cy + radius * 0.1f, cx + radius * 0.38f, cy + radius * 0.52f, stroke)
-            }
             GameKind.TRAIL_DASH -> {
                 path.rewind()
                 path.moveTo(cx - radius * 0.62f, cy + radius * 0.56f)

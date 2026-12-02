@@ -18,13 +18,9 @@ import com.activekids.game.motion.MeteorShieldLogic
 import com.activekids.game.motion.MotionPose
 import com.activekids.game.motion.PenguinParadeLogic
 import com.activekids.game.motion.Point
-import com.activekids.game.motion.PoseGuide
-import com.activekids.game.motion.PoseMatchLogic
-import com.activekids.game.motion.PosePrompt
 import com.activekids.game.motion.ShapeGateLogic
 import com.activekids.game.motion.TrailDashLogic
 import com.activekids.game.motion.TrailLane
-import com.activekids.game.motion.toTestPose
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -92,34 +88,6 @@ class ArcadePolishTest {
         }
         assertTrue(logic.scores[0] >= 5)
         assertTrue(logic.bestStreak >= 3)
-    }
-
-    @Test
-    fun poseMatchEvaluatesLimbsAndAdvancesEarlyWhenAllScored() {
-        val scores = IntArray(1)
-        val logic = PoseMatchLogic(promptMs = 5000L, holdMs = 500L, tolerance = 0.30f, scores = scores, advanceEarlyOnAllScored = true, celebrationMs = 400L)
-        assertEquals(5, logic.promptSecondsLeft)
-        val handsUp = PoseGuide.HIGH.toTestPose()
-        val status = PosePrompt.HANDS_UP.evaluateLimbs(handsUp, 0.30f)
-        assertTrue(status.leftArm && status.rightArm)
-
-        assertTrue(logic.update(500L, mapOf(0 to handsUp)))
-        assertEquals(1, scores[0])
-        assertTrue(logic.celebrating)
-        logic.update(400L, mapOf(0 to handsUp))
-        assertFalse(logic.celebrating)
-        assertEquals(PosePrompt.ARMS_OUT, logic.prompt)
-
-        val window = PoseMatchLogic(promptMs = 12_000L, holdMs = 1000L, tolerance = 0.30f, scores = IntArray(1))
-        assertEquals(12, window.promptSecondsLeft)
-        assertFalse(window.update(2100L, emptyMap()))
-        assertEquals(10, window.promptSecondsLeft)
-
-        // All 14 yoga/hero poses match their own test poses
-        assertEquals(14, PosePrompt.entries.size)
-        for (p in PosePrompt.entries) {
-            assertTrue(p.name, p.matches(p.guide.toTestPose(), 0.30f))
-        }
     }
 
     @Test

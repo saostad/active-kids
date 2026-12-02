@@ -19,13 +19,11 @@ import com.activekids.game.motion.HorseJumpGame
 import com.activekids.game.motion.MeteorShieldGame
 import com.activekids.game.motion.MorningWorkoutGame
 import com.activekids.game.motion.PenguinParadeGame
-import com.activekids.game.motion.PoseMatchGame
 import com.activekids.game.motion.ReefDiveGame
 import com.activekids.game.motion.RiverKayakGame
 import com.activekids.game.motion.ShapeGateGame
 import com.activekids.game.motion.SkyGliderGame
 import com.activekids.game.motion.SoccerGoalieGame
-import com.activekids.game.motion.StarReachGame
 import com.activekids.game.motion.TaekwondoDojoGame
 import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.TrailDashGame
@@ -88,14 +86,6 @@ enum class GameKind(
     BUBBLE_POP(
         "Bubble Pop", "Bubbles float up. Pop with your hands, kick with your feet, or bump with your butt — catch golden & rainbow bubbles!",
         "ARCADE", 4, 0xFF56CCF2.toInt(), 0xFF3B82F6.toInt(),
-    ),
-    STAR_REACH(
-        "Star Reach", "Reach, kick, or butt-bump stars in your player color to complete glowing constellations!",
-        "REACTION", 4, 0xFFFBBF24.toInt(), 0xFF8B5CF6.toInt(),
-    ),
-    POSE_MATCH(
-        "Pose Match", "Copy the glowing yoga & hero poses on screen and hold them to build streaks!",
-        "YOGA & FIT", 4, 0xFF34D399.toInt(), 0xFF0D9488.toInt(),
     ),
     TRAIL_DASH(
         "Trail Dash", "Race through ${TrailZone.entries.size} zones solo or with a friend! Lean or step, jump, slide, grab rings & boost pads, and raise a hand for power-ups!",
@@ -207,16 +197,16 @@ enum class GameKind(
 
     val supportsLimbMode: Boolean
         get() = when (this) {
-            BUBBLE_POP, STAR_REACH, METEOR_SHIELD, BEAT_STUDIO -> true
+            BUBBLE_POP, METEOR_SHIELD, BEAT_STUDIO -> true
             else -> false
         }
 
     internal val backgroundMusic: SoundFx.Music?
         get() = when (this) {
-            BUBBLE_POP, STAR_REACH, METEOR_SHIELD, FRUIT_NINJA, DINO_STOMP, DUCK_POND -> SoundFx.Music.ARCADE
+            BUBBLE_POP, METEOR_SHIELD, FRUIT_NINJA, DINO_STOMP, DUCK_POND -> SoundFx.Music.ARCADE
             SKY_GLIDER -> SoundFx.Music.SKY_GLIDER
             TRAIL_DASH, HORSE_JUMP, ALPINE_SKI, RIVER_KAYAK, COASTER_RUSH, PENGUIN_PARADE, SOCCER_GOALIE, FLOOR_IS_LAVA -> SoundFx.Music.TRAIL
-            POSE_MATCH, SHAPE_GATE, REEF_DIVE, BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.DREAM
+            SHAPE_GATE, REEF_DIVE, BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.DREAM
             YOGA_TRAINER, YOGA_FLOW -> SoundFx.Music.YOGA_ZEN
             BEAT_STUDIO -> SoundFx.Music.STUDIO_GROOVE
             TAEKWONDO_DOJO -> SoundFx.Music.DOJO_PULSE
@@ -227,9 +217,9 @@ enum class GameKind(
 
     internal val backgroundPlaylist: List<SoundFx.Music>
         get() = when (this) {
-            BUBBLE_POP, STAR_REACH, METEOR_SHIELD, FRUIT_NINJA, DINO_STOMP, DUCK_POND -> SoundFx.Music.ARCADE_PLAYLIST
+            BUBBLE_POP, METEOR_SHIELD, FRUIT_NINJA, DINO_STOMP, DUCK_POND -> SoundFx.Music.ARCADE_PLAYLIST
             TRAIL_DASH, HORSE_JUMP, SKY_GLIDER, ALPINE_SKI, RIVER_KAYAK, COASTER_RUSH, PENGUIN_PARADE, SOCCER_GOALIE, FLOOR_IS_LAVA -> SoundFx.Music.RUNNER_PLAYLIST
-            POSE_MATCH, SHAPE_GATE, BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.PARTY_PLAYLIST
+            SHAPE_GATE, BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.PARTY_PLAYLIST
             YOGA_TRAINER, YOGA_FLOW, REEF_DIVE -> SoundFx.Music.ZEN_PLAYLIST
             BEAT_STUDIO, TAEKWONDO_DOJO -> SoundFx.Music.GROOVE_PLAYLIST
             MORNING_WORKOUT -> SoundFx.Music.WORKOUT_WARMUP_PLAYLIST
@@ -268,8 +258,6 @@ enum class GameKind(
         if (this == TAEKWONDO_DOJO) return TaekwondoDojoGame(tuned, sound, progress, context)
         val game = when (this) {
             BUBBLE_POP -> BubblePopGame(tuned, sound)
-            STAR_REACH -> StarReachGame(tuned, sound)
-            POSE_MATCH -> PoseMatchGame(tuned, sound)
             TRAIL_DASH -> TrailDashGame(tuned, sound, context, trailCharacter, campaign, trailStartZone, playableMs)
             HORSE_JUMP -> HorseJumpGame(tuned, sound, context, playableMs)
             SKY_GLIDER -> SkyGliderGame(tuned, sound, context)
@@ -333,14 +321,6 @@ fun AppSettings.effectiveFor(kind: GameKind): AppSettings {
             handRadiusPercent = sScale("handRadiusPercent", 1.20f, 0.85f),
             bubbleRiseSeconds = sScale("bubbleRiseSeconds", 1.35f, 0.68f),
         )
-        GameKind.STAR_REACH -> copy(
-            starSizePercent = sScale("starSizePercent", 1.28f, 0.74f),
-        )
-        GameKind.POSE_MATCH -> copy(
-            poseTolerancePercent = sShift("poseTolerancePercent", 10f, -8f),
-            poseHoldSeconds = sScale("poseHoldSeconds", 0.70f, 1.45f),
-            posePromptSeconds = sScale("posePromptSeconds", 1.35f, 0.70f).roundToInt(),
-        )
         GameKind.TRAIL_DASH -> copy(
             runnerApproachSeconds = sScale("runnerApproachSeconds", 1.35f, 0.70f),
             runnerSpacingSeconds = sScale("runnerSpacingSeconds", 1.35f, 0.72f),
@@ -367,9 +347,7 @@ fun AppSettings.effectiveFor(kind: GameKind): AppSettings {
             runnerJumpPercent = sScale("runnerJumpPercent", 0.80f, 1.15f),
             mistakeLimit = sShift("mistakeLimit", 2f, -3f).roundToInt(),
         )
-        GameKind.ANIMAL_SAFARI -> copy(
-            poseHoldSeconds = sScale("poseHoldSeconds", 0.70f, 1.45f),
-        )
+        GameKind.ANIMAL_SAFARI -> this
         GameKind.FREEZE_DANCE -> copy(
             freezeTolerancePercent = sShift("freezeTolerancePercent", 22f, -16f),
             freezeReactionSeconds = sShift("freezeReactionSeconds", 0.35f, -0.30f),

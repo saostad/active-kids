@@ -202,8 +202,6 @@ fun SettingsScreen(repo: SettingsRepository, onBack: () -> Unit) {
                         "All games" to SettingSpecs.round,
                         "Round goals" to SettingSpecs.goals,
                         "Bubble Pop" to SettingSpecs.bubblePop,
-                        "Star Reach" to SettingSpecs.starReach,
-                        "Pose Match" to SettingSpecs.poseMatch,
                         "Trail Dash" to SettingSpecs.trailDash,
                     ) + SettingSpecs.partyGames
                     for ((title, specs) in sections) {

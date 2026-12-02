@@ -164,8 +164,6 @@ private fun HomeScreen(
                     },
                     limbInputMode = currentSettings.limbInputMode,
                     onLimbInputModeChange = { mode -> app.settings.update { it.copy(limbInputMode = mode) } },
-                    posePromptSeconds = currentSettings.posePromptSeconds,
-                    onPosePromptSecondsChange = { secs -> app.settings.update { it.copy(posePromptSeconds = secs) } },
                     freezeTolerancePercent = currentSettings.freezeTolerancePercent,
                     freezeReactionSeconds = currentSettings.freezeReactionSeconds,
                     onFreezePresetChange = { tol, react ->
@@ -268,8 +266,6 @@ private fun GameCard(
     onDifficultyChange: (GameDifficulty) -> Unit,
     limbInputMode: LimbInputMode,
     onLimbInputModeChange: (LimbInputMode) -> Unit,
-    posePromptSeconds: Int,
-    onPosePromptSecondsChange: (Int) -> Unit,
     freezeTolerancePercent: Float,
     freezeReactionSeconds: Float,
     onFreezePresetChange: (Float, Float) -> Unit,
@@ -370,16 +366,6 @@ private fun GameCard(
                     isSelected = { it == taekwondoBelt },
                     optionLabel = { it.label },
                     onSelect = onTaekwondoBeltChange,
-                )
-            }
-            if (selected == GameKind.POSE_MATCH) {
-                SettingDropdownRow(
-                    label = "Pose time",
-                    options = listOf(8, 12, 20, 30),
-                    selectedLabel = "${posePromptSeconds} s",
-                    isSelected = { it == posePromptSeconds },
-                    optionLabel = { "${it} s" },
-                    onSelect = onPosePromptSecondsChange,
                 )
             }
             if (selected == GameKind.FREEZE_DANCE) {
