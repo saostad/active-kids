@@ -195,6 +195,7 @@ data class AppSettings(
     val cameraBrightnessPercent: Int = 45,
     val showCameraPicture: Boolean = true,
     val showSkeleton: Boolean = true,
+    val skeletonOpacityPercent: Int = 45,
     val mirrorView: Boolean = true,
     val limbInputMode: LimbInputMode = LimbInputMode.HANDS_FEET_BUTT,
     val gameDifficulties: Map<String, GameDifficulty> = emptyMap(),
@@ -366,6 +367,11 @@ object SettingSpecs {
         "cameraBrightnessPercent", "Camera brightness", "How visible the camera picture is behind the game.",
         0f, 100f, 5f, unit = " %", read = { it.cameraBrightnessPercent.toFloat() },
         write = { s, v -> s.copy(cameraBrightnessPercent = v.roundToInt()) },
+    )
+    val skeletonOpacityPercent = NumberSpec(
+        "skeletonOpacityPercent", "Skeleton opacity", "How visible the player outlines are during a game.",
+        15f, 85f, 5f, unit = " %", read = { it.skeletonOpacityPercent.toFloat() },
+        write = { s, v -> s.copy(skeletonOpacityPercent = v.roundToInt()) },
     )
 
     val playZone = listOf(detectionDepthPercent, closestDepthPercent, playerJoinZonePercent)
@@ -558,7 +564,7 @@ object SettingSpecs {
                 { it.duckCenterPercent }, { s, v -> s.copy(duckCenterPercent = v) }),
         ),
     )
-    val display = listOf(cameraBrightnessPercent)
+    val display = listOf(cameraBrightnessPercent, skeletonOpacityPercent)
     val audio = listOf(
         gameNumber("musicVolumePercent", "Music volume", "Background tracks and rhythm accompaniment.", 0f..100f, 5f, " %",
             { it.musicVolumePercent }, { s, v -> s.copy(musicVolumePercent = v) }),

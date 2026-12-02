@@ -261,9 +261,16 @@ fun SettingsScreen(repo: SettingsRepository, onBack: () -> Unit) {
                 if (category == SettingsCategory.DISPLAY) {
                     item { SwitchRow("Show camera picture", s.showCameraPicture) { v -> update { it.copy(showCameraPicture = v) } } }
                     if (s.showCameraPicture) {
-                        SettingSpecs.display.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
+                        item(SettingSpecs.cameraBrightnessPercent.key) { NumberRow(SettingSpecs.cameraBrightnessPercent, s, update) }
                     }
-                    item { SwitchRow("Show skeletons", s.showSkeleton) { v -> update { it.copy(showSkeleton = v) } } }
+                    item {
+                        SwitchRow("Show player skeletons", s.showSkeleton, "See which players are controlling the game, even with the camera picture off.") { v ->
+                            update { it.copy(showSkeleton = v) }
+                        }
+                    }
+                    if (s.showSkeleton) {
+                        item(SettingSpecs.skeletonOpacityPercent.key) { NumberRow(SettingSpecs.skeletonOpacityPercent, s, update) }
+                    }
                     item { SwitchRow("Mirror picture (like a mirror)", s.mirrorView) { v -> update { it.copy(mirrorView = v) } } }
                     item { SwitchRow("Sound effects", s.soundOn) { v -> update { it.copy(soundOn = v) } } }
                     item { SwitchRow("Background music", s.musicOn) { v -> update { it.copy(musicOn = v) } } }
