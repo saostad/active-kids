@@ -73,19 +73,4 @@ internal class PartyCanvas {
         rect(canvas, 0xB7182538.toInt(), left, top, left + width, top + 24f, 12f)
         if (fraction > 0f) rect(canvas, color, left + 2f, top + 2f, left + (width - 2f) * fraction.coerceIn(0f, 1f), top + 22f, 10f)
     }
-
-    fun poseGuide(canvas: Canvas, pattern: ArmPattern, hip: Point, scale: Float, color: Int) {
-        val shoulder = Point(hip.x + pattern.lean * scale, hip.y - scale)
-        val width = scale * 0.11f
-        val head = Point(shoulder.x, shoulder.y - scale * 0.33f)
-        circle(canvas, color, head, width * 1.4f)
-        line(canvas, color, shoulder, hip, width)
-        for ((side, offset) in listOf(-1 to pattern.left, 1 to pattern.right)) {
-            val joint = shoulder.copy(x = shoulder.x + side * scale * 0.35f)
-            val hand = Point(shoulder.x + offset.x * scale, shoulder.y + offset.y * scale)
-            line(canvas, color, shoulder, joint, width)
-            line(canvas, color, joint, hand, width)
-            circle(canvas, color, hand, width * 2f)
-        }
-    }
 }

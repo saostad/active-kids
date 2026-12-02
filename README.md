@@ -26,7 +26,6 @@ Everything runs on the phone. Video is never saved or uploaded.
 - **Freeze Dance**: dance to a synthesized beat, then hold still when the music stops. Up to four players.
 - **Penguin Parade**: lean with both feet planted to collect fish and avoid snowbanks. Solo.
 - **Meteor Shield**: block meteors with your hands. Two players each defend a side of the moon base.
-- **Shape Gate**: fit the pose outline before the gate arrives. In co-op, both players must fit their halves.
 - **Round goals**: every game has a visible score target, a timer, and win and loss screens.
   New installs have a two-minute time limit and an earliest win of 45 seconds. Trail Dash,
   Penguin Parade, and Meteor Shield have a 30-second practice period before mistakes count.

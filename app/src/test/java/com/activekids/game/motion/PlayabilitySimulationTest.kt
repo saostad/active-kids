@@ -136,21 +136,6 @@ class PlayabilitySimulationTest {
     }
 
     @Test
-    fun shapeGateCanRecoverAfterAPartnerMisses() {
-        var gatesCleared = 0
-        val gateMs = ms(settings.gateTravelSeconds)
-        val gate = ShapeGateLogic(gateMs, settings.gateTolerancePercent / 100f)
-        runToGoal(GameKind.SHAPE_GATE) { time, dt ->
-            val first = gate.shape(0).pose
-            val second = gate.shape(1).pose
-            val ready = time % gateMs >= 550 || gate.progress > 0.9f
-            val both = ready && gatesCleared > 0 || time > gateMs + 600
-            if (gate.advance(dt, listOf(first.takeIf { ready }, second.takeIf { both }))) gatesCleared++
-            listOf(gatesCleared, gatesCleared) to 0
-        }
-    }
-
-    @Test
     fun everyGameHasATimerLossAndHazardGamesCanLoseEarly() {
         GameKind.entries.forEach { kind ->
             val objective = ObjectiveLogic(kind.roundGoal(settings))
@@ -424,7 +409,7 @@ class PlayabilitySimulationTest {
 
     @Test
     fun setupWaitDoesNotLoseButMidGameWaitHasAReturnDeadline() {
-        val objective = ObjectiveLogic(GameKind.SHAPE_GATE.roundGoal(settings))
+        val objective = ObjectiveLogic(GameKind.BUBBLE_POP.roundGoal(settings))
         val waiting = GameSummary("Waiting for player", 24, listOf(0, 0))
         objective.advance(waiting, 30_000)
         assertNull(objective.result)
@@ -456,12 +441,6 @@ class PlayabilitySimulationTest {
         }
         assertEquals("${kind.title} at ${time}ms, score ${objective.points}/${rules.target}",
             RoundResult.WON, objective.result)
-    }
-
-    private fun poseWith(pattern: ArmPattern): MotionPose {
-        fun hand(offset: Point) = Point(body.shoulderCenter.x + offset.x * body.torsoHeight,
-            body.shoulderCenter.y + offset.y * body.torsoHeight)
-        return body.copy(left = body.left.copy(hand = hand(pattern.left)), right = body.right.copy(hand = hand(pattern.right)))
     }
 
     private fun ms(seconds: Float) = (seconds * 1000).toLong()

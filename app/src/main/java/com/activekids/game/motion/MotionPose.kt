@@ -28,20 +28,6 @@ internal val MotionPose.shoulderCenter: Point
 
 internal val MotionPose.lean: Float get() = (shoulderCenter.x - hipCenter.x) / torsoHeight
 
-internal data class ArmPattern(val left: Point, val right: Point, val lean: Float) {
-    fun matches(other: ArmPattern, tolerance: Float): Boolean =
-        left.distanceTo(other.left) <= tolerance && right.distanceTo(other.right) <= tolerance &&
-            kotlin.math.abs(lean - other.lean) <= tolerance
-}
-
-internal fun MotionPose.armPattern(): ArmPattern? {
-    val leftHand = left.hand ?: return null
-    val rightHand = right.hand ?: return null
-    val center = shoulderCenter
-    fun normalize(point: Point) = Point((point.x - center.x) / torsoHeight, (point.y - center.y) / torsoHeight)
-    return ArmPattern(normalize(leftHand), normalize(rightHand), lean)
-}
-
 internal fun MotionPose.handPoints(): List<Point> = listOfNotNull(left.hand, right.hand)
 
 internal fun MotionPose.footPoints(): List<Point> =

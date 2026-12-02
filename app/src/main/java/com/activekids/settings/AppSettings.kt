@@ -181,8 +181,6 @@ data class AppSettings(
     val duckBumpPercent: Float = 22f,
     val duckMiddlePercent: Float = 28f,
     val duckCenterPercent: Float = 38f,
-    val gateTravelSeconds: Float = 5f,
-    val gateTolerancePercent: Float = 43f,
     val goalRates: Map<String, Int> = emptyMap(),
     val mistakeLimit: Int = 8,
     val hazardPracticeSeconds: Int = 30,
@@ -554,7 +552,7 @@ object SettingSpecs {
             gameNumber("duckHoldSeconds", "Bubble travel time", "Time for a bubble to reach the sight. Longer travel makes its path easier to follow.", 0.15f..1.05f, 0.05f, " s",
                 { it.duckHoldSeconds }, { s, v -> s.copy(duckHoldSeconds = v) }),
         ),
-        "Duck Pond & Zombie Street aiming" to listOf(
+        "Duck Pond controls & shared aim width" to listOf(
             gameNumber("duckKickPercent", "Kick height", "How far to lift one foot above the other to fire, relative to torso height.", 10f..45f, 1f, " %",
                 { it.duckKickPercent }, { s, v -> s.copy(duckKickPercent = v) }),
             gameNumber("duckBumpPercent", "Hip bump distance", "How far to move your hips sideways over planted feet to fire, relative to torso height.", 10f..45f, 1f, " %",
@@ -563,12 +561,6 @@ object SettingSpecs {
                 { it.duckMiddlePercent }, { s, v -> s.copy(duckMiddlePercent = v) }),
             gameNumber("duckCenterPercent", "Center aiming width", "A wider center takes more sideways reach to select an outer zone.", 20f..70f, 2f, " %",
                 { it.duckCenterPercent }, { s, v -> s.copy(duckCenterPercent = v) }),
-        ),
-        "Shape Gate" to listOf(
-            gameNumber("gateTravelSeconds", "Gate travel time", "How much time you have to make each shape.", 3f..9f, 0.5f, " s",
-                { it.gateTravelSeconds }, { s, v -> s.copy(gateTravelSeconds = v) }),
-            gameNumber("gateTolerancePercent", "Shape tolerance", "How closely hands need to fit the outline.", 20f..65f, 1f, " %",
-                { it.gateTolerancePercent }, { s, v -> s.copy(gateTolerancePercent = v) }),
         ),
         "Beat Studio" to listOf(
             studioPadPercent,

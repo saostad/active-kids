@@ -23,7 +23,6 @@ enum class GoalSetting(val title: String, private val defaultRate: Int) {
     METEOR_SHIELD("Meteor Shield", 10),
     ZOMBIE_STREET("Zombie Street", 9),
     DUCK_POND("Duck Pond", 7),
-    SHAPE_GATE("Shape Gate", 5),
     YOGA_TRAINER("Yoga Trainer", 6),
     YOGA_FLOW("Yoga Flow", 4),
     BEAT_STUDIO("Beat Studio", 8),

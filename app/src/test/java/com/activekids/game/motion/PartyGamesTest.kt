@@ -120,15 +120,4 @@ class PartyGamesTest {
         assertTrue(expanding.evaluate(mapOf(0 to p0, 1 to p1), emptySet(), 16L))
         assertEquals(listOf(0, 1), expanding.roles)
     }
-
-    @Test
-    fun bothHalvesMustFitWhenACoopGateArrives() {
-        val gates = ShapeGateLogic(4000, 0.30f)
-        fun matching() = listOf(gates.shape(0).pose, gates.shape(1).pose)
-        assertFalse(gates.advance(3999, matching()))
-        assertFalse(gates.advance(1, listOf(gates.shape(0).pose, null)))
-        assertEquals(false, gates.lastCleared)
-        assertTrue(gates.advance(4000, matching()))
-        assertEquals(true, gates.lastCleared)
-    }
 }

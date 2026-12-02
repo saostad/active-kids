@@ -686,16 +686,6 @@ internal object GameMenuArt {
             GameKind.ZOMBIE_STREET -> com.activekids.game.motion.StreetZombieArt.draw(
                 canvas, context, cx, cy + radius + bob, radius * 2f, 1, SystemClock.uptimeMillis())
             GameKind.DUCK_POND -> com.activekids.game.motion.MallardArt.draw(canvas, context, cx, cy + bob, radius, ((SystemClock.uptimeMillis() / 90) % 8).toInt())
-            GameKind.SHAPE_GATE -> {
-                stroke.color = 0xFFC084FC.toInt()
-                stroke.strokeWidth = 9f
-                rect.set(cx - radius * 0.52f, cy - radius * 0.45f, cx + radius * 0.52f, cy + radius * 0.5f)
-                canvas.drawRoundRect(rect, 22f, 22f, stroke)
-                stroke.color = 0xFF22D3EE.toInt()
-                stroke.strokeWidth = 7f
-                canvas.drawLine(cx, cy - radius * 0.22f, cx, cy + radius * 0.3f, stroke)
-                canvas.drawLine(cx - radius * 0.35f, cy - radius * 0.1f, cx + radius * 0.35f, cy - radius * 0.1f, stroke)
-            }
             GameKind.YOGA_TRAINER -> {
                 stroke.color = 0xFF2DD4BF.toInt()
                 stroke.strokeWidth = 7f

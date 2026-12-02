@@ -7,10 +7,8 @@ import com.activekids.game.bubblepop.BubblePopConfig
 import com.activekids.game.bubblepop.BubblePopLogic
 import com.activekids.game.bubblepop.HandPoint
 import com.activekids.game.motion.Arm
-import com.activekids.game.motion.ArmPattern
 import com.activekids.game.motion.DanceTrackDeck
 import com.activekids.game.motion.FreezeDanceLogic
-import com.activekids.game.motion.GateShape
 import com.activekids.game.motion.Leg
 import com.activekids.game.motion.MeteorKind
 import com.activekids.game.motion.MeteorShieldLogic
@@ -18,7 +16,6 @@ import com.activekids.game.motion.MeteorShieldLogic
 import com.activekids.game.motion.MotionPose
 import com.activekids.game.motion.PenguinParadeLogic
 import com.activekids.game.motion.Point
-import com.activekids.game.motion.ShapeGateLogic
 import com.activekids.game.motion.TrailDashLogic
 import com.activekids.game.motion.TrailLane
 import org.junit.Assert.assertEquals
@@ -122,16 +119,6 @@ class ArcadePolishTest {
         dance.advance(400L, mapOf(0 to slightWobble))
         assertTrue(dance.wobbleFor(0) > 0f)
         assertEquals(listOf(0), dance.advance(600L, mapOf(0 to slightWobble)))
-    }
-
-    @Test
-    fun shapeGateEightShapesAndClosenessFeedbackWork() {
-        assertEquals(8, GateShape.entries.size)
-        val logic = ShapeGateLogic(travelMs = 3000L, tolerance = 0.43f, shapeCount = GateShape.entries.size)
-        val expected = logic.shape(0).pose
-        assertTrue(logic.closeness(0, expected) > 0.99f)
-        val off = ArmPattern(Point(0f, 0.9f), Point(0f, 0.9f), 0.5f)
-        assertTrue(logic.closeness(0, off) < 0.5f)
     }
 
     @Test

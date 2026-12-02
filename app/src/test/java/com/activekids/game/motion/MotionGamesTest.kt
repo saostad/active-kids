@@ -13,7 +13,6 @@ import com.activekids.settings.AppSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
@@ -25,12 +24,8 @@ class MotionGamesTest {
         hipCenter = Point(960f, 690f),
         torsoHeight = 240f,
     )
-    private val handsUp = resting.copy(
-        left = resting.left.copy(hand = Point(800f, 280f)),
-        right = resting.right.copy(hand = Point(1120f, 280f)),
-    )
     @Test
-    fun bothArmsMustBeVisibleAndArmsOutWorksWithMirroring() {
+    fun armPositionsAreOrderedByScreenSideWhenMirrored() {
         val points = MutableList(33) { Landmark(0f, 0f, 0f) }.apply {
             set(PoseLandmarks.LEFT_SHOULDER, Landmark(0.40f, 0.4f, 1f))
             set(PoseLandmarks.RIGHT_SHOULDER, Landmark(0.60f, 0.4f, 1f))
@@ -42,8 +37,8 @@ class MotionGamesTest {
         for (mirror in listOf(false, true)) {
             val transform = FrameTransform(GameSpace.WIDTH, GameSpace.HEIGHT, 1280f, 960f, mirror)
             val pose = checkNotNull(TrackedPlayer(0, points).motionPose(transform, 0.5f))
-            assertNotNull(pose.armPattern())
-            assertNull(pose.copy(left = pose.left.copy(hand = null)).armPattern())
+            assertTrue(checkNotNull(pose.left.hand).x < pose.left.shoulder.x)
+            assertTrue(checkNotNull(pose.right.hand).x > pose.right.shoulder.x)
         }
     }
 

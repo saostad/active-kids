@@ -21,7 +21,6 @@ import com.activekids.game.motion.MorningWorkoutGame
 import com.activekids.game.motion.PenguinParadeGame
 import com.activekids.game.motion.ReefDiveGame
 import com.activekids.game.motion.RiverKayakGame
-import com.activekids.game.motion.ShapeGateGame
 import com.activekids.game.motion.SkyGliderGame
 import com.activekids.game.motion.SoccerGoalieGame
 import com.activekids.game.motion.TaekwondoDojoGame
@@ -151,10 +150,6 @@ enum class GameKind(
         "Meteor Shield", "Defend the moon base with hand & foot plasma shields before meteors strike!",
         "DEFENSE", 2, 0xFFFB923C.toInt(), 0xFF818CF8.toInt(),
     ),
-    SHAPE_GATE(
-        "Shape Gate", "Strike the glowing silhouette shape before the neon tunnel portal arrives!",
-        "REFLEX", 2, 0xFFC084FC.toInt(), 0xFF22D3EE.toInt(),
-    ),
     YOGA_TRAINER(
         "Yoga Trainer", "Full guided pose-by-pose yoga workout with live form coaching & mastery holds.",
         "YOGA", 4, 0xFF2DD4BF.toInt(), 0xFF34D399.toInt(),
@@ -206,7 +201,7 @@ enum class GameKind(
             BUBBLE_POP, METEOR_SHIELD, FRUIT_NINJA, DINO_STOMP, DUCK_POND -> SoundFx.Music.ARCADE
             SKY_GLIDER -> SoundFx.Music.SKY_GLIDER
             TRAIL_DASH, HORSE_JUMP, ALPINE_SKI, RIVER_KAYAK, COASTER_RUSH, PENGUIN_PARADE, SOCCER_GOALIE, FLOOR_IS_LAVA -> SoundFx.Music.TRAIL
-            SHAPE_GATE, REEF_DIVE, BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.DREAM
+            REEF_DIVE, BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.DREAM
             YOGA_TRAINER, YOGA_FLOW -> SoundFx.Music.YOGA_ZEN
             BEAT_STUDIO -> SoundFx.Music.STUDIO_GROOVE
             TAEKWONDO_DOJO -> SoundFx.Music.DOJO_PULSE
@@ -219,7 +214,7 @@ enum class GameKind(
         get() = when (this) {
             BUBBLE_POP, METEOR_SHIELD, FRUIT_NINJA, DINO_STOMP, DUCK_POND -> SoundFx.Music.ARCADE_PLAYLIST
             TRAIL_DASH, HORSE_JUMP, SKY_GLIDER, ALPINE_SKI, RIVER_KAYAK, COASTER_RUSH, PENGUIN_PARADE, SOCCER_GOALIE, FLOOR_IS_LAVA -> SoundFx.Music.RUNNER_PLAYLIST
-            SHAPE_GATE, BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.PARTY_PLAYLIST
+            BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.PARTY_PLAYLIST
             YOGA_TRAINER, YOGA_FLOW, REEF_DIVE -> SoundFx.Music.ZEN_PLAYLIST
             BEAT_STUDIO, TAEKWONDO_DOJO -> SoundFx.Music.GROOVE_PLAYLIST
             MORNING_WORKOUT -> SoundFx.Music.WORKOUT_WARMUP_PLAYLIST
@@ -276,7 +271,6 @@ enum class GameKind(
             METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context)
             ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = zombieStartIndoors)
             DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound, context)
-            SHAPE_GATE -> ShapeGateGame(tuned, sound)
             YOGA_TRAINER, YOGA_FLOW, BEAT_STUDIO, MORNING_WORKOUT, TAEKWONDO_DOJO -> error("Handled above")
         }
         if (this == ZOMBIE_STREET) {
@@ -372,10 +366,6 @@ fun AppSettings.effectiveFor(kind: GameKind): AppSettings {
         GameKind.DUCK_POND -> copy(
             duckFlightSeconds = sScale("duckFlightSeconds", 1.25f, 0.75f),
             duckHoldSeconds = sScale("duckHoldSeconds", 0.75f, 1.25f),
-        )
-        GameKind.SHAPE_GATE -> copy(
-            gateTravelSeconds = sScale("gateTravelSeconds", 1.35f, 0.70f),
-            gateTolerancePercent = sShift("gateTolerancePercent", 12f, -10f),
         )
         GameKind.YOGA_TRAINER -> copy(
             yogaTrainerHoldSeconds = sScale("yogaTrainerHoldSeconds", 0.67f, 1.50f),

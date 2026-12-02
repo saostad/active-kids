@@ -17,7 +17,6 @@ import com.activekids.game.bubblepop.BubbleKind
 import com.activekids.game.bubblepop.BubblePopGame
 import com.activekids.game.motion.AlpineSkiGame
 import com.activekids.game.motion.AnimalSafariGame
-import com.activekids.game.motion.ArmPattern
 import com.activekids.game.motion.BalloonVolleyGame
 import com.activekids.game.motion.BeatStudioGame
 import com.activekids.game.motion.CoasterAction
@@ -40,7 +39,6 @@ import com.activekids.game.motion.ReefDiveGame
 import com.activekids.game.motion.ReefItemKind
 import com.activekids.game.motion.RiverKayakGame
 import com.activekids.game.motion.SafariAnimal
-import com.activekids.game.motion.ShapeGateGame
 import com.activekids.game.motion.SkiFeatureKind
 import com.activekids.game.motion.SkyGliderGame
 import com.activekids.game.motion.SoccerGoalieGame
@@ -199,7 +197,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                     val position = 0.75f - ((elapsed - 15f) * .18f).coerceIn(0f, .25f)
                     val street = (engine.game as? com.activekids.game.ZombieStreetCampaign)?.level?.innerGame
                         as? com.activekids.game.motion.ZombieStreetGame
-                    val lifting = position <= 0.5f && street?.simulateCloseKick == true && elapsed % 0.65f in 0.31f..0.51f
+                    val lifting = position <= 0.5f && street?.simulateCloseKick == true && elapsed % 0.76f in 0.18f..0.54f
                     val lift = if (lifting) 118f else 0f
                     person(position, 0xFFEF4454.toInt(), raised = false, footLift = lift, handsDown = true)
                 }
@@ -767,10 +765,6 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                     }
                 }
             }
-            is ShapeGateGame -> {
-                val pattern = game.debugExpectedPattern(slot)
-                buildArmPatternPose(baseCx, baseHipY, torso, pattern, mirror)
-            }
             is BeatStudioGame -> {
                 var lh = Point(baseCx - torso * 0.48f, baseHipY - torso * 0.1f)
                 var rh = Point(baseCx + torso * 0.48f, baseHipY - torso * 0.1f)
@@ -854,14 +848,6 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         val next = Point(cur.x + dx, cur.y + dy)
         smoothedHands[slot.coerceIn(0, 3)][handIdx] = next
         return next
-    }
-
-    private fun buildArmPatternPose(cx: Float, hipY: Float, torso: Float, pattern: ArmPattern, mirror: Boolean): List<Landmark> {
-        val shoulderY = hipY - torso
-        val sx = cx + pattern.lean * torso
-        val lh = Point(sx + pattern.left.x * torso, shoulderY + pattern.left.y * torso)
-        val rh = Point(sx + pattern.right.x * torso, shoulderY + pattern.right.y * torso)
-        return buildStandingPose(cx, hipY, torso, lh, rh, mirror, shoulderShiftX = pattern.lean * torso)
     }
 
     private fun buildStandingPose(
