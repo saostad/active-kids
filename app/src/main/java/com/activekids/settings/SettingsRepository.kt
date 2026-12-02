@@ -68,7 +68,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             soundOn = readBool(KEY_SOUND, AppSettings().soundOn),
             musicOn = readBool(KEY_MUSIC, AppSettings().musicOn),
             exitGestureEnabled = readBool(KEY_EXIT_GESTURE_ENABLED, AppSettings().exitGestureEnabled),
-            zombieAutoReload = readBool("zombieAutoReload", AppSettings().zombieAutoReload),
+            zombieManualReload = readBool("zombieManualReload", AppSettings().zombieManualReload),
             zombieTrackingTimeoutEnabled = readBool("zombieTrackingTimeoutEnabled", AppSettings().zombieTrackingTimeoutEnabled),
             playFullRound = readBool(KEY_PLAY_FULL_ROUND, AppSettings().playFullRound),
         )
@@ -126,7 +126,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             .putBoolean(KEY_SOUND, s.soundOn)
             .putBoolean(KEY_MUSIC, s.musicOn)
             .putBoolean(KEY_EXIT_GESTURE_ENABLED, s.exitGestureEnabled)
-            .putBoolean("zombieAutoReload", s.zombieAutoReload)
+            .putBoolean("zombieManualReload", s.zombieManualReload)
             .putBoolean("zombieTrackingTimeoutEnabled", s.zombieTrackingTimeoutEnabled)
             .putBoolean(KEY_PLAY_FULL_ROUND, s.playFullRound)
         for (g in GoalSetting.entries) {

@@ -153,7 +153,7 @@ data class AppSettings(
     val zombieAimLockPercent: Float = 10f,
     val zombieTrackingGrace: Float = 0.45f,
     val zombieStaggerSeconds: Float = 0.6f,
-    val zombieAutoReload: Boolean = false,
+    val zombieManualReload: Boolean = false,
     val zombieTrackingTimeoutEnabled: Boolean = false,
     val zombieKickWindowSeconds: Float = 1.2f,
     val zombieKicksPerShot: Int = 3,

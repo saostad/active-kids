@@ -43,13 +43,15 @@ internal object StreetZombieArt {
 internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private val context: Context?, private val indoors: Boolean = false) :
     TimedMotionGame(settings, sound) {
     override val kind = GameKind.ZOMBIE_STREET
-    override val countdownCaption = if (indoors) "Level 2 • Clear the hall and defend the exit" else "Level 1 • Point to aim. Kick to fire. Hop to reload."
+    private val manualReload = settings.zombieManualReload
+    private val reloadHint = if (manualReload) "Hop to reload" else "Reloads automatically when empty"
+    override val countdownCaption = if (indoors) "Level 2 • Clear the hall and defend the exit"
+        else "Level 1 • Point to aim. Kick to fire. $reloadHint."
     override val waitingTitle = "Tracking paused"
     override val waitingCaption = "Face the camera with one hand and both feet in view"
     override val scoreSound = null
     private val easy = settings.difficultyFor(kind) == GameDifficulty.EASY
-    private val autoReload = easy || settings.zombieAutoReload
-    private val ammo = StreetAmmo(settings, autoReload, easy)
+    private val ammo = StreetAmmo(settings, emergency = easy)
     private val reloadJump = StreetReloadJump(settings.zombieReloadLiftPercent / 100f)
     private val kickWindowMs = (settings.zombieKickWindowSeconds * 1000).toLong()
     private val kicksPerShot = settings.zombieKicksPerShot
@@ -80,7 +82,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     internal val targetZone get() = 4 + (street.walkers.minByOrNull { it.arrives }?.side ?: 0)
     internal val simulateShot get() = ammo.loaded > 0 && !ammo.reloading && street.walkers.isNotEmpty()
     internal val simulateCloseKick get() = street.walkers.any { it.approachRemaining(street.now) in 1L..kickWindowMs }
-    internal val simulateReload get() = ammo.reloading || ammo.loaded == 0 && ammo.spare > 0
+    internal val simulateReload get() = manualReload && ammo.loaded == 0 && ammo.needsReload && !ammo.reloading
     internal val supplySide get() = street.supplySide
     override val mistakes get() = street.impacts
     override val wave get() = street.wave
@@ -231,9 +233,9 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             ammo.reloading -> "Reloading"
             now - emptyAt < 650L -> "EMPTY"
             ammo.dry -> "Out of shells • Step to the next ammo crate"
-            ammo.loaded == 0 -> "Jump to reload"
-            street.supplyBreak && street.walkers.isEmpty() -> if (ammo.needsReload) "Supply break • Jump to reload" else "Supply break"
-            aimed == null && ammo.needsReload && !autoReload -> "Jump to reload"
+            ammo.loaded == 0 -> reloadHint
+            street.supplyBreak && street.walkers.isEmpty() -> if (manualReload && ammo.needsReload) "Supply break • $reloadHint" else "Supply break"
+            aimed == null && ammo.needsReload && manualReload -> reloadHint
             aimed == null -> "Point left, center, or right"
             !controls.ready -> "Set both feet down to fire again"
             target != null -> "Locked  •  Kick or hip bump to fire"

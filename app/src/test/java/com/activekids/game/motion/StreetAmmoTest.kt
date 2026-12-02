@@ -8,7 +8,7 @@ class StreetAmmoTest {
     private val settings = AppSettings(zombieReserve = 4, zombieReloadSeconds = 1f)
 
     @Test fun manualReloadTakesTimeAndTransfersOnlyMissingShells() {
-        val ammo = StreetAmmo(settings, automatic = false, emergency = false)
+        val ammo = StreetAmmo(settings.copy(zombieManualReload = true), emergency = false)
         assertTrue(ammo.consume())
         assertNull(ammo.advance(500, jumped = false))
         assertEquals(StreetAmmo.Event.STARTED, ammo.advance(16, jumped = true))
@@ -20,10 +20,28 @@ class StreetAmmoTest {
         assertEquals(3, ammo.spare)
     }
 
+    @Test fun automaticReloadStartsWhenEmptyWithoutAHop() {
+        val ammo = StreetAmmo(settings, emergency = false)
+        assertTrue(ammo.consume())
+        assertNull(ammo.advance(16, jumped = true))
+        assertTrue(ammo.consume())
+        assertEquals(StreetAmmo.Event.STARTED, ammo.advance(16, jumped = false))
+        assertEquals(StreetAmmo.Event.READY, ammo.advance(1000, jumped = false))
+        assertEquals(2, ammo.loaded)
+        assertEquals(2, ammo.spare)
+    }
+
+    @Test fun manualReloadStillRequiresAHopOnEasy() {
+        val ammo = StreetAmmo(settings.copy(zombieManualReload = true), emergency = true)
+        repeat(2) { assertTrue(ammo.consume()) }
+        assertNull(ammo.advance(1000, jumped = false))
+        assertEquals(StreetAmmo.Event.STARTED, ammo.advance(16, jumped = true))
+    }
+
     @Test fun onlyEasyCreatesEmergencyShellsAndAutoReloadWorks() {
         val tinyReserve = settings.copy(zombieReserve = 0)
-        val easy = StreetAmmo(tinyReserve, automatic = true, emergency = true)
-        val hard = StreetAmmo(tinyReserve, automatic = false, emergency = false)
+        val easy = StreetAmmo(tinyReserve, emergency = true)
+        val hard = StreetAmmo(tinyReserve, emergency = false)
         for (ammo in listOf(easy, hard)) {
             assertTrue(ammo.consume())
             assertTrue(ammo.consume())

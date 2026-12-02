@@ -215,10 +215,10 @@ fun SettingsScreen(repo: SettingsRepository, onBack: () -> Unit) {
                                     update { it.copy(zombieTrackingTimeoutEnabled = v) }
                                 }
                             }
-                            item("zombieAutoReload") {
-                                SwitchRow("Automatic reload", s.zombieAutoReload,
-                                    "Easy always reloads automatically. Enable this for Medium and Hard too.") { v ->
-                                    update { it.copy(zombieAutoReload = v) }
+                            item("zombieManualReload") {
+                                SwitchRow("Manual reload", s.zombieManualReload,
+                                    "Hop to reload on any difficulty. When off, an empty gun reloads automatically.") { v ->
+                                    update { it.copy(zombieManualReload = v) }
                                 }
                             }
                         }

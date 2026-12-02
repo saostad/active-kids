@@ -2,7 +2,8 @@ package com.activekids.game.motion
 
 import com.activekids.settings.AppSettings
 
-internal class StreetAmmo(settings: AppSettings, private val automatic: Boolean, private val emergency: Boolean) {
+internal class StreetAmmo(settings: AppSettings, private val emergency: Boolean) {
+    private val manual = settings.zombieManualReload
     private val capacity = 2
     private val reloadMs = (settings.zombieReloadSeconds * 1000).toLong()
     private var remainingMs = 0L
@@ -40,7 +41,7 @@ internal class StreetAmmo(settings: AppSettings, private val automatic: Boolean,
             supply(capacity)
             return Event.EMERGENCY
         }
-        if (needsReload && (jumped || automatic && loaded == 0)) {
+        if (needsReload && (if (manual) jumped else loaded == 0)) {
             remainingMs = reloadMs
             return Event.STARTED
         }
