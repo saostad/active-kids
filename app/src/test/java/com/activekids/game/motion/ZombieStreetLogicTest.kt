@@ -240,22 +240,39 @@ class ZombieStreetLogicTest {
         assertEquals(0, s.impacts)
     }
 
-    @Test fun unpointedCloseKickRequiresSettingTheFootDownBetweenHits() {
-        val controls = DuckControls(.38f, .28f, .2f, .22f)
+    @Test fun kickRejectsUnevenStanceHipMovementAndSingleFrameSpikes() {
+        val kick = StreetKick(.22f, 80, 450)
         val pose = MotionPose(
-            Arm(Point(900f, 400f), Point(900f, 660f)), Arm(Point(1020f, 400f), null),
-            Point(960f, 600f), 200f, Leg(Point(900f, 600f), null, Point(900f, 885f)),
+            Arm(Point(900f, 400f), Point(900f, 400f)), Arm(Point(1020f, 400f), null),
+            Point(960f, 600f), 200f, Leg(Point(900f, 600f), null, Point(900f, 835f)),
             Leg(Point(1020f, 600f), null, Point(1020f, 885f)),
         )
-        val lifted = pose.copy(leftLeg = pose.leftLeg!!.copy(ankle = Point(900f, 810f)))
-        assertNull(controls.update(pose))
-        assertNull(controls.update(lifted))
-        assertNull(controls.update(pose, allowUnpointedKick = true))
-        assertEquals(DuckShotMove.KICK, controls.update(lifted, allowUnpointedKick = true))
-        assertNull(controls.horizontalReach)
-        assertNull(controls.update(lifted, allowUnpointedKick = true))
-        assertNull(controls.update(pose, allowUnpointedKick = true))
-        assertEquals(DuckShotMove.KICK, controls.update(lifted, allowUnpointedKick = true))
+        val lifted = pose.copy(leftLeg = pose.leftLeg!!.copy(ankle = Point(900f, 755f)))
+        val hopped = lifted.copy(rightLeg = pose.rightLeg!!.copy(ankle = Point(1020f, 805f)))
+        val hipsMoved = pose.copy(hipCenter = Point(1050f, 600f))
+        val aim = DuckControls(.38f, .28f, .2f, .22f)
+        assertNull(aim.update(pose, aimOnly = true))
+        assertNull(aim.update(hipsMoved, aimOnly = true))
+        assertNotNull(aim.horizontalReach)
+
+        assertNull(kick.update(0, pose))
+        assertNull(kick.update(80, hipsMoved))
+        assertTrue(kick.ready)
+        assertNull(kick.update(110, lifted))
+        assertNull(kick.update(150, pose))
+        assertNull(kick.update(180, lifted))
+        assertNull(kick.update(220, hopped))
+        assertNull(kick.update(260, hopped))
+        assertNull(kick.update(300, pose))
+        assertNull(kick.update(380, pose))
+        assertNull(kick.update(410, lifted))
+        assertNull(kick.update(450, lifted))
+        assertEquals(StreetKick.Foot.LEFT, kick.update(490, lifted))
+        assertNull(kick.update(590, lifted))
+        assertNull(kick.update(620, pose))
+        assertNull(kick.update(700, pose))
+        assertNull(kick.update(730, lifted))
+        assertEquals(StreetKick.Foot.LEFT, kick.update(810, lifted))
     }
 
 }

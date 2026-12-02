@@ -267,7 +267,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 val phase = t % 4f
                 val closeKick = street?.simulateCloseKick == true && t % 0.9f in 0.45f..0.68f
                 val kickLift = if (closeKick || (simulateShot && phase in 1f..1.5f)) torso * 0.55f else 0f
-                val bump = if (simulateShot && phase in 3f..3.5f) torso * 0.55f else 0f
+                val bump = if (pond != null && simulateShot && phase in 3f..3.5f) torso * 0.55f else 0f
                 val footY = baseHipY + torso * 1.28f + 12f
                 val leftX = baseCx + bump - torso * 0.36f
                 val rightX = baseCx + bump + torso * 0.36f

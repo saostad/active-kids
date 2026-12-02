@@ -6,9 +6,11 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import androidx.core.graphics.withRotation
+import androidx.core.graphics.withSave
 import com.activekids.R
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
@@ -17,6 +19,11 @@ import com.activekids.game.difficultyFor
 import com.activekids.game.ParticleStyle
 import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
+import com.activekids.pose.FrameTransform
+import com.activekids.pose.Landmark
+import com.activekids.pose.PoseLandmarks
+import com.activekids.pose.TrackedPlayer
+import kotlin.math.atan2
 import kotlin.math.sin
 
 internal object StreetZombieArt {
@@ -53,6 +60,15 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     private val easy = settings.difficultyFor(kind) == GameDifficulty.EASY
     private val ammo = StreetAmmo(settings, emergency = easy)
     private val reloadJump = StreetReloadJump(settings.zombieReloadLiftPercent / 100f)
+    private val kickDetector = StreetKick(settings.zombieKickLiftPercent / 100f,
+        (settings.zombieKickConfirmSeconds * 1000).toLong(), (settings.zombieTrackingGrace * 1000).toLong())
+    private var lastKickLandmarks: List<Landmark>? = null
+    private var currentLandmarks: List<Landmark>? = null
+    private var feetConfident = false
+    private val kickRecoveryMs = (settings.zombieStaggerSeconds * 1000).toLong()
+    private data class BootStrike(val foot: StreetKick.Foot, val stanceX: Float, val target: Point, val time: Long)
+    private var bootStrike: BootStrike? = null
+    private val bootPath = Path()
     private val kickWindowMs = (settings.zombieKickWindowSeconds * 1000).toLong()
     private val kicksPerShot = settings.zombieKicksPerShot
     private val warningMs = (1000 * settings.zombieWarningSeconds).toLong()
@@ -88,6 +104,16 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     override val wave get() = street.wave
     override val showWavePill get() = true
 
+    override fun extractPose(player: TrackedPlayer, transform: FrameTransform, visibility: Float): MotionPose? {
+        currentLandmarks = player.landmarks
+        feetConfident = listOf(PoseLandmarks.LEFT_ANKLE, PoseLandmarks.RIGHT_ANKLE).all { index ->
+            player.landmarks.getOrNull(index)?.let {
+                it.visibility >= visibility && it.x in 0f..1f && it.y in 0f..1f
+            } == true
+        }
+        return super.extractPose(player, transform, visibility)
+    }
+
     override fun readyToPlay(poses: Map<Int, MotionPose>): Boolean {
         val pose = poses[0]
         val visible = pose?.leftLeg?.ankle != null && pose.rightLeg?.ankle != null &&
@@ -95,6 +121,8 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         if (!visible) {
             controls.update(null)
             reloadJump.reset()
+            kickDetector.reset()
+            lastKickLandmarks = null
             aim = StreetAim(aim.stanceX, aim.stanceX, null)
         }
         return visible
@@ -105,8 +133,15 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         val stanceX = (checkNotNull(pose.leftLeg?.ankle).x + checkNotNull(pose.rightLeg?.ankle).x) / 2f
         val stanceSide = laneInFront(stanceX)
         val jumped = reloadJump.update(playTimeMs, dtMs, pose)
-        val move = if (reloadJump.airborne) controls.update(null) else
-            controls.update(pose, allowUnpointedKick = street.kickTarget(stanceSide, kickWindowMs) != null)
+        controls.update(pose, aimOnly = true)
+        val foot = if (reloadJump.airborne || !feetConfident) {
+            kickDetector.reset()
+            lastKickLandmarks = currentLandmarks
+            null
+        } else if (currentLandmarks !== lastKickLandmarks) {
+            lastKickLandmarks = currentLandmarks
+            kickDetector.update(playTimeMs, pose)
+        } else null
         aim = StreetAim.from(stanceX, controls.horizontalReach, fullReach, aim.side, lockMargin)
         if (street.claimSupply(stanceX)) {
             ammo.supply(crateShells)
@@ -122,13 +157,14 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             }
             null -> Unit
         }
-        val kick = if (move == DuckShotMove.KICK) street.kick(aim.side ?: stanceSide, kickWindowMs, kicksPerShot) else null
+        val kick = if (foot != null) street.kick(aim.side ?: stanceSide, kickWindowMs, kicksPerShot) else null
         if (kick != null) {
             val (walker, hit) = kick
             val defeated = hit == StreetHit.DEFEAT
             if (defeated) scores[0]++
             val x = walker.x(street.now)
             val y = walker.chest(street.now)
+            bootStrike = BootStrike(checkNotNull(foot), stanceX, Point(x, y), street.now)
             val message = when {
                 defeated -> "Kick takedown +1"
                 walker.kickDamage == 0 -> "Kick · Staggered"
@@ -138,7 +174,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             fx.popup(message, x, y - 35f, mint, 52f, 650L)
             cue(SoundFx.Sfx.KICK)
             if (defeated) cue(SoundFx.Sfx.STREET_DEFEAT)
-        } else if (move != null && aim.side != null && !ammo.reloading) {
+        } else if (foot != null && aim.side != null && !ammo.reloading) {
             if (ammo.consume()) {
                 street.fire(aim)?.let { shot ->
                     fx.burst(shot.origin.x, shot.origin.y, ParticleStyle.EMBER, 7, kind.secondaryColor,
@@ -227,8 +263,19 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             canvas.drawLine(startX + dx * tail, startY + dy * tail, startX + dx * t, startY + dy * t, paint)
             canvas.drawCircle(startX + dx * t, startY + dy * t, 12f - 4f * t, paint)
         }
+        val strike = bootStrike
+        if (strike != null && now - strike.time < kickRecoveryMs) {
+            val recovery = (now - strike.time).toFloat() / kickRecoveryMs
+            drawBoot(canvas, strike.foot, strike.stanceX, strike.target, 1f - recovery * recovery)
+        } else {
+            val raised = kickDetector.raisedFoot
+            if (raised != null && closeTarget != null) {
+                drawBoot(canvas, raised, aim.stanceX, Point(closeTarget.x(now), closeTarget.chest(now)),
+                    kickDetector.progress(playTimeMs))
+            }
+        }
         val hint = when {
-            closeTarget != null && !controls.ready -> "Close range · Set both feet down"
+            closeTarget != null && !kickDetector.ready -> "Close range · Set both feet down"
             closeTarget != null -> "Close range · Kick to stagger"
             ammo.reloading -> "Reloading"
             now - emptyAt < 650L -> "EMPTY"
@@ -237,8 +284,8 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             street.supplyBreak && street.walkers.isEmpty() -> if (manualReload && ammo.needsReload) "Supply break • $reloadHint" else "Supply break"
             aimed == null && ammo.needsReload && manualReload -> reloadHint
             aimed == null -> "Point left, center, or right"
-            !controls.ready -> "Set both feet down to fire again"
-            target != null -> "Locked  •  Kick or hip bump to fire"
+            !kickDetector.ready -> "Set both feet down to fire again"
+            target != null -> "Locked · Kick to fire"
             else -> if (indoors) "Watch the doorways" else "Watch the alleys"
         }
         label(canvas, hint, 960f, 792f, 36f, if (target != null || closeTarget != null) mint else Color.WHITE)
@@ -253,6 +300,44 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
                 paint.strokeWidth = 14f * fade
                 val x = walker.x(walker.arrives)
                 for (i in -1..1) canvas.drawLine(x + i * 75, 360f, x + i * 84 - 135f, 665f, paint)
+            }
+        }
+    }
+
+    private fun drawBoot(canvas: Canvas, foot: StreetKick.Foot, stanceX: Float, target: Point, reach: Float) {
+        val startX = (stanceX + if (foot == StreetKick.Foot.LEFT) -135f else 135f).coerceIn(120f, 1800f)
+        val startY = 1220f
+        val x = startX + (target.x - startX) * reach
+        val y = startY + (target.y - startY) * reach
+        val angle = Math.toDegrees(atan2(target.x - startX, startY - target.y).toDouble()).toFloat()
+        canvas.withSave {
+            translate(x, y)
+            rotate(angle)
+            val scale = .65f + .35f * reach
+            scale(scale, scale)
+            // Extend the trouser leg below the screen to keep the boot anchored in first person.
+            bootPath.rewind()
+            bootPath.moveTo(-62f, 190f)
+            bootPath.lineTo(63f, 195f)
+            bootPath.lineTo(142f, 880f)
+            bootPath.lineTo(-149f, 880f)
+            bootPath.close()
+            paint.color = 0xFF303D2A.toInt()
+            drawPath(bootPath, paint)
+            paint.color = 0xFF536545.toInt()
+            drawRoundRect(-70f, 228f, 69f, 421f, 22f, 22f, paint)
+            paint.color = 0xFF111516.toInt()
+            drawRoundRect(-78f, -4f, 78f, 240f, 44f, 44f, paint)
+            paint.color = 0xFF535857.toInt()
+            drawRoundRect(-63f, 7f, 62f, 78f, 33f, 33f, paint)
+            paint.color = 0xFF383D3D.toInt()
+            drawRoundRect(-52f, 79f, 53f, 204f, 17f, 17f, paint)
+            paint.color = 0xFFAAA697.toInt()
+            paint.strokeWidth = 5f
+            for (lace in 0..3) {
+                val line = 99f + 25f * lace
+                drawLine(-30f, line, 30f, line - 9f, paint)
+                drawLine(-30f, line - 9f, 30f, line, paint)
             }
         }
     }
