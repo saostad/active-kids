@@ -9,12 +9,17 @@ import kotlin.random.Random
 
 internal enum class StreetEnemy(val hits: Int) { WALKER(1), HEAVY(2), RUNNER(1) }
 internal enum class StreetHit { MISS, STAGGER, DEFEAT }
+internal data class StreetKickContact(val walker: StreetWalker, val hit: StreetHit, val point: Point)
 
 internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, val born: Long, val travel: Long, val indoors: Boolean = false, val enemy: StreetEnemy = StreetEnemy.WALKER, val row: Int = 0,
     val leader: StreetWalker? = null,
 ) {
     private var staggerUntil = born
     private var pausedTravelMs = 0L
+    private var recoilStart = born
+    private var recoilMs = 0L
+    private var kickRecoveryUntil = born
+    private var shotDamage = 0
     var kickDamage = 0
         private set
     var goneAt = Long.MAX_VALUE
@@ -24,21 +29,31 @@ internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, v
     val arrives get() = born + travel + pausedTravelMs
 
     fun strike(at: Long, stun: Long): StreetHit {
+        shotDamage++
         health--
         if (health == 0) return StreetHit.DEFEAT
         stagger(at, stun)
         return StreetHit.STAGGER
     }
 
-    fun kick(at: Long, stun: Long, kicksPerShot: Int): StreetHit {
+    fun kick(at: Long, stun: Long, kicksToDefeat: Int, knockbackMs: Long): StreetHit {
         kickDamage++
-        if (kickDamage == kicksPerShot) {
-            kickDamage = 0
-            return strike(at, stun)
-        }
-        stagger(at, stun)
+        // Work in integer fractions of a shot so mixed attacks add up without rounding away kick damage.
+        val damage = shotDamage * kicksToDefeat + kickDamage * enemy.hits
+        val remaining = (enemy.hits * kicksToDefeat - damage).coerceAtLeast(0)
+        health = (remaining + kicksToDefeat - 1) / kicksToDefeat
+        if (health == 0) return StreetHit.DEFEAT
+
+        recoilMs = unfinishedRecoil(at) + knockbackMs
+        recoilStart = at
+        pausedTravelMs += knockbackMs
+        val recovery = maxOf(stun, recoilMs)
+        kickRecoveryUntil = at + recovery
+        stagger(at, recovery)
         return StreetHit.STAGGER
     }
+
+    private fun unfinishedRecoil(at: Long) = (recoilMs - (at - recoilStart)).coerceIn(0L, recoilMs)
 
     private fun stagger(at: Long, stun: Long) {
         val until = maxOf(staggerUntil, at + stun)
@@ -50,10 +65,11 @@ internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, v
 
     fun staggered(at: Long) = at in born until staggerUntil
     fun approachRemaining(at: Long) = arrives - maxOf(at, staggerUntil)
+    fun kickDistance(at: Long) = approachRemaining(at) - if (at in recoilStart until kickRecoveryUntil) recoilMs else 0L
 
     // Perspective projection accelerates the last few steps into the glass.
     fun depth(time: Long): Float {
-        val delay = pausedTravelMs - (staggerUntil - time).coerceIn(0L, pausedTravelMs)
+        val delay = pausedTravelMs - (staggerUntil - time).coerceIn(0L, pausedTravelMs) - unfinishedRecoil(time)
         val t = ((time - born - delay).toFloat() / travel).coerceIn(0f, 1f)
         return t / (3f - 2f * t)
     }
@@ -181,14 +197,15 @@ internal class ZombieStreetLogic(
     fun nearest(side: Int) = walkers.asSequence().filter { it.side == side }.maxByOrNull { it.depth(now) }
 
     fun kickTarget(side: Int?, windowMs: Long): StreetWalker? = walkers.asSequence()
-        .filter { it.side == side && it.approachRemaining(now) in 1L..windowMs }
+        .filter { it.side == side && it.kickDistance(now) in 1L..windowMs }
         .minByOrNull { it.arrives }
 
-    fun kick(side: Int?, windowMs: Long, kicksPerShot: Int): Pair<StreetWalker, StreetHit>? {
+    fun kick(side: Int?, windowMs: Long, kicksToDefeat: Int, knockbackMs: Long): StreetKickContact? {
         val target = kickTarget(side, windowMs) ?: return null
-        val hit = target.kick(now, staggerMs, kicksPerShot)
+        val contact = Point(target.x(now), target.chest(now))
+        val hit = target.kick(now, staggerMs, kicksToDefeat, knockbackMs)
         if (hit == StreetHit.DEFEAT) defeat(target)
-        return target to hit
+        return StreetKickContact(target, hit, contact)
     }
 
     private fun defeat(target: StreetWalker) {

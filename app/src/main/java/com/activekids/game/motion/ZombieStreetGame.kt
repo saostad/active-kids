@@ -6,7 +6,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import androidx.core.graphics.withRotation
@@ -68,9 +67,11 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     private val kickRecoveryMs = (settings.zombieStaggerSeconds * 1000).toLong()
     private data class BootStrike(val foot: StreetKick.Foot, val stanceX: Float, val target: Point, val time: Long)
     private var bootStrike: BootStrike? = null
-    private val bootPath = Path()
+    private val boot = context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.zombie_kick_boot) }
+    private val bootBounds = RectF()
     private val kickWindowMs = (settings.zombieKickWindowSeconds * 1000).toLong()
-    private val kicksPerShot = settings.zombieKicksPerShot
+    private val kicksToDefeat = settings.zombieKicksToDefeat
+    private val kickRecoilMs = (settings.zombieKickRecoilSeconds * 1000).toLong()
     private val warningMs = (1000 * settings.zombieWarningSeconds).toLong()
     private val crateShells = settings.zombieCrateShells
     private var lastWarned = -1
@@ -95,9 +96,10 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     private var aim = StreetAim.from(StreetAim.CENTER, null, fullReach)
     private val shake = settings.zombieShake
     private var lastContact: StreetWalker? = null
+    private var lastContactDamaged = false
     internal val targetZone get() = 4 + (street.walkers.minByOrNull { it.arrives }?.side ?: 0)
     internal val simulateShot get() = ammo.loaded > 0 && !ammo.reloading && street.walkers.isNotEmpty()
-    internal val simulateCloseKick get() = street.walkers.any { it.approachRemaining(street.now) in 1L..kickWindowMs }
+    internal val simulateCloseKick get() = street.walkers.any { it.kickDistance(street.now) in 1L..kickWindowMs }
     internal val simulateReload get() = manualReload && ammo.loaded == 0 && ammo.needsReload && !ammo.reloading
     internal val supplySide get() = street.supplySide
     override val mistakes get() = street.impacts
@@ -157,23 +159,21 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             }
             null -> Unit
         }
-        val kick = if (foot != null) street.kick(aim.side ?: stanceSide, kickWindowMs, kicksPerShot) else null
+        val kick = if (foot != null) street.kick(aim.side ?: stanceSide, kickWindowMs, kicksToDefeat, kickRecoilMs) else null
         if (kick != null) {
-            val (walker, hit) = kick
+            val (walker, hit, contact) = kick
             val defeated = hit == StreetHit.DEFEAT
             if (defeated) scores[0]++
-            val x = walker.x(street.now)
-            val y = walker.chest(street.now)
-            bootStrike = BootStrike(checkNotNull(foot), stanceX, Point(x, y), street.now)
-            val message = when {
-                defeated -> "Kick takedown +1"
-                walker.kickDamage == 0 -> "Kick · Staggered"
-                else -> "Kick · ${walker.kickDamage}/$kicksPerShot"
-            }
-            fx.burst(x, y, ParticleStyle.SPARKLE, 12, mint)
-            fx.popup(message, x, y - 35f, mint, 52f, 650L)
-            cue(SoundFx.Sfx.KICK)
-            if (defeated) cue(SoundFx.Sfx.STREET_DEFEAT)
+            bootStrike = BootStrike(checkNotNull(foot), stanceX, contact, street.now)
+            val message = if (defeated) "Kick takedown +1" else "Kick · ${walker.kickDamage}/$kicksToDefeat"
+            val impactColor = if (defeated) mint else 0xFFFFDCAA.toInt()
+            fx.burst(contact.x, contact.y, ParticleStyle.EMBER, 12, impactColor,
+                speed = 290f, size = 9f, lifeMs = kickRecoilMs)
+            fx.burst(contact.x, contact.y, ParticleStyle.RING, 1, impactColor,
+                speed = 0f, size = 98f, lifeMs = kickRecoilMs)
+            fx.popup(message, contact.x, contact.y - 55f, impactColor, 52f, kickRecoveryMs)
+            fx.shake(shake / 2f, kickRecoilMs)
+            cue(if (defeated) SoundFx.Sfx.STREET_KICK_FINISH else SoundFx.Sfx.STREET_KICK_IMPACT)
         } else if (foot != null && aim.side != null && !ammo.reloading) {
             if (ammo.consume()) {
                 street.fire(aim)?.let { shot ->
@@ -200,8 +200,9 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             cue(sound)
         }, onContact = { walker, damaged ->
             lastContact = walker
-            fx.shake(shake, 320L)
-            cue(if (damaged) SoundFx.Sfx.POND_IMPACT else SoundFx.Sfx.SHIELD)
+            lastContactDamaged = damaged
+            fx.shake(if (damaged) shake else shake / 2f, kickRecoveryMs)
+            cue(if (damaged) SoundFx.Sfx.STREET_PLAYER_IMPACT else SoundFx.Sfx.SHIELD)
         }, onSpawn = { walker ->
             cue(if (walker.enemy == StreetEnemy.RUNNER) SoundFx.Sfx.MOVE else SoundFx.Sfx.ROAR)
         }, onSupply = { cue(SoundFx.Sfx.SPARKLE) })
@@ -266,12 +267,12 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         val strike = bootStrike
         if (strike != null && now - strike.time < kickRecoveryMs) {
             val recovery = (now - strike.time).toFloat() / kickRecoveryMs
-            drawBoot(canvas, strike.foot, strike.stanceX, strike.target, 1f - recovery * recovery)
+            drawBoot(canvas, strike.foot, strike.stanceX, strike.target, 1f - recovery * recovery * (3f - 2f * recovery))
         } else {
             val raised = kickDetector.raisedFoot
             if (raised != null && closeTarget != null) {
                 drawBoot(canvas, raised, aim.stanceX, Point(closeTarget.x(now), closeTarget.chest(now)),
-                    kickDetector.progress(playTimeMs))
+                    kickDetector.progress(playTimeMs).let { it * it })
             }
         }
         val hint = when {
@@ -294,7 +295,8 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             val fade = (1f - (now - walker.arrives) / 390f).coerceIn(0f, 1f)
             if (fade > 0f) {
                 drawWalker(canvas, walker, walker.arrives, (255 * fade).toInt())
-                paint.color = Color.argb((fade * 82).toInt(), 238, 100, 45)
+                paint.color = if (lastContactDamaged) Color.argb((fade * 94).toInt(), 240, 72, 46)
+                else Color.argb((fade * 48).toInt(), 86, 184, 232)
                 canvas.drawRect(0f, 0f, 1920f, 1080f, paint)
                 paint.color = Color.argb((fade * 230).toInt(), 255, 210, 160)
                 paint.strokeWidth = 14f * fade
@@ -305,40 +307,23 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     }
 
     private fun drawBoot(canvas: Canvas, foot: StreetKick.Foot, stanceX: Float, target: Point, reach: Float) {
-        val startX = (stanceX + if (foot == StreetKick.Foot.LEFT) -135f else 135f).coerceIn(120f, 1800f)
+        val image = boot ?: return
+        val side = if (foot == StreetKick.Foot.LEFT) -1f else 1f
+        val startX = (stanceX + side * 135f).coerceIn(120f, 1800f)
         val startY = 1220f
-        val x = startX + (target.x - startX) * reach
-        val y = startY + (target.y - startY) * reach
+        val bend = reach * (1f - reach)
+        val x = startX + (target.x - startX) * reach + side * bend * 104f
+        val y = startY + (target.y - startY) * reach - bend * 78f
         val angle = Math.toDegrees(atan2(target.x - startX, startY - target.y).toDouble()).toFloat()
+        val height = 820f * (.68f + .32f * reach)
+        val halfWidth = height * image.width / image.height / 2f
+        bootBounds.set(-halfWidth, -height * .01f, halfWidth, height)
+        paint.color = Color.WHITE
         canvas.withSave {
             translate(x, y)
-            rotate(angle)
-            val scale = .65f + .35f * reach
-            scale(scale, scale)
-            // Extend the trouser leg below the screen to keep the boot anchored in first person.
-            bootPath.rewind()
-            bootPath.moveTo(-62f, 190f)
-            bootPath.lineTo(63f, 195f)
-            bootPath.lineTo(142f, 880f)
-            bootPath.lineTo(-149f, 880f)
-            bootPath.close()
-            paint.color = 0xFF303D2A.toInt()
-            drawPath(bootPath, paint)
-            paint.color = 0xFF536545.toInt()
-            drawRoundRect(-70f, 228f, 69f, 421f, 22f, 22f, paint)
-            paint.color = 0xFF111516.toInt()
-            drawRoundRect(-78f, -4f, 78f, 240f, 44f, 44f, paint)
-            paint.color = 0xFF535857.toInt()
-            drawRoundRect(-63f, 7f, 62f, 78f, 33f, 33f, paint)
-            paint.color = 0xFF383D3D.toInt()
-            drawRoundRect(-52f, 79f, 53f, 204f, 17f, 17f, paint)
-            paint.color = 0xFFAAA697.toInt()
-            paint.strokeWidth = 5f
-            for (lace in 0..3) {
-                val line = 99f + 25f * lace
-                drawLine(-30f, line, 30f, line - 9f, paint)
-                drawLine(-30f, line - 9f, 30f, line, paint)
-            }
+            rotate(angle + side * (1f - reach) * 17f)
+            scale(side, 1f)
+            drawBitmap(image, null, bootBounds, paint)
         }
     }
 

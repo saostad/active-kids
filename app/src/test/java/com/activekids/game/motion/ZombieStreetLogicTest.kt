@@ -197,28 +197,35 @@ class ZombieStreetLogicTest {
         }
     }
 
-    @Test fun closeKicksDelayContactAndThreeDealOneShotOfDamage() {
+    @Test fun closeKicksPushAWalkerBackAndDefeatItInTwoHits() {
         val s = street()
         s.advance(0)
         val walker = s.walkers.single()
-        assertNull(s.kick(0, 1200, 3))
+        assertNull(s.kick(0, 1200, 2, 250))
         s.advance(walker.arrives - s.now - 100L)
-        assertNull(s.kick(-1, 1200, 3))
+        assertNull(s.kick(-1, 1200, 2, 250))
 
         val beforeKick = walker.arrives
-        assertEquals(StreetHit.STAGGER, s.kick(0, 1200, 3)?.second)
-        assertTrue(walker.arrives > beforeKick)
-        s.advance(450)
+        val depthAtContact = walker.depth(s.now)
+        val point = Point(walker.x(s.now), walker.chest(s.now))
+        val kick = checkNotNull(s.kick(0, 1200, 2, 250))
+        assertEquals(StreetHit.STAGGER, kick.hit)
+        assertEquals(point, kick.point)
+        assertEquals(depthAtContact, walker.depth(s.now), 0.0001f)
+        assertEquals(beforeKick + 850L, walker.arrives)
+        s.advance(125)
+        assertTrue(walker.depth(s.now) < depthAtContact)
+        val halfwayDepth = walker.depth(s.now)
+        s.advance(125)
+        assertTrue(walker.depth(s.now) < halfwayDepth)
         assertEquals(0, s.impacts)
-        assertEquals(StreetHit.STAGGER, s.kick(0, 1200, 3)?.second)
-        s.advance(450)
-        assertEquals(StreetHit.DEFEAT, s.kick(0, 1200, 3)?.second)
+        assertEquals(StreetHit.DEFEAT, s.kick(0, 1200, 2, 250)?.hit)
         assertEquals(1, s.cleared)
         assertTrue(s.pulses.isEmpty())
         assertEquals(0, s.impacts)
     }
 
-    @Test fun aKickCanFinishAShotDamagedHeavyAndOpenTheSupplyBreak() {
+    @Test fun twoKicksDefeatAFullHealthHeavyAndOpenTheSupplyBreak() {
         val s = street()
         s.advance(5100)
         val heavy = s.walkers.last()
@@ -226,18 +233,27 @@ class ZombieStreetLogicTest {
             val shot = checkNotNull(s.fire(aim(walker.side)))
             s.advance(shot.arrives - s.now)
         }
-        val shot = checkNotNull(s.fire(aim(heavy.side)))
-        s.advance(shot.arrives - s.now)
-        assertEquals(1, heavy.health)
+        assertEquals(2, heavy.health)
         s.advance(heavy.approachRemaining(s.now) - 100L)
-        assertEquals(StreetHit.STAGGER, s.kick(heavy.side, 1200, 2)?.second)
-        assertEquals(StreetHit.DEFEAT, s.kick(heavy.side, 1200, 2)?.second)
+        assertEquals(StreetHit.STAGGER, s.kick(heavy.side, 1200, 2, 250)?.hit)
+        assertEquals(1, heavy.health)
+        assertEquals(StreetHit.DEFEAT, s.kick(heavy.side, 1200, 2, 250)?.hit)
         var supplied = 0
         s.advance(0, onSupply = { supplied++ })
         assertTrue(s.supplyBreak)
         assertEquals(1, supplied)
         assertEquals(4, s.cleared)
         assertEquals(0, s.impacts)
+    }
+
+    @Test fun oneShotAndOneKickDefeatAHeavyInEitherOrder() {
+        fun heavy() = StreetWalker(0, 0, 0, 0, 5000, enemy = StreetEnemy.HEAVY)
+        val shotFirst = heavy()
+        assertEquals(StreetHit.STAGGER, shotFirst.strike(4000, 600))
+        assertEquals(StreetHit.DEFEAT, shotFirst.kick(4200, 600, 2, 250))
+        val kickFirst = heavy()
+        assertEquals(StreetHit.STAGGER, kickFirst.kick(4000, 600, 2, 250))
+        assertEquals(StreetHit.DEFEAT, kickFirst.strike(4200, 600))
     }
 
     @Test fun kickRejectsUnevenStanceHipMovementAndSingleFrameSpikes() {

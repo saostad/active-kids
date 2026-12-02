@@ -73,6 +73,7 @@ internal class MusicJukebox(private val random: Random = Random.Default) {
 class SoundFx(context: Context, private val notices: NoticeCenter) {
     enum class Sfx {
         STREET_SHOT, STREET_EMPTY, STREET_RELOAD, STREET_READY, STREET_STAGGER, STREET_DEFEAT,
+        STREET_KICK_IMPACT, STREET_KICK_FINISH, STREET_PLAYER_IMPACT,
         BUBBLE_SHOT, POND_IMPACT, POP, TICK, GO, FINISH, LOSS, FREEZE,
         BROWSE, SELECT, SPARKLE, MATCH, CLEAR, COLLECT, SHIELD, UNLOCK, HIT, JUMP, MOVE,
         DANCE_BASS, DANCE_CHORD, DANCE_HIGH, BACKBEAT,
@@ -475,6 +476,9 @@ internal object SoundSamples {
         SoundFx.Sfx.STREET_READY -> chirp(570.0, 900.0, 125)
         SoundFx.Sfx.STREET_STAGGER -> punch(185)
         SoundFx.Sfx.STREET_DEFEAT -> roar(380)
+        SoundFx.Sfx.STREET_KICK_IMPACT -> streetImpact(kick(210), punch(110))
+        SoundFx.Sfx.STREET_KICK_FINISH -> streetImpact(kick(240), roar(360))
+        SoundFx.Sfx.STREET_PLAYER_IMPACT -> streetImpact(hoofbeat(240), snare(215))
         SoundFx.Sfx.BUBBLE_SHOT -> chirp(920.0, 82.0, 175)
         SoundFx.Sfx.POP -> chirp(1240.0, 310.0, 140)
         SoundFx.Sfx.TICK -> chord(125, 740.0, 1480.0)
@@ -882,6 +886,12 @@ internal object SoundSamples {
             ((0.68 * sin(phase) + 0.32 * lp) * env * AMPLITUDE).toInt().toShort()
         }
     }
+
+    private fun streetImpact(body: ShortArray, detail: ShortArray): ShortArray =
+        ShortArray(maxOf(body.size, detail.size)) { i ->
+            (0.82 * body.getOrElse(i) { 0 } + 0.55 * detail.getOrElse(i) { 0 }).toInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
 
     private fun kick(ms: Int): ShortArray {
         val length = SAMPLE_RATE * ms / 1000
