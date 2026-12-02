@@ -18,7 +18,6 @@ import com.activekids.game.bubblepop.BubblePopGame
 import com.activekids.game.motion.AlpineSkiGame
 import com.activekids.game.motion.AnimalSafariGame
 import com.activekids.game.motion.BalloonVolleyGame
-import com.activekids.game.motion.BeatStudioGame
 import com.activekids.game.motion.CoasterAction
 import com.activekids.game.motion.CoasterRushGame
 import com.activekids.game.motion.DinoStompGame
@@ -42,8 +41,6 @@ import com.activekids.game.motion.SafariAnimal
 import com.activekids.game.motion.SkiFeatureKind
 import com.activekids.game.motion.SkyGliderGame
 import com.activekids.game.motion.SoccerGoalieGame
-import com.activekids.game.motion.StudioInstrument
-import com.activekids.game.motion.StudioStage
 import com.activekids.game.motion.TaekwondoDojoGame
 import com.activekids.game.motion.TrailDashGame
 import com.activekids.game.motion.TrailLane
@@ -764,72 +761,6 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                         buildStandingPose(cx, baseHipY, torso, lh, rh, mirror)
                     }
                 }
-            }
-            is BeatStudioGame -> {
-                var lh = Point(baseCx - torso * 0.48f, baseHipY - torso * 0.1f)
-                var rh = Point(baseCx + torso * 0.48f, baseHipY - torso * 0.1f)
-                var lf: Point? = null
-                var rf: Point? = null
-                var hipCx = baseCx
-                var hipY = baseHipY
-                when (game.debugStage) {
-                    StudioStage.GUIDED -> {
-                        val guided = game.debugGuidedTarget
-                        val strike = (t % 0.65f) < 0.38f
-                        if (guided != null && strike) {
-                            val (inst, pt) = guided
-                            when {
-                                buttOnly -> {
-                                    val hp = smoothHand(slot, 0, pt.x, pt.y, 85f)
-                                    hipCx = hp.x
-                                    hipY = hp.y
-                                    lh = Point(hipCx - torso * 0.48f, hipY - torso * 0.1f)
-                                    rh = Point(hipCx + torso * 0.48f, hipY - torso * 0.1f)
-                                }
-                                feetOnly -> if (inst.ordinal < 3) lf = pt else rf = pt
-                                else -> when (inst) {
-                                    StudioInstrument.SYNTH, StudioInstrument.SNARE -> lh = pt
-                                    StudioInstrument.BELL, StudioInstrument.LEAD -> rh = pt
-                                    StudioInstrument.KICK -> lf = pt
-                                    StudioInstrument.BASS -> rf = pt
-                                }
-                            }
-                        }
-                    }
-                    StudioStage.JAM -> {
-                        val centers = game.debugPadCenters
-                        val inst = StudioInstrument.entries[((t / 0.65f).toInt()) % StudioInstrument.entries.size]
-                        val strike = (t % 0.65f) < 0.36f
-                        val pt = centers[inst]
-                        if (pt != null && strike) {
-                            when {
-                                buttOnly -> {
-                                    val hp = smoothHand(slot, 0, pt.x, pt.y, 85f)
-                                    hipCx = hp.x
-                                    hipY = hp.y
-                                    lh = Point(hipCx - torso * 0.48f, hipY - torso * 0.1f)
-                                    rh = Point(hipCx + torso * 0.48f, hipY - torso * 0.1f)
-                                }
-                                feetOnly -> if (inst.ordinal < 3) lf = pt else rf = pt
-                                else -> when (inst) {
-                                    StudioInstrument.SYNTH, StudioInstrument.SNARE -> lh = pt
-                                    StudioInstrument.BELL, StudioInstrument.LEAD -> rh = pt
-                                    StudioInstrument.KICK -> lf = pt
-                                    StudioInstrument.BASS -> rf = pt
-                                }
-                            }
-                        }
-                    }
-                    StudioStage.PLAYBACK, StudioStage.COMPLETE -> Unit
-                }
-                buildStandingPose(
-                    hipCx, hipY, torso,
-                    smoothHand(slot, 0, lh.x, lh.y, 85f),
-                    smoothHand(slot, 1, rh.x, rh.y, 85f),
-                    mirror,
-                    leftFootTarget = lf,
-                    rightFootTarget = rf,
-                )
             }
             else -> {
                 // Menu / Neutral standing pose with subtle natural breathing

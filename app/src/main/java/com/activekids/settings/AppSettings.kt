@@ -140,8 +140,6 @@ data class AppSettings(
     val meteorTravelSeconds: Float = 2.5f,
     val meteorSpacingSeconds: Float = 1.25f,
     val meteorRadiusPercent: Float = 7f,
-    val studioPadPercent: Float = 38f,
-    val studioJamSeconds: Int = 12,
     val zombieApproachSeconds: Float = 7f,
     val zombieIntervalSeconds: Float = 3.6f,
     val zombieFinalSpeed: Float = 1.4f,
@@ -431,12 +429,6 @@ object SettingSpecs {
     ) = NumberSpec(key, label, help, range.start, range.endInclusive, step, unit,
         decimals = if (step < 1f) 2 else 0, read = read, write = write)
 
-    // Beat Studio previously shared this preference with Robot Orchestra.
-    val studioPadPercent = gameNumber(
-        "orchestraPadPercent", "Pad size", "How large the Beat Studio pads appear.",
-        20f..60f, 5f, " %", { it.studioPadPercent }, { s, v -> s.copy(studioPadPercent = v) },
-    )
-
     val partyGames = listOf(
         "Horse Jump" to listOf(
             gameNumber("horseFootLiftPercent", "Feet off the ground", "How high both feet must rise for a jump to count (% of torso height). Stops arm-pumping from counting as a jump.", 4f..30f, 1f, " %",
@@ -561,11 +553,6 @@ object SettingSpecs {
                 { it.duckMiddlePercent }, { s, v -> s.copy(duckMiddlePercent = v) }),
             gameNumber("duckCenterPercent", "Center aiming width", "A wider center takes more sideways reach to select an outer zone.", 20f..70f, 2f, " %",
                 { it.duckCenterPercent }, { s, v -> s.copy(duckCenterPercent = v) }),
-        ),
-        "Beat Studio" to listOf(
-            studioPadPercent,
-            gameNumber("studioJamSeconds", "Freestyle jam length", "Seconds to jam freely after the guided groove before the concert encore replays your song & moves.", 6f..30f, 2f, " s",
-                { it.studioJamSeconds.toFloat() }, { s, v -> s.copy(studioJamSeconds = v.roundToInt()) }),
         ),
     )
     val display = listOf(cameraBrightnessPercent)

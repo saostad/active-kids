@@ -149,7 +149,7 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
             }
         }
         GameKind.DUCK_POND -> opportunities(ms(tuned.duckHoldSeconds), ms(tuned.duckFlightSeconds))
-        GameKind.YOGA_TRAINER, GameKind.YOGA_FLOW, GameKind.BEAT_STUDIO, GameKind.MORNING_WORKOUT, GameKind.TAEKWONDO_DOJO -> Int.MAX_VALUE
+        GameKind.YOGA_TRAINER, GameKind.YOGA_FLOW, GameKind.MORNING_WORKOUT, GameKind.TAEKWONDO_DOJO -> Int.MAX_VALUE
     }
     val durationFraction = duration.toDouble() / (tuned.roundSeconds * 1000L)
     val scaledTarget = ceil(GoalSetting.valueOf(name).target(tuned) * diff.goalMultiplier * durationFraction).toInt().coerceAtLeast(1)

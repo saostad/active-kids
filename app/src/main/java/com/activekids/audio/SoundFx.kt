@@ -77,7 +77,6 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         BROWSE, SELECT, SPARKLE, MATCH, CLEAR, COLLECT, SHIELD, UNLOCK, HIT, JUMP, MOVE,
         DANCE_BASS, DANCE_CHORD, DANCE_HIGH, BACKBEAT,
         COMBO_UP, POWERUP, FEVER, BOMB, PERFECT, STAR_AWARD, CLAP, WARNING,
-        STUDIO_KICK, STUDIO_SNARE, STUDIO_BASS, STUDIO_SYNTH, STUDIO_LEAD, STUDIO_BELL,
         BOING, HOOFBEAT, WATER_SPLASH, WHOOSH, PADDLE, SLICE, PUNCH, ROAR, KICK, GLOVE_SAVE, WHISTLE,
         STONE_CRACK, LAVA_ERUPT, GEM_CHIME,
         DINO_STOMP, UFO_SMASH,
@@ -506,12 +505,6 @@ internal object SoundSamples {
         SoundFx.Sfx.STAR_AWARD -> sequence(783.99 to 80, 1046.50 to 80, 1567.98 to 200)
         SoundFx.Sfx.CLAP -> chirp(1800.0, 680.0, 95)
         SoundFx.Sfx.WARNING -> sequence(880.0 to 70, 659.25 to 70)
-        SoundFx.Sfx.STUDIO_KICK -> chirp(155.0, 40.0, 185)
-        SoundFx.Sfx.STUDIO_SNARE -> snare(165)
-        SoundFx.Sfx.STUDIO_BASS -> chord(250, 130.81, 196.00, 261.63)
-        SoundFx.Sfx.STUDIO_SYNTH -> chord(320, 261.63, 329.63, 392.00, 523.25)
-        SoundFx.Sfx.STUDIO_LEAD -> sequence(392.00 to 90, 523.25 to 150)
-        SoundFx.Sfx.STUDIO_BELL -> chord(290, 880.00, 1318.51, 1760.00)
         SoundFx.Sfx.BOING -> boing(230)
         SoundFx.Sfx.HOOFBEAT -> hoofbeat(165)
         SoundFx.Sfx.POND_IMPACT -> {

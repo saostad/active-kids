@@ -717,20 +717,6 @@ internal object GameMenuArt {
                 canvas.drawOval(RectF(cx - radius * 0.38f, cy - radius * 0.18f + bob, cx - radius * 0.04f, cy + radius * 0.32f + bob), fill)
                 canvas.drawOval(RectF(cx + radius * 0.04f, cy - radius * 0.18f + bob, cx + radius * 0.38f, cy + radius * 0.32f + bob), fill)
             }
-            GameKind.BEAT_STUDIO -> {
-                val eqColors = intArrayOf(0xFF38BDF8.toInt(), 0xFFA78BFA.toInt(), 0xFFF472B6.toInt(), 0xFF34D399.toInt())
-                for (i in 0 until 4) {
-                    val bx = cx + (i - 1.5f) * radius * 0.34f
-                    val barH = radius * (if (i % 2 == 0) 0.55f else 0.78f)
-                    fill.color = eqColors[i]
-                    rect.set(bx - radius * 0.10f, cy + radius * 0.42f - barH + bob * (if (i % 2 == 0) 0.5f else -0.5f), bx + radius * 0.10f, cy + radius * 0.46f)
-                    canvas.drawRoundRect(rect, 8f, 8f, fill)
-                }
-                stroke.color = 0xFFFFD166.toInt()
-                stroke.strokeWidth = 6f
-                canvas.drawCircle(cx, cy, radius * 0.64f, stroke)
-                ArcadeArt.drawOutlinedText(canvas, "♪ ♫", cx, cy - radius * 0.28f + bob * 0.5f, radius * 0.34f, 0xFFFFE066.toInt(), outlineWidth = 4f)
-            }
             GameKind.MORNING_WORKOUT -> {
                 // Warm rising sunrise + rays
                 fill.color = 0x55FB923C

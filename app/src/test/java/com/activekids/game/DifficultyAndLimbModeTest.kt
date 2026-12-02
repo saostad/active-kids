@@ -94,7 +94,6 @@ class DifficultyAndLimbModeTest {
             setOf(
                 GameKind.BUBBLE_POP,
                 GameKind.METEOR_SHIELD,
-                GameKind.BEAT_STUDIO,
             ),
             supported,
         )

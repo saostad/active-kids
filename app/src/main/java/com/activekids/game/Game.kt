@@ -8,7 +8,6 @@ import com.activekids.game.bubblepop.HandPoint
 import com.activekids.game.motion.AlpineSkiGame
 import com.activekids.game.motion.AnimalSafariGame
 import com.activekids.game.motion.BalloonVolleyGame
-import com.activekids.game.motion.BeatStudioGame
 import com.activekids.game.motion.CoasterRushGame
 import com.activekids.game.motion.DinoStompGame
 import com.activekids.game.motion.FloorIsLavaGame
@@ -158,10 +157,6 @@ enum class GameKind(
         "Yoga Flow", "Complete 15, 20, or 30-minute yoga class flowing from warm-up to deep stretch.",
         "YOGA", 4, 0xFF38BDF8.toInt(), 0xFF818CF8.toInt(),
     ),
-    BEAT_STUDIO(
-        "Beat Studio", "Follow the studio coach, jam on drums & synths with hands & feet, then watch your concert replay!",
-        "MUSIC", 2, 0xFFF472B6.toInt(), 0xFF38BDF8.toInt(),
-    ),
     MORNING_WORKOUT(
         "Morning Workout", "10, 15, 20, or 30-minute morning workout: warm-up, cardio, strength & cool-down stretches!",
         "FITNESS", 4, 0xFFFB923C.toInt(), 0xFFFBBF24.toInt(),
@@ -192,7 +187,7 @@ enum class GameKind(
 
     val supportsLimbMode: Boolean
         get() = when (this) {
-            BUBBLE_POP, METEOR_SHIELD, BEAT_STUDIO -> true
+            BUBBLE_POP, METEOR_SHIELD -> true
             else -> false
         }
 
@@ -203,7 +198,6 @@ enum class GameKind(
             TRAIL_DASH, HORSE_JUMP, ALPINE_SKI, RIVER_KAYAK, COASTER_RUSH, PENGUIN_PARADE, SOCCER_GOALIE, FLOOR_IS_LAVA -> SoundFx.Music.TRAIL
             REEF_DIVE, BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.DREAM
             YOGA_TRAINER, YOGA_FLOW -> SoundFx.Music.YOGA_ZEN
-            BEAT_STUDIO -> SoundFx.Music.STUDIO_GROOVE
             TAEKWONDO_DOJO -> SoundFx.Music.DOJO_PULSE
             MORNING_WORKOUT -> SoundFx.Music.DANCE_TROPICAL
             ZOMBIE_STREET -> SoundFx.Music.MIDNIGHT_ROAD
@@ -216,7 +210,7 @@ enum class GameKind(
             TRAIL_DASH, HORSE_JUMP, SKY_GLIDER, ALPINE_SKI, RIVER_KAYAK, COASTER_RUSH, PENGUIN_PARADE, SOCCER_GOALIE, FLOOR_IS_LAVA -> SoundFx.Music.RUNNER_PLAYLIST
             BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.PARTY_PLAYLIST
             YOGA_TRAINER, YOGA_FLOW, REEF_DIVE -> SoundFx.Music.ZEN_PLAYLIST
-            BEAT_STUDIO, TAEKWONDO_DOJO -> SoundFx.Music.GROOVE_PLAYLIST
+            TAEKWONDO_DOJO -> SoundFx.Music.GROOVE_PLAYLIST
             MORNING_WORKOUT -> SoundFx.Music.WORKOUT_WARMUP_PLAYLIST
             ZOMBIE_STREET -> SoundFx.Music.MIDNIGHT_PLAYLIST
             FREEZE_DANCE -> emptyList()
@@ -248,7 +242,6 @@ enum class GameKind(
         val tuned = limitedRound.effectiveFor(this)
         if (this == YOGA_TRAINER) return YogaTrainerGame(tuned, sound, progress)
         if (this == YOGA_FLOW) return YogaFlowGame(tuned, sound, progress)
-        if (this == BEAT_STUDIO) return BeatStudioGame(tuned, sound, progress)
         if (this == MORNING_WORKOUT) return MorningWorkoutGame(tuned, sound, progress)
         if (this == TAEKWONDO_DOJO) return TaekwondoDojoGame(tuned, sound, progress, context)
         val game = when (this) {
@@ -271,7 +264,7 @@ enum class GameKind(
             METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context)
             ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = zombieStartIndoors)
             DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound, context)
-            YOGA_TRAINER, YOGA_FLOW, BEAT_STUDIO, MORNING_WORKOUT, TAEKWONDO_DOJO -> error("Handled above")
+            YOGA_TRAINER, YOGA_FLOW, MORNING_WORKOUT, TAEKWONDO_DOJO -> error("Handled above")
         }
         if (this == ZOMBIE_STREET) {
             val buildingSettings = limitedRound.copy(playFullRound = true)
@@ -375,10 +368,6 @@ fun AppSettings.effectiveFor(kind: GameKind): AppSettings {
             yogaFlowHoldSeconds = sScale("yogaFlowHoldSeconds", 0.75f, 1.30f).roundToInt(),
             yogaFlowRestSeconds = sShift("yogaFlowRestSeconds", 4f, -2f).roundToInt(),
             poseTolerancePercent = sShift("poseTolerancePercent", 10f, -8f),
-        )
-        GameKind.BEAT_STUDIO -> copy(
-            studioJamSeconds = sShift("studioJamSeconds", 4f, 0f).roundToInt(),
-            studioPadPercent = scale(SettingSpecs.studioPadPercent, if (easy) 1.20f else 0.82f),
         )
         GameKind.MORNING_WORKOUT -> copy(
             workoutWorkSeconds = sScale("workoutWorkSeconds", 0.80f, 1.25f).roundToInt(),

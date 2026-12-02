@@ -25,7 +25,6 @@ enum class GoalSetting(val title: String, private val defaultRate: Int) {
     DUCK_POND("Duck Pond", 7),
     YOGA_TRAINER("Yoga Trainer", 6),
     YOGA_FLOW("Yoga Flow", 4),
-    BEAT_STUDIO("Beat Studio", 8),
     MORNING_WORKOUT("Morning Workout", 10),
     TAEKWONDO_DOJO("Taekwondo Dojo", 8);
 
