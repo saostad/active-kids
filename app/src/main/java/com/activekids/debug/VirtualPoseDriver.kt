@@ -155,14 +155,16 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         engine.submitSimulatedFrame(PoseFrame(backdrop, poses, now, 8L))
     }
 
-    /** Two players join in order, then a third person walks through each player's spot during a dropout. */
+    /** Exercise the live roster with scripted occlusions and returns. */
     private fun emitRosterFrame(now: Long, mirror: Boolean) {
         val enrolled = engine.roster.reservedTrackIds.size
         if (enrolled >= 1 && rosterFirstJoinMs == null) rosterFirstJoinMs = now
         if (enrolled >= 2 && rosterSecondJoinMs == null) rosterSecondJoinMs = now
         val firstHandUp = rosterFirstJoinMs == null
         val secondHandUp = rosterFirstJoinMs?.let { now - it >= 1_400L } == true && rosterSecondJoinMs == null
-        val elapsed = rosterSecondJoinMs?.let { (now - it) / 1000f } ?: 0f
+        val zombieRecovery = engine.game?.kind == GameKind.ZOMBIE_STREET
+        val scenarioStart = if (zombieRecovery) rosterFirstJoinMs else rosterSecondJoinMs
+        val elapsed = scenarioStart?.let { (now - it) / 1000f } ?: 0f
         val bitmap = rosterBackdrops[rosterBackdropIndex]
         rosterBackdropIndex = (rosterBackdropIndex + 1) % rosterBackdrops.size
         val canvas = Canvas(bitmap)
@@ -189,15 +191,24 @@ class VirtualPoseDriver(private val engine: GameEngine) {
             canvas.drawRoundRect(center - 51f, 263f, center + 51f, 423f, 15f, 15f, paint)
             canvas.drawCircle(center, 209f, 31f, paint)
         }
-        if (elapsed !in 2.5f..4.3f) person(0.31f, 0xFFEF4454.toInt(), raised = firstHandUp)
-        if (elapsed !in 5.9f..8.1f) person(0.69f, 0xFF388CFF.toInt(), raised = secondHandUp)
-        if (elapsed in 1.9f..4.7f) {
-            val x = 0.71f - ((elapsed - 1.9f) / 2.8f).coerceIn(0f, 1f) * 0.47f
-            person(x, 0xFFFFD53D.toInt(), raised = false)
-        }
-        if (elapsed in 5.3f..8.5f) {
-            val x = 0.38f + ((elapsed - 5.3f) / 3.2f).coerceIn(0f, 1f) * 0.42f
-            person(x, 0xFFFFD53D.toInt(), raised = false)
+        if (zombieRecovery) {
+            // Keep the player hidden past the old timeout, with a bystander at the old location.
+            when {
+                elapsed < 2.8f -> person(0.31f, 0xFFEF4454.toInt(), raised = firstHandUp)
+                elapsed < 13f -> person(0.31f, 0xFFFFD53D.toInt(), raised = false)
+                else -> person(0.75f, 0xFFEF4454.toInt(), raised = false)
+            }
+        } else {
+            if (elapsed !in 2.5f..4.3f) person(0.31f, 0xFFEF4454.toInt(), raised = firstHandUp)
+            if (elapsed !in 5.9f..8.1f) person(0.69f, 0xFF388CFF.toInt(), raised = secondHandUp)
+            if (elapsed in 1.9f..4.7f) {
+                val x = 0.71f - ((elapsed - 1.9f) / 2.8f).coerceIn(0f, 1f) * 0.47f
+                person(x, 0xFFFFD53D.toInt(), raised = false)
+            }
+            if (elapsed in 5.3f..8.5f) {
+                val x = 0.38f + ((elapsed - 5.3f) / 3.2f).coerceIn(0f, 1f) * 0.42f
+                person(x, 0xFFFFD53D.toInt(), raised = false)
+            }
         }
         engine.submitSimulatedFrame(PoseFrame(bitmap, poses, now, 8L, appearances = appearances))
     }

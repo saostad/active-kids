@@ -69,6 +69,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             musicOn = readBool(KEY_MUSIC, AppSettings().musicOn),
             exitGestureEnabled = readBool(KEY_EXIT_GESTURE_ENABLED, AppSettings().exitGestureEnabled),
             zombieAutoReload = readBool("zombieAutoReload", AppSettings().zombieAutoReload),
+            zombieTrackingTimeoutEnabled = readBool("zombieTrackingTimeoutEnabled", AppSettings().zombieTrackingTimeoutEnabled),
             playFullRound = readBool(KEY_PLAY_FULL_ROUND, AppSettings().playFullRound),
         )
         for (spec in SettingSpecs.all) {
@@ -126,6 +127,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             .putBoolean(KEY_MUSIC, s.musicOn)
             .putBoolean(KEY_EXIT_GESTURE_ENABLED, s.exitGestureEnabled)
             .putBoolean("zombieAutoReload", s.zombieAutoReload)
+            .putBoolean("zombieTrackingTimeoutEnabled", s.zombieTrackingTimeoutEnabled)
             .putBoolean(KEY_PLAY_FULL_ROUND, s.playFullRound)
         for (g in GoalSetting.entries) {
             editor.putString("$KEY_DIFFICULTY_PREFIX${g.name}", s.difficultyFor(g.name).name)

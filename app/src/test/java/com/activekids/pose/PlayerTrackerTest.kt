@@ -456,6 +456,59 @@ class PlayerTrackerTest {
     }
 
     @Test
+    fun lockedPlayerCanReturnAcrossTheRoomAfterAStableMatch() {
+        val tracker = PlayerTracker()
+        val reference = poseWithTorso(0.22f, 0.50f, 0.20f)
+        val shirt = TorsoAppearance.sample(reference, 0.5f) { _, _ -> 0x315288 }
+        val otherShirt = TorsoAppearance.sample(reference, 0.5f) { _, _ -> 0xD4AF17 }
+        val id = tracker.assign(listOf(reference), 3, timestampMs = 100L, appearances = listOf(shirt)).single().trackId
+        val returning = poseWithTorso(0.77f, 0.51f, 0.20f)
+        val passer = poseWithTorso(0.22f, 0.50f, 0.20f)
+
+        fun frame(time: Long, poses: List<List<Landmark>>, appearances: List<TorsoAppearance?>) =
+            tracker.assign(poses, 3, timestampMs = time, reservedTrackIds = setOf(id),
+                appearances = appearances, signalGraceMs = 450L, trackSpectators = true).filterNot { it.isCoasting }
+
+        assertTrue(frame(600L, listOf(passer), listOf(otherShirt)).none { it.trackId == id })
+        assertTrue(frame(700L, listOf(returning, passer), listOf(shirt, otherShirt)).none { it.trackId == id })
+        frame(800L, listOf(passer), listOf(otherShirt))
+        for (time in 900L..1300L step 100L) {
+            assertTrue(frame(time, listOf(passer, returning), listOf(otherShirt, shirt)).none { it.trackId == id })
+        }
+        val recovered = frame(1400L, listOf(returning, passer), listOf(shirt, otherShirt)).single { it.trackId == id }
+        assertEquals(returning, recovered.landmarks)
+    }
+
+    @Test
+    fun distantRecoveryDoesNotTakeOverAKnownLookalike() {
+        val tracker = PlayerTracker()
+        val starter = poseWithTorso(0.22f, 0.50f, 0.20f)
+        val spectator = poseWithTorso(0.77f, 0.50f, 0.20f)
+        val shirt = TorsoAppearance.sample(starter, 0.5f) { _, _ -> 0x315288 }
+        val initial = tracker.assign(listOf(starter, spectator), 3, timestampMs = 100L, appearances = listOf(shirt, shirt))
+        val owner = initial.first { it.landmarks == starter }.trackId
+        val bystander = initial.first { it.landmarks == spectator }.trackId
+        for (time in 200L..2000L step 100L) {
+            val players = tracker.assign(listOf(spectator), 3, timestampMs = time, reservedTrackIds = setOf(owner),
+                appearances = listOf(shirt), trackSpectators = true).filterNot { it.isCoasting }
+            assertEquals(listOf(bystander), players.map { it.trackId })
+        }
+    }
+
+    @Test
+    fun aShirtSampleCanSurviveOneOccludedHip() {
+        val pose = poseWithTorso(0.5f, 0.5f, 0.2f)
+        val partiallyVisible = pose.toMutableList()
+        val hip = PoseLandmarks.LEFT_HIP
+        partiallyVisible[hip] = pose[hip].copy(visibility = 0.1f)
+        fun sample(landmarks: List<Landmark>) = TorsoAppearance.sample(landmarks, 0.5f) { x, y ->
+            assertTrue(x in 0.45f..0.55f && y in 0.40f..0.60f)
+            0x315288
+        }
+        assertEquals(0f, checkNotNull(sample(pose)).difference(checkNotNull(sample(partiallyVisible))), 0.001f)
+    }
+
+    @Test
     fun reclaimingAnUnreservedCameraSlotCreatesANewIdentity() {
         val tracker = PlayerTracker()
         val initial = tracker.assign(listOf(pose(0.2f)), maxSlots = 1, timestampMs = 100L).single()

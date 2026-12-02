@@ -154,6 +154,7 @@ data class AppSettings(
     val zombieTrackingGrace: Float = 0.45f,
     val zombieStaggerSeconds: Float = 0.6f,
     val zombieAutoReload: Boolean = false,
+    val zombieTrackingTimeoutEnabled: Boolean = false,
     val zombieReserve: Int = 8,
     val zombieReloadSeconds: Float = 1.15f,
     val zombieReloadLiftPercent: Float = 10f,
@@ -626,7 +627,7 @@ object SettingSpecs {
             write = { s, v -> s.copy(hazardPracticeSeconds = v.roundToInt()) },
         ),
         NumberSpec(
-            "playerReturnSeconds", "Time to return", "How long a paused round waits for a required player to return to the camera.",
+            "playerReturnSeconds", "Time to return", "How long a paused round waits for a required player when it has a tracking timeout.",
             3f, 30f, 1f, unit = " s", read = { it.playerReturnSeconds.toFloat() },
             write = { s, v -> s.copy(playerReturnSeconds = v.roundToInt()) },
         ),

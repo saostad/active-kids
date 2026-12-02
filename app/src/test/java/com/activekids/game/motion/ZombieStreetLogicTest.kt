@@ -13,6 +13,30 @@ import org.junit.Test
 class ZombieStreetLogicTest {
     private fun street() = ZombieStreetLogic(6000, 1700, 400, 3000, 30000, 1f, Random(17))
 
+    @Test fun zombieStreetKeepsTheRoundAfterAProlongedTrackingPause() {
+        val objective = ObjectiveLogic(GameKind.ZOMBIE_STREET.roundGoal(AppSettings()))
+        val playing = GameSummary("Playing", 60, listOf(2), 1)
+        objective.advance(playing, 100L)
+        repeat(200) { objective.advance(playing.copy(phase = "Waiting for player"), 100L) }
+        assertNull(objective.result)
+        assertNull(objective.returnSecondsLeft)
+        objective.advance(playing.copy(scores = listOf(3)), 100L)
+        assertEquals(3, objective.points)
+    }
+
+    @Test fun zombieStreetCanUseTheConfiguredReturnTimerWhenEnabled() {
+        val settings = AppSettings(zombieTrackingTimeoutEnabled = true, playerReturnSeconds = 6)
+        val objective = ObjectiveLogic(GameKind.ZOMBIE_STREET.roundGoal(settings))
+        val playing = GameSummary("Playing", 60, listOf(2), 1)
+        objective.advance(playing, 100L)
+        val waiting = playing.copy(phase = "Waiting for player")
+        objective.advance(waiting, 5_999L)
+        assertEquals(1L, objective.returnSecondsLeft)
+        assertNull(objective.result)
+        objective.advance(waiting, 1L)
+        assertEquals(RoundResult.PLAYER_LEFT, objective.result)
+    }
+
     private fun aim(side: Int) = StreetAim.from(StreetAim.CENTER, side.toFloat(), 0.38f)
 
     @Test fun aChildOrAdultCanPointAcrossTheStreetFromEitherStanceWithEitherHand() {

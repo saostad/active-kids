@@ -395,6 +395,7 @@ class GameEngine(
                 lockPercent = s.playerLockPercent,
                 signalGraceMs = signalGraceMs,
                 trackSpectators = liveRound,
+                recoverableTrackIds = if (liveRound) roster.reservedTrackIds else emptySet(),
             )
             roomPlayers = if (usesLiveRoster) poseSmoother.smooth(tracked, frame.timestampMs) else tracked
             statsFrames++

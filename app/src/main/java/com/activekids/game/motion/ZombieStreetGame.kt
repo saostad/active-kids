@@ -15,8 +15,6 @@ import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
 import com.activekids.game.difficultyFor
 import com.activekids.game.ParticleStyle
-import com.activekids.pose.FrameTransform
-import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
 import kotlin.math.sin
@@ -46,7 +44,8 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     TimedMotionGame(settings, sound) {
     override val kind = GameKind.ZOMBIE_STREET
     override val countdownCaption = if (indoors) "Level 2 • Clear the hall and defend the exit" else "Level 1 • Point to aim. Kick to fire. Hop to reload."
-    override val waitingCaption = "Keep your hands, hips and feet in view"
+    override val waitingTitle = "Tracking paused"
+    override val waitingCaption = "Face the camera with one hand and both feet in view"
     override val scoreSound = null
     private val easy = settings.difficultyFor(kind) == GameDifficulty.EASY
     private val autoReload = easy || settings.zombieAutoReload
@@ -83,9 +82,6 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     override val mistakes get() = street.impacts
     override val wave get() = street.wave
     override val showWavePill get() = true
-
-    override fun extractPose(player: TrackedPlayer, transform: FrameTransform, visibility: Float) =
-        player.motionPose(transform, visibility)
 
     override fun readyToPlay(poses: Map<Int, MotionPose>): Boolean {
         val pose = poses[0]

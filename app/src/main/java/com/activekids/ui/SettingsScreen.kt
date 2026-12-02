@@ -209,6 +209,12 @@ fun SettingsScreen(repo: SettingsRepository, onBack: () -> Unit) {
                     for ((title, specs) in sections) {
                         if (category == SettingsCategory.GAMES) item { Section(title) }
                         if (title == "Zombie Street") {
+                            item("zombieTrackingTimeoutEnabled") {
+                                SwitchRow("End after tracking loss", s.zombieTrackingTimeoutEnabled,
+                                    "When enabled, uses the Time to return setting. When off, the level stays paused.") { v ->
+                                    update { it.copy(zombieTrackingTimeoutEnabled = v) }
+                                }
+                            }
                             item("zombieAutoReload") {
                                 SwitchRow("Automatic reload", s.zombieAutoReload,
                                     "Easy always reloads automatically. Enable this for Medium and Hard too.") { v ->

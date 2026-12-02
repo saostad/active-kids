@@ -25,7 +25,7 @@ internal enum class RoundResult(val title: String, val reason: String) {
 }
 
 internal data class RoundGoal(
-    val target: Int, val shared: Boolean, val mistakeLimit: Int?, val returnMs: Long,
+    val target: Int, val shared: Boolean, val mistakeLimit: Int?, val returnMs: Long?,
     val earliestWinMs: Long, val practiceMs: Long,
     val playFullRound: Boolean = true,
 )
@@ -49,7 +49,7 @@ internal class ObjectiveLogic(private val goal: RoundGoal) {
     val winSecondsLeft: Long get() = if (goal.playFullRound) 0L else seconds(goal.earliestWinMs - playedMs)
     val practiceSecondsLeft: Long get() = if (goal.mistakeLimit == null) 0 else seconds(goal.practiceMs - playedMs)
     val goalMet get() = points >= goal.target
-    val returnSecondsLeft: Long? get() = if (waitingMs == 0L) null else (goal.returnMs - waitingMs + 999L) / 1000L
+    val returnSecondsLeft: Long? get() = goal.returnMs?.takeIf { waitingMs > 0L }?.let { seconds(it - waitingMs) }
 
     fun advance(summary: GameSummary, dtMs: Long) {
         if (result != null) return
@@ -57,8 +57,9 @@ internal class ObjectiveLogic(private val goal: RoundGoal) {
             started = true
             playedMs += dtMs
         }
-        waitingMs = if (started && summary.phase == "Waiting for player") {
-            (waitingMs + dtMs).coerceAtMost(goal.returnMs)
+        val returnLimit = goal.returnMs
+        waitingMs = if (returnLimit != null && started && summary.phase == "Waiting for player") {
+            (waitingMs + dtMs).coerceAtMost(returnLimit)
         } else 0L
         points = if (goal.shared) summary.scores.sum() else summary.scores.maxOrNull() ?: 0
         if (goal.mistakeLimit != null && summary.playerMistakes.isNotEmpty()) {
@@ -96,7 +97,7 @@ internal class ObjectiveLogic(private val goal: RoundGoal) {
         result = when {
             remainingMistakes == 0 -> RoundResult.TOO_MANY_MISTAKES
             goalMet && (canWinEarly || summary.secondsLeft == 0) -> RoundResult.WON
-            waitingMs >= goal.returnMs -> RoundResult.PLAYER_LEFT
+            returnLimit != null && waitingMs >= returnLimit -> RoundResult.PLAYER_LEFT
             summary.secondsLeft == 0 -> RoundResult.TIME_OUT
             else -> null
         }
@@ -166,7 +167,9 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
             GameKind.DUCK_POND, GameKind.ZOMBIE_STREET -> tuned.mistakeLimit
             else -> null
         },
-        returnMs = tuned.playerReturnSeconds * 1000L,
+        returnMs = (tuned.playerReturnSeconds * 1000L).takeIf {
+            this != GameKind.ZOMBIE_STREET || tuned.zombieTrackingTimeoutEnabled
+        },
         earliestWinMs = if (tuned.playFullRound) duration else minOf(tuned.minimumWinSeconds * 1000L, duration),
         practiceMs = if (this in POV_NO_PRACTICE_GAMES) 0L else minOf(tuned.hazardPracticeSeconds * 1000L, duration / 2),
         playFullRound = tuned.playFullRound,
