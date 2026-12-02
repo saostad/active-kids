@@ -294,6 +294,13 @@ private fun GameCard(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
+                    if (engine.playerPaused) {
+                        Text(
+                            "⏸ Paused — step back in & raise one hand to continue",
+                            color = WarningColor,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                     Text(summary.scores.mapIndexed { i, s -> "P${i + 1}: $s" }.joinToString("   "))
                     summary.goal?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 }

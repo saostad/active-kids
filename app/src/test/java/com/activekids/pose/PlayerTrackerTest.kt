@@ -516,4 +516,48 @@ class PlayerTrackerTest {
         assertEquals(initial.slot, next.slot)
         assertTrue(initial.trackId != next.trackId)
     }
+
+    @Test
+    fun activeLockedPlayerSurvivesBriefNullAppearanceAndSquatScaleChange() {
+        val tracker = PlayerTracker()
+        val standing = poseWithTorso(0.50f, 0.50f, 0.22f)
+        val blueShirt = TorsoAppearance.sample(standing, 0.5f) { _, _ -> 0x2567CB }
+        val starter = tracker.assign(
+            listOf(standing), maxSlots = 3, timestampMs = 100L, appearances = listOf(blueShirt),
+        ).single()
+        val reserved = setOf(starter.trackId)
+
+        // Frame where torso appearance could not be sampled (e.g. arm across chest / sideways twist).
+        val nullColor = tracker.assign(
+            listOf(poseWithTorso(0.51f, 0.50f, 0.22f)), maxSlots = 3, timestampMs = 133L,
+            reservedTrackIds = reserved, appearances = listOf(null), trackSpectators = true,
+        ).filterNot { it.isCoasting }
+        assertEquals(listOf(starter.trackId), nullColor.map { it.trackId })
+
+        // Squat/jump shifts apparent torso height by ~38% in active play -> stays locked!
+        val squatted = poseWithTorso(0.51f, 0.54f, 0.14f)
+        val kept = tracker.assign(
+            listOf(squatted), maxSlots = 3, timestampMs = 166L,
+            reservedTrackIds = reserved, appearances = listOf(blueShirt), trackSpectators = true,
+        ).filterNot { it.isCoasting }
+        assertEquals(listOf(starter.trackId), kept.map { it.trackId })
+    }
+
+    @Test
+    fun hiddenHipsStillAllowUpperBodyShirtSamplingAndEnrollment() {
+        val pose = poseWithTorso(0.50f, 0.45f, 0.22f).toMutableList()
+        pose[PoseLandmarks.LEFT_HIP] = pose[PoseLandmarks.LEFT_HIP].copy(visibility = 0.1f)
+        pose[PoseLandmarks.RIGHT_HIP] = pose[PoseLandmarks.RIGHT_HIP].copy(visibility = 0.1f)
+
+        val appearance = TorsoAppearance.sample(pose, 0.5f) { _, _ -> 0x2567CB }
+        assertTrue("Expected inferred upper-shirt sample when both hips are hidden", appearance != null)
+
+        val tracker = PlayerTracker()
+        val tracked = tracker.assign(
+            listOf(pose), maxSlots = 2, timestampMs = 100L,
+            joinZoneHalfWidth = 0.3f, joinMinVisibility = 0.5f, appearances = listOf(appearance),
+        )
+        assertEquals(1, tracked.size)
+        assertTrue(tracked.single().canEnroll)
+    }
 }

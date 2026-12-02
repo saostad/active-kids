@@ -165,7 +165,8 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
             else -> null
         },
         returnMs = (tuned.playerReturnSeconds * 1000L).takeIf {
-            this != GameKind.ZOMBIE_STREET || tuned.zombieTrackingTimeoutEnabled
+            (!tuned.pauseWhenPlayerLeaves && this != GameKind.ZOMBIE_STREET) ||
+                (this == GameKind.ZOMBIE_STREET && tuned.zombieTrackingTimeoutEnabled)
         },
         earliestWinMs = if (tuned.playFullRound) duration else minOf(tuned.minimumWinSeconds * 1000L, duration),
         practiceMs = if (this in POV_NO_PRACTICE_GAMES) 0L else minOf(tuned.hazardPracticeSeconds * 1000L, duration / 2),

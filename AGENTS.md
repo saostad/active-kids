@@ -1,11 +1,39 @@
 # Active Kids game rules
 
-## Starting and joining a round
+These universal rules apply to **every game** in Active Kids (existing and future). They are enforced centrally by the shared engine (`GameEngine`, `GameRoster`, `PlayerTracker`, `ObjectiveGame`, and `GameView`) so individual games inherit them automatically.
 
-Every game starts with exactly one player. The person who holds one hand up to start the round becomes Player 1. A touch or phone command can select a game, but the round must wait for someone to complete the raised-hand hold. Apply this rule to starts, replays, and retries.
+## 1. Starting and joining a round
 
-Every additional player must complete their own raised-hand hold during the round to claim an open slot. Seeing someone on camera, choosing a multiplayer capacity, or another player starting the game does not enroll them. Single-player games admit only the starter.
+- Every game starts with **exactly one player**. The person who completes the raised-hand hold to start the round becomes **Player 1**. A touch or phone command can select a game, but the round must wait for someone to complete the raised-hand hold. Apply this rule to starts, replays, and retries.
+- Every additional player must complete their own raised-hand hold during the round to claim an open seat. Seeing someone on camera, choosing a multiplayer capacity, or another player starting the game does not enroll them. Single-player games admit only the starter.
+- Pass only enrolled players from `GameRoster` to game logic.
 
-Keep each enrolled seat reserved for its original player for the entire round. When tracking is uncertain or a player disappears, withhold input for that seat and let the other enrolled players continue. A bystander or new joiner can only use a seat that has never been claimed in that round.
+## 2. Auto-pause on player exit & raise-hand resume
 
-Use the shared GameRoster for live play and pass only enrolled players to game logic. When changing a game's start, replay, or join flow, verify that a bystander stays out, the starter can play alone, and a second player can join a multiplayer game by holding up a hand.
+- **Never finish or fail a round** just because a player stepped out of frame (while `AppSettings.pauseWhenPlayerLeaves` is enabled — the default).
+- When **all active enrolled players** leave the camera frame past the short absence grace window (`GameRoster.ABSENCE_PAUSE_MS`, preventing false pauses during jumps or motion blur), `GameEngine` automatically pauses the round — freezing `Game.update(dtMs, ...)`, timers, hazards, POV videos, and background music — and `GameView` displays the pause overlay.
+- While paused for missing players, a returning player steps back into frame and completes a **raised-hand hold** to reclaim their paused seat and continue right where they left off (exact time, score, lives, wave, and video frame), even if the camera tracker assigns them a new `trackId`. Standing with arms down or walking past must not resume the game.
+- In multiplayer rounds, if **some** enrolled players step out while at least one enrolled player remains in frame, the remaining players keep playing uninterrupted. Input for the missing seat is withheld; the missing player can automatically reconnect on their existing `trackId`, or reclaim the missing seat via a deliberate raised-hand hold after `GameRoster.MISSING_RECLAIM_GRACE_MS`.
+- Eliminated seats stay closed for the rest of the round and cannot be reclaimed.
+
+## 3. Always-visible translucent player skeletons
+
+- Enrolled players are rendered with a light, translucent body skeleton overlay (`AppSettings.showSkeleton = true`, default `skeletonOpacityPercent = 45%`) and color-coded `P1`, `P2`, ... badges drawn **above** every game's background and scenery in `GameView`.
+- Only enrolled players get active player skeletons and badges so everyone in the room can instantly see which person is being tracked as which player. Unenrolled people and bystanders remain unmarked unless they are actively raising a hand to join or resume.
+- Games must draw inside `Game.draw(...)` beneath `GameView`'s shared overlay pass and must never hide or suppress the player skeleton overlay.
+
+## 4. Anti-jump identity lock
+
+- Keep each enrolled seat locked to its enrolled person (`PlayerTracker` + `AppSettings.playerLockPercent`). When tracking is uncertain, occluded, or a bystander crosses in front of a player, withhold input (or pause if all active players disappear) rather than silently jumping control to another person.
+- Never allow an unenrolled bystander to hijack an active seat simply by standing closer or walking through the frame.
+
+## 5. Architecture & verification for every game
+
+- **Advance gameplay strictly inside `Game.update(dtMs, players, ...)` using `dtMs`**: never advance round timers, obstacle spawns, or POV video timestamps from wall-clock time (`System.currentTimeMillis` / `SystemClock.uptimeMillis`), so engine-level pauses (player exit, proximity guard, menu overlay) freeze the game cleanly with zero time drift.
+- **Use `GameKind.roundGoal(settings)`**: do not hardcode custom absence-timeout losses; `roundGoal` automatically disables `returnMs` when `pauseWhenPlayerLeaves` is enabled.
+- **Verification checklist** when adding or modifying any game or start/join/pause flow:
+  1. A bystander standing in frame stays unmarked and never controls or enrolls in the game.
+  2. The starter plays alone after completing the raised-hand hold.
+  3. Stepping out of view pauses the round without ending it, freezes timers/video/music, and raising one hand resumes from the exact paused state (including with a new `trackId`).
+  4. In multiplayer games, a second player joins by raising one hand, and if one player steps out the other keeps playing while the missing player can rejoin by raising a hand.
+  5. Translucent enrolled-player skeletons and `P1`/`P2` badges remain clearly visible over gameplay.

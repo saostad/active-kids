@@ -1,11 +1,20 @@
 package com.activekids.pose
 
 import kotlin.math.abs
+import kotlin.math.hypot
 
 /** Frame-local shirt colors. Kept in memory for matching, with no image or face stored. */
 class TorsoAppearance private constructor(private val colors: IntArray) {
     internal fun difference(other: TorsoAppearance): Float =
         colors.indices.sumOf { abs(colors[it] - other.colors[it]) } / (255f * colors.size)
+
+    internal fun blend(other: TorsoAppearance, weight: Float): TorsoAppearance {
+        val w = weight.coerceIn(0f, 1f)
+        val inv = 1f - w
+        return TorsoAppearance(IntArray(colors.size) { i ->
+            (colors[i] * inv + other.colors[i] * w).toInt().coerceIn(0, 255)
+        })
+    }
 
     internal companion object {
         fun sample(
@@ -13,24 +22,35 @@ class TorsoAppearance private constructor(private val colors: IntArray) {
             minVisibility: Float,
             pixelAt: (Float, Float) -> Int,
         ): TorsoAppearance? {
+            val torsoVis = minOf(minVisibility, 0.30f)
             fun visible(index: Int): Landmark? =
                 landmarks.getOrNull(index)?.takeIf {
-                    it.visibility >= minVisibility && it.x in 0f..1f && it.y in 0f..1f
+                    it.visibility >= torsoVis && it.x in 0f..1f && it.y in 0f..1f
                 }
 
             val leftShoulder = visible(PoseLandmarks.LEFT_SHOULDER) ?: return null
             val rightShoulder = visible(PoseLandmarks.RIGHT_SHOULDER) ?: return null
             val visibleLeftHip = visible(PoseLandmarks.LEFT_HIP)
             val visibleRightHip = visible(PoseLandmarks.RIGHT_HIP)
-            // A partially hidden waist still gives a usable patch inside the upper shirt.
-            val leftHip = visibleLeftHip ?: visibleRightHip?.copy(
-                x = visibleRightHip.x + leftShoulder.x - rightShoulder.x,
-                y = visibleRightHip.y + leftShoulder.y - rightShoulder.y,
-            ) ?: return null
-            val rightHip = visibleRightHip ?: leftHip.copy(
-                x = leftHip.x + rightShoulder.x - leftShoulder.x,
-                y = leftHip.y + rightShoulder.y - leftShoulder.y,
-            )
+            // A partially or fully hidden waist (e.g. dark pants or furniture) still gives a usable upper-shirt patch.
+            val inferredDrop = hypot(rightShoulder.x - leftShoulder.x, rightShoulder.y - leftShoulder.y) * 1.15f
+            val leftHip = when {
+                visibleLeftHip != null -> visibleLeftHip
+                visibleRightHip != null -> visibleRightHip.copy(
+                    x = visibleRightHip.x + leftShoulder.x - rightShoulder.x,
+                    y = visibleRightHip.y + leftShoulder.y - rightShoulder.y,
+                )
+                inferredDrop > 0.02f -> leftShoulder.copy(y = (leftShoulder.y + inferredDrop).coerceAtMost(0.99f))
+                else -> return null
+            }
+            val rightHip = when {
+                visibleRightHip != null -> visibleRightHip
+                visibleLeftHip != null -> leftHip.copy(
+                    x = leftHip.x + rightShoulder.x - leftShoulder.x,
+                    y = leftHip.y + rightShoulder.y - leftShoulder.y,
+                )
+                else -> rightShoulder.copy(y = (rightShoulder.y + inferredDrop).coerceAtMost(0.99f))
+            }
             if ((leftShoulder.x - rightShoulder.x) * (leftHip.x - rightHip.x) <= 0f) return null
 
             // Sample inside the torso at three heights, away from the arms and waist.

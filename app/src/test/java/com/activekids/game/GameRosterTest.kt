@@ -159,7 +159,7 @@ class GameRosterTest {
     }
 
     @Test
-    fun aMissingPlayerKeepsTheirSeatWhileTheOtherPlayerContinues() {
+    fun aMissingPlayerKeepsTheirSeatWhileTheOtherPlayerContinuesAndCanReclaimAfterGrace() {
         val p1 = person(trackId = 0, x = 0.30f)
         val p2 = person(trackId = 1, x = 0.70f, raiseRight = true)
         val roster = GameRoster()
@@ -169,16 +169,120 @@ class GameRosterTest {
         val coast = roster.update(100L, 900L, listOf(p1.copy(isCoasting = true), p2), transform, 0.5f, emptySet())
         assertEquals(listOf(1), coast.activePlayers.map { it.slot })
         assertEquals(listOf(0), roster.missingSlots)
+        assertFalse(roster.pausedForMissingPlayers)
 
-        val replacement = person(trackId = 2, x = 0.30f, raiseLeft = true).copy(slot = p1.slot)
-        val later = roster.update(700L, 10_000L, listOf(replacement, p2), transform, 0.5f, emptySet())
-        assertEquals(listOf(1), later.activePlayers.map { it.slot })
-        assertTrue(later.joinedSlots.isEmpty())
+        // During brief absence (< missingReclaimGraceMs), even a raised hand on another track cannot steal P1's seat.
+        val bystanderRaising = person(trackId = 2, x = 0.30f, raiseLeft = true).copy(slot = p1.slot)
+        val brief = roster.update(700L, 1_600L, listOf(bystanderRaising, p2), transform, 0.5f, emptySet())
+        assertEquals(listOf(1), brief.activePlayers.map { it.slot })
+        assertTrue(brief.joinedSlots.isEmpty())
+        assertTrue(brief.resumedSlots.isEmpty())
         assertNull(roster.nextOpenSlot)
 
-        val returned = roster.update(16L, 10_016L, listOf(p1, p2), transform, 0.5f, emptySet())
+        // A passive bystander with arms down never takes P1's seat even after a long absence.
+        val bystanderIdle = person(trackId = 2, x = 0.30f, raiseLeft = false)
+        val longIdle = roster.update(2_000L, 3_600L, listOf(bystanderIdle, p2), transform, 0.5f, emptySet())
+        assertEquals(listOf(1), longIdle.activePlayers.map { it.slot })
+        assertEquals(listOf(0), roster.missingSlots)
+
+        // Original P1 returning on the same trackId reconnects automatically.
+        val returned = roster.update(16L, 3_616L, listOf(p1, p2), transform, 0.5f, emptySet())
         assertEquals(listOf(0, 1), returned.activePlayers.map { it.slot })
         assertTrue(returned.joinedSlots.isEmpty())
+
+        // If P1 leaves again past missingReclaimGraceMs and returns with a new trackId, raising one hand reclaims P1.
+        roster.update(1_600L, 5_216L, listOf(p2), transform, 0.5f, emptySet())
+        assertEquals(listOf(0), roster.missingSlots)
+        assertFalse(roster.pausedForMissingPlayers)
+
+        val p1NewTrackRaising = person(trackId = 9, x = 0.32f, raiseRight = true)
+        val reclaiming = roster.update(300L, 5_516L, listOf(p1NewTrackRaising, p2), transform, 0.5f, emptySet())
+        assertEquals(1, reclaiming.joinCandidates.size)
+        assertEquals(0, reclaiming.joinCandidates.single().targetSlot)
+        assertTrue(reclaiming.joinCandidates.single().isReclaim)
+
+        val reclaimed = roster.update(400L, 5_916L, listOf(p1NewTrackRaising, p2), transform, 0.5f, emptySet())
+        assertEquals(listOf(0), reclaimed.resumedSlots)
+        assertEquals(listOf(0, 1), reclaimed.activePlayers.map { it.slot })
+        assertEquals(9, reclaimed.activePlayers.first { it.slot == 0 }.trackId)
+    }
+
+    @Test
+    fun soloPlayerLeavingAutoPausesAndResumesOnRaisedHandWithSameOrNewTrackId() {
+        val p1 = person(trackId = 10, x = 0.50f)
+        val roster = GameRoster()
+        roster.startRound(maxGameSlots = 1, starter = p1, timestampMs = 100L)
+
+        // Brief dropout (< ABSENCE_PAUSE_MS) withholds input without immediately pausing.
+        val brief = roster.update(600L, 700L, emptyList(), transform, 0.5f, emptySet())
+        assertFalse(roster.pausedForMissingPlayers)
+        assertFalse(brief.pausedNow)
+        assertTrue(brief.activePlayers.isEmpty())
+
+        // Reaching ABSENCE_PAUSE_MS triggers auto-pause.
+        val paused = roster.update(650L, 1_350L, emptyList(), transform, 0.5f, emptySet())
+        assertTrue(roster.pausedForMissingPlayers)
+        assertTrue(paused.pausedNow)
+        assertEquals(listOf(0), roster.pausedSlots)
+        assertTrue(paused.activePlayers.isEmpty())
+
+        // Stepping back into frame with arms down (even on the SAME trackId) keeps the game paused.
+        val standingIdle = roster.update(500L, 1_850L, listOf(p1), transform, 0.5f, emptySet())
+        assertTrue(roster.pausedForMissingPlayers)
+        assertTrue(standingIdle.activePlayers.isEmpty())
+
+        // Raising one hand with the SAME trackId resumes P1.
+        val p1Raising = person(trackId = 10, x = 0.50f, raiseRight = true)
+        val holding = roster.update(300L, 2_150L, listOf(p1Raising), transform, 0.5f, emptySet())
+        assertTrue(roster.pausedForMissingPlayers)
+        assertEquals(1, holding.joinCandidates.size)
+        assertTrue(holding.joinCandidates.single().isResume)
+        assertEquals(0, holding.joinCandidates.single().targetSlot)
+
+        val resumedSame = roster.update(400L, 2_550L, listOf(p1Raising), transform, 0.5f, emptySet())
+        assertFalse(roster.pausedForMissingPlayers)
+        assertEquals(listOf(0), resumedSame.resumedSlots)
+        assertEquals(listOf(0), resumedSame.activePlayers.map { it.slot })
+        assertEquals(10, resumedSame.activePlayers.single().trackId)
+
+        // Stepping out again pauses, and returning with a BRAND-NEW trackId + raised hand reclaims P1 cleanly.
+        roster.update(1_300L, 3_850L, emptyList(), transform, 0.5f, emptySet())
+        assertTrue(roster.pausedForMissingPlayers)
+
+        val returningNewTrack = person(trackId = 42, x = 0.48f, raiseLeft = true)
+        roster.update(300L, 4_150L, listOf(returningNewTrack), transform, 0.5f, emptySet())
+        val resumedNew = roster.update(400L, 4_550L, listOf(returningNewTrack), transform, 0.5f, emptySet())
+        assertFalse(roster.pausedForMissingPlayers)
+        assertEquals(listOf(0), resumedNew.resumedSlots)
+        assertEquals(listOf(0), resumedNew.activePlayers.map { it.slot })
+        assertEquals(42, resumedNew.activePlayers.single().trackId)
+    }
+
+    @Test
+    fun multiplayerAllPlayersLeavePausesAndReturningPlayerKeepsOwnSeat() {
+        val p1 = person(trackId = 1, x = 0.30f)
+        val p2 = person(trackId = 2, x = 0.70f, raiseRight = true)
+        val roster = GameRoster()
+        roster.startRound(maxGameSlots = 2, starter = p1, timestampMs = 100L)
+        roster.update(700L, 800L, listOf(p1, p2), transform, 0.5f, emptySet())
+
+        // Both players leave -> pauses after ABSENCE_PAUSE_MS.
+        val paused = roster.update(1_300L, 2_100L, emptyList(), transform, 0.5f, emptySet())
+        assertTrue(roster.pausedForMissingPlayers)
+        assertTrue(paused.pausedNow)
+        assertEquals(listOf(0, 1), roster.pausedSlots)
+
+        // P2 returns first on trackId 2 and raises a hand -> resumes into P2's OWN slot 1 (preserving P1's slot 0).
+        val p2Returning = person(trackId = 2, x = 0.70f, raiseLeft = true)
+        val hold = roster.update(300L, 2_400L, listOf(p2Returning), transform, 0.5f, emptySet())
+        assertEquals(1, hold.joinCandidates.single().targetSlot)
+        assertTrue(hold.joinCandidates.single().isResume)
+
+        val resumed = roster.update(400L, 2_800L, listOf(p2Returning), transform, 0.5f, emptySet())
+        assertFalse(roster.pausedForMissingPlayers)
+        assertEquals(listOf(1), resumed.resumedSlots)
+        assertEquals(listOf(1), resumed.activePlayers.map { it.slot })
+        assertEquals(listOf(0), roster.missingSlots)
     }
 
     @Test
@@ -252,9 +356,9 @@ class GameRosterTest {
             assertEquals(1f - left, x(crossed[1]), 0.0001f)
         }
 
-        // Someone else becomes the only visible body at P1's last spot for longer than tracker expiry.
+        // A passive bystander stands at P1's last spot for longer than tracker expiry without stealing the seat.
         repeat(150) {
-            val players = frame(observation(0.62f, yellow, true), observation(0.38f, blue))
+            val players = frame(observation(0.62f, yellow, false), observation(0.38f, blue))
             assertEquals(identities.takeLast(1), players.map { it.trackId })
             assertEquals(listOf(0), roster.missingSlots)
             assertNull(roster.nextOpenSlot)

@@ -85,6 +85,7 @@ data class AppSettings(
     val closestDepthPercent: Int = 20,
     val playerJoinZonePercent: Int = 60,
     val pauseWhenTooClose: Boolean = true,
+    val pauseWhenPlayerLeaves: Boolean = true,
     val prioritizeSmallerBodies: Boolean = true,
     val showPlayerDividerLines: Boolean = true,
     val showDepthZoneGuides: Boolean = true,

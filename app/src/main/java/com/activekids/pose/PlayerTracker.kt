@@ -99,6 +99,7 @@ class PlayerTracker {
             aspectRatio, timestampMs, signalGraceMs, tolerance,
         )
         val protectedPoses = locked.mapTo(HashSet()) { it.pose }
+        val localLockedSlots = HashSet<Int>()
         val margin = (1f - tolerance) / 2f
         val observedReturns = HashSet<Int>()
         for (best in locked.sortedBy { it.score }) {
@@ -130,6 +131,8 @@ class PlayerTracker {
                     returnObservations[trackId] = ReturnObservation(centre, firstSeen, timestampMs)
                     continue
                 }
+            } else {
+                localLockedSlots += best.slot
             }
             poseToSlot[best.pose] = best.slot
             usedSlots += best.slot
@@ -271,8 +274,18 @@ class PlayerTracker {
                 size
             }
             val previous = prev?.takeUnless { slotId in reassignedSlots }
-            val appearance = if (slotId in reserved) previous?.appearance ?: colors[pose]
-                else colors[pose] ?: previous?.appearance
+            val appearance = if (slotId in reserved) {
+                val prevAppearance = previous?.appearance
+                val currentAppearance = colors[pose]
+                when {
+                    prevAppearance == null -> currentAppearance
+                    currentAppearance != null && slotId in localLockedSlots ->
+                        prevAppearance.blend(currentAppearance, APPEARANCE_EMA_WEIGHT)
+                    else -> prevAppearance
+                }
+            } else {
+                colors[pose] ?: previous?.appearance
+            }
             slots[slotId] = SlotState(
                 c.first, c.second, smoothedSize, timestampMs, activePoses[pose],
                 previous?.trackId ?: nextTrackId++, appearance,
@@ -352,19 +365,36 @@ class PlayerTracker {
         tolerance: Float,
     ): IdentityMatch? {
         if (minOf(size, state.size) <= MIN_COMPARABLE_SIZE) return null
-        val scaleChange = abs(size - state.size) / maxOf(size, state.size)
-        if (scaleChange > tolerance / 2f) return null
-
-        val colorChange = state.appearance?.let { reference -> color?.difference(reference) ?: return null }
-        val colorTolerance = tolerance * tolerance / 2f
-        if (colorChange != null && colorChange > colorTolerance) return null
-
         val returning = timestampMs - state.lastSeenMs > signalGraceMs
+        val scaleChange = abs(size - state.size) / maxOf(size, state.size)
+        val maxScaleChange = if (returning) tolerance / 2f else maxOf(tolerance / 2f, ACTIVE_MAX_SCALE_CHANGE)
+        if (scaleChange > maxScaleChange) return null
+
+        val colorTolerance = tolerance * tolerance / 2f
+        val colorChange = if (state.appearance != null) {
+            val measured = color?.difference(state.appearance)
+            if (measured == null) {
+                // Keep tracking locally during brief occluded-torso frames; still require shirt match after a gap.
+                if (returning) return null
+                null
+            } else {
+                if (measured > colorTolerance) return null
+                measured
+            }
+        } else {
+            null
+        }
+
         // Reconnecting after a longer gap requires a shirt match as well as a plausible position.
         if (returning && colorChange == null) return null
         val reach = maxOf(size, state.size) * tolerance * if (returning) 3f else 1.5f
         val distance = centreDistance(state.x to state.y, centre, aspectRatio)
-        val otherCost = scaleChange / tolerance + (colorChange ?: 0f) / colorTolerance
+        val colorCost = when {
+            colorChange != null -> colorChange / colorTolerance
+            state.appearance != null -> MISSING_COLOR_PENALTY
+            else -> 0f
+        }
+        val otherCost = scaleChange / maxScaleChange + colorCost
         if (distance <= reach) return IdentityMatch(distance / reach + otherCost, distant = false)
 
         // A distant return needs a much closer shirt match and a steady sequence of frames.
@@ -666,17 +696,22 @@ class PlayerTracker {
      */
     private fun canJoin(pose: List<Landmark>, zoneHalfWidth: Float, minVisibility: Float?): Boolean {
         if (minVisibility == null) return abs(centre(pose).first - 0.5f) <= zoneHalfWidth
+        val torsoVis = minOf(minVisibility, 0.35f)
         fun visible(idx: Int) = pose.getOrNull(idx)
-            ?.takeIf { it.visibility >= minVisibility && it.x.isFinite() && it.y.isFinite() }
+            ?.takeIf { it.visibility >= torsoVis && it.x.isFinite() && it.y.isFinite() }
         val ls = visible(PoseLandmarks.LEFT_SHOULDER) ?: return false
         val rs = visible(PoseLandmarks.RIGHT_SHOULDER) ?: return false
-        val lh = visible(PoseLandmarks.LEFT_HIP)
-        val rh = visible(PoseLandmarks.RIGHT_HIP)
-        val hips = listOfNotNull(lh, rh).ifEmpty { return false }
         val shoulderX = (ls.x + rs.x) / 2f
         val shoulderY = (ls.y + rs.y) / 2f
-        val hipY = hips.map { it.y }.average().toFloat()
-        if (hipY <= shoulderY) return false
+        val lh = visible(PoseLandmarks.LEFT_HIP)
+        val rh = visible(PoseLandmarks.RIGHT_HIP)
+        val hips = listOfNotNull(lh, rh)
+        if (hips.isNotEmpty()) {
+            val hipY = hips.map { it.y }.average().toFloat()
+            if (hipY <= shoulderY) return false
+        } else if (ls.visibility < minVisibility || rs.visibility < minVisibility) {
+            return false
+        }
         return abs(shoulderX - 0.5f) <= zoneHalfWidth
     }
 
@@ -699,6 +734,9 @@ class PlayerTracker {
         private const val VISIBILITY_THRESHOLD = 0.15f
         private const val MIN_COMPARABLE_SIZE = 0.01f
         private const val ACTIVE_MATCH_DIST = 0.26f
+        private const val ACTIVE_MAX_SCALE_CHANGE = 0.45f
+        private const val MISSING_COLOR_PENALTY = 0.35f
+        private const val APPEARANCE_EMA_WEIGHT = 0.05f
         private const val SOLO_MATCH_DIST = 0.65f
         private const val RETURN_MATCH_DIST = 0.30f
         private const val ACTIVE_DROP_THRESHOLD_MS = 400L

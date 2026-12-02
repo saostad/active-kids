@@ -137,6 +137,13 @@ fun SettingsScreen(repo: SettingsRepository, onBack: () -> Unit) {
                             },
                         ) { v -> update { it.copy(pauseWhenTooClose = v) } }
                     }
+                    item("pauseWhenPlayerLeaves") {
+                        SwitchRow(
+                            label = "Auto-pause when player leaves",
+                            checked = s.pauseWhenPlayerLeaves,
+                            help = "Pauses the game instead of ending the round when all active players leave the camera view. Step back in and raise one hand to continue right where you left off.",
+                        ) { v -> update { it.copy(pauseWhenPlayerLeaves = v) } }
+                    }
                     item("showPlayerDividerLines") {
                         SwitchRow(
                             label = "Show player divider lines",

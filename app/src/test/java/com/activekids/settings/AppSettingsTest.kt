@@ -142,4 +142,12 @@ class AppSettingsTest {
     fun pauseWhenTooCloseDefaultsToTrue() {
         assertTrue(AppSettings().pauseWhenTooClose)
     }
+
+    @Test
+    fun universalGameRulesDefaultsAreEnabled() {
+        val defaults = AppSettings()
+        assertTrue(defaults.pauseWhenPlayerLeaves)
+        assertTrue(defaults.showSkeleton)
+        assertEquals(45, defaults.skeletonOpacityPercent)
+    }
 }

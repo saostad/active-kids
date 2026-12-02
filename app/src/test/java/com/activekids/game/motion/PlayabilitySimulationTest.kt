@@ -408,8 +408,8 @@ class PlayabilitySimulationTest {
     }
 
     @Test
-    fun setupWaitDoesNotLoseButMidGameWaitHasAReturnDeadline() {
-        val objective = ObjectiveLogic(GameKind.BUBBLE_POP.roundGoal(settings))
+    fun setupWaitDoesNotLoseButMidGameWaitHasAReturnDeadlineWhenAutoPauseIsOff() {
+        val objective = ObjectiveLogic(GameKind.BUBBLE_POP.roundGoal(settings.copy(pauseWhenPlayerLeaves = false)))
         val waiting = GameSummary("Waiting for player", 24, listOf(0, 0))
         objective.advance(waiting, 30_000)
         assertNull(objective.result)
@@ -420,6 +420,22 @@ class PlayabilitySimulationTest {
         assertNull(objective.returnSecondsLeft)
         objective.advance(waiting, 8000)
         assertEquals(RoundResult.PLAYER_LEFT, objective.result)
+    }
+
+    @Test
+    fun allGamesDisableReturnDeadlineByDefaultSoLeavingPausesInsteadOfEndingRound() {
+        val defaults = AppSettings()
+        assertTrue(defaults.pauseWhenPlayerLeaves)
+        for (kind in GameKind.entries) {
+            val goal = kind.roundGoal(defaults)
+            assertNull("${kind.title} should pause instead of ending on player absence by default", goal.returnMs)
+            val objective = ObjectiveLogic(goal)
+            val playing = GameSummary("Playing", 60, listOf(0))
+            val waiting = GameSummary("Waiting for player", 60, listOf(0))
+            objective.advance(playing, 33)
+            objective.advance(waiting, 60_000)
+            assertNull("${kind.title} ended with ${objective.result} while player was absent", objective.result)
+        }
     }
 
     private fun runToGoal(

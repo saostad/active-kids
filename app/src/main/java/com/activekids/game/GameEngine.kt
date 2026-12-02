@@ -39,6 +39,7 @@ data class EngineStatus(
     val summary: GameSummary? = null,
     val selectedGame: GameKind = GameKind.BUBBLE_POP,
     val proximityPaused: Boolean = false,
+    val playerPaused: Boolean = false,
     val trailCharacterSelection: TrailCharacter? = null,
     val retryTrailZone: TrailZone? = null,
     val retryZombieBuilding: Boolean = false,
@@ -101,8 +102,11 @@ class GameEngine(
     private var roundSettingsOverride: AppSettings? = null
     val settings: AppSettings get() = roundSettingsOverride ?: settingsRepo.settings.value
 
+    internal val playerPaused: Boolean
+        get() = usesLiveRoster && !menuVisible && roster.pausedForMissingPlayers
+
     val isActivelyPlaying: Boolean
-        get() = !menuVisible && (players.isNotEmpty() || game?.summary()?.phase != "Waiting for player")
+        get() = !menuVisible && !playerPaused && (players.isNotEmpty() || game?.summary()?.phase != "Waiting for player")
 
     @Volatile
     var lastInteractionMs: Long = 0L
@@ -403,6 +407,7 @@ class GameEngine(
 
         val currentGame = game
         val aspectRatio = currentFrame?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: (16f / 9f)
+        val wasPlayerPaused = playerPaused
         if (currentGame == null || currentGame.roundFinished || !usesLiveRoster || menuSuspended) {
             players = roomPlayers
         } else {
@@ -415,11 +420,21 @@ class GameEngine(
                 landmarkVisibility = s.landmarkVisibility,
                 eliminatedGameSlots = eliminated,
                 configuredLimit = s.maxPlayers,
+                pauseOnAllMissing = s.pauseWhenPlayerLeaves,
             )
             players = rosterUpdate.activePlayers
+            if (rosterUpdate.pausedNow && s.soundOn) {
+                sound.play(SoundFx.Sfx.WARNING)
+            }
             for (slot in rosterUpdate.joinedSlots) {
                 if (s.soundOn) sound.play(SoundFx.Sfx.POWERUP)
                 rosterToastText = "★ PLAYER ${slot + 1} JOINED! ★"
+                rosterToastColor = Palette.player(slot)
+                rosterToastMs = 2_000L
+            }
+            for (slot in rosterUpdate.resumedSlots) {
+                if (s.soundOn) sound.play(SoundFx.Sfx.GO)
+                rosterToastText = "★ PLAYER ${slot + 1} RESUMED! ★"
                 rosterToastColor = Palette.player(slot)
                 rosterToastMs = 2_000L
             }
@@ -443,7 +458,10 @@ class GameEngine(
             if (prox.playResumeCue) sound.play(SoundFx.Sfx.GO)
         }
         val waitingForFirstJoin = usesLiveRoster && !menuVisible && roster.waitingForFirstPlayer
-        if (g != null && !prox.isGamePaused && !waitingForFirstJoin && !menuSuspended) {
+        val holdingForMissingPlayers = usesLiveRoster && !menuVisible && s.pauseWhenPlayerLeaves &&
+            !roster.waitingForFirstPlayer && !roster.hasActivePlayers
+        val pausedByAbsence = playerPaused || holdingForMissingPlayers
+        if (g != null && !prox.isGamePaused && !waitingForFirstJoin && !pausedByAbsence && !menuSuspended) {
             try {
                 if (finishedBeforeUpdate) g.animateResults(dtMs)
                 else g.update(dtMs, players, currentFrame?.let(::transformFor), s)
@@ -458,7 +476,7 @@ class GameEngine(
                 publishStatus(_status.value.trackingFps)
             }
         }
-        if (wasPaused != prox.isGamePaused) {
+        if (wasPaused != prox.isGamePaused || wasPlayerPaused != playerPaused) {
             publishStatus(_status.value.trackingFps)
         }
         if (menuVisible) {
@@ -472,7 +490,7 @@ class GameEngine(
             updateExitGesture(frame, freshFrame, now, s)
         }
         val activeGame = game
-        sound.setMusicPaused(prox.isGamePaused || menuSuspended)
+        sound.setMusicPaused(prox.isGamePaused || playerPaused || menuSuspended)
         sound.setBackgroundPlaylist(activeGame?.currentMusicPlaylist.orEmpty())
         views.forEach { it.invalidate() }
 
@@ -546,6 +564,7 @@ class GameEngine(
             summary = g?.summary(),
             selectedGame = selectedGame,
             proximityPaused = proximity.isGamePaused,
+            playerPaused = playerPaused,
             trailCharacterSelection = trailCharacterSelection,
             retryTrailZone = retryTrailZone,
             retryZombieBuilding = retryZombieBuilding,
@@ -566,7 +585,12 @@ class GameEngine(
         if (!fresh) return
 
         val transform = transformFor(frame)
-        val matched = players.filter { player ->
+        val candidates = if (players.isNotEmpty() || fromMenu) {
+            players
+        } else {
+            roomPlayers.filter { !it.isCoasting && it.canEnroll }
+        }
+        val matched = candidates.filter { player ->
             !player.isCoasting && player.menuMotionPose(transform, settings.landmarkVisibility)
                 ?.let { pose ->
                     (!fromMenu || abs(pose.shoulderCenter.x - GameSpace.WIDTH / 2f) <= GameSpace.WIDTH * settings.menuCenterWidthPercent / 200f) &&

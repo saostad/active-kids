@@ -665,21 +665,57 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
         }
 
         val missing = roster.missingSlots
-        if (missing.isNotEmpty() && !engine.proximity.isGamePaused && !engine.exitTracker.isOverlayVisible) {
+        if (roster.pausedForMissingPlayers && !engine.proximity.isGamePaused && !engine.exitTracker.isOverlayVisible) {
+            canvas.drawColor(0x88060B16.toInt())
+            val cx = GameSpace.WIDTH / 2f
+            val pausedSlots = roster.pausedSlots.ifEmpty { missing }
+            val names = pausedSlots.joinToString(" & ") { "P${it + 1}" }.ifEmpty { "Player" }
+            ArcadeArt.drawGlassPill(canvas, 310f, 300f, 1610f, 745f, 44f, 0xEC101C32.toInt(), 0xFFFFD166.toInt(), 4.5f)
+            ArcadeArt.drawOutlinedText(canvas, "GAME PAUSED", cx, 425f, 82f, 0xFFFFD166.toInt(), outlineWidth = 8f)
+            ArcadeArt.drawOutlinedText(canvas, "$names stepped out of view", cx, 515f, 40f, Color.WHITE, outlineWidth = 4.5f)
+            ArcadeArt.drawOutlinedText(
+                canvas,
+                "Step back in & raise one hand to continue",
+                cx,
+                605f,
+                38f,
+                0xFFBAE6FD.toInt(),
+                outlineWidth = 4.5f,
+            )
+            ArcadeArt.drawOutlinedText(
+                canvas,
+                "Your score, lives & timer are saved",
+                cx,
+                682f,
+                28f,
+                0xFF94A3B8.toInt(),
+                outlineWidth = 3f,
+            )
+        } else if (missing.isNotEmpty() && !engine.proximity.isGamePaused && !engine.exitTracker.isOverlayVisible) {
             val cx = GameSpace.WIDTH / 2f
             val names = missing.joinToString(" & ") { "P${it + 1}" }
-            ArcadeArt.drawGlassPill(canvas, cx - 325f, 254f, cx + 325f, 310f, 22f, 0xE80D182A.toInt(), 0xFF38BDF8.toInt(), 3f)
-            ArcadeArt.drawOutlinedText(canvas, "Waiting for $names · Face the camera", cx, 291f, 27f, Color.WHITE, outlineWidth = 3f)
+            val msg = if (roster.hasActivePlayers) {
+                "$names stepped out · Raise one hand to rejoin"
+            } else {
+                "Waiting for $names · Face the camera"
+            }
+            ArcadeArt.drawGlassPill(canvas, cx - 390f, 254f, cx + 390f, 310f, 22f, 0xE80D182A.toInt(), 0xFF38BDF8.toInt(), 3f)
+            ArcadeArt.drawOutlinedText(canvas, msg, cx, 291f, 27f, Color.WHITE, outlineWidth = 3f)
         }
 
         for (cand in roster.joinCandidates) {
             val pColor = Palette.player(cand.targetSlot)
             val rx = cand.headX.coerceIn(190f, GameSpace.WIDTH - 190f)
             val ry = (cand.headY - 82f).coerceIn(130f, GameSpace.HEIGHT - 160f)
-            ArcadeArt.drawGlassPill(canvas, rx - 160f, ry - 64f, rx + 160f, ry + 78f, 28f, 0xE80D182A.toInt(), pColor, 3.5f)
+            val label = when {
+                cand.isResume -> "RESUMING P${cand.targetSlot + 1}..."
+                cand.isReclaim -> "REJOINING P${cand.targetSlot + 1}..."
+                else -> "JOINING P${cand.targetSlot + 1}..."
+            }
+            ArcadeArt.drawGlassPill(canvas, rx - 175f, ry - 64f, rx + 175f, ry + 78f, 28f, 0xE80D182A.toInt(), pColor, 3.5f)
             ArcadeArt.drawArcRing(canvas, rx, ry - 12f, 36f, 9f, cand.progress, 0x44FFFFFF, pColor)
             ArcadeArt.drawOutlinedText(canvas, "P${cand.targetSlot + 1}", rx, ry - 1f, 26f, Color.WHITE, outlineWidth = 3f)
-            ArcadeArt.drawOutlinedText(canvas, "JOINING P${cand.targetSlot + 1}...", rx, ry + 56f, 25f, pColor, outlineWidth = 3.5f)
+            ArcadeArt.drawOutlinedText(canvas, label, rx, ry + 56f, 25f, pColor, outlineWidth = 3.5f)
         }
 
         val nextSlot = roster.nextOpenSlot

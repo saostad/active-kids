@@ -196,7 +196,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                         as? com.activekids.game.motion.ZombieStreetGame
                     val lifting = position <= 0.5f && street?.simulateCloseKick == true && elapsed % 0.76f in 0.18f..0.54f
                     val lift = if (lifting) 118f else 0f
-                    person(position, 0xFFEF4454.toInt(), raised = false, footLift = lift, handsDown = true)
+                    person(position, 0xFFEF4454.toInt(), raised = engine.playerPaused, footLift = lift, handsDown = !engine.playerPaused)
                 }
             }
         } else {
