@@ -197,4 +197,65 @@ class ZombieStreetLogicTest {
         }
     }
 
+    @Test fun closeKicksDelayContactAndThreeDealOneShotOfDamage() {
+        val s = street()
+        s.advance(0)
+        val walker = s.walkers.single()
+        assertNull(s.kick(0, 1200, 3))
+        s.advance(walker.arrives - s.now - 100L)
+        assertNull(s.kick(-1, 1200, 3))
+
+        val beforeKick = walker.arrives
+        assertEquals(StreetHit.STAGGER, s.kick(0, 1200, 3)?.second)
+        assertTrue(walker.arrives > beforeKick)
+        s.advance(450)
+        assertEquals(0, s.impacts)
+        assertEquals(StreetHit.STAGGER, s.kick(0, 1200, 3)?.second)
+        s.advance(450)
+        assertEquals(StreetHit.DEFEAT, s.kick(0, 1200, 3)?.second)
+        assertEquals(1, s.cleared)
+        assertTrue(s.pulses.isEmpty())
+        assertEquals(0, s.impacts)
+    }
+
+    @Test fun aKickCanFinishAShotDamagedHeavyAndOpenTheSupplyBreak() {
+        val s = street()
+        s.advance(5100)
+        val heavy = s.walkers.last()
+        for (walker in s.walkers.dropLast(1).sortedBy { it.arrives }) {
+            val shot = checkNotNull(s.fire(aim(walker.side)))
+            s.advance(shot.arrives - s.now)
+        }
+        val shot = checkNotNull(s.fire(aim(heavy.side)))
+        s.advance(shot.arrives - s.now)
+        assertEquals(1, heavy.health)
+        s.advance(heavy.approachRemaining(s.now) - 100L)
+        assertEquals(StreetHit.STAGGER, s.kick(heavy.side, 1200, 2)?.second)
+        assertEquals(StreetHit.DEFEAT, s.kick(heavy.side, 1200, 2)?.second)
+        var supplied = 0
+        s.advance(0, onSupply = { supplied++ })
+        assertTrue(s.supplyBreak)
+        assertEquals(1, supplied)
+        assertEquals(4, s.cleared)
+        assertEquals(0, s.impacts)
+    }
+
+    @Test fun unpointedCloseKickRequiresSettingTheFootDownBetweenHits() {
+        val controls = DuckControls(.38f, .28f, .2f, .22f)
+        val pose = MotionPose(
+            Arm(Point(900f, 400f), Point(900f, 660f)), Arm(Point(1020f, 400f), null),
+            Point(960f, 600f), 200f, Leg(Point(900f, 600f), null, Point(900f, 885f)),
+            Leg(Point(1020f, 600f), null, Point(1020f, 885f)),
+        )
+        val lifted = pose.copy(leftLeg = pose.leftLeg!!.copy(ankle = Point(900f, 810f)))
+        assertNull(controls.update(pose))
+        assertNull(controls.update(lifted))
+        assertNull(controls.update(pose, allowUnpointedKick = true))
+        assertEquals(DuckShotMove.KICK, controls.update(lifted, allowUnpointedKick = true))
+        assertNull(controls.horizontalReach)
+        assertNull(controls.update(lifted, allowUnpointedKick = true))
+        assertNull(controls.update(pose, allowUnpointedKick = true))
+        assertEquals(DuckShotMove.KICK, controls.update(lifted, allowUnpointedKick = true))
+    }
+
 }

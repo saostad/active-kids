@@ -51,6 +51,8 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     private val autoReload = easy || settings.zombieAutoReload
     private val ammo = StreetAmmo(settings, autoReload, easy)
     private val reloadJump = StreetReloadJump(settings.zombieReloadLiftPercent / 100f)
+    private val kickWindowMs = (settings.zombieKickWindowSeconds * 1000).toLong()
+    private val kicksPerShot = settings.zombieKicksPerShot
     private val warningMs = (1000 * settings.zombieWarningSeconds).toLong()
     private val crateShells = settings.zombieCrateShells
     private var lastWarned = -1
@@ -77,6 +79,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     private var lastContact: StreetWalker? = null
     internal val targetZone get() = 4 + (street.walkers.minByOrNull { it.arrives }?.side ?: 0)
     internal val simulateShot get() = ammo.loaded > 0 && !ammo.reloading && street.walkers.isNotEmpty()
+    internal val simulateCloseKick get() = street.walkers.any { it.approachRemaining(street.now) in 1L..kickWindowMs }
     internal val simulateReload get() = ammo.reloading || ammo.loaded == 0 && ammo.spare > 0
     internal val supplySide get() = street.supplySide
     override val mistakes get() = street.impacts
@@ -97,9 +100,11 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
         val pose = poses.getValue(0)
-        val jumped = reloadJump.update(playTimeMs, dtMs, pose)
-        val move = if (reloadJump.airborne) controls.update(null) else controls.update(pose)
         val stanceX = (checkNotNull(pose.leftLeg?.ankle).x + checkNotNull(pose.rightLeg?.ankle).x) / 2f
+        val stanceSide = laneInFront(stanceX)
+        val jumped = reloadJump.update(playTimeMs, dtMs, pose)
+        val move = if (reloadJump.airborne) controls.update(null) else
+            controls.update(pose, allowUnpointedKick = street.kickTarget(stanceSide, kickWindowMs) != null)
         aim = StreetAim.from(stanceX, controls.horizontalReach, fullReach, aim.side, lockMargin)
         if (street.claimSupply(stanceX)) {
             ammo.supply(crateShells)
@@ -115,7 +120,23 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             }
             null -> Unit
         }
-        if (move != null && aim.side != null && !ammo.reloading) {
+        val kick = if (move == DuckShotMove.KICK) street.kick(aim.side ?: stanceSide, kickWindowMs, kicksPerShot) else null
+        if (kick != null) {
+            val (walker, hit) = kick
+            val defeated = hit == StreetHit.DEFEAT
+            if (defeated) scores[0]++
+            val x = walker.x(street.now)
+            val y = walker.chest(street.now)
+            val message = when {
+                defeated -> "Kick takedown +1"
+                walker.kickDamage == 0 -> "Kick · Staggered"
+                else -> "Kick · ${walker.kickDamage}/$kicksPerShot"
+            }
+            fx.burst(x, y, ParticleStyle.SPARKLE, 12, mint)
+            fx.popup(message, x, y - 35f, mint, 52f, 650L)
+            cue(SoundFx.Sfx.KICK)
+            if (defeated) cue(SoundFx.Sfx.STREET_DEFEAT)
+        } else if (move != null && aim.side != null && !ammo.reloading) {
             if (ammo.consume()) {
                 street.fire(aim)?.let { shot ->
                     fx.burst(shot.origin.x, shot.origin.y, ParticleStyle.EMBER, 7, kind.secondaryColor,
@@ -154,6 +175,8 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         return false
     }
 
+    private fun laneInFront(stanceX: Float) = StreetAim.from(stanceX, 0f, fullReach).side
+
     override fun drawPlay(canvas: Canvas) {
         val now = street.now
         scenery?.draw(canvas, if (street.holdout) street.holdoutStart else now, street.holdout)
@@ -161,6 +184,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         drawSupply(canvas)
         val aimed = aim.side
         val target = aimed?.let(street::nearest)
+        val closeTarget = street.kickTarget(aimed ?: laneInFront(aim.stanceX), kickWindowMs)
         val (aimX, aimY) = street.sight(aim)
         if (aimed != null) {
             paint.style = Paint.Style.STROKE
@@ -202,6 +226,8 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             canvas.drawCircle(startX + dx * t, startY + dy * t, 12f - 4f * t, paint)
         }
         val hint = when {
+            closeTarget != null && !controls.ready -> "Close range · Set both feet down"
+            closeTarget != null -> "Close range · Kick to stagger"
             ammo.reloading -> "Reloading"
             now - emptyAt < 650L -> "EMPTY"
             ammo.dry -> "Out of shells • Step to the next ammo crate"
@@ -213,7 +239,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             target != null -> "Locked  •  Kick or hip bump to fire"
             else -> if (indoors) "Watch the doorways" else "Watch the alleys"
         }
-        label(canvas, hint, 960f, 792f, 36f, if (target == null) Color.WHITE else mint)
+        label(canvas, hint, 960f, 792f, 36f, if (target != null || closeTarget != null) mint else Color.WHITE)
         drawCombatHud(canvas)
         lastContact?.let { walker ->
             val fade = (1f - (now - walker.arrives) / 390f).coerceIn(0f, 1f)

@@ -172,17 +172,18 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val poses = mutableListOf<List<Landmark>>()
         val appearances = mutableListOf<TorsoAppearance?>()
-        fun person(fraction: Float, shirt: Int, raised: Boolean) {
+        fun person(fraction: Float, shirt: Int, raised: Boolean, footLift: Float = 0f, handsDown: Boolean = false) {
             val x = fraction * GameSpace.WIDTH
             val nose = Point(x, 300f)
             val ls = Point(x - 63f, 404f)
             val rs = Point(x + 63f, 404f)
-            val lw = Point(x - 110f, 606f)
-            val rw = if (raised) Point(x + 78f, 246f) else Point(x + 110f, 606f)
+            val handY = if (handsDown) 690f else 606f
+            val lw = Point(x - 110f, handY)
+            val rw = if (raised) Point(x + 78f, 246f) else Point(x + 110f, handY)
             val lm = packLandmarks(
                 nose, ls, rs, Point(x - 105f, 509f), Point(x + 100f, if (raised) 340f else 509f), lw, rw,
                 Point(x - 52f, 640f), Point(x + 52f, 640f), Point(x - 60f, 776f), Point(x + 60f, 776f),
-                Point(x - 70f, 923f), Point(x + 70f, 923f), mirror,
+                Point(x - 70f, 923f - footLift), Point(x + 70f, 923f), mirror,
             )
             poses += lm
             appearances += TorsoAppearance.sample(lm, 0.5f) { _, _ -> shirt }
@@ -196,7 +197,14 @@ class VirtualPoseDriver(private val engine: GameEngine) {
             when {
                 elapsed < 2.8f -> person(0.31f, 0xFFEF4454.toInt(), raised = firstHandUp)
                 elapsed < 13f -> person(0.31f, 0xFFFFD53D.toInt(), raised = false)
-                else -> person(0.75f, 0xFFEF4454.toInt(), raised = false)
+                else -> {
+                    val position = 0.75f - ((elapsed - 15f) * .18f).coerceIn(0f, .25f)
+                    val street = (engine.game as? com.activekids.game.ZombieStreetCampaign)?.level?.innerGame
+                        as? com.activekids.game.motion.ZombieStreetGame
+                    val lifting = position <= 0.5f && street?.simulateCloseKick == true && elapsed % 0.65f in 0.31f..0.51f
+                    val lift = if (lifting) 118f else 0f
+                    person(position, 0xFFEF4454.toInt(), raised = false, footLift = lift, handsDown = true)
+                }
             }
         } else {
             if (elapsed !in 2.5f..4.3f) person(0.31f, 0xFFEF4454.toInt(), raised = firstHandUp)
@@ -259,7 +267,8 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                     torso * fullReach * (center - baseCx) / kotlin.math.abs(edge - baseCx)
                 } else (column - 1) * torso
                 val phase = t % 4f
-                val kickLift = if (simulateShot && phase in 1f..1.5f) torso * 0.55f else 0f
+                val closeKick = street?.simulateCloseKick == true && t % 0.9f in 0.45f..0.68f
+                val kickLift = if (closeKick || (simulateShot && phase in 1f..1.5f)) torso * 0.55f else 0f
                 val bump = if (simulateShot && phase in 3f..3.5f) torso * 0.55f else 0f
                 val footY = baseHipY + torso * 1.28f + 12f
                 val leftX = baseCx + bump - torso * 0.36f

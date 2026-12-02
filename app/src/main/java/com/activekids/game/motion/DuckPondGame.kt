@@ -38,7 +38,7 @@ internal class DuckControls(
         private set
     private var aimLeft: Boolean? = null
 
-    fun update(pose: MotionPose?): DuckShotMove? {
+    fun update(pose: MotionPose?, allowUnpointedKick: Boolean = false): DuckShotMove? {
         val previousAim = aim
         val previousReach = horizontalReach
         val leftFoot = pose?.leftLeg?.ankle
@@ -82,7 +82,7 @@ internal class DuckControls(
         aim = pointingHand?.let {
             3 * band(it.y - arm.shoulder.y, middleFraction) + band(it.x - arm.shoulder.x, centerFraction)
         }
-        if (leftFoot == null || rightFoot == null || aim == null) {
+        if (leftFoot == null || rightFoot == null || (aim == null && !allowUnpointedKick)) {
             ready = false
             return null
         }
@@ -95,13 +95,15 @@ internal class DuckControls(
         }
         val move = when {
             kick >= kickFraction -> DuckShotMove.KICK
-            bump >= bumpFraction -> DuckShotMove.HIP_BUMP
+            aim != null && bump >= bumpFraction -> DuckShotMove.HIP_BUMP
             else -> return null
         }
         if (!ready) return null
         ready = false
-        aim = previousAim ?: aim
-        horizontalReach = previousReach ?: horizontalReach
+        if (aim != null) {
+            aim = previousAim ?: aim
+            horizontalReach = previousReach ?: horizontalReach
+        }
         return move
     }
 }
