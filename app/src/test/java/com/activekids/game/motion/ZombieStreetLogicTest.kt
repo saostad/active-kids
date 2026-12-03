@@ -291,4 +291,60 @@ class ZombieStreetLogicTest {
         assertEquals(StreetKick.Foot.LEFT, kick.update(810, lifted))
     }
 
+    private fun standingPose() = MotionPose(
+        Arm(Point(900f, 400f), Point(900f, 400f)), Arm(Point(1020f, 400f), null),
+        Point(960f, 600f), 200f, Leg(Point(900f, 600f), Point(900f, 720f), Point(900f, 835f)),
+        Leg(Point(1020f, 600f), Point(1020f, 720f), Point(1020f, 835f)),
+    )
+
+    @Test fun frontKickCountsWhenTheKickingAnkleDropsOutButTheKneeRises() {
+        val kick = StreetKick(.22f, 80, 450)
+        val pose = standingPose()
+        // Foot points at the camera: the ankle is untracked, only the knee shows the lift.
+        val frontKick = pose.copy(rightLeg = pose.rightLeg!!.copy(knee = Point(1020f, 640f), ankle = null, foot = null))
+        assertNull(kick.update(0, pose))
+        assertNull(kick.update(80, pose))
+        assertTrue(kick.ready)
+        assertNull(kick.update(110, frontKick))
+        assertEquals(StreetKick.Foot.RIGHT, kick.update(190, frontKick))
+    }
+
+    @Test fun repeatedAndAlternatingKicksReArmWithoutWaiting() {
+        val kick = StreetKick(.22f, 80, 450)
+        val pose = standingPose()
+        val left = pose.copy(leftLeg = pose.leftLeg!!.copy(knee = Point(900f, 650f), ankle = Point(900f, 760f)))
+        val right = pose.copy(rightLeg = pose.rightLeg!!.copy(knee = Point(1020f, 650f), ankle = Point(1020f, 760f)))
+        assertNull(kick.update(0, pose))
+        assertNull(kick.update(80, pose))
+        assertNull(kick.update(100, left))
+        assertEquals(StreetKick.Foot.LEFT, kick.update(180, left))
+        // One frame back down re-arms the same foot.
+        assertNull(kick.update(200, pose))
+        assertTrue(kick.ready)
+        assertNull(kick.update(220, left))
+        assertEquals(StreetKick.Foot.LEFT, kick.update(300, left))
+        // Switching straight to the other foot re-arms without a both-feet-down pause.
+        assertNull(kick.update(320, right))
+        assertEquals(StreetKick.Foot.RIGHT, kick.update(400, right))
+    }
+
+    @Test fun kickReArmsAfterTheFootLandsOffItsOldSpot() {
+        val kick = StreetKick(.22f, 80, 450)
+        val pose = standingPose()
+        val lifted = pose.copy(leftLeg = pose.leftLeg!!.copy(ankle = Point(900f, 760f)))
+        // Lands a step farther back: higher on screen than before, but well below kick height.
+        val steppedBack = pose.copy(leftLeg = pose.leftLeg!!.copy(ankle = Point(900f, 805f)))
+        val rightKick = steppedBack.copy(rightLeg = pose.rightLeg!!.copy(ankle = Point(1020f, 760f)))
+        assertNull(kick.update(0, pose))
+        assertNull(kick.update(80, pose))
+        assertNull(kick.update(100, lifted))
+        assertEquals(StreetKick.Foot.LEFT, kick.update(180, lifted))
+        assertNull(kick.update(200, steppedBack))
+        assertNull(kick.update(240, steppedBack))
+        assertFalse(kick.ready)
+        assertNull(kick.update(320, steppedBack))
+        assertTrue(kick.ready)
+        assertNull(kick.update(340, rightKick))
+        assertEquals(StreetKick.Foot.RIGHT, kick.update(420, rightKick))
+    }
 }

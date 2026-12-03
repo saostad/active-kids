@@ -63,7 +63,6 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         (settings.zombieKickConfirmSeconds * 1000).toLong(), (settings.zombieTrackingGrace * 1000).toLong())
     private var lastKickLandmarks: List<Landmark>? = null
     private var currentLandmarks: List<Landmark>? = null
-    private var feetConfident = false
     private val kickRecoveryMs = (settings.zombieStaggerSeconds * 1000).toLong()
     private data class BootStrike(val foot: StreetKick.Foot, val stanceX: Float, val target: Point, val time: Long)
     private var bootStrike: BootStrike? = null
@@ -108,17 +107,20 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
 
     override fun extractPose(player: TrackedPlayer, transform: FrameTransform, visibility: Float): MotionPose? {
         currentLandmarks = player.landmarks
-        feetConfident = listOf(PoseLandmarks.LEFT_ANKLE, PoseLandmarks.RIGHT_ANKLE).all { index ->
-            player.landmarks.getOrNull(index)?.let {
-                it.visibility >= visibility && it.x in 0f..1f && it.y in 0f..1f
-            } == true
-        }
-        return super.extractPose(player, transform, visibility)
+        fun confident(index: Int) = player.landmarks.getOrNull(index)?.let {
+            it.visibility >= visibility && it.x in 0f..1f && it.y in 0f..1f
+        } == true
+        val pose = super.extractPose(player, transform, visibility) ?: return null
+        // Drop only the unreliable ankle: a front kick points one foot at the camera and blurs it,
+        // while the planted foot and the kicking knee are still tracked well enough to read the kick.
+        fun Leg.trusted(index: Int) = if (confident(index)) this else copy(ankle = null, foot = null)
+        return pose.copy(leftLeg = pose.leftLeg?.trusted(PoseLandmarks.LEFT_ANKLE),
+            rightLeg = pose.rightLeg?.trusted(PoseLandmarks.RIGHT_ANKLE))
     }
 
     override fun readyToPlay(poses: Map<Int, MotionPose>): Boolean {
         val pose = poses[0]
-        val visible = pose?.leftLeg?.ankle != null && pose.rightLeg?.ankle != null &&
+        val visible = pose != null && (pose.leftLeg?.ankle != null || pose.rightLeg?.ankle != null) &&
             (pose.left.hand != null || pose.right.hand != null)
         if (!visible) {
             controls.update(null)
@@ -132,11 +134,10 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
         val pose = poses.getValue(0)
-        val stanceX = (checkNotNull(pose.leftLeg?.ankle).x + checkNotNull(pose.rightLeg?.ankle).x) / 2f
-        val stanceSide = laneInFront(stanceX)
+        val stanceX = (legX(pose.leftLeg, pose.hipCenter) + legX(pose.rightLeg, pose.hipCenter)) / 2f
         val jumped = reloadJump.update(playTimeMs, dtMs, pose)
         controls.update(pose, aimOnly = true)
-        val foot = if (reloadJump.airborne || !feetConfident) {
+        val foot = if (reloadJump.airborne) {
             kickDetector.reset()
             lastKickLandmarks = currentLandmarks
             null
@@ -159,7 +160,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             }
             null -> Unit
         }
-        val kick = if (foot != null) street.kick(aim.side ?: stanceSide, kickWindowMs, kicksToDefeat, kickRecoilMs) else null
+        val kick = if (foot != null) street.kick(kickLane(aim), kickWindowMs, kicksToDefeat, kickRecoilMs) else null
         if (kick != null) {
             val (walker, hit, contact) = kick
             val defeated = hit == StreetHit.DEFEAT
@@ -216,6 +217,15 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
 
     private fun laneInFront(stanceX: Float) = StreetAim.from(stanceX, 0f, fullReach).side
 
+    /** Kick the aimed lane when a zombie is close there, otherwise the one right in front of the player. */
+    private fun kickLane(aim: StreetAim): Int? {
+        val front = laneInFront(aim.stanceX)
+        val aimed = aim.side ?: return front
+        return if (street.kickTarget(aimed, kickWindowMs) == null && street.kickTarget(front, kickWindowMs) != null) front else aimed
+    }
+
+    private fun legX(leg: Leg?, hip: Point) = leg?.ankle?.x ?: leg?.knee?.x ?: leg?.hip?.x ?: hip.x
+
     override fun drawPlay(canvas: Canvas) {
         val now = street.now
         scenery?.draw(canvas, if (street.holdout) street.holdoutStart else now, street.holdout)
@@ -223,7 +233,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         drawSupply(canvas)
         val aimed = aim.side
         val target = aimed?.let(street::nearest)
-        val closeTarget = street.kickTarget(aimed ?: laneInFront(aim.stanceX), kickWindowMs)
+        val closeTarget = street.kickTarget(kickLane(aim), kickWindowMs)
         val (aimX, aimY) = street.sight(aim)
         if (aimed != null) {
             paint.style = Paint.Style.STROKE

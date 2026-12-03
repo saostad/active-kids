@@ -2,24 +2,41 @@ package com.activekids.game.motion
 
 import kotlin.math.abs
 
-/** A kick lifts one ankle away from its own resting height while the other stays planted. */
+/**
+ * A kick lifts one leg away from its own resting position while the other stays planted.
+ *
+ * A leg counts as lifted when either its ankle or its knee rises far enough. Side kicks raise the ankle,
+ * but a front kick points the foot at the camera: the ankle foreshortens or drops out of tracking while
+ * the knee still rises clearly, so the knee keeps front kicks detectable.
+ *
+ * After the first calibration a kick re-arms as soon as the kicking leg comes back down, and a kick from
+ * the other leg re-arms immediately, so fast repeated or alternating kicks each register.
+ */
 internal class StreetKick(private val liftFraction: Float, private val confirmMs: Long, private val gapMs: Long) {
     enum class Foot { LEFT, RIGHT }
 
-    private var floor: Pair<Float, Float>? = null
+    private data class LegSample(val ankle: Float?, val knee: Float?)
+
+    private var rest: Pair<LegSample, LegSample>? = null
+    private var previous: Pair<LegSample, LegSample>? = null
     private var lastFrame: Long? = null
-    private var quietSince: Long? = null
+    private var calmSince: Long? = null
     private var raisedSince = 0L
+    private var calibrated = false
+    private var spentFoot: Foot? = null
     var ready = false
         private set
     var raisedFoot: Foot? = null
         private set
 
     fun reset() {
-        floor = null
+        rest = null
+        previous = null
         lastFrame = null
-        quietSince = null
+        calmSince = null
         raisedFoot = null
+        spentFoot = null
+        calibrated = false
         ready = false
     }
 
@@ -27,45 +44,53 @@ internal class StreetKick(private val liftFraction: Float, private val confirmMs
         if (raisedFoot == null) 0f else ((now - raisedSince).toFloat() / confirmMs).coerceIn(0f, 1f)
 
     fun update(now: Long, pose: MotionPose): Foot? {
-        val left = pose.leftLeg?.ankle?.y
-        val right = pose.rightLeg?.ankle?.y
-        if (left == null || right == null || pose.torsoHeight <= 0f) {
+        val left = LegSample(pose.leftLeg?.ankle?.y, pose.leftLeg?.knee?.y)
+        val right = LegSample(pose.rightLeg?.ankle?.y, pose.rightLeg?.knee?.y)
+        // At least one planted ankle is needed; the kicking ankle may vanish mid-kick.
+        if (pose.torsoHeight <= 0f || (left.ankle == null && right.ankle == null)) {
             reset()
             return null
         }
         if (lastFrame?.let { now - it > gapMs } == true) reset()
         lastFrame = now
+        val last = previous
+        previous = left to right
 
-        val resting = floor ?: (left to right).also { floor = it }
+        val base = rest ?: if (left.ankle != null && right.ankle != null) (left to right).also { rest = it } else return null
         val threshold = pose.torsoHeight * liftFraction
-        val leftLift = resting.first - left
-        val rightLift = resting.second - right
-        val quiet = abs(leftLift) < threshold / 2f && abs(rightLift) < threshold / 2f
-        if (quiet) {
-            val since = quietSince ?: now.also { quietSince = it }
-            if (!ready) floor = left to right
-            ready = ready || now - since >= confirmMs
-            raisedFoot = null
-            return null
-        }
-        quietSince = null
+        val leftLift = lift(left, base.first)
+        val rightLift = lift(right, base.second)
+        val leftPlanted = planted(left, base.first, threshold)
+        val rightPlanted = planted(right, base.second, threshold)
         val foot = when {
-            leftLift >= threshold && abs(rightLift) < threshold / 2f -> Foot.LEFT
-            rightLift >= threshold && abs(leftLift) < threshold / 2f -> Foot.RIGHT
+            leftLift != null && leftLift >= threshold && rightPlanted -> Foot.LEFT
+            rightLift != null && rightLift >= threshold && leftPlanted -> Foot.RIGHT
             else -> null
         }
+
         if (foot == null) {
             raisedFoot = null
-            // Recalibrate after a step or a jump moves the supporting foot.
-            if (abs(leftLift) >= threshold / 2f && abs(rightLift) >= threshold / 2f ||
-                leftLift <= -threshold / 2f || rightLift <= -threshold / 2f
-            ) {
-                floor = left to right
-                quietSince = now
-                ready = false
+            val lifted = (leftLift ?: 0f) >= threshold || (rightLift ?: 0f) >= threshold
+            val quiet = leftPlanted && rightPlanted
+            // A foot that lands a little off its old spot (a step, or a fast kick coming down) settles a new rest.
+            val steady = last != null && steady(left, last.first, threshold) && steady(right, last.second, threshold)
+            if (!quiet && (lifted || !steady)) {
+                calmSince = null
+                return null
+            }
+            val since = calmSince ?: now.also { calmSince = it }
+            if (!quiet && now - since < confirmMs) return null
+            if (!ready || !quiet) rest = merge(base, left to right)
+            if (calibrated || now - since >= confirmMs) {
+                ready = true
+                calibrated = true
+                spentFoot = null
             }
             return null
         }
+        calmSince = null
+        // The other leg is planted, so the leg that just kicked is already back down.
+        if (!ready && calibrated && spentFoot != null && foot != spentFoot) ready = true
         if (!ready) return null
         if (foot != raisedFoot) {
             raisedFoot = foot
@@ -75,6 +100,33 @@ internal class StreetKick(private val liftFraction: Float, private val confirmMs
         if (now - raisedSince < confirmMs) return null
         ready = false
         raisedFoot = null
+        spentFoot = foot
         return foot
     }
+
+    private fun lift(leg: LegSample, rest: LegSample): Float? {
+        val ankle = if (leg.ankle != null && rest.ankle != null) rest.ankle - leg.ankle else null
+        val knee = if (leg.knee != null && rest.knee != null) rest.knee - leg.knee else null
+        return listOfNotNull(ankle, knee).maxOrNull()
+    }
+
+    private fun planted(leg: LegSample, rest: LegSample, threshold: Float): Boolean {
+        val change = when {
+            leg.ankle != null && rest.ankle != null -> leg.ankle - rest.ankle
+            leg.ankle == null && leg.knee != null && rest.knee != null -> leg.knee - rest.knee
+            else -> return false
+        }
+        return abs(change) < threshold / 2f
+    }
+
+    private fun steady(leg: LegSample, last: LegSample, threshold: Float): Boolean {
+        if (leg.ankle == null) return false
+        val ankle = last.ankle?.let { abs(leg.ankle - it) } ?: return false
+        val knee = if (leg.knee != null && last.knee != null) abs(leg.knee - last.knee) else 0f
+        return maxOf(ankle, knee) < threshold / 4f
+    }
+
+    private fun merge(old: Pair<LegSample, LegSample>, now: Pair<LegSample, LegSample>) =
+        LegSample(now.first.ankle ?: old.first.ankle, now.first.knee ?: old.first.knee) to
+            LegSample(now.second.ankle ?: old.second.ankle, now.second.knee ?: old.second.knee)
 }
