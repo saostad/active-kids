@@ -106,7 +106,6 @@ internal class ReefDiveGame(
     )
 
     override val mistakes get() = logic.collisions
-    override val playerMistakes get() = (0 until playerCount).associateWith { logic.collisions }
     override val streak get() = logic.streak
     override val feverActive get() = logic.streak >= 5
 
@@ -164,7 +163,7 @@ internal class ReefDiveGame(
                     cue(SoundFx.Sfx.REEF_ZAP)
                     fx.shake(15f, 260L)
                     fx.flash(0xFFE879F9.toInt(), 65, 200L)
-                    fx.popup("JELLY STING! -1 ♥", ev.x, ev.y - 40f, 0xFFF5D0FE.toInt(), 48f, 950L)
+                    fx.popup("JELLY STING!", ev.x, ev.y - 40f, 0xFFF5D0FE.toInt(), 48f, 950L)
                 }
                 ReefEventType.STREAK_MILESTONE -> {
                     cue(SoundFx.Sfx.FEVER)
@@ -173,7 +172,7 @@ internal class ReefDiveGame(
                 }
                 ReefEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    fx.popup("CLEAR WATER! +1 ♥", 1560f, 175f, 0xFF4ADE80.toInt(), 44f, 1_200L)
+                    fx.popup("CLEAR WATER!", 1560f, 175f, 0xFF4ADE80.toInt(), 44f, 1_200L)
                 }
             }
         }

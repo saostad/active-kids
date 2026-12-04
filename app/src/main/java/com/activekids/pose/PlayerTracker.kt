@@ -26,7 +26,10 @@ class PlayerTracker {
         var lastLandmarks: List<Landmark>,
         val trackId: Int,
         val appearance: TorsoAppearance?,
+        val previousCentre: CentreSample?,
     )
+
+    private data class CentreSample(val x: Float, val y: Float, val timestampMs: Long)
 
     private data class PendingEntry(
         var x: Float,
@@ -64,6 +67,7 @@ class PlayerTracker {
         signalGraceMs: Long = (AppSettings().playerSignalGapSeconds * 1000).toLong(),
         trackSpectators: Boolean = false,
         recoverableTrackIds: Set<Int> = reservedTrackIds,
+        localRecoveryMs: Long = AppSettings().playerLossToleranceMs,
     ): List<TrackedPlayer> {
         val reserved = slots.filterValues { it.trackId in reservedTrackIds }
         slots.keys.removeAll { it >= maxSlots && it !in reserved }
@@ -96,7 +100,7 @@ class PlayerTracker {
         val tolerance = 1f - lockPercent / 200f
         val locked = lockedMatches(
             reserved, recoverableTrackIds, activePoses, centres, sizes, colors,
-            aspectRatio, timestampMs, signalGraceMs, tolerance,
+            aspectRatio, timestampMs, signalGraceMs, localRecoveryMs, tolerance,
         )
         val protectedPoses = locked.mapTo(HashSet()) { it.pose }
         val localLockedSlots = HashSet<Int>()
@@ -111,14 +115,15 @@ class PlayerTracker {
             // An already tracked bystander with an equally plausible claim makes the pose unsafe to use.
             if (slots.any { (slot, other) ->
                     slot !in reserved && other.appearance != null &&
-                        timestampMs - other.lastSeenMs <= signalGraceMs &&
+                        timestampMs - other.lastSeenMs <= maxOf(signalGraceMs, localRecoveryMs) &&
                         identityMatch(other, centres[best.pose], sizes[best.pose], colors[best.pose],
-                            aspectRatio, timestampMs, signalGraceMs, tolerance)?.let {
-                            !it.distant && it.score <= best.score + margin
+                            aspectRatio, timestampMs, signalGraceMs, localRecoveryMs, tolerance)?.let {
+                            it.kind != MatchKind.DISTANT &&
+                                (best.match.kind == MatchKind.MOTION || it.score <= best.score + margin)
                         } == true
                 }
             ) continue
-            if (best.match.distant) {
+            if (best.match.kind == MatchKind.DISTANT) {
                 val trackId = reserved.getValue(best.slot).trackId
                 val centre = centres[best.pose]
                 val previous = returnObservations[trackId]?.takeIf {
@@ -289,6 +294,8 @@ class PlayerTracker {
             slots[slotId] = SlotState(
                 c.first, c.second, smoothedSize, timestampMs, activePoses[pose],
                 previous?.trackId ?: nextTrackId++, appearance,
+                previous?.takeIf { it.lastSeenMs in 1L until timestampMs }
+                    ?.let { CentreSample(it.x, it.y, it.lastSeenMs) },
             )
         }
 
@@ -316,7 +323,8 @@ class PlayerTracker {
     }
 
     private data class ReturnObservation(val centre: Pair<Float, Float>, val firstSeenMs: Long, val lastSeenMs: Long)
-    private data class IdentityMatch(val score: Float, val distant: Boolean)
+    private enum class MatchKind { LOCAL, MOTION, DISTANT }
+    private data class IdentityMatch(val score: Float, val kind: MatchKind)
     private data class LockedMatch(val pose: Int, val slot: Int, val match: IdentityMatch) {
         val score get() = match.score
     }
@@ -331,14 +339,17 @@ class PlayerTracker {
         aspectRatio: Float,
         timestampMs: Long,
         signalGraceMs: Long,
+        localRecoveryMs: Long,
         tolerance: Float,
     ): List<LockedMatch> = buildList {
         for ((slot, state) in reserved) {
+            val recoveryMs = if (state.trackId in recoverableTrackIds) localRecoveryMs else 0L
             val candidates = centres.indices.mapNotNull { pose ->
                 val match = identityMatch(
-                    state, centres[pose], sizes[pose], colors[pose], aspectRatio, timestampMs, signalGraceMs, tolerance,
+                    state, centres[pose], sizes[pose], colors[pose], aspectRatio, timestampMs, signalGraceMs,
+                    recoveryMs, tolerance,
                 ) ?: return@mapNotNull null
-                if (match.distant) {
+                if (match.kind != MatchKind.LOCAL) {
                     if (state.trackId !in recoverableTrackIds) return@mapNotNull null
                     val referenceWidth = shoulderSpan(state.lastLandmarks, aspectRatio) / state.size
                     val width = shoulderSpan(poses[pose], aspectRatio) / sizes[pose]
@@ -348,9 +359,9 @@ class PlayerTracker {
                 }
                 LockedMatch(pose, slot, match)
             }
-            // A convincing local match takes priority over people with a similar shirt across the room.
-            val local = candidates.filterNot { it.match.distant }
-            addAll(local.ifEmpty { candidates })
+            // Local matches and recent movement take priority over a distant return that still needs confirmation.
+            val continuous = candidates.filterNot { it.match.kind == MatchKind.DISTANT }
+            addAll(continuous.ifEmpty { candidates })
         }
     }
 
@@ -362,13 +373,12 @@ class PlayerTracker {
         aspectRatio: Float,
         timestampMs: Long,
         signalGraceMs: Long,
+        localRecoveryMs: Long,
         tolerance: Float,
     ): IdentityMatch? {
         if (minOf(size, state.size) <= MIN_COMPARABLE_SIZE) return null
-        val returning = timestampMs - state.lastSeenMs > signalGraceMs
-        val scaleChange = abs(size - state.size) / maxOf(size, state.size)
-        val maxScaleChange = if (returning) tolerance / 2f else maxOf(tolerance / 2f, ACTIVE_MAX_SCALE_CHANGE)
-        if (scaleChange > maxScaleChange) return null
+        val missingMs = timestampMs - state.lastSeenMs
+        val returning = missingMs > signalGraceMs
 
         val colorTolerance = tolerance * tolerance / 2f
         val colorChange = if (state.appearance != null) {
@@ -387,20 +397,52 @@ class PlayerTracker {
 
         // Reconnecting after a longer gap requires a shirt match as well as a plausible position.
         if (returning && colorChange == null) return null
-        val reach = maxOf(size, state.size) * tolerance * if (returning) 3f else 1.5f
+        val localReach = maxOf(size, state.size) * tolerance * 1.5f
         val distance = centreDistance(state.x to state.y, centre, aspectRatio)
+        // A nearby player can crouch during a camera dropout. Require a close shirt match
+        // to use the active movement allowance once the last pose is too old for input.
+        val localRecovery = missingMs <= localRecoveryMs && distance <= localReach &&
+            colorChange != null && colorChange <= colorTolerance / 2f
+        val maxScaleChange = if (!returning || localRecovery) {
+            maxOf(tolerance / 2f, ACTIVE_MAX_SCALE_CHANGE)
+        } else tolerance / 2f
+        val scaleChange = abs(size - state.size) / maxOf(size, state.size)
+        if (scaleChange > maxScaleChange) return null
+        val reach = if (returning) 2f * localReach else localReach
         val colorCost = when {
             colorChange != null -> colorChange / colorTolerance
             state.appearance != null -> MISSING_COLOR_PENALTY
             else -> 0f
         }
         val otherCost = scaleChange / maxScaleChange + colorCost
-        if (distance <= reach) return IdentityMatch(distance / reach + otherCost, distant = false)
+        if (distance <= reach) return IdentityMatch(distance / reach + otherCost, MatchKind.LOCAL)
 
-        // A distant return needs a much closer shirt match and a steady sequence of frames.
+        // A larger move needs a close shirt match. A recent trajectory can bridge a dropped camera frame.
         if (timestampMs <= 0L || colorChange == null || colorChange > colorTolerance / 2f) return null
         if (centre.first !in 0f..1f || centre.second !in 0f..1f) return null
-        return IdentityMatch(1f + distance / hypot(aspectRatio, 1f) + otherCost, distant = true)
+        if (missingMs in 1L..minOf(signalGraceMs, localRecoveryMs)) {
+            val prediction = predictCentre(state, missingMs, signalGraceMs)
+            if (prediction != null) {
+                val residual = centreDistance(prediction, centre, aspectRatio)
+                val motionReach = minOf(size, state.size) * tolerance
+                if (residual <= motionReach) {
+                    return IdentityMatch(1f + residual / motionReach + otherCost, MatchKind.MOTION)
+                }
+            }
+        }
+
+        // Without recent motion, confirm the distant return over a sequence of frames.
+        return IdentityMatch(1f + distance / hypot(aspectRatio, 1f) + otherCost, MatchKind.DISTANT)
+    }
+
+    private fun predictCentre(state: SlotState, gapMs: Long, signalGraceMs: Long): Pair<Float, Float>? {
+        val previous = state.previousCentre ?: return null
+        val sampleMs = state.lastSeenMs - previous.timestampMs
+        if (sampleMs !in 1L..signalGraceMs) return null
+        val steps = gapMs.toFloat() / sampleMs
+        val x = state.x + (state.x - previous.x) * steps
+        val y = state.y + (state.y - previous.y) * steps
+        return if (x in 0f..1f && y in 0f..1f) x to y else null
     }
 
     private fun centreDistance(a: Pair<Float, Float>, b: Pair<Float, Float>, aspectRatio: Float) =

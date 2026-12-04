@@ -26,34 +26,60 @@ internal enum class RoundResult(val title: String, val reason: String) {
 
 internal data class RoundGoal(
     val target: Int, val shared: Boolean, val mistakeLimit: Int?, val returnMs: Long?,
-    val earliestWinMs: Long, val practiceMs: Long,
+    val earliestWinMs: Long, val practiceMs: Long, val heartRecoveryMs: Long,
     val playFullRound: Boolean = true,
 )
+
+private class HeartPool(private val limit: Int) {
+    var remaining = limit
+        private set
+    var protectedUntilMs = 0L
+        private set
+    private var previousMistakes = 0
+
+    fun advance(mistakes: Int, playedMs: Long, recoveryMs: Long, heartsEnabled: Boolean): Boolean {
+        val change = mistakes - previousMistakes
+        previousMistakes = mistakes
+        if (!heartsEnabled || remaining == 0) return false
+        if (change < 0) remaining = (remaining - change).coerceAtMost(limit)
+        // Consume every reported hit, even when protected. Only one can cost a heart per update.
+        if (change <= 0 || playedMs < protectedUntilMs) return false
+        remaining--
+        protectedUntilMs = playedMs + recoveryMs
+        return true
+    }
+}
 
 internal class ObjectiveLogic(private val goal: RoundGoal) {
     var points = 0
         private set
     var remainingMistakes = goal.mistakeLimit
         private set
-    private val perPlayerRemaining = LinkedHashMap<Int, Int>()
-    private val lastPlayerMistakes = LinkedHashMap<Int, Int>()
+    private val sharedHearts = goal.mistakeLimit?.let(::HeartPool)
+    private val playerHearts = LinkedHashMap<Int, HeartPool>()
     private val _eliminatedSlots = LinkedHashSet<Int>()
-    val playerRemainingMistakes: Map<Int, Int> get() = perPlayerRemaining
+    val playerRemainingMistakes: Map<Int, Int> get() = playerHearts.mapValues { it.value.remaining }
     val eliminatedSlots: Set<Int> get() = _eliminatedSlots
     var result: RoundResult? = null
         private set
     private var started = false
     private var waitingMs = 0L
     private var playedMs = 0L
-    private var lastMistakes = 0
     val winSecondsLeft: Long get() = if (goal.playFullRound) 0L else seconds(goal.earliestWinMs - playedMs)
     val practiceSecondsLeft: Long get() = if (goal.mistakeLimit == null) 0 else seconds(goal.practiceMs - playedMs)
     val goalMet get() = points >= goal.target
     val returnSecondsLeft: Long? get() = goal.returnMs?.takeIf { waitingMs > 0L }?.let { seconds(it - waitingMs) }
 
-    fun advance(summary: GameSummary, dtMs: Long) {
-        if (result != null) return
-        if (summary.phase == "Playing") {
+    fun recoverySecondsLeft(slot: Int? = null): Long {
+        val pool = if (slot == null) sharedHearts else playerHearts[slot]
+        return if (pool == null || pool.remaining == 0) 0L else seconds(pool.protectedUntilMs - playedMs)
+    }
+
+    /** Returns whether the update cost a heart in any pool. */
+    fun advance(summary: GameSummary, dtMs: Long): Boolean {
+        if (result != null) return false
+        val playing = summary.phase == "Playing" || summary.phase == "Finished"
+        if (playing) {
             started = true
             playedMs += dtMs
         }
@@ -62,37 +88,19 @@ internal class ObjectiveLogic(private val goal: RoundGoal) {
             (waitingMs + dtMs).coerceAtMost(returnLimit)
         } else 0L
         points = if (goal.shared) summary.scores.sum() else summary.scores.maxOrNull() ?: 0
+        val heartsEnabled = playing && playedMs >= goal.practiceMs
+        var heartLost = false
         if (goal.mistakeLimit != null && summary.playerMistakes.isNotEmpty()) {
             for ((slot, count) in summary.playerMistakes) {
-                if (slot !in perPlayerRemaining) {
-                    val initialRem = if (practiceSecondsLeft == 0L) (goal.mistakeLimit - count).coerceAtLeast(0) else goal.mistakeLimit
-                    perPlayerRemaining[slot] = initialRem
-                    if (initialRem == 0) _eliminatedSlots += slot
-                    lastPlayerMistakes[slot] = count
-                } else {
-                    val prev = lastPlayerMistakes[slot] ?: count
-                    if (practiceSecondsLeft == 0L) {
-                        val currentRem = perPlayerRemaining[slot] ?: goal.mistakeLimit
-                        if (currentRem > 0) {
-                            if (count > prev) {
-                                val nextRem = (currentRem - (count - prev)).coerceAtLeast(0)
-                                perPlayerRemaining[slot] = nextRem
-                                if (nextRem == 0) _eliminatedSlots += slot
-                            } else if (count < prev) {
-                                perPlayerRemaining[slot] = (currentRem + (prev - count)).coerceAtMost(goal.mistakeLimit)
-                            }
-                        }
-                    }
-                    lastPlayerMistakes[slot] = count
-                }
+                val pool = playerHearts.getOrPut(slot) { HeartPool(goal.mistakeLimit) }
+                if (pool.advance(count, playedMs, goal.heartRecoveryMs, heartsEnabled)) heartLost = true
+                if (pool.remaining == 0) _eliminatedSlots += slot
             }
-            remainingMistakes = summary.playerMistakes.keys.mapNotNull { perPlayerRemaining[it] }.maxOrNull()
-                ?: goal.mistakeLimit
-        } else if (practiceSecondsLeft == 0L) {
-            val newMistakes = (summary.mistakes - lastMistakes).coerceAtLeast(0)
-            remainingMistakes = remainingMistakes?.let { (it - newMistakes).coerceAtLeast(0) }
+            remainingMistakes = summary.playerMistakes.keys.maxOf { playerHearts.getValue(it).remaining }
+        } else if (sharedHearts != null && playerHearts.isEmpty()) {
+            heartLost = sharedHearts.advance(summary.mistakes, playedMs, goal.heartRecoveryMs, heartsEnabled)
+            remainingMistakes = sharedHearts.remaining
         }
-        lastMistakes = summary.mistakes
         val canWinEarly = !goal.playFullRound && winSecondsLeft == 0L
         result = when {
             remainingMistakes == 0 -> RoundResult.TOO_MANY_MISTAKES
@@ -101,6 +109,7 @@ internal class ObjectiveLogic(private val goal: RoundGoal) {
             summary.secondsLeft == 0 -> RoundResult.TIME_OUT
             else -> null
         }
+        return heartLost
     }
 
     private fun seconds(ms: Long) = (ms.coerceAtLeast(0) + 999L) / 1000L
@@ -170,6 +179,7 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
         },
         earliestWinMs = if (tuned.playFullRound) duration else minOf(tuned.minimumWinSeconds * 1000L, duration),
         practiceMs = if (this in POV_NO_PRACTICE_GAMES) 0L else minOf(tuned.hazardPracticeSeconds * 1000L, duration / 2),
+        heartRecoveryMs = tuned.heartRecoveryMs,
         playFullRound = tuned.playFullRound,
     )
 }
@@ -236,8 +246,6 @@ internal class ObjectiveGame(
         celebrationFx.update(dtMs)
         goalBannerMs = (goalBannerMs - dtMs).coerceAtLeast(0L)
         eliminatedBannerMs = (eliminatedBannerMs - dtMs).coerceAtLeast(0L)
-        val previousMistakes = current.mistakes
-        val prevPlayerMistakes = current.playerMistakes
         val prevEliminated = objective.eliminatedSlots.toSet()
         if (innerGame is TrailDashGame) {
             val limit = goal.mistakeLimit
@@ -246,7 +254,7 @@ internal class ObjectiveGame(
         innerGame.update(dtMs, players, transform, settings)
         current = innerGame.summary()
         maxStreak = maxOf(maxStreak, current.streak)
-        objective.advance(current, dtMs)
+        val heartLost = objective.advance(current, dtMs)
         (innerGame as? EliminationAwareGame)?.setEliminatedPlayers(objective.eliminatedSlots)
         val newlyEliminated = objective.eliminatedSlots - prevEliminated
         val result = objective.result
@@ -275,11 +283,8 @@ internal class ObjectiveGame(
                 eliminatedBannerText = "💔 $who OUT OF HEARTS!  KEEP GOING!"
                 eliminatedBannerMs = 2_600L
                 if (settings.soundOn) sound.play(SoundFx.Sfx.LOSS)
-            } else {
-                val playerHit = current.playerMistakes.any { (slot, m) -> m > (prevPlayerMistakes[slot] ?: m) }
-                if ((current.mistakes > previousMistakes || playerHit) && settings.soundOn) {
-                    sound.play(SoundFx.Sfx.HIT)
-                }
+            } else if (heartLost && settings.soundOn) {
+                sound.play(SoundFx.Sfx.HIT)
             }
         }
     }
@@ -300,14 +305,25 @@ internal class ObjectiveGame(
 
     private val livesSummaryText: String?
         get() = objective.remainingMistakes?.let {
+            val entries = activeHeartEntries
             when {
                 objective.practiceSecondsLeft > 0 && objective.result == null -> "Practice: ${objective.practiceSecondsLeft}s"
-                objective.playerRemainingMistakes.size >= 2 -> objective.playerRemainingMistakes.entries
-                    .sortedBy { entry -> entry.key }
-                    .joinToString("  ·  ") { (slot, rem) -> if (rem == 0) "P${slot + 1}: OUT" else "P${slot + 1}: $rem♥" }
-                else -> "Mistakes left: $it"
+                entries.size >= 2 -> entries.joinToString("  ·  ") { (slot, rem) ->
+                    if (rem == 0) "P${slot + 1}: OUT" else "P${slot + 1}: $rem♥${recoveryText(slot)}"
+                }
+                else -> "Hearts left: $it${recoveryText(entries.singleOrNull()?.key)}"
             }
         }
+
+    private val activeHeartEntries
+        get() = objective.playerRemainingMistakes.entries
+            .filter { it.key in current.playerMistakes || it.key in objective.eliminatedSlots }
+            .sortedBy { it.key }
+
+    private fun recoveryText(slot: Int?): String {
+        val remaining = objective.recoverySecondsLeft(slot)
+        return if (remaining > 0) " · Safe ${remaining}s" else ""
+    }
 
     override fun summary() = current.copy(
         phase = objective.result?.title ?: current.phase,
@@ -435,24 +451,18 @@ internal class ObjectiveGame(
         val right = 1896f
         val bottom = 106f
         val remaining = objective.remainingMistakes
-        val activeHeartEntries = if (remaining != null) {
-            objective.playerRemainingMistakes.entries
-                .filter { it.key in current.playerMistakes || it.key in objective.eliminatedSlots }
-                .sortedBy { it.key }
-        } else {
-            emptyList()
-        }
         if (remaining != null) {
+            val entries = activeHeartEntries
             val practice = objective.practiceSecondsLeft
             if (practice > 0) {
                 ArcadeArt.drawGlassPill(canvas, left, top, right, bottom, 28f, 0xD812273A.toInt(), 0xFF38BDF8.toInt(), 3f)
                 ArcadeArt.drawShield(canvas, left + 46f, (top + bottom) / 2f, 24f, 0xFF38BDF8.toInt(), Color.WHITE)
                 ArcadeArt.drawOutlinedText(canvas, "WARM-UP  ${practice}s", left + 86f, top + 64f, 36f, 0xFFBAE6FD.toInt(), Paint.Align.LEFT, outlineWidth = 4f)
-            } else if (activeHeartEntries.size >= 2) {
+            } else if (entries.size >= 2) {
                 val limit = goal.mistakeLimit ?: remaining
                 val gap = 10f
-                val cardW = ((right - left) - gap * (activeHeartEntries.size - 1)) / activeHeartEntries.size
-                activeHeartEntries.forEachIndexed { idx, (slot, rem) ->
+                val cardW = ((right - left) - gap * (entries.size - 1)) / entries.size
+                entries.forEachIndexed { idx, (slot, rem) ->
                     val cl = left + idx * (cardW + gap)
                     val cr = cl + cardW
                     val pColor = Palette.player(slot)
@@ -469,6 +479,11 @@ internal class ObjectiveGame(
                     val remLabel = if (out) "OUT" else "$rem ♥"
                     val remColor = if (out) 0xFFFB7185.toInt() else Color.WHITE
                     ArcadeArt.drawOutlinedText(canvas, remLabel, cr - 16f, top + 36f, 25f, remColor, Paint.Align.RIGHT, outlineWidth = 3f)
+                    val recovery = objective.recoverySecondsLeft(slot)
+                    if (recovery > 0) {
+                        ArcadeArt.drawOutlinedText(canvas, "SAFE ${recovery}s", (cl + cr) / 2f, top + 72f, 24f, 0xFFBAE6FD.toInt(), outlineWidth = 3f)
+                        return@forEachIndexed
+                    }
                     val maxIcons = limit.coerceAtMost(5)
                     val shownHearts = if (out) 0 else if (limit <= 5) rem else ceil((rem.toFloat() / limit) * maxIcons).toInt().coerceIn(1, maxIcons)
                     val iconStep = ((cardW - 36f) / maxIcons.coerceAtLeast(1)).coerceAtMost(32f)
@@ -499,7 +514,12 @@ internal class ObjectiveGame(
                         if (alive) 0xFFFFD6E3.toInt() else 0x666B7280,
                     )
                 }
-                ArcadeArt.drawOutlinedText(canvas, "$remaining left", right - 24f, top + 64f, 36f, Color.WHITE, Paint.Align.RIGHT, outlineWidth = 4f)
+                val recovery = objective.recoverySecondsLeft(entries.singleOrNull()?.key)
+                val heartLabelY = if (recovery > 0) top + 39f else top + 64f
+                ArcadeArt.drawOutlinedText(canvas, "$remaining left", right - 24f, heartLabelY, 36f, Color.WHITE, Paint.Align.RIGHT, outlineWidth = 4f)
+                if (recovery > 0) {
+                    ArcadeArt.drawOutlinedText(canvas, "SAFE ${recovery}s", right - 24f, top + 72f, 24f, 0xFFBAE6FD.toInt(), Paint.Align.RIGHT, outlineWidth = 3f)
+                }
             }
             return
         }

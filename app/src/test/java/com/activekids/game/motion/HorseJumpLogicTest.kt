@@ -304,7 +304,10 @@ class HorseJumpLogicTest {
         loseObjective.advance(GameSummary("Playing", 305, listOf(0), mistakes = 1, playerMistakes = mapOf(0 to 1)), 1_000L)
         assertEquals(7, loseObjective.remainingMistakes)
         assertNull(loseObjective.result)
-        loseObjective.advance(GameSummary("Playing", 200, listOf(0), mistakes = 8, playerMistakes = mapOf(0 to 8)), 1_000L)
+        for (mistakes in 2..8) {
+            loseObjective.advance(GameSummary("Playing", 305 - mistakes * 3, listOf(0), mistakes,
+                playerMistakes = mapOf(0 to mistakes)), 3_000L)
+        }
         assertEquals(RoundResult.TOO_MANY_MISTAKES, loseObjective.result)
         assertFalse(loseObjective.goalMet)
     }

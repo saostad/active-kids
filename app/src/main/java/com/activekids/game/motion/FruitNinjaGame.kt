@@ -38,7 +38,7 @@ internal class FruitNinjaGame(
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
     private val logic = FruitNinjaLogic(
         playerCount, settings.difficultyFor(GameKind.FRUIT_NINJA),
-        protectionMs = settings.fruitHeartProtectionSeconds * 1000L,
+        protectionMs = settings.heartRecoveryMs,
         swipeDistance = settings.fruitSwipeDistance,
         flightSpeedPercent = settings.fruitFlightSpeedPercent,
     )
@@ -91,7 +91,7 @@ internal class FruitNinjaGame(
     )
 
     override val mistakes get() = logic.collisions
-    override val playerMistakes get() = (0 until playerCount).associateWith { logic.mistakesFor(it) }
+    override val playerMistakes get() = participants.associateWith { logic.mistakesFor(it) }
     override val streak get() = logic.streak
     override val feverActive get() = logic.isFrenzyActive || logic.streak >= 5
     override val feverPillLabel: String? get() = null
@@ -174,11 +174,11 @@ internal class FruitNinjaGame(
                     fx.shake(26f, 360L)
                     fx.flash(0xFFEF4444.toInt(), 120, 260L)
                     fx.burst(ev.x, ev.y, ParticleStyle.EMBER, 22, 0xFFF97316.toInt(), 460f, 18f, 620L)
-                    fx.popup("BOOM! -1 ♥", ev.x, nextPopupY(ev.y - 48f), 0xFFFCA5A5.toInt(), 54f, 880L)
+                    fx.popup("BOOM!", ev.x, nextPopupY(ev.y - 48f), 0xFFFCA5A5.toInt(), 54f, 880L)
                 }
                 FruitEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    fx.popup("JUICE BOOST! +1 ♥", 1560f, 195f, 0xFF4ADE80.toInt(), 40f, 950L)
+                    fx.popup("JUICE BOOST!", 1560f, 195f, 0xFF4ADE80.toInt(), 40f, 950L)
                 }
             }
         }

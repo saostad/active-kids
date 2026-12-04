@@ -11,7 +11,7 @@ These universal rules apply to **every game** in Active Kids (existing and futur
 ## 2. Auto-pause on player exit & raise-hand resume
 
 - **Never finish or fail a round** just because a player stepped out of frame (while `AppSettings.pauseWhenPlayerLeaves` is enabled — the default).
-- When **all active enrolled players** leave the camera frame past the short absence grace window (`GameRoster.ABSENCE_PAUSE_MS`, preventing false pauses during jumps or motion blur), `GameEngine` automatically pauses the round — freezing `Game.update(dtMs, ...)`, timers, hazards, POV videos, and background music — and `GameView` displays the pause overlay.
+- When **all active enrolled players** leave the camera frame past the short absence grace window (`AppSettings.playerLossToleranceSeconds`, preventing false pauses during jumps or motion blur), `GameEngine` automatically pauses the round — freezing `Game.update(dtMs, ...)`, timers, hazards, POV videos, and background music — and `GameView` displays the pause overlay.
 - While paused for missing players, a returning player steps back into frame and completes a **raised-hand hold** to reclaim their paused seat and continue right where they left off (exact time, score, lives, wave, and video frame), even if the camera tracker assigns them a new `trackId`. Standing with arms down or walking past must not resume the game.
 - In multiplayer rounds, if **some** enrolled players step out while at least one enrolled player remains in frame, the remaining players keep playing uninterrupted. Input for the missing seat is withheld; the missing player can automatically reconnect on their existing `trackId`, or reclaim the missing seat via a deliberate raised-hand hold after `GameRoster.MISSING_RECLAIM_GRACE_MS`.
 - Eliminated seats stay closed for the rest of the round and cannot be reclaimed.
@@ -27,7 +27,12 @@ These universal rules apply to **every game** in Active Kids (existing and futur
 - Keep each enrolled seat locked to its enrolled person (`PlayerTracker` + `AppSettings.playerLockPercent`). When tracking is uncertain, occluded, or a bystander crosses in front of a player, withhold input (or pause if all active players disappear) rather than silently jumping control to another person.
 - Never allow an unenrolled bystander to hijack an active seat simply by standing closer or walking through the frame.
 
-## 5. Architecture & verification for every game
+## 5. Heart recovery after a hit
+
+- After losing a heart, the affected player or team gets **Heart recovery time** from Settings → Game rules → All games (`AppSettings.heartRecoverySeconds`, 3 seconds by default). During that window, further hits cost zero hearts and do not extend the window. When players have separate heart counts, each player's protection runs independently.
+- `ObjectiveGame` owns heart loss and shows the protection countdown on the game HUD. The countdown advances with gameplay time and freezes whenever the round pauses.
+
+## 6. Architecture & verification for every game
 
 - **Advance gameplay strictly inside `Game.update(dtMs, players, ...)` using `dtMs`**: never advance round timers, obstacle spawns, or POV video timestamps from wall-clock time (`System.currentTimeMillis` / `SystemClock.uptimeMillis`), so engine-level pauses (player exit, proximity guard, menu overlay) freeze the game cleanly with zero time drift.
 - **Use `GameKind.roundGoal(settings)`**: do not hardcode custom absence-timeout losses; `roundGoal` automatically disables `returnMs` when `pauseWhenPlayerLeaves` is enabled.
@@ -37,3 +42,4 @@ These universal rules apply to **every game** in Active Kids (existing and futur
   3. Stepping out of view pauses the round without ending it, freezes timers/video/music, and raising one hand resumes from the exact paused state (including with a new `trackId`).
   4. In multiplayer games, a second player joins by raising one hand, and if one player steps out the other keeps playing while the missing player can rejoin by raising a hand.
   5. Translucent enrolled-player skeletons and `P1`/`P2` badges remain clearly visible over gameplay.
+  6. Consecutive hits cost one heart until the recovery window expires. Check that the countdown freezes on pause and that one player's recovery does not protect a teammate who has a separate heart count.

@@ -398,6 +398,7 @@ class GameEngine(
                 appearances = frame.appearances,
                 lockPercent = s.playerLockPercent,
                 signalGraceMs = signalGraceMs,
+                localRecoveryMs = s.playerLossToleranceMs,
                 trackSpectators = liveRound,
                 recoverableTrackIds = if (liveRound) roster.reservedTrackIds else emptySet(),
             )
@@ -421,6 +422,7 @@ class GameEngine(
                 eliminatedGameSlots = eliminated,
                 configuredLimit = s.maxPlayers,
                 pauseOnAllMissing = s.pauseWhenPlayerLeaves,
+                absencePauseMs = s.playerLossToleranceMs,
             )
             players = rosterUpdate.activePlayers
             if (rosterUpdate.pausedNow && s.soundOn) {

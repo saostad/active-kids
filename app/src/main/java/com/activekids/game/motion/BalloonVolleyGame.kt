@@ -85,7 +85,6 @@ internal class BalloonVolleyGame(
     )
 
     override val mistakes get() = logic.collisions
-    override val playerMistakes get() = (0 until playerCount).associateWith { logic.collisions }
     override val streak get() = logic.streak
     override val feverActive get() = logic.isPartyFeverActive
 
@@ -159,7 +158,7 @@ internal class BalloonVolleyGame(
                     cue(SoundFx.Sfx.POP)
                     fx.shake(14f, 220L)
                     fx.flash(0xFFEF4444.toInt(), 75, 190L)
-                    fx.popup("POP! -1 ♥", ev.x, 895f, 0xFFFCA5A5.toInt(), 52f, 900L)
+                    fx.popup("POP!", ev.x, 895f, 0xFFFCA5A5.toInt(), 52f, 900L)
                 }
                 VolleyEventType.STREAK_MILESTONE -> {
                     cue(SoundFx.Sfx.FEVER)
@@ -167,7 +166,7 @@ internal class BalloonVolleyGame(
                 }
                 VolleyEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    fx.popup("HIGH FLYER! +1 ♥", ev.x, ev.y - 75f, 0xFF4ADE80.toInt(), 44f, 1_200L)
+                    fx.popup("HIGH FLYER!", ev.x, ev.y - 75f, 0xFF4ADE80.toInt(), 44f, 1_200L)
                 }
             }
         }

@@ -41,7 +41,7 @@ internal class SoccerGoalieGame(
     override val countdownCaption = "Watch the kick. Meet the ball with a hand or foot."
 
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
-    private val logic = SoccerGoalieLogic(playerCount, settings.difficultyFor(GameKind.SOCCER_GOALIE))
+    private val logic = SoccerGoalieLogic(playerCount, settings.difficultyFor(GameKind.SOCCER_GOALIE), settings.heartRecoveryMs)
     private val assets = SoccerGoalieAssets.load(context)
     private val displayTypeface = assets.displayTypeface ?: Typeface.DEFAULT_BOLD
 
@@ -100,7 +100,6 @@ internal class SoccerGoalieGame(
     )
 
     override val mistakes get() = logic.collisions
-    override val playerMistakes get() = (0 until playerCount).associateWith { logic.collisions }
     override val streak get() = logic.streak
     override val feverActive get() = logic.isGoldenGloveActive || logic.streak >= 4
     override val feverPillLabel: String? get() = null
@@ -202,7 +201,7 @@ internal class SoccerGoalieGame(
                     cue(SoundFx.Sfx.HIT)
                     fx.shake(20f, 320L)
                     fx.flash(0xFFEF4444.toInt(), 90, 220L)
-                    fx.popup("GOAL! -1 ♥", ev.x, nextPopupY(ev.y - 38f), 0xFFFCA5A5.toInt(), 52f, 820L)
+                    fx.popup("GOAL!", ev.x, nextPopupY(ev.y - 38f), 0xFFFCA5A5.toInt(), 52f, 820L)
                 }
                 SoccerEventType.GOLDEN_GLOVE_ACTIVATED -> {
                     cue(SoundFx.Sfx.FEVER)
@@ -218,7 +217,7 @@ internal class SoccerGoalieGame(
                 }
                 SoccerEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    fx.popup("CLEAN SHEET! +1 ♥", 1560f, 195f, 0xFF4ADE80.toInt(), 42f, 1_000L)
+                    fx.popup("CLEAN SHEET!", 1560f, 195f, 0xFF4ADE80.toInt(), 42f, 1_000L)
                 }
             }
         }

@@ -82,7 +82,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         settings.duckKickPercent / 100f, settings.duckBumpPercent / 100f)
     private val street = ZombieStreetLogic((settings.zombieApproachSeconds * 1000).toLong(),
         (settings.zombieIntervalSeconds * 1000).toLong(), (settings.zombiePulseSeconds * 1000).toLong(),
-        (settings.zombieProtectionSeconds * 1000).toLong(), settings.roundSeconds * 1000L, settings.zombieFinalSpeed, indoors = indoors,
+        settings.heartRecoveryMs, settings.roundSeconds * 1000L, settings.zombieFinalSpeed, indoors = indoors,
         waveSize = settings.zombieWaveSize, breakMs = (settings.zombieBreakSeconds * 1000).toLong(),
         holdoutMs = settings.zombieHoldoutSeconds * 1000L, staggerMs = (settings.zombieStaggerSeconds * 1000).toLong())
     private val scenery = context?.let { MidnightStreet(it.resources, settings.zombieWalkSpeed, indoors) }

@@ -95,7 +95,6 @@ internal class FloorIsLavaGame(
     )
 
     override val mistakes get() = logic.collisions
-    override val playerMistakes get() = (0 until playerCount).associateWith { logic.collisions }
     override val streak get() = logic.streak
     override val feverActive get() = logic.streak >= 4
     override val feverPillLabel get() = if (logic.streak >= 4) "SURVIVOR ×${logic.streak}" else null
@@ -184,11 +183,11 @@ internal class FloorIsLavaGame(
                     fx.shake(18f, 300L)
                     fx.flash(0xFFEF4444.toInt(), 95, 220L)
                     fx.burst(ev.x, ev.y, ParticleStyle.SPARKLE, 16, 0xFFFB7185.toInt(), 300f, 12f, 420L)
-                    fx.popup("HOT LAVA! -1 ♥", ev.x, ev.y - 80f, 0xFFFCA5A5.toInt(), 50f, 950L)
+                    fx.popup("HOT LAVA!", ev.x, ev.y - 80f, 0xFFFCA5A5.toInt(), 50f, 950L)
                 }
                 LavaEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    fx.popup("FIREPROOF! +1 ♥", ev.x, ev.y - 95f, 0xFF4ADE80.toInt(), 44f, 1_200L)
+                    fx.popup("FIREPROOF!", ev.x, ev.y - 95f, 0xFF4ADE80.toInt(), 44f, 1_200L)
                 }
             }
         }

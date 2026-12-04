@@ -74,25 +74,13 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             playFullRound = readBool(KEY_PLAY_FULL_ROUND, AppSettings().playFullRound),
         )
         for (spec in SettingSpecs.all) {
-            if (!prefs.contains(spec.key)) continue
-            val stored = try {
-                prefs.getFloat(spec.key, spec.read(s))
-            } catch (e: ClassCastException) {
-                Float.NaN
-            }
-            val problem = spec.validate(stored)
-            if (problem == null) {
-                s = spec.write(s, stored)
+            val stored = if (spec == SettingSpecs.heartRecoverySeconds && !prefs.contains(spec.key)) {
+                // Keep the longest saved protection window when combining the old game settings.
+                LEGACY_HEART_RECOVERY_KEYS.mapNotNull { readNumber(spec, it) }.maxOrNull()
             } else {
-                notices.fallback(
-                    key = "settings-${spec.key}",
-                    userMessage = "Saved setting “${spec.label}” was invalid, so the default (${spec.format(spec.read(AppSettings()))}${spec.unit}) is used.",
-                    area = "settings",
-                    attempted = "load ${spec.key}",
-                    reason = problem,
-                    fallback = "default",
-                )
+                readNumber(spec, spec.key)
             }
+            if (stored != null) s = spec.write(s, stored)
         }
         // Seed new arm settings from the former shared reach on existing installs.
         if (!prefs.contains(SettingSpecs.menuLeftReach.key)) {
@@ -102,6 +90,30 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             s = s.copy(menuRightReachPercent = s.menuReachPercent)
         }
         return s
+    }
+
+    private fun readNumber(spec: NumberSpec, key: String): Float? {
+        if (!prefs.contains(key)) return null
+        val stored = try {
+            prefs.getFloat(key, Float.NaN)
+        } catch (e: ClassCastException) {
+            Float.NaN
+        }
+        val problem = spec.validate(stored) ?: return stored
+        notices.fallback(
+            key = "settings-$key",
+            userMessage = if (key == spec.key) {
+                val default = spec.format(spec.read(AppSettings()))
+                "Saved setting “${spec.label}” was invalid, so the default ($default${spec.unit}) is used."
+            } else {
+                "An older “${spec.label}” value was invalid and was skipped."
+            },
+            area = "settings",
+            attempted = "load $key",
+            reason = problem,
+            fallback = if (key == spec.key) "default" else "skip invalid legacy value",
+        )
+        return null
     }
 
     private fun save(s: AppSettings): Boolean {
@@ -170,6 +182,9 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
     }
 
     private companion object {
+        val LEGACY_HEART_RECOVERY_KEYS = listOf(
+            "runnerHeartProtectionSeconds", "fruitHeartProtectionSeconds", "zombieProtectionSeconds", "duckProtectionSeconds",
+        )
         const val PREFS = "active_kids_settings"
         const val KEY_CAMERA = "camera"
         const val KEY_RESOLUTION = "resolution"

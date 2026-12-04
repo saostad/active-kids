@@ -91,7 +91,6 @@ internal class RiverKayakGame(
     )
 
     override val mistakes get() = logic.collisions
-    override val playerMistakes get() = (0 until playerCount).associateWith { logic.collisions }
     override val streak get() = logic.streak
     override val feverActive get() = logic.streak >= 4 || logic.surgeMs > 0L
 
@@ -161,7 +160,7 @@ internal class RiverKayakGame(
                     cue(SoundFx.Sfx.KAYAK_BOULDER)
                     fx.shake(18f, 300L)
                     fx.flash(0xFFEF4444.toInt(), 65, 220L)
-                    fx.popup("ROCK STRIKE! -1 ♥", CENTER_X, 275f, 0xFFFCA5A5.toInt(), 54f, 1_050L)
+                    fx.popup("ROCK STRIKE!", CENTER_X, 275f, 0xFFFCA5A5.toInt(), 54f, 1_050L)
                 }
                 KayakEventType.STREAK_MILESTONE -> {
                     cue(SoundFx.Sfx.FEVER)
@@ -170,7 +169,7 @@ internal class RiverKayakGame(
                 }
                 KayakEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    fx.popup("STEADY CREW! +1 ♥", 1560f, 175f, 0xFF4ADE80.toInt(), 44f, 1_200L)
+                    fx.popup("STEADY CREW!", 1560f, 175f, 0xFF4ADE80.toInt(), 44f, 1_200L)
                 }
             }
         }

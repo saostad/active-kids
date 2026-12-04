@@ -137,7 +137,7 @@ internal data class PondScreenContact(
 internal class DuckFlight(
     private val baseDuration: Long, val hold: Long, private val random: Random = Random.Default,
     val assisted: Boolean = true, val capacity: Int = 0, private val incomingInterval: Int = 4,
-    private val protectionMs: Long = 3000,
+    private val protectionMs: Long = AppSettings().heartRecoveryMs,
     trafficInterval: Int = 3,
     private val maxBirds: Int = 3, private val roundMs: Long = 120_000L,
     private val finalSpeed: Float = 1.6f,
@@ -431,7 +431,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         trafficInterval = settings.duckTrafficInterval, roundMs = settings.roundSeconds * 1000L,
         finalSpeed = settings.duckFinalSpeed,
         maxBirds = settings.duckMaxBirds, impactScale = settings.duckImpactScale, rollTurns = settings.duckRollTurns,
-        incomingInterval = settings.duckBalloonInterval, protectionMs = settings.duckProtectionSeconds * 1000L,
+        incomingInterval = settings.duckBalloonInterval, protectionMs = settings.heartRecoveryMs,
     )
     private val centerFraction = settings.duckCenterPercent / 100f
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)

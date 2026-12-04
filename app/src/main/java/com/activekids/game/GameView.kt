@@ -677,10 +677,10 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
             val names = pausedSlots.joinToString(" & ") { "P${it + 1}" }.ifEmpty { "Player" }
             ArcadeArt.drawGlassPill(canvas, 310f, 300f, 1610f, 745f, 44f, 0xEC101C32.toInt(), 0xFFFFD166.toInt(), 4.5f)
             ArcadeArt.drawOutlinedText(canvas, "GAME PAUSED", cx, 425f, 82f, 0xFFFFD166.toInt(), outlineWidth = 8f)
-            ArcadeArt.drawOutlinedText(canvas, "$names stepped out of view", cx, 515f, 40f, Color.WHITE, outlineWidth = 4.5f)
+            ArcadeArt.drawOutlinedText(canvas, "Lost tracking for $names", cx, 515f, 40f, Color.WHITE, outlineWidth = 4.5f)
             ArcadeArt.drawOutlinedText(
                 canvas,
-                "Step back in & raise one hand to continue",
+                "Face the camera & raise one hand to continue",
                 cx,
                 605f,
                 38f,
@@ -700,7 +700,7 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
             val cx = GameSpace.WIDTH / 2f
             val names = missing.joinToString(" & ") { "P${it + 1}" }
             val msg = if (roster.hasActivePlayers) {
-                "$names stepped out · Raise one hand to rejoin"
+                "$names untracked · Raise one hand to rejoin"
             } else {
                 "Waiting for $names · Face the camera"
             }

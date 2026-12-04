@@ -164,7 +164,7 @@ internal class AlpineSkiGame(
                     cue(SoundFx.Sfx.SKI_WIPEOUT)
                     fx.shake(18f, 300L)
                     fx.flash(0xFFEF4444.toInt(), 65, 220L)
-                    fx.popup("WIPEOUT! -1 ♥", CENTER_X, 260f, 0xFFFCA5A5.toInt(), 56f, 1_050L)
+                    fx.popup("WIPEOUT!", CENTER_X, 260f, 0xFFFCA5A5.toInt(), 56f, 1_050L)
                 }
                 SkiEventType.STREAK_MILESTONE -> {
                     cue(SoundFx.Sfx.FEVER)
@@ -173,7 +173,7 @@ internal class AlpineSkiGame(
                 }
                 SkiEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    fx.popup("CLEAN RUN! +1 ♥", 1560f, 175f, 0xFF4ADE80.toInt(), 44f, 1_200L)
+                    fx.popup("CLEAN RUN!", 1560f, 175f, 0xFF4ADE80.toInt(), 44f, 1_200L)
                 }
             }
         }

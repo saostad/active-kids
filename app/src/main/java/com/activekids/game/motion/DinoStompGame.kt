@@ -90,7 +90,6 @@ internal class DinoStompGame(
     )
 
     override val mistakes get() = logic.collisions
-    override val playerMistakes get() = (0 until playerCount).associateWith { logic.collisions }
     override val streak get() = logic.streak
     override val feverActive get() = logic.roarCharge >= 100
 
@@ -158,7 +157,7 @@ internal class DinoStompGame(
                     cue(SoundFx.Sfx.BOMB)
                     fx.shake(18f, 280L)
                     fx.flash(0xFFEF4444.toInt(), 90, 220L)
-                    fx.popup("CITY HIT! -1 ♥", CENTER_X, 720f, 0xFFFCA5A5.toInt(), 50f, 950L)
+                    fx.popup("CITY HIT!", CENTER_X, 720f, 0xFFFCA5A5.toInt(), 50f, 950L)
                 }
                 DinoEventType.STREAK_MILESTONE -> {
                     cue(SoundFx.Sfx.FEVER)
@@ -166,7 +165,7 @@ internal class DinoStompGame(
                 }
                 DinoEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    fx.popup("CITY HERO! +1 ♥", ev.x, ev.y - 75f, 0xFF4ADE80.toInt(), 44f, 1_200L)
+                    fx.popup("CITY HERO!", ev.x, ev.y - 75f, 0xFF4ADE80.toInt(), 44f, 1_200L)
                 }
             }
         }

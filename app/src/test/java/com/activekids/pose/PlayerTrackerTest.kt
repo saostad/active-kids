@@ -456,6 +456,23 @@ class PlayerTrackerTest {
     }
 
     @Test
+    fun aCameraGapDoesNotEraseAKnownBystandersClaim() {
+        val tracker = PlayerTracker()
+        val player = poseWithTorso(0.42f, 0.5f, 0.22f)
+        val bystander = poseWithTorso(0.58f, 0.5f, 0.22f)
+        val shirt = TorsoAppearance.sample(player, 0.5f) { _, _ -> 0x315288 }
+        val initial = tracker.assign(listOf(player, bystander), 2, timestampMs = 100L, appearances = listOf(shirt, shirt))
+        val ownerId = initial.first { it.landmarks == player }.trackId
+        val spectatorId = initial.first { it.landmarks == bystander }.trackId
+
+        val afterGap = tracker.assign(
+            listOf(poseWithTorso(0.55f, 0.5f, 0.22f)), 2, timestampMs = 600L,
+            reservedTrackIds = setOf(ownerId), appearances = listOf(shirt), trackSpectators = true,
+        )
+        assertEquals(listOf(spectatorId), afterGap.filterNot { it.isCoasting }.map { it.trackId })
+    }
+
+    @Test
     fun lockedPlayerCanReturnAcrossTheRoomAfterAStableMatch() {
         val tracker = PlayerTracker()
         val reference = poseWithTorso(0.22f, 0.50f, 0.20f)
@@ -477,6 +494,23 @@ class PlayerTrackerTest {
         }
         val recovered = frame(1400L, listOf(returning, passer), listOf(shirt, otherShirt)).single { it.trackId == id }
         assertEquals(returning, recovered.landmarks)
+    }
+
+    @Test
+    fun aLookalikeInThePredictedJumpPathKeepsTheirOwnTrack() {
+        val tracker = PlayerTracker()
+        val starter = poseWithTorso(0.22f, 0.50f, 0.20f)
+        val bystander = poseWithTorso(0.58f, 0.50f, 0.20f)
+        val shirt = TorsoAppearance.sample(starter, 0.5f) { _, _ -> 0x315288 }
+        val initial = tracker.assign(listOf(starter, bystander), 2, timestampMs = 100L, appearances = listOf(shirt, shirt))
+        val enrolledId = initial.first { it.landmarks == starter }.trackId
+        val bystanderId = initial.first { it.landmarks == bystander }.trackId
+
+        tracker.assign(listOf(poseWithTorso(0.31f, 0.50f, 0.20f), bystander), 2, timestampMs = 150L,
+            reservedTrackIds = setOf(enrolledId), appearances = listOf(shirt, shirt), trackSpectators = true)
+        val next = tracker.assign(listOf(bystander), 2, timestampMs = 300L,
+            reservedTrackIds = setOf(enrolledId), appearances = listOf(shirt), trackSpectators = true)
+        assertEquals(listOf(bystanderId), next.filterNot { it.isCoasting }.map { it.trackId })
     }
 
     @Test

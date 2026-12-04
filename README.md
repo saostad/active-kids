@@ -29,6 +29,8 @@ Everything runs on the phone. Video is never saved or uploaded.
 - **Round goals**: every game has a visible score target, a timer, and win and loss screens.
   New installs have a two-minute time limit and an earliest win of 45 seconds. Trail Dash,
   Penguin Parade, and Meteor Shield have a 30-second practice period before mistakes count.
+  After losing a heart, a player or team has 3 seconds to recover. The HUD shows the time left,
+  and **Settings → Game rules → All games → Heart recovery time** adjusts it from 2 to 8 seconds.
 - **Settings page**: every tunable (camera, model, confidences, players, round length, bubble
   rate/size/speed, hand reach, brightness, skeleton, mirror, sound) with ranges and validation.
 - **Visible errors and fallbacks**: problems show as notices on the phone, and fallbacks also show as
@@ -75,7 +77,8 @@ raise a hand to replay or reach sideways to return to the picker. Lower your han
 The same menu works on the phone screen when mirroring. Settings and touch controls are on the phone.
 The starter keeps Player 1 for the round. Additional players claim an open seat by holding one hand up.
 If the camera loses an enrolled player, that seat waits for the same player to come back into view.
-**Settings → Camera & tracking → Player lock strength** controls how cautious matching is during overlaps.
+In **Settings → Camera & tracking**, increase **Player tracking loss tolerance** if short tracking gaps prompt you to raise a hand. It defaults to 2 seconds and applies across games.
+**Player lock strength** controls how cautious matching is during overlaps.
 
 Games have original looping music and distinct cues for countdowns, actions, and results.
 Freeze Dance uses music tied to its game timing. The music and effects

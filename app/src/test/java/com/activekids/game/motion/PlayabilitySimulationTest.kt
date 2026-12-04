@@ -144,16 +144,15 @@ class PlayabilitySimulationTest {
             objective.advance(GameSummary("Finished", 0, listOf(0)), 33)
             assertEquals(kind.name, RoundResult.TIME_OUT, objective.result)
         }
-        for (kind in listOf(
-            GameKind.TRAIL_DASH, GameKind.HORSE_JUMP,
-            GameKind.SKY_GLIDER, GameKind.ALPINE_SKI, GameKind.RIVER_KAYAK, GameKind.COASTER_RUSH, GameKind.REEF_DIVE,
-            GameKind.FRUIT_NINJA, GameKind.SOCCER_GOALIE, GameKind.FLOOR_IS_LAVA, GameKind.DINO_STOMP, GameKind.BALLOON_VOLLEY,
-            GameKind.PENGUIN_PARADE, GameKind.METEOR_SHIELD,
-        )) {
-            val objective = ObjectiveLogic(kind.roundGoal(settings))
-            objective.advance(GameSummary("Playing", 20, listOf(0), settings.mistakeLimit - 1), 33)
-            assertNull(kind.name, objective.result)
-            objective.advance(GameSummary("Playing", 19, listOf(0), settings.mistakeLimit), 33)
+        for (kind in GameKind.entries) {
+            val goal = kind.roundGoal(settings)
+            val limit = goal.mistakeLimit ?: continue
+            val objective = ObjectiveLogic(goal)
+            for (hit in 1..limit) {
+                assertNull(kind.name, objective.result)
+                val secondsLeft = settings.roundSeconds - ((hit - 1) * goal.heartRecoveryMs / 1000L).toInt()
+                objective.advance(GameSummary("Playing", secondsLeft, listOf(0), hit), goal.heartRecoveryMs)
+            }
             assertEquals(kind.name, RoundResult.TOO_MANY_MISTAKES, objective.result)
         }
     }

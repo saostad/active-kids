@@ -207,7 +207,7 @@ internal class HorseJumpGame(
                 HorseJumpEventType.MISSED -> {
                     fx.shake(18f, 320L)
                     fx.flash(0xFFEF4444.toInt(), 90, 220L)
-                    fx.popup("WHOA! -1 ♥", CENTER_X, 330f, 0xFFFCA5A5.toInt(), 58f, 1_100L)
+                    fx.popup("WHOA!", CENTER_X, 330f, 0xFFFCA5A5.toInt(), 58f, 1_100L)
                 }
                 HorseJumpEventType.STREAK_MILESTONE -> {
                     cue(SoundFx.Sfx.FEVER)
@@ -217,7 +217,7 @@ internal class HorseJumpGame(
                 HorseJumpEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
                     fx.burst(1630f, 88f, ParticleStyle.SPARKLE, 20, 0xFFFB7185.toInt(), 300f, 15f, 700L)
-                    fx.popup("APPLE BONUS! +1 ♥", 1560f, 170f, 0xFFFF8FAB.toInt(), 46f, 1_250L)
+                    fx.popup("APPLE BONUS!", 1560f, 170f, 0xFFFF8FAB.toInt(), 46f, 1_250L)
                 }
             }
         }

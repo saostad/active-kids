@@ -81,7 +81,6 @@ internal class CoasterRushGame(
     )
 
     override val mistakes get() = logic.collisions
-    override val playerMistakes get() = (0 until playerCount).associateWith { logic.collisions }
     override val streak get() = logic.streak
     override val feverActive get() = logic.streak >= 3
 
@@ -144,7 +143,7 @@ internal class CoasterRushGame(
                     cue(SoundFx.Sfx.COASTER_MISS)
                     fx.shake(16f, 280L)
                     fx.flash(0xFFEF4444.toInt(), 65, 220L)
-                    fx.popup("MISSED! -1 ♥", CENTER_X, 260f, 0xFFFCA5A5.toInt(), 52f, 1_000L)
+                    fx.popup("MISSED!", CENTER_X, 260f, 0xFFFCA5A5.toInt(), 52f, 1_000L)
                 }
                 CoasterEventType.STREAK_MILESTONE -> {
                     cue(SoundFx.Sfx.FEVER)
@@ -153,7 +152,7 @@ internal class CoasterRushGame(
                 }
                 CoasterEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    fx.popup("ADRENALINE! +1 ♥", 1560f, 175f, 0xFF4ADE80.toInt(), 44f, 1_200L)
+                    fx.popup("ADRENALINE!", 1560f, 175f, 0xFF4ADE80.toInt(), 44f, 1_200L)
                 }
             }
         }

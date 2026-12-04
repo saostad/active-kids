@@ -59,7 +59,7 @@ internal class TrailDashGame(
         enableAdvancedFeatures = true,
         centerHoldMs = settings.runnerCenterHoldMs.toLong(),
         heartIntervalMs = settings.runnerHeartIntervalSeconds * 1000L,
-        heartProtectionMs = settings.runnerHeartProtectionSeconds * 1000L,
+        heartProtectionMs = settings.heartRecoveryMs,
         crossTrackExtraMs = (settings.runnerCrossTrackExtraSeconds * 1000f).toLong(),
         obstacleCueMs = (settings.runnerObstacleCueSeconds * 1000f).toLong(),
         campaignDurationMs = if (campaign) settings.roundSeconds * 1000L else null,

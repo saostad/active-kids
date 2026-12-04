@@ -144,6 +144,7 @@ fun SettingsScreen(repo: SettingsRepository, onBack: () -> Unit) {
                             help = "Pauses the game instead of ending the round when all active players leave the camera view. Step back in and raise one hand to continue right where you left off.",
                         ) { v -> update { it.copy(pauseWhenPlayerLeaves = v) } }
                     }
+                    item(SettingSpecs.playerLossTolerance.key) { NumberRow(SettingSpecs.playerLossTolerance, s, update) }
                     item("showPlayerDividerLines") {
                         SwitchRow(
                             label = "Show player divider lines",

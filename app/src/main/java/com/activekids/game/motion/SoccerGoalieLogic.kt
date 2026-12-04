@@ -1,5 +1,6 @@
 package com.activekids.game.motion
 
+import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
 import kotlin.math.PI
 import kotlin.math.abs
@@ -122,6 +123,7 @@ internal data class SoccerEvent(
 internal class SoccerGoalieLogic(
     private val playerCount: Int = 1,
     difficulty: GameDifficulty = GameDifficulty.MEDIUM,
+    private val heartRecoveryMs: Long = AppSettings().heartRecoveryMs,
 ) {
     private val baseTravelMs: Float = when (difficulty) {
         GameDifficulty.EASY -> 2_750f
@@ -338,7 +340,7 @@ internal class SoccerGoalieLogic(
                 _netRipples += NetRippleFx(ballPt.x, ballPt.y)
                 if (elapsedMs >= protectedUntilMs) {
                     collisions++
-                    protectedUntilMs = elapsedMs + HEART_GRACE_MS
+                    protectedUntilMs = elapsedMs + heartRecoveryMs
                     _events += SoccerEvent(SoccerEventType.GOAL_CONCEDED, 0, ballPt.x, ballPt.y)
                 }
             } else {
@@ -476,7 +478,6 @@ internal class SoccerGoalieLogic(
         const val HEAL_SAVES = 5
         const val PUNCH_CLEAR_SPEED_PX_SEC = 1_050f
         const val GOLDEN_GLOVE_DURATION_MS = 6_000L
-        const val HEART_GRACE_MS = 2_400L
         val MILESTONE_STREAKS = setOf(4, 8, 12, 20)
     }
 }

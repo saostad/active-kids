@@ -296,7 +296,7 @@ private fun GameCard(
                     }
                     if (engine.playerPaused) {
                         Text(
-                            "⏸ Paused — step back in & raise one hand to continue",
+                            "⏸ Tracking paused — face the camera & raise one hand to continue",
                             color = WarningColor,
                             fontWeight = FontWeight.SemiBold,
                         )

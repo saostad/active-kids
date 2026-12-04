@@ -5,6 +5,7 @@ import com.activekids.game.motion.shoulderCenter
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.PoseLandmarks
 import com.activekids.pose.TrackedPlayer
+import com.activekids.settings.AppSettings
 import kotlin.math.abs
 
 internal data class JoinCandidate(
@@ -47,7 +48,7 @@ internal fun isRaisingHandToJoin(pose: MotionPose, currentlyHolding: Boolean): B
  *
  * Rules enforced centrally for all games:
  * - A round starts only after Player 1 completes a raised-hand hold (or confirmed menu starter).
- * - When all active enrolled players leave frame past [absencePauseMs] (if enabled), the round pauses
+ * - When all active enrolled players leave frame past the configured tracking loss tolerance (if enabled), the round pauses
  *   instead of finishing; a returning player must complete a raised-hand hold to reclaim a paused seat
  *   and continue from the exact paused state (even if assigned a new trackId).
  * - In multiplayer, if some enrolled players leave while at least one remains active, the active players
@@ -57,7 +58,6 @@ internal fun isRaisingHandToJoin(pose: MotionPose, currentlyHolding: Boolean): B
  */
 internal class GameRoster(
     private val joinHoldMs: Long = JOIN_HOLD_MS,
-    private val absencePauseMs: Long = ABSENCE_PAUSE_MS,
     private val missingReclaimGraceMs: Long = MISSING_RECLAIM_GRACE_MS,
 ) {
     private data class JoinHoldState(
@@ -145,6 +145,7 @@ internal class GameRoster(
         eliminatedGameSlots: Set<Int>,
         configuredLimit: Int = roundCapacity,
         pauseOnAllMissing: Boolean = true,
+        absencePauseMs: Long = AppSettings().playerLossToleranceMs,
     ): RosterUpdate {
         maxGameSlots = minOf(configuredLimit, roundCapacity)
         lastEliminatedSlots = eliminatedGameSlots
@@ -264,7 +265,11 @@ internal class GameRoster(
                 }
             } else {
                 for (person in livePlayers.values) {
-                    val reclaimSlot = if (choosingStarter) null else nextReclaimableSlot(livePlayers)
+                    val reclaimSlot = if (choosingStarter || (pauseOnAllMissing && allMissingElapsedMs > 0L)) {
+                        null
+                    } else {
+                        nextReclaimableSlot(livePlayers)
+                    }
                     val openSlot = nextOpenSlot
                     val targetSlot = reclaimSlot ?: openSlot ?: break
                     val isReclaim = reclaimSlot != null
@@ -367,7 +372,6 @@ internal class GameRoster(
         const val JOIN_HOLD_MS = 650L
         const val JOIN_SILENT_GRACE_MS = 140L
         const val JOIN_FLICKER_MS = 220L
-        const val ABSENCE_PAUSE_MS = 1_200L
         const val MISSING_RECLAIM_GRACE_MS = 1_500L
     }
 }

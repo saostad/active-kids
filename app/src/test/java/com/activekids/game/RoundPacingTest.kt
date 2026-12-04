@@ -2,6 +2,7 @@ package com.activekids.game
 
 import com.activekids.settings.AppSettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,10 +49,46 @@ class RoundPacingTest {
         assertEquals(4, objective.remainingMistakes)
         objective.advance(GameSummary("Playing", 45, listOf(0), mistakes = 12), 1_000)
         assertEquals(4, objective.remainingMistakes)
-        objective.advance(GameSummary("Playing", 44, listOf(0), mistakes = 15), 1_000)
+        objective.advance(GameSummary("Playing", 44, listOf(0), mistakes = 13), 1_000)
+        assertEquals(3, objective.remainingMistakes)
+        assertEquals(3L, objective.recoverySecondsLeft())
+    }
+
+    @Test
+    fun batchedAndRapidHitsCostOneHeartUntilRecoveryExpires() {
+        val settings = AppSettings(mistakeLimit = 3, heartRecoverySeconds = 2)
+        val objective = ObjectiveLogic(GameKind.RIVER_KAYAK.roundGoal(settings))
+        fun playing(mistakes: Int, dtMs: Long) =
+            objective.advance(GameSummary("Playing", 60, listOf(0), mistakes = mistakes), dtMs)
+
+        assertTrue(playing(3, 100))
+        assertEquals(2, objective.remainingMistakes)
+        assertEquals(2L, objective.recoverySecondsLeft())
+        assertFalse(playing(5, 1_999))
+        assertEquals(2, objective.remainingMistakes)
+        assertEquals(1L, objective.recoverySecondsLeft())
+        objective.advance(GameSummary("Waiting for player", 60, listOf(0), mistakes = 5), 5_000)
+        assertEquals(1L, objective.recoverySecondsLeft())
+        assertFalse(playing(5, 1))
+        assertEquals(0L, objective.recoverySecondsLeft())
+        assertTrue(playing(6, 1))
         assertEquals(1, objective.remainingMistakes)
-        objective.advance(GameSummary("Playing", 43, listOf(0), mistakes = 16), 1_000)
-        assertEquals(RoundResult.TOO_MANY_MISTAKES, objective.result)
+    }
+
+    @Test
+    fun eachPlayerRecoversIndependentlyAndCanBeHitAtTheDeadline() {
+        val settings = AppSettings(mistakeLimit = 3, hazardPracticeSeconds = 0, heartRecoverySeconds = 4)
+        val objective = ObjectiveLogic(GameKind.METEOR_SHIELD.roundGoal(settings))
+        fun playing(p1: Int, p2: Int, dtMs: Long) =
+            objective.advance(GameSummary("Playing", 60, listOf(0, 0), playerMistakes = mapOf(0 to p1, 1 to p2)), dtMs)
+
+        playing(1, 0, 100)
+        playing(2, 1, 500)
+        assertEquals(mapOf(0 to 2, 1 to 2), objective.playerRemainingMistakes)
+        playing(3, 2, 3_500)
+        assertEquals(mapOf(0 to 1, 1 to 2), objective.playerRemainingMistakes)
+        playing(4, 3, 500)
+        assertEquals(mapOf(0 to 1, 1 to 1), objective.playerRemainingMistakes)
     }
 
     @Test
@@ -69,34 +106,37 @@ class RoundPacingTest {
 
     @Test
     fun multiplayerEliminatesOnlyOutOfHeartsPlayerAndContinuesUntilAllOutOrRoundEnds() {
-        val settings = AppSettings(roundSeconds = 75, mistakeLimit = 3, hazardPracticeSeconds = 0)
+        val settings = AppSettings(roundSeconds = 75, mistakeLimit = 2, hazardPracticeSeconds = 0)
         val goal = GameKind.TRAIL_DASH.roundGoal(settings)
         val winRound = ObjectiveLogic(goal)
         winRound.advance(GameSummary("Playing", 74, listOf(0, 0), mistakes = 0, playerMistakes = mapOf(0 to 0, 1 to 0)), 1_000)
-        // P1 reaches 3 mistakes (0 hearts), while P2 still has 3 hearts -> game continues!
-        winRound.advance(GameSummary("Playing", 60, listOf(2, 5), mistakes = 3, playerMistakes = mapOf(0 to 3, 1 to 0)), 14_000)
+        winRound.advance(GameSummary("Playing", 63, listOf(1, 3), mistakes = 1, playerMistakes = mapOf(0 to 1, 1 to 0)), 11_000)
+        // P1 loses the last heart while P2 still has both hearts.
+        winRound.advance(GameSummary("Playing", 60, listOf(2, 5), mistakes = 2, playerMistakes = mapOf(0 to 2, 1 to 0)), 3_000)
         assertNull(winRound.result)
         assertEquals(setOf(0), winRound.eliminatedSlots)
-        assertEquals(mapOf(0 to 0, 1 to 3), winRound.playerRemainingMistakes)
+        assertEquals(mapOf(0 to 0, 1 to 2), winRound.playerRemainingMistakes)
         // P2 continues scoring and finishes the round -> WON!
-        winRound.advance(GameSummary("Finished", 0, listOf(2, goal.target + 4), mistakes = 4, playerMistakes = mapOf(0 to 3, 1 to 1)), 60_000)
+        winRound.advance(GameSummary("Finished", 0, listOf(2, goal.target + 4), mistakes = 3, playerMistakes = mapOf(0 to 2, 1 to 1)), 60_000)
         assertEquals(RoundResult.WON, winRound.result)
 
         // When P2 also loses all remaining hearts, the whole game ends with TOO_MANY_MISTAKES.
         val allOut = ObjectiveLogic(goal)
         allOut.advance(GameSummary("Playing", 74, listOf(0, 0), mistakes = 0, playerMistakes = mapOf(0 to 0, 1 to 0)), 1_000)
-        allOut.advance(GameSummary("Playing", 60, listOf(1, 2), mistakes = 3, playerMistakes = mapOf(0 to 3, 1 to 0)), 14_000)
+        allOut.advance(GameSummary("Playing", 63, listOf(1, 2), mistakes = 1, playerMistakes = mapOf(0 to 1, 1 to 0)), 11_000)
+        allOut.advance(GameSummary("Playing", 60, listOf(1, 2), mistakes = 2, playerMistakes = mapOf(0 to 2, 1 to 0)), 3_000)
         assertNull(allOut.result)
-        allOut.advance(GameSummary("Playing", 45, listOf(1, 3), mistakes = 6, playerMistakes = mapOf(0 to 3, 1 to 3)), 15_000)
+        allOut.advance(GameSummary("Playing", 48, listOf(1, 2), mistakes = 3, playerMistakes = mapOf(0 to 2, 1 to 1)), 12_000)
+        allOut.advance(GameSummary("Playing", 45, listOf(1, 3), mistakes = 4, playerMistakes = mapOf(0 to 2, 1 to 2)), 3_000)
         assertEquals(setOf(0, 1), allOut.eliminatedSlots)
         assertEquals(RoundResult.TOO_MANY_MISTAKES, allOut.result)
     }
 
     @Test
     fun soloPlayerWithPerPlayerMistakesEndsImmediatelyWhenOutOfHearts() {
-        val settings = AppSettings(roundSeconds = 75, mistakeLimit = 3, hazardPracticeSeconds = 0)
+        val settings = AppSettings(roundSeconds = 75, mistakeLimit = 1, hazardPracticeSeconds = 0)
         val objective = ObjectiveLogic(GameKind.TRAIL_DASH.roundGoal(settings))
-        objective.advance(GameSummary("Playing", 70, listOf(0), mistakes = 3, playerMistakes = mapOf(0 to 3)), 1_000)
+        objective.advance(GameSummary("Playing", 74, listOf(0), mistakes = 1, playerMistakes = mapOf(0 to 1)), 1_000)
         assertEquals(setOf(0), objective.eliminatedSlots)
         assertEquals(RoundResult.TOO_MANY_MISTAKES, objective.result)
     }
@@ -106,8 +146,10 @@ class RoundPacingTest {
         val settings = AppSettings(roundSeconds = 75, mistakeLimit = 3, hazardPracticeSeconds = 0)
         val objective = ObjectiveLogic(GameKind.METEOR_SHIELD.roundGoal(settings))
         objective.advance(GameSummary("Playing", 74, listOf(0, 0), mistakes = 0, playerMistakes = mapOf(0 to 0, 1 to 0)), 1_000)
-        // P1 takes 3 hits -> eliminated; P2 takes 2 hits -> 1 heart left.
-        objective.advance(GameSummary("Playing", 60, listOf(1, 4), mistakes = 5, playerMistakes = mapOf(0 to 3, 1 to 2)), 14_000)
+        // P1 loses all three hearts. P2 loses two.
+        objective.advance(GameSummary("Playing", 66, listOf(1, 2), mistakes = 2, playerMistakes = mapOf(0 to 1, 1 to 1)), 8_000)
+        objective.advance(GameSummary("Playing", 63, listOf(1, 3), mistakes = 4, playerMistakes = mapOf(0 to 2, 1 to 2)), 3_000)
+        objective.advance(GameSummary("Playing", 60, listOf(1, 4), mistakes = 5, playerMistakes = mapOf(0 to 3, 1 to 2)), 3_000)
         assertEquals(mapOf(0 to 0, 1 to 1), objective.playerRemainingMistakes)
         assertEquals(setOf(0), objective.eliminatedSlots)
 
@@ -146,7 +188,8 @@ class RoundPacingTest {
         objective.advance(GameSummary("Playing", 74, listOf(0, 0), mistakes = 0, playerMistakes = mapOf(0 to 0, 1 to 0)), 1_000)
 
         // P2 departs voluntarily (no longer reported in playerMistakes) with 3 hearts remaining; P1 stays and takes 3 hits.
-        objective.advance(GameSummary("Playing", 60, listOf(4, 0), mistakes = 2, playerMistakes = mapOf(0 to 2)), 14_000)
+        objective.advance(GameSummary("Playing", 65, listOf(3, 0), mistakes = 1, playerMistakes = mapOf(0 to 1)), 9_000)
+        objective.advance(GameSummary("Playing", 60, listOf(4, 0), mistakes = 2, playerMistakes = mapOf(0 to 2)), 5_000)
         assertNull(objective.result)
         assertEquals(1, objective.remainingMistakes)
 

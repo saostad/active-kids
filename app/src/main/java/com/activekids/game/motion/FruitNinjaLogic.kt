@@ -119,7 +119,7 @@ internal data class FruitEvent(
 internal class FruitNinjaLogic(
     private val playerCount: Int = 1,
     difficulty: GameDifficulty = GameDifficulty.MEDIUM,
-    private val protectionMs: Long = AppSettings().fruitHeartProtectionSeconds * 1000L,
+    private val protectionMs: Long = AppSettings().heartRecoveryMs,
     private val swipeDistance: Float = AppSettings().fruitSwipeDistance,
     flightSpeedPercent: Float = AppSettings().fruitFlightSpeedPercent,
     private val random: Random = Random.Default,

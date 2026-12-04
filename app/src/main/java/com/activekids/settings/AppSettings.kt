@@ -94,6 +94,7 @@ data class AppSettings(
     val landmarkVisibility: Float = 0.5f,
     val playerLockPercent: Int = 75,
     val playerSignalGapSeconds: Float = 0.35f,
+    val playerLossToleranceSeconds: Float = 2f,
     val roundSeconds: Int = 120,
     val playFullRound: Boolean = true,
     val minimumWinSeconds: Int = 45,
@@ -121,7 +122,6 @@ data class AppSettings(
     val runnerStepPercent: Float = 55f,
     val runnerCenterHoldMs: Int = 120,
     val runnerHeartIntervalSeconds: Int = 22,
-    val runnerHeartProtectionSeconds: Int = 3,
     val runnerJumpPercent: Float = 25f,
     val runnerJumpSeconds: Float = 0.6f,
     val horseFootLiftPercent: Float = 10f,
@@ -131,7 +131,6 @@ data class AppSettings(
     val freezeSeconds: Float = 2.5f,
     val freezeReactionSeconds: Float = 0.75f,
     val freezeTolerancePercent: Float = 40f,
-    val fruitHeartProtectionSeconds: Int = 3,
     val fruitSwipeDistance: Float = 18f,
     val fruitFlightSpeedPercent: Float = 100f,
     val freezeTrackingGraceSeconds: Float = 0.35f,
@@ -145,7 +144,6 @@ data class AppSettings(
     val zombieIntervalSeconds: Float = 3.6f,
     val zombieFinalSpeed: Float = 1.4f,
     val zombiePulseSeconds: Float = 0.32f,
-    val zombieProtectionSeconds: Float = 3f,
     val zombieAimLockPercent: Float = 10f,
     val zombieTrackingGrace: Float = 0.45f,
     val zombieStaggerSeconds: Float = 0.6f,
@@ -174,7 +172,6 @@ data class AppSettings(
     val duckImpactScale: Float = 3f,
     val duckRollTurns: Float = 1f,
     val duckBalloonInterval: Int = 4,
-    val duckProtectionSeconds: Int = 3,
     val duckFlightSeconds: Float = 4.5f,
     val duckHoldSeconds: Float = 0.45f,
     val duckKickPercent: Float = 20f,
@@ -183,6 +180,7 @@ data class AppSettings(
     val duckCenterPercent: Float = 38f,
     val goalRates: Map<String, Int> = emptyMap(),
     val mistakeLimit: Int = 8,
+    val heartRecoverySeconds: Int = 3,
     val hazardPracticeSeconds: Int = 30,
     val playerReturnSeconds: Int = 8,
     val menuHoldSeconds: Float = 0.8f,
@@ -208,6 +206,9 @@ data class AppSettings(
     val exitHoldSeconds: Float = 2.5f,
     val idleAutoCloseMinutes: Int = 10,
 ) {
+    val playerLossToleranceMs: Long get() = (playerLossToleranceSeconds * 1000).toLong()
+    val heartRecoveryMs: Long get() = heartRecoverySeconds * 1000L
+
     val useFeet: Boolean get() = limbInputMode.usesFeet
 
     /** Minimum apparent torso height (fraction of frame height) required to track a person; 0 means unlimited depth. */
@@ -318,6 +319,11 @@ object SettingSpecs {
         "countdownSeconds", "Countdown", "3-2-1 before the game starts.",
         0f, 10f, 1f, unit = " s", read = { it.countdownSeconds.toFloat() }, write = { s, v -> s.copy(countdownSeconds = v.roundToInt()) },
     )
+    val heartRecoverySeconds = NumberSpec(
+        "heartRecoverySeconds", "Heart recovery time", "How long a player or team is protected after losing a heart.",
+        2f, 8f, 1f, unit = " s", read = { it.heartRecoverySeconds.toFloat() },
+        write = { s, v -> s.copy(heartRecoverySeconds = v.roundToInt()) },
+    )
     val bubblesPerSecond = NumberSpec(
         "bubblesPerSecond", "Bubbles per second", "How quickly new bubbles appear.",
         0.2f, 5f, 0.1f, decimals = 1, read = { it.bubblesPerSecond }, write = { s, v -> s.copy(bubblesPerSecond = v) },
@@ -375,6 +381,12 @@ object SettingSpecs {
         write = { s, v -> s.copy(skeletonOpacityPercent = v.roundToInt()) },
     )
 
+    val playerLossTolerance = NumberSpec(
+        "playerLossToleranceSeconds", "Player tracking loss tolerance",
+        "How long all players can be untracked before auto-pause asks for a raised hand. Increase this if quick movements interrupt play.",
+        0.5f, 5f, 0.5f, unit = " s", decimals = 1,
+        read = { it.playerLossToleranceSeconds }, write = { s, v -> s.copy(playerLossToleranceSeconds = v) },
+    )
     val playZone = listOf(detectionDepthPercent, closestDepthPercent, playerJoinZonePercent)
     val playerLock = NumberSpec(
         "playerLockPercent", "Player lock strength",
@@ -394,7 +406,7 @@ object SettingSpecs {
         0f, 120f, 5f, unit = " s", read = { it.minimumWinSeconds.toFloat() },
         write = { s, v -> s.copy(minimumWinSeconds = v.roundToInt()) },
     )
-    val round = listOf(roundSeconds, minimumWinSeconds, countdownSeconds)
+    val round = listOf(roundSeconds, minimumWinSeconds, countdownSeconds, heartRecoverySeconds)
     val bubblePop = listOf(bubblesPerSecond, bubbleSizePercent, handRadiusPercent, bubbleRiseSeconds)
     val runnerZoneSeconds = NumberSpec(
         "runnerZoneSeconds", "Time per level", "Trail Dash runs through eight levels. This is the minimum time in each.",
@@ -411,11 +423,6 @@ object SettingSpecs {
         10f, 60f, 1f, unit = " s", read = { it.runnerHeartIntervalSeconds.toFloat() },
         write = { s, v -> s.copy(runnerHeartIntervalSeconds = v.roundToInt()) },
     )
-    val runnerHeartProtectionSeconds = NumberSpec(
-        "runnerHeartProtectionSeconds", "Protection after a hit", "How long the runner is safe from losing another heart after a hit.",
-        3f, 6f, 1f, unit = " s", read = { it.runnerHeartProtectionSeconds.toFloat() },
-        write = { s, v -> s.copy(runnerHeartProtectionSeconds = v.roundToInt()) },
-    )
     val runnerCrossTrackExtraSeconds = NumberSpec(
         "runnerCrossTrackExtraSeconds", "Extra time to cross the road", "Extra time between rows when their only open lanes are on opposite sides.",
         0.4f, 1.6f, 0.1f, unit = " s", decimals = 1,
@@ -427,7 +434,7 @@ object SettingSpecs {
         read = { it.runnerObstacleCueSeconds }, write = { s, v -> s.copy(runnerObstacleCueSeconds = v) },
     )
     val trailDash = listOf(
-        runnerHeartIntervalSeconds, runnerHeartProtectionSeconds, runnerZoneSeconds, runnerApproachSeconds,
+        runnerHeartIntervalSeconds, runnerZoneSeconds, runnerApproachSeconds,
         runnerSpacingSeconds, runnerCrossTrackExtraSeconds, runnerObstacleCueSeconds, runnerStepPercent,
         runnerCenterHoldMs, runnerJumpPercent, runnerJumpSeconds,
     )
@@ -447,8 +454,6 @@ object SettingSpecs {
                 { it.horseFootVisibility }, { s, v -> s.copy(horseFootVisibility = v) }),
         ),
         "Fruit Punch" to listOf(
-            gameNumber("fruitHeartProtectionSeconds", "Protection after a bomb", "Seconds before the same player can lose another heart.", 3f..6f, 1f, " s",
-                { it.fruitHeartProtectionSeconds.toFloat() }, { s, v -> s.copy(fruitHeartProtectionSeconds = v.roundToInt()) }),
             gameNumber("fruitSwipeDistance", "Swipe distance", "How far a hand must move to slice. Lower this for smaller movements.", 6f..42f, 2f, " px",
                 { it.fruitSwipeDistance }, { s, v -> s.copy(fruitSwipeDistance = v) }),
             gameNumber("fruitFlightSpeedPercent", "Fruit flight speed", "Lower this to give players more time to slice fruit entering from the edges.", 65f..125f, 5f, " %",
@@ -521,8 +526,6 @@ object SettingSpecs {
                 { it.zombieFinalSpeed }, { s, v -> s.copy(zombieFinalSpeed = v) }),
             gameNumber("zombiePulseSeconds", "Light pulse travel", "Time for a pulse to travel the full depth of the road.", 0.15f..0.65f, 0.01f, " s",
                 { it.zombiePulseSeconds }, { s, v -> s.copy(zombiePulseSeconds = v) }),
-            gameNumber("zombieProtectionSeconds", "Heart protection", "Seconds of protection after losing a heart.", 3f..8f, 1f, " s",
-                { it.zombieProtectionSeconds }, { s, v -> s.copy(zombieProtectionSeconds = v) }),
             gameNumber("zombieAimLockPercent", "Aim stability", "How far you can drift toward the middle while keeping an alley selected.", 0f..25f, 1f, " %",
                 { it.zombieAimLockPercent }, { s, v -> s.copy(zombieAimLockPercent = v) }),
             gameNumber("zombieWalkSpeed", "Street walking speed", "How quickly the camera walks past buildings and streetlights.", 0.6f..4.2f, 0.2f, " m/s",
@@ -547,8 +550,6 @@ object SettingSpecs {
                 { it.duckRollTurns }, { s, v -> s.copy(duckRollTurns = v) }),
             gameNumber("duckBalloonInterval", "Incoming obstacle interval", "On Medium and Hard, a float, goose or frog approaches every Nth wave.", 2f..8f, 1f, " targets",
                 { it.duckBalloonInterval.toFloat() }, { s, v -> s.copy(duckBalloonInterval = v.roundToInt()) }),
-            gameNumber("duckProtectionSeconds", "Protection after impact", "Seconds before another obstacle or protected aircraft hit can cost a heart.", 3f..8f, 1f, " s",
-                { it.duckProtectionSeconds.toFloat() }, { s, v -> s.copy(duckProtectionSeconds = v.roundToInt()) }),
             gameNumber("duckFlightSeconds", "Duck flight time", "Time to tag a duck before it escapes.", 2f..8f, 0.5f, " s",
                 { it.duckFlightSeconds }, { s, v -> s.copy(duckFlightSeconds = v) }),
             gameNumber("duckHoldSeconds", "Bubble travel time", "Time for a bubble to reach the sight. Longer travel makes its path easier to follow.", 0.15f..1.05f, 0.05f, " s",
@@ -669,7 +670,7 @@ object SettingSpecs {
         write = { s, v -> s.copy(idleAutoCloseMinutes = v.roundToInt()) },
     )
     val power = listOf(idleAutoCloseMinutes)
-    val all = playZone + tracking + round + bubblePop + yogaSessions + morningWorkout + taekwondo + trailDash + partyGames.flatMap { it.second } + goals + gestureMenu + display + audio + power
+    val all = playZone + playerLossTolerance + tracking + round + bubblePop + yogaSessions + morningWorkout + taekwondo + trailDash + partyGames.flatMap { it.second } + goals + gestureMenu + display + audio + power
 }
 
 /** All validation problems, or an empty list when the settings are usable. */

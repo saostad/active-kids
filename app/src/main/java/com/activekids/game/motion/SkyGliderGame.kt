@@ -171,7 +171,7 @@ internal class SkyGliderGame(
                     cue(SoundFx.Sfx.GLIDER_THUNDER)
                     fx.shake(16f, 280L)
                     fx.flash(0xFFEF4444.toInt(), 65, 220L)
-                    fx.popup("TURBULENCE! -1 ♥", CENTER_X, 320f, 0xFFFCA5A5.toInt(), 54f, 1_050L)
+                    fx.popup("TURBULENCE!", CENTER_X, 320f, 0xFFFCA5A5.toInt(), 54f, 1_050L)
                 }
                 SkyGliderEventType.STREAK_MILESTONE -> {
                     cue(SoundFx.Sfx.FEVER)
@@ -180,7 +180,7 @@ internal class SkyGliderGame(
                 }
                 SkyGliderEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    fx.popup("CLEAR SKIES! +1 ♥", 1560f, 175f, 0xFF4ADE80.toInt(), 44f, 1_200L)
+                    fx.popup("CLEAR SKIES!", 1560f, 175f, 0xFF4ADE80.toInt(), 44f, 1_200L)
                 }
             }
         }

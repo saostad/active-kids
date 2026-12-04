@@ -173,7 +173,7 @@ internal class TrailDashLogic(
     private val campaignDurationMs: Long? = null,
     private val heartIntervalMs: Long? = null,
     private val centerHoldMs: Long = AppSettings().runnerCenterHoldMs.toLong(),
-    private val heartProtectionMs: Long = AppSettings().runnerHeartProtectionSeconds * 1000L,
+    private val heartProtectionMs: Long = AppSettings().heartRecoveryMs,
     private val crossTrackExtraMs: Long = (AppSettings().runnerCrossTrackExtraSeconds * 1000f).toLong(),
     private val obstacleCueMs: Long = (AppSettings().runnerObstacleCueSeconds * 1000f).toLong(),
     startZone: TrailZone = TrailZone.EMERALD_COAST,
