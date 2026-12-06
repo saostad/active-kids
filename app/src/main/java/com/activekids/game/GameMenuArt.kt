@@ -73,16 +73,18 @@ internal object GameMenuArt {
                 fill.color = 0xFFEF4444.toInt()
                 canvas.drawRect(cx - radius * 0.50f, cy + radius * 0.34f, cx - radius * 0.36f, cy + radius * 0.52f, fill)
                 canvas.drawRect(cx + radius * 0.36f, cy + radius * 0.34f, cx + radius * 0.50f, cy + radius * 0.52f, fill)
-                // Cobalt speedster ball / runner crest
-                fill.color = 0xFF2563EB.toInt()
-                canvas.drawCircle(cx - radius * 0.08f, cy + radius * 0.04f + bob, radius * 0.28f, fill)
-                stroke.color = 0xFF38BDF8.toInt()
-                stroke.strokeWidth = 5f
-                canvas.drawCircle(cx - radius * 0.08f, cy + radius * 0.04f + bob, radius * 0.34f, stroke)
-                // Spinning golden ring
-                stroke.color = 0xFFFFD166.toInt()
-                stroke.strokeWidth = 6f
-                canvas.drawCircle(cx + radius * 0.36f, cy - radius * 0.22f - bob * 0.8f, radius * 0.16f, stroke)
+                // Dash, the lead runner, with a star coin to grab
+                val trailAssets = com.activekids.game.motion.TrailDashAssets.load(context)
+                trailAssets.portrait(com.activekids.game.motion.TrailCharacter.DASH)?.let { runner ->
+                    spriteRect.set(cx - radius * 0.62f, cy - radius * 0.66f + bob, cx + radius * 0.5f, cy + radius * 0.46f + bob)
+                    canvas.drawBitmap(runner, null, spriteRect, bitmapPaint)
+                }
+                trailAssets.propCoin?.let { coin ->
+                    val r = radius * 0.2f
+                    val y = cy - radius * 0.28f - bob * 0.8f
+                    spriteRect.set(cx + radius * 0.28f, y - r, cx + radius * 0.28f + 2 * r, y + r)
+                    canvas.drawBitmap(coin, null, spriteRect, bitmapPaint)
+                }
             }
             GameKind.HORSE_JUMP -> {
                 // Green meadow hill + cross-country timber fence + white horse ears leaping
