@@ -7,11 +7,12 @@ import com.activekids.ActiveKidsApp
 import java.io.IOException
 
 /**
- * Menu-card figures rendered by tools/blender/render_menu_icons.sh: the Active Kids runners posed
- * for activities that have no in-game character art. A missing icon falls back to the vector emblem.
+ * Menu-card figures rendered by tools/blender/render_menu_icons.sh for games with no in-game
+ * character art: the Active Kids runners posed for each activity, and the Horse Jump pony. A missing icon falls back to the vector emblem.
  */
 internal object MenuIconAssets {
     private val FILES = mapOf(
+        GameKind.HORSE_JUMP to "horse_jump.webp",
         GameKind.FREEZE_DANCE to "freeze_dance.webp",
         GameKind.YOGA_TRAINER to "yoga_trainer.webp",
         GameKind.YOGA_FLOW to "yoga_flow.webp",

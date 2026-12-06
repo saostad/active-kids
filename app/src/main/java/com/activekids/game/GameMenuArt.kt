@@ -87,6 +87,7 @@ internal object GameMenuArt {
                 }
             }
             GameKind.HORSE_JUMP -> {
+                if (drawFigure(canvas, context, kind, cx, cy, radius, bob)) return
                 // Green meadow hill + cross-country timber fence + white horse ears leaping
                 fill.color = 0xFF15803D.toInt()
                 rect.set(cx - radius * 0.72f, cy + radius * 0.08f, cx + radius * 0.72f, cy + radius * 0.68f)

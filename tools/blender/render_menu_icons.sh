@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Renders the runner-starring game-menu icons into app/src/main/assets/menu/<name>.webp.
+# Renders the Blender game-menu icons (posed runners and the Horse Jump pony) into app/src/main/assets/menu/<name>.webp.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
@@ -10,6 +10,8 @@ command -v blender >/dev/null || { echo "render_menu_icons: blender is not insta
 command -v magick >/dev/null || { echo "render_menu_icons: ImageMagick (magick) is not installed" >&2; exit 1; }
 blender -b --factory-startup -P "$here/menu_icons.py" -- "$work" >"$work/blender.log" 2>&1 ||
     { tail -30 "$work/blender.log" >&2; echo "render_menu_icons: Blender render failed" >&2; exit 1; }
+blender -b --factory-startup -P "$here/horse_icon.py" -- "$work/horse_jump.png" >"$work/horse.log" 2>&1 ||
+    { tail -30 "$work/horse.log" >&2; echo "render_menu_icons: Blender horse render failed" >&2; exit 1; }
 mkdir -p "$out"
 for png in "$work"/*.png; do
     name="$(basename "$png" .png)"
