@@ -7,26 +7,30 @@ import android.graphics.Rect
 import com.activekids.ActiveKidsApp
 import java.io.IOException
 
-/**
- * One row of square frames rendered by tools/blender/render_trail_runners.sh:
- * portrait, [RUN_FRAMES] run frames seen from behind, slide, tuck.
- */
+/** Square cells packed by tools/blender/render_trail_runners.sh. The first cell is the picker portrait. */
 internal class RunnerSheet(val bitmap: Bitmap) {
-    private val size = bitmap.height
+    private val size = bitmap.width / COLUMNS
     val portrait: Bitmap = Bitmap.createBitmap(bitmap, 0, 0, size, size)
 
-    fun run(frame: Int, out: Rect) = column(1 + frame.mod(RUN_FRAMES), out)
-    fun slide(out: Rect) = column(1 + RUN_FRAMES, out)
-    fun tuck(out: Rect) = column(2 + RUN_FRAMES, out)
-
-    private fun column(index: Int, out: Rect): Rect {
-        out.set(index * size, 0, (index + 1) * size, size)
+    fun frame(index: Int, out: Rect): Rect {
+        val x = index % COLUMNS * size
+        val y = index / COLUMNS * size
+        out.set(x, y, x + size, y + size)
         return out
     }
 
     companion object {
-        const val RUN_FRAMES = 8
-        const val COLUMNS = RUN_FRAMES + 3
+        const val COLUMNS = 7
+        const val ROWS = 4
+        const val RUN_FRAMES = 16
+        const val BOOST_FRAMES = 8
+        const val SLIDE = 1 + RUN_FRAMES + BOOST_FRAMES
+        const val SPIN = SLIDE + 1
+        const val LAND = SPIN + 1
+
+        fun strideFrame(phase: Float, boosting: Boolean): Int = if (boosting) {
+            1 + RUN_FRAMES + (phase * BOOST_FRAMES).toInt()
+        } else 1 + (phase * RUN_FRAMES).toInt()
     }
 }
 
@@ -103,7 +107,7 @@ internal class TrailDashAssets(
         }
 
         private fun runnerSheet(context: Context, name: String, bitmap: Bitmap): RunnerSheet? {
-            if (bitmap.width == bitmap.height * RunnerSheet.COLUMNS) return RunnerSheet(bitmap)
+            if (bitmap.width % RunnerSheet.COLUMNS == 0 && bitmap.width / RunnerSheet.COLUMNS * RunnerSheet.ROWS == bitmap.height) return RunnerSheet(bitmap)
             (context as? ActiveKidsApp)?.notices?.fallback("trail-art-fallback-$name", "Trail Dash is using simplified artwork.",
                 "trail-dash", "load runner sheet", "unexpected sheet size ${bitmap.width}x${bitmap.height}",
                 "simplified artwork", mapOf("asset" to name))

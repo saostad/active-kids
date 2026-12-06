@@ -6,6 +6,7 @@ import android.graphics.ImageDecoder
 import android.graphics.Rect
 import com.activekids.ActiveKidsApp
 import com.activekids.R
+import com.activekids.game.motion.RunnerSheet
 import java.io.IOException
 
 /**
@@ -34,7 +35,7 @@ internal class MenuPreviewAssets(private val app: ActiveKidsApp) {
         fun asset(path: String) = app.assets.open(path).use(BitmapFactory::decodeStream)
         val bitmap = try {
             when (kind) {
-                GameKind.TRAIL_DASH -> firstFrame(ImageDecoder.createSource(app.assets, "trail_dash/runner_dash.webp"), 11, 1)
+                GameKind.TRAIL_DASH -> firstFrame(ImageDecoder.createSource(app.assets, "trail_dash/runner_dash.webp"), RunnerSheet.COLUMNS, RunnerSheet.ROWS)
                 GameKind.ZOMBIE_STREET -> firstFrame(ImageDecoder.createSource(app.resources, R.drawable.zombie_walk), 16, 6)
                 GameKind.DUCK_POND -> firstFrame(ImageDecoder.createSource(app.resources, R.drawable.duck_pond_mallard), 4, 2)
                 GameKind.SKY_GLIDER -> asset("sky_glider/kite.webp")

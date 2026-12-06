@@ -74,7 +74,7 @@ internal object GameMenuArt {
                 fill.color = 0xFFEF4444.toInt()
                 canvas.drawRect(cx - radius * 0.50f, cy + radius * 0.34f, cx - radius * 0.36f, cy + radius * 0.52f, fill)
                 canvas.drawRect(cx + radius * 0.36f, cy + radius * 0.34f, cx + radius * 0.50f, cy + radius * 0.52f, fill)
-                // Dash, the lead runner, with a star coin to grab
+                // Sonic, the lead runner, with a star coin to grab
                 val trailAssets = com.activekids.game.motion.TrailDashAssets.load(context)
                 trailAssets.portrait(com.activekids.game.motion.TrailCharacter.DASH)?.let { runner ->
                     spriteRect.set(cx - radius * 0.62f, cy - radius * 0.66f + bob, cx + radius * 0.5f, cy + radius * 0.46f + bob)

@@ -115,6 +115,7 @@ data class AppSettings(
     val taekwondoRepsPerMove: Int = 4,
     val taekwondoDemoSeconds: Int = 5,
     val runnerZoneSeconds: Int = 22,
+    val runnerStrideSeconds: Float = 0.40f,
     val runnerApproachSeconds: Float = 3f,
     val runnerSpacingSeconds: Float = 1.8f,
     val runnerCrossTrackExtraSeconds: Float = 0.8f,
@@ -425,6 +426,11 @@ object SettingSpecs {
     )
     val round = listOf(roundSeconds, minimumWinSeconds, countdownSeconds, heartRecoverySeconds, helperHintRepeats)
     val bubblePop = listOf(bubblesPerSecond, bubbleSizePercent, handRadiusPercent, bubbleRiseSeconds)
+    val runnerStrideSeconds = NumberSpec(
+        "runnerStrideSeconds", "Running animation cycle", "Time for two animated steps at normal running speed.",
+        0.25f, 0.8f, 0.05f, unit = " s", decimals = 2,
+        read = { it.runnerStrideSeconds }, write = { s, v -> s.copy(runnerStrideSeconds = v) },
+    )
     val runnerZoneSeconds = NumberSpec(
         "runnerZoneSeconds", "Time per level", "Trail Dash runs through eight levels. This is the minimum time in each.",
         12f, 36f, 1f, unit = " s", read = { it.runnerZoneSeconds.toFloat() },
@@ -453,7 +459,7 @@ object SettingSpecs {
     val trailDash = listOf(
         runnerHeartIntervalSeconds, runnerZoneSeconds, runnerApproachSeconds,
         runnerSpacingSeconds, runnerCrossTrackExtraSeconds, runnerObstacleCueSeconds, runnerStepPercent,
-        runnerCenterHoldMs, runnerJumpPercent, runnerJumpSeconds,
+        runnerCenterHoldMs, runnerJumpPercent, runnerJumpSeconds, runnerStrideSeconds,
     )
     private fun gameNumber(
         key: String, label: String, help: String, range: ClosedFloatingPointRange<Float>, step: Float, unit: String,

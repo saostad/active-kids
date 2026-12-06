@@ -1,8 +1,8 @@
-"""Trail Dash runner sprite renderer.
+"""Cartoon kid rig used by the game menu illustrations.
 
 Builds four original cartoon kid runners from jointed primitives and renders, per runner, square
 transparent frames: a front portrait, an 8-frame sprint seen from behind, a slide and a tucked jump.
-Run through render_trail_runners.sh, which packs one sheet per runner.
+Trail Dash gameplay uses hedgehog_runner.py.
 
     blender -b --factory-startup -P trail_runner.py -- OUT_DIR [--still RUNNER | --only RUNNER]
 """

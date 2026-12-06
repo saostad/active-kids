@@ -1,19 +1,38 @@
 #!/usr/bin/env bash
-# Renders the four Trail Dash runners and packs app/src/main/assets/trail_dash/runner_<name>.webp.
-# Each sheet is one row of 288x288 frames: portrait, 8 run frames (seen from behind), slide, tuck.
+# Rebuild the four Trail Dash atlases. Optionally pass an existing hedgehog_runner.py render directory.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-command -v blender >/dev/null || { echo "render_trail_runners: blender is not installed" >&2; exit 1; }
-command -v magick >/dev/null || { echo "render_trail_runners: ImageMagick (magick) is not installed" >&2; exit 1; }
-blender -b --factory-startup -P "$here/trail_runner.py" -- "$work" >"$work/blender.log" 2>&1 ||
-    { tail -30 "$work/blender.log" >&2; echo "render_trail_runners: Blender render failed" >&2; exit 1; }
+art="$here/trail_art"
+frames="${1:-$work/render}"
+if [ "$#" -eq 0 ]; then
+    mkdir -p "$frames"
+    blender -b -t 4 --factory-startup --python-exit-code 1 -P "$here/hedgehog_runner.py" -- "$frames"
+fi
 for name in dash volt nova blaze; do
-    frames=("$work/${name}"_*.png)
-    [ "${#frames[@]}" -eq 11 ] || { echo "render_trail_runners: $name has ${#frames[@]} frames, expected 11" >&2; exit 1; }
-    magick "${frames[@]}" -resize 288x288 +append -strip -define webp:alpha-quality=95 -quality 90 \
-        "$repo/app/src/main/assets/trail_dash/runner_$name.webp"
+    portrait="rival_$name"
+    case "$name" in
+        dash) portrait=hero_run; hue=100 ;;
+        volt) hue=8 ;;
+        nova) hue=137 ;;
+        blaze) hue=169 ;;
+    esac
+    cells=("$work/portrait.png")
+    magick "$art/$portrait.webp" -resize 238x238 -background none -gravity center -extent 256x256 "$work/portrait.png"
+    for ((n=1; n<=24; n++)); do
+        printf -v frame '%s/%s_%04d.png' "$frames" "$name" "$n"
+        cells+=("$frame")
+    done
+    if [[ "$name" = dash ]]; then
+        magick "$art/hero_slide.webp" -resize 206x142 -background none -gravity south -extent 256x256 "$work/slide.png"
+        cells+=("$work/slide.png")
+    else
+        cells+=("$frames/${name}_0025.png")
+    fi
+    magick "$art/hero_spinball.webp" -modulate "100,100,$hue" -resize 184x184 -background none -gravity center -extent 256x256 "$work/ball.png"
+    cells+=("$work/ball.png" "$frames/${name}_0026.png")
+    magick montage "${cells[@]}" -background none -tile 7x4 -geometry '256x256+0+0' -strip -quality 90 "$work/runner_$name.webp"
 done
-echo "Wrote runner_{dash,volt,nova,blaze}.webp in $repo/app/src/main/assets/trail_dash"
+cp "$work"/runner_*.webp "$repo/app/src/main/assets/trail_dash/"

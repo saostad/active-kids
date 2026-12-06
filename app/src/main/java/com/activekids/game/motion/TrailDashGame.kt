@@ -170,6 +170,9 @@ internal class TrailDashGame(
     private val p1AfterimageFilter = PorterDuffColorFilter(0xFF38BDF8.toInt(), PorterDuff.Mode.SRC_ATOP)
     private val p2AfterimageFilter = PorterDuffColorFilter(0xFFFACC15.toInt(), PorterDuff.Mode.SRC_ATOP)
 
+    private val runStrideMs = settings.runnerStrideSeconds * 1000f
+    private val stridePhase = FloatArray(2)
+    private val landingMs = LongArray(2)
     private val afterimages = Array(2) { Array(AFTERIMAGE_SLOTS) { AfterimageSlot() } }
     private val afterimageWriteIdx = IntArray(2)
     private val afterimageTimerMs = LongArray(2)
@@ -194,9 +197,7 @@ internal class TrailDashGame(
         var valid = false
         var x = 0f
         var y = 0f
-        var ducking = false
-        var airborne = false
-        var runFrame = 0
+        var frame = 0
         var tiltDeg = 0f
         var spinAngle = 0f
     }
@@ -308,6 +309,14 @@ internal class TrailDashGame(
             val jNow = r.jumpProgress(trail.elapsedMs, jumpDurationMs)
             val airborneNow = jNow < 1f
             val boostingNow = r.boostMs > 0L || r.turboActive(true)
+            if (!airborneNow && !r.ducking) {
+                stridePhase[idx] = (stridePhase[idx] + dtMs * r.speedMultiplier(trail.wave, true) / runStrideMs) % 1f
+            }
+            landingMs[idx] = if (wasAirborne[idx] && !airborneNow) {
+                (runStrideMs / 5).toLong()
+            } else {
+                (landingMs[idx] - dtMs).coerceAtLeast(0L)
+            }
             val slotColor = if (r.slot == 0) 0xFF38BDF8.toInt() else 0xFFFACC15.toInt()
 
             if (jNow < prevJump[idx]) {
@@ -334,13 +343,12 @@ internal class TrailDashGame(
                 val writePos = afterimageWriteIdx[idx]
                 val slotObj = afterimages[idx][writePos]
                 val hop = if (airborneNow) jumpArc(jNow) * 195f else 0f
-                val bounce = if (!airborneNow && !r.ducking) abs(sin(trail.elapsedMs / 75.0)).toFloat() * 12f else 0f
+                val frame = animationFrame(r, airborneNow, boostingNow)
+                val bounce = strideLift(r.slot, frame)
                 slotObj.valid = true
                 slotObj.x = rxNow
                 slotObj.y = RUNNER_Y - hop - bounce
-                slotObj.ducking = r.ducking
-                slotObj.airborne = airborneNow
-                slotObj.runFrame = runFrame(r)
+                slotObj.frame = frame
                 slotObj.tiltDeg = r.bankAngle * 14f
                 slotObj.spinAngle = (trail.elapsedMs * 1.4f) % 360f
                 afterimageWriteIdx[idx] = (writePos + 1) % AFTERIMAGE_SLOTS
@@ -1199,9 +1207,9 @@ internal class TrailDashGame(
         val jumpProg = r.jumpProgress(trail.elapsedMs, jumpDurationMs)
         val airborne = jumpProg < 1f
         val hop = if (airborne) jumpArc(jumpProg) * 195f * scale else 0f
-        val bounce = if (!airborne && !r.ducking) abs(sin(trail.elapsedMs / 75.0 + r.slot)).toFloat() * 12f * scale else 0f
-        val y = groundY - hop - bounce
         val boosting = r.boostMs > 0L || r.turboActive(true)
+        val frame = animationFrame(r, airborne, boosting)
+        val y = groundY - hop - strideLift(r.slot, frame) * scale
         val isGoldP2 = r.slot != 0
         val character = leadCharacter.forRunner(r.slot)
 
@@ -1246,7 +1254,7 @@ internal class TrailDashGame(
                 val lagX = s.x - (age * r.bankAngle * 14f)
                 val lagY = s.y + age * 12f
                 bitmapPaint.alpha = (115 - age * 28).coerceAtLeast(25)
-                drawHeroPose(canvas, lagX, lagY, heroH, s.ducking, s.airborne, s.runFrame, s.tiltDeg, s.spinAngle, character)
+                drawHeroPose(canvas, lagX, lagY, heroH, s.frame, s.tiltDeg, s.spinAngle, character)
             }
             bitmapPaint.colorFilter = null
         }
@@ -1258,9 +1266,7 @@ internal class TrailDashGame(
             x,
             y,
             heroH,
-            r.ducking,
-            airborne,
-            runFrame = runFrame(r),
+            frame,
             tiltDeg = r.bankAngle * 14f,
             spinAngle = (trail.elapsedMs * 1.4f) % 360f,
             character = character,
@@ -1313,18 +1319,22 @@ internal class TrailDashGame(
         }
     }
 
-    /** Run-cycle frame; a full stride lasts RUN_STRIDE_MS at base speed and quickens with the runner. */
-    private fun runFrame(r: TrailRunner): Int =
-        (trail.elapsedMs * r.speedMultiplier(trail.wave, true) * RunnerSheet.RUN_FRAMES / RUN_STRIDE_MS).toInt()
+    private fun animationFrame(r: TrailRunner, airborne: Boolean, boosting: Boolean): Int = when {
+        airborne -> RunnerSheet.SPIN
+        r.ducking -> RunnerSheet.SLIDE
+        landingMs[r.slot] > 0L -> RunnerSheet.LAND
+        else -> RunnerSheet.strideFrame(stridePhase[r.slot], boosting)
+    }
+
+    private fun strideLift(slot: Int, frame: Int): Float =
+        if (frame >= RunnerSheet.SLIDE) 0f else abs(sin(stridePhase[slot] * 2f * PI.toFloat())) * 6f
 
     private fun drawHeroPose(
         canvas: Canvas,
         x: Float,
         y: Float,
         heroH: Float,
-        ducking: Boolean,
-        airborne: Boolean,
-        runFrame: Int,
+        frame: Int,
         tiltDeg: Float,
         spinAngle: Float,
         character: TrailCharacter,
@@ -1341,20 +1351,12 @@ internal class TrailDashGame(
         rect.set(-size / 2f, -size, size / 2f, 0f)
         canvas.withSave {
             translate(x, y)
-            when {
-                airborne -> {
-                    rotate(spinAngle, 0f, -size / 2f)
-                    drawBitmap(sheet.bitmap, sheet.tuck(srcRect), rect, bitmapPaint)
-                }
-                ducking -> {
-                    rotate(tiltDeg * 0.5f, 0f, -75f * sc)
-                    drawBitmap(sheet.bitmap, sheet.slide(srcRect), rect, bitmapPaint)
-                }
-                else -> {
-                    rotate(tiltDeg, 0f, -95f * sc)
-                    drawBitmap(sheet.bitmap, sheet.run(runFrame, srcRect), rect, bitmapPaint)
-                }
+            when (frame) {
+                RunnerSheet.SPIN -> rotate(spinAngle, 0f, -size / 2f)
+                RunnerSheet.SLIDE -> rotate(tiltDeg * 0.5f, 0f, -75f * sc)
+                else -> rotate(tiltDeg, 0f, -95f * sc)
             }
+            drawBitmap(sheet.bitmap, sheet.frame(frame, srcRect), rect, bitmapPaint)
         }
     }
 
@@ -1793,8 +1795,6 @@ internal class TrailDashGame(
         const val TRACK_SLICES = 36
         const val TRACK_COLS = 4
         const val AFTERIMAGE_SLOTS = 4
-        /** One full run cycle (two steps) at base speed. */
-        const val RUN_STRIDE_MS = 460f
         /** Runner frames are square with headroom, so they draw a little taller than the hero height. */
         const val RUNNER_FRAME_SCALE = 1.15f
         const val MAX_SCENE_SLOTS = 96
