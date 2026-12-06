@@ -239,7 +239,7 @@ def main():
         scene.view_settings.exposure = .45  # Trail Dash roads are bright daytime scenes.
         joints = build(RUNNERS[name])
         look_lights()
-        front = ortho_camera(scene, SCALE + .15, (0, 0, 1.0), yaw=-18, tilt=6)
+        front = ortho_camera(scene, 1.88, (0, 0, .92), yaw=-18, tilt=6)
         portrait_pose(joints)
         render(scene, os.path.join(OUT, f"{name}_0portrait.png"))
         if STILL:
