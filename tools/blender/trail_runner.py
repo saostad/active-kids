@@ -255,4 +255,5 @@ def main():
         render(scene, os.path.join(OUT, f"{name}_3tuck.png"))
 
 
-main()
+if __name__ == "__main__":
+    main()

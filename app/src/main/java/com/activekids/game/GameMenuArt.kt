@@ -545,7 +545,10 @@ internal object GameMenuArt {
                     ArcadeArt.drawStar(canvas, cx, cy - radius * 0.14f + bob, radius * 0.40f, radius * 0.18f, 0xFFFACC15.toInt(), Color.WHITE, 4f)
                 }
             }
-            GameKind.FREEZE_DANCE -> {
+            GameKind.FREEZE_DANCE -> if (drawFigure(canvas, context, kind, cx, cy, radius, bob)) {
+                ArcadeArt.drawOutlinedText(canvas, "♪", cx - radius * 0.5f, cy - radius * 0.3f - bob, radius * 0.32f, 0xFFFDE047.toInt(), outlineWidth = 4f)
+                ArcadeArt.drawOutlinedText(canvas, "♫", cx + radius * 0.52f, cy + radius * 0.12f + bob, radius * 0.28f, 0xFFF472B6.toInt(), outlineWidth = 4f)
+            } else {
                 fill.color = 0xFFCBD5E1.toInt()
                 canvas.drawCircle(cx, cy - radius * 0.22f + bob, radius * 0.32f, fill)
                 fill.color = 0xFF38BDF8.toInt()
@@ -643,6 +646,7 @@ internal object GameMenuArt {
                 stroke.color = 0xFF2DD4BF.toInt()
                 stroke.strokeWidth = 7f
                 canvas.drawCircle(cx, cy, radius * 0.66f, stroke)
+                if (drawFigure(canvas, context, kind, cx, cy, radius, bob)) return
                 // Lotus + balanced tree pose icon
                 fill.color = 0xFF99F6E4.toInt()
                 canvas.drawCircle(cx, cy - radius * 0.42f + bob * 0.6f, radius * 0.13f, fill)
@@ -663,6 +667,7 @@ internal object GameMenuArt {
                 stroke.strokeWidth = 10f
                 rect.set(cx - radius * 0.66f, cy - radius * 0.66f, cx + radius * 0.66f, cy + radius * 0.66f)
                 canvas.drawArc(rect, -90f, 240f, false, stroke)
+                if (drawFigure(canvas, context, kind, cx, cy, radius, bob)) return
                 // Lotus petals inside clock ring
                 fill.color = 0xFF99F6E4.toInt()
                 canvas.drawOval(RectF(cx - radius * 0.14f, cy - radius * 0.42f + bob, cx + radius * 0.14f, cy + radius * 0.25f + bob), fill)
@@ -688,6 +693,7 @@ internal object GameMenuArt {
                         stroke,
                     )
                 }
+                if (drawFigure(canvas, context, kind, cx, cy, radius, bob)) return
                 // Energetic stretching silhouette over horizon
                 fill.color = 0xFFFFFFFF.toInt()
                 canvas.drawCircle(cx, cy - radius * 0.16f, radius * 0.11f, fill)
@@ -766,6 +772,15 @@ internal object GameMenuArt {
                 }
             }
         }
+    }
+
+    /** Draws the Blender-rendered runner figure for [kind]; false when it is unavailable. */
+    private fun drawFigure(canvas: Canvas, context: Context?, kind: GameKind, cx: Float, cy: Float, radius: Float, bob: Float): Boolean {
+        val icon = MenuIconAssets.icon(context, kind) ?: return false
+        val half = radius * 0.8f
+        spriteRect.set(cx - half, cy - half + bob * 0.5f, cx + half, cy + half + bob * 0.5f)
+        canvas.drawBitmap(icon, null, spriteRect, bitmapPaint)
+        return true
     }
 
     private fun drawBubble(canvas: Canvas, x: Float, y: Float, r: Float, color: Int) {
