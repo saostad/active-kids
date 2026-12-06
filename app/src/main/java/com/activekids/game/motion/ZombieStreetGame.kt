@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import androidx.core.graphics.withRotation
 import androidx.core.graphics.withSave
+import androidx.core.graphics.withScale
 import com.activekids.R
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
@@ -34,7 +35,9 @@ internal object StreetZombieArt {
     private const val COSTUMES = 6
     /** One full shamble (two steps) lasts WALK_FRAMES * WALK_FRAME_MS. */
     private const val WALK_FRAME_MS = 85L
+    private const val DEFEAT_FRAMES = 6
     private var sheet: Bitmap? = null
+    private var defeatSheet: Bitmap? = null
     private val src = Rect()
     private val dst = RectF()
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -53,6 +56,21 @@ internal object StreetZombieArt {
         dst.set(cx - half, feet - height, cx + half, feet)
         paint.alpha = alpha
         canvas.drawBitmap(bitmap, src, dst, paint)
+    }
+
+    /** Topple animation from zombie_defeat.webp; [progress] in 0..1 runs through its frames. */
+    fun drawDefeat(canvas: Canvas, context: Context?, cx: Float, feet: Float, height: Float, costume: Int,
+                   progress: Float, alpha: Int, widthScale: Float, mirrored: Boolean) {
+        val resources = context?.resources ?: return
+        val bitmap = defeatSheet ?: BitmapFactory.decodeResource(resources, R.drawable.zombie_defeat).also { defeatSheet = it }
+        val frame = (progress.coerceIn(0f, 1f) * DEFEAT_FRAMES).toInt().coerceAtMost(DEFEAT_FRAMES - 1)
+        val width = bitmap.width / DEFEAT_FRAMES
+        val row = bitmap.height / COSTUMES
+        src.set(frame * width, costume * row, (frame + 1) * width, (costume + 1) * row)
+        val half = height * width / row / 2 * widthScale
+        dst.set(cx - half, feet - height, cx + half, feet)
+        paint.alpha = alpha
+        canvas.withScale(if (mirrored) -1f else 1f, 1f, cx, feet) { drawBitmap(bitmap, src, dst, paint) }
     }
 }
 
@@ -84,6 +102,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     private val warningMs = (1000 * settings.zombieWarningSeconds).toLong()
     private val crateShells = settings.zombieCrateShells
     private var lastWarned = -1
+    private val fallen = mutableListOf<StreetWalker>()
     private var emptyAt = Long.MIN_VALUE / 2
     private val propFrame = Rect()
     private val fullReach = settings.duckCenterPercent / 100f
@@ -174,7 +193,10 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         if (kick != null) {
             val (walker, hit, contact) = kick
             val defeated = hit == StreetHit.DEFEAT
-            if (defeated) scores[0]++
+            if (defeated) {
+                scores[0]++
+                fallen += walker
+            }
             bootStrike = BootStrike(checkNotNull(foot), stanceX, contact, street.now)
             val message = if (defeated) "Kick takedown +1" else "Kick · ${walker.kickDamage}/$kicksToDefeat"
             val impactColor = if (defeated) mint else 0xFFFFDCAA.toInt()
@@ -201,6 +223,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             val (message, sound) = when (hit) {
                 StreetHit.DEFEAT -> {
                     scores[0]++
+                    pulse.target?.let { fallen += it }
                     fx.burst(pulse.x, pulse.y, ParticleStyle.SPARKLE, 18, mint)
                     "Down +1" to SoundFx.Sfx.STREET_DEFEAT
                 }
@@ -239,6 +262,8 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     override fun drawPlay(canvas: Canvas) {
         val now = street.now
         scenery?.draw(canvas, if (street.holdout) street.holdoutStart else now, street.holdout)
+        fallen.removeAll { now - it.goneAt >= FALL_MS + FALLEN_FADE_MS }
+        fallen.sortedBy { it.depth(it.goneAt) }.forEach { drawFallen(canvas, it, now) }
         street.walkers.sortedBy { it.depth(now) }.forEach { drawWalker(canvas, it, now) }
         drawSupply(canvas)
         val aimed = aim.side
@@ -357,11 +382,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             warning -> sin((1f - (walker.arrives - time).toFloat() / warningMs) * Math.PI).toFloat() * 14f * walker.side
             else -> 0f
         }
-        val width = when (walker.enemy) {
-            StreetEnemy.HEAVY -> 1.38f
-            StreetEnemy.RUNNER -> .84f
-            StreetEnemy.WALKER -> 1f
-        }
+        val width = walker.enemy.bodyWidth
         val age = (time - walker.born) * if (walker.enemy == StreetEnemy.RUNNER) 2 else 1
         canvas.withRotation(tilt, x, y) {
             drawWalkerSprite(this, walker, x, y, h, age, alpha, width, time)
@@ -375,6 +396,28 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             ArcadeArt.drawOutlinedText(canvas, badge, x, (y - h).coerceAtLeast(205f) - 14f,
                 if (warning) 56f else 29f, if (warning) 0xFFFF9672.toInt() else kind.secondaryColor)
         }
+    }
+
+    private fun drawFallen(canvas: Canvas, walker: StreetWalker, now: Long) {
+        val since = now - walker.goneAt
+        val at = walker.goneAt
+        val h = walker.height(at)
+        val x = walker.x(at)
+        val y = walker.feet(at)
+        val fade = 1f - ((since - FALL_MS).toFloat() / FALLEN_FADE_MS).coerceIn(0f, 1f)
+        if (porter != null) {
+            // The indoor ghoul has no topple frames: let it sink and fade where it stood.
+            val sink = (since.toFloat() / (FALL_MS + FALLEN_FADE_MS)).coerceIn(0f, 1f)
+            canvas.withScale(1f + .15f * sink, 1f - .55f * sink, x, y) {
+                drawWalkerSprite(this, walker, x, y, h, walker.goneAt - walker.born, (255 * fade).toInt(), 1f, at)
+            }
+            return
+        }
+        paint.color = Color.argb((0x99 * fade).toInt(), 0x10, 0x1B, 0x29)
+        canvas.drawOval(x - h * .5f, y - h * .06f, x + h * .5f, y + h * .06f, paint)
+        val width = walker.enemy.bodyWidth
+        StreetZombieArt.drawDefeat(canvas, context, x, y, h, walker.costume, since.toFloat() / FALL_MS,
+            (255 * fade).toInt(), width, mirrored = walker.id % 2 == 1)
     }
 
     private fun drawWalkerSprite(canvas: Canvas, walker: StreetWalker, x: Float, y: Float, h: Float,
@@ -434,4 +477,15 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         if (street.holdout) ArcadeArt.drawOutlinedText(canvas, "EXIT HOLDOUT", 960f, 212f, 42f, kind.secondaryColor)
     }
 
+    private companion object {
+        /** Topple animation length, then how long the fallen body takes to fade away. */
+        const val FALL_MS = 480L
+        const val FALLEN_FADE_MS = 420L
+    }
+}
+
+private val StreetEnemy.bodyWidth get() = when (this) {
+    StreetEnemy.HEAVY -> 1.38f
+    StreetEnemy.RUNNER -> .84f
+    StreetEnemy.WALKER -> 1f
 }

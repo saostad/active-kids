@@ -20,6 +20,7 @@ ONLY = int(ARGS[ARGS.index("--only") + 1]) if "--only" in ARGS else None
 FRAME_W, FRAME_H = 180, 270
 WALK_FRAMES = 12
 STAGGER_FRAMES = 4
+DEFEAT_FRAMES = 6
 
 # skin, shirt, pants, shoes, hair, hair style, accent
 COSTUMES = [
@@ -254,7 +255,7 @@ def build(costume):
         blob("HairCap", (0, .0, 1.74), (.31, .28, .2), hair, head)
         for i in range(6):
             a = (i - 2.5) * .35
-            capsule(f"Lock{i}", (math.sin(a) * .22, -.2, 1.84), (math.sin(a) * .28, -.27, 1.72), .035, hair, head,
+            capsule(f"Lock{i}", (math.sin(a) * .2, -.17, 1.9), (math.sin(a) * .26, -.25, 1.81), .035, hair, head,
                     outline=.008)
     elif hair_style == "bun":
         blob("HairCap", (0, .02, 1.74), (.31, .28, .19), hair, head)
@@ -322,6 +323,24 @@ def pose(j, phase, stagger=0.0):
         j[f"elbow.{name}"].rotation_euler = (r(-6 - 8 * reach - 35 * stagger), 0, r(side * 6 * c))
 
 
+def pose_defeat(j, t):
+    """t in (0, 1]: knees buckle from the recoil pose, then the body topples sideways onto the street."""
+    pose(j, .25, max(0.0, 1 - t * 2))
+    fall = t ** 1.6
+    r = math.radians
+    j["hips"].location.z = .86 - .58 * fall
+    j["hips"].location.x = -.4 * fall
+    j["hips"].rotation_euler = (r(-10 * fall), r(78 * fall), 0)
+    j["chest"].rotation_euler = (r(18 * fall), r(10 * fall), r(-10 * fall))
+    j["neck"].rotation_euler = (r(10 * fall), r(15 * fall), 0)
+    j["head"].rotation_euler = (r(-10 * fall), r(20 * fall), r(-15 * fall))
+    for side, name in ((-1, "L"), (1, "R")):
+        j[f"thigh.{name}"].rotation_euler = (r(-55 * fall - side * 10 * fall), 0, r(side * 8 * fall))
+        j[f"knee.{name}"].rotation_euler = (r(95 * fall), 0, 0)
+        j[f"shoulder.{name}"].rotation_euler = (r(-20 + 75 * fall), 0, r(side * (20 - 45 * fall)))
+        j[f"elbow.{name}"].rotation_euler = (r(-25 * fall), 0, 0)
+
+
 def render(scene, path):
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
@@ -344,6 +363,11 @@ def main():
         for f in range(STAGGER_FRAMES):
             pose(joints, .25, (f + 1) / STAGGER_FRAMES)
             render(scene, os.path.join(OUT, f"c{costume}_stagger{f:02d}.png"))
+        # Square frames at the same scale so the toppled body is not cropped.
+        scene.render.resolution_x = scene.render.resolution_y
+        for f in range(DEFEAT_FRAMES):
+            pose_defeat(joints, (f + 1) / DEFEAT_FRAMES)
+            render(scene, os.path.join(OUT, f"c{costume}_defeat{f:02d}.png"))
 
 
 main()
