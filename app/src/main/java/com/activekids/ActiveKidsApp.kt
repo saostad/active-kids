@@ -6,10 +6,12 @@ import com.activekids.audio.SoundFx
 import com.activekids.core.NoticeCenter
 import com.activekids.game.DisplayFont
 import com.activekids.game.GameEngine
+import com.activekids.game.MenuPreviewAssets
 import com.activekids.game.GameProgressRepository
 import com.activekids.settings.SettingsRepository
 
 class ActiveKidsApp : Application() {
+    internal val menuPreviews by lazy { MenuPreviewAssets(this) }
     lateinit var notices: NoticeCenter
         private set
     lateinit var settings: SettingsRepository

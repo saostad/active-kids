@@ -167,6 +167,9 @@ class MainActivity : ComponentActivity() {
         if (intent.hasExtra("sim_exit_gesture")) {
             sim.setExitGesture(intent.getBooleanExtra("sim_exit_gesture", false))
         }
+        if (intent.hasExtra("sim_preview_capture")) {
+            app.engine.previewCapture = intent.getBooleanExtra("sim_preview_capture", false)
+        }
 
         val simLimbMode = intent.getStringExtra("sim_limb_mode")?.let { m ->
             LimbInputMode.entries.firstOrNull { it.name.equals(m, ignoreCase = true) }
@@ -192,9 +195,11 @@ class MainActivity : ComponentActivity() {
         if (autoGame != null) {
             if (autoGame.equals("MENU", ignoreCase = true)) {
                 app.engine.stopGame()
-                intent.getStringExtra("auto_select")?.let { sel ->
-                    GameKind.entries.firstOrNull { it.name.equals(sel, ignoreCase = true) }?.let(app.engine::selectGame)
+                val selected = intent.getStringExtra("auto_select")?.let { sel ->
+                    GameKind.entries.firstOrNull { it.name.equals(sel, ignoreCase = true) }
                 }
+                if (selected != null) app.engine.selectGame(selected) else app.engine.showAllGames()
+                if (intent.hasExtra("sim_grid_column")) app.engine.scrollGrid(intent.getIntExtra("sim_grid_column", 0) - app.engine.gridFirstColumn)
             } else {
                 GameKind.entries.firstOrNull { it.name.equals(autoGame, ignoreCase = true) }?.let { kind ->
                     val roundOverride = if (intent.hasExtra("sim_round_seconds")) intent.getIntExtra("sim_round_seconds", 120) else null

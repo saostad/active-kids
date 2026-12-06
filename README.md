@@ -71,9 +71,10 @@ original sideloaded builds so it can update them in place. GitHub Actions uses t
 3. If the TV shows nothing, update the phone. Some builds also need a display-output toggle under
    Developer options.
 
-The game screen opens with a hands-free picker. Stand in view and lower your hands to arm the menu.
-Hold a reach to the left or right to browse, then raise one hand to start. At the end of a round,
-raise a hand to replay or reach sideways to return to the picker. Lower your hands between actions.
+Stand in the middle and lower your hands to use the nine-card game picker. Point at a card and
+hold until its outline fills to open the game page. Swipe a hand left or right to move one column.
+You can also tap a card or swipe the grid on the phone. On the game page, lower your hands and then
+raise one hand to start. At the end of a round, raise a hand to replay or reach left to see all games.
 The same menu works on the phone screen when mirroring. Settings and touch controls are on the phone.
 The starter keeps Player 1 for the round. Additional players claim an open seat by holding one hand up.
 If the camera loses an enrolled player, that seat waits for the same player to come back into view.

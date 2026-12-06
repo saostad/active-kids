@@ -80,8 +80,7 @@ fun AppRoot(
         if (perm == CameraPermission.DENIED) {
             PermissionScreen(onRequestPermission)
         } else {
-            BackHandler(enabled = menu.menuPage == ArcadePage.GAMES && app.engine.menuVisible &&
-                (menu.trailCharacterSelection != null || menu.game != null)) {
+            BackHandler(enabled = menu.menuPage == ArcadePage.GAMES && menu.canGoBackInMenu) {
                 app.engine.goBackInMenu()
             }
             Box(Modifier.fillMaxSize()) {
@@ -203,7 +202,8 @@ private fun HomeScreen(
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
             // When a TV is connected this is a live preview of what the TV shows.
             AndroidView(factory = { GameView(it, app.engine) }, modifier = Modifier.fillMaxSize())
-            if (!showPanel) {
+            // Preview capture (debug builds) records the bare game screen, so the chip stays out of the frame.
+            if (!showPanel && !app.engine.previewCapture) {
                 Box(
                     Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 46.dp)
                         .background(Color(0x990D182A), RoundedCornerShape(10.dp))

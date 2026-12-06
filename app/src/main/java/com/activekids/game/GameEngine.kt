@@ -44,6 +44,7 @@ data class EngineStatus(
     val retryTrailZone: TrailZone? = null,
     val retryZombieBuilding: Boolean = false,
     val menuPage: ArcadePage = ArcadePage.GAMES,
+    val canGoBackInMenu: Boolean = false,
 )
 
 /**
@@ -83,6 +84,17 @@ class GameEngine(
     internal var selectedGame = GameKind.BUBBLE_POP
         private set
     internal val menuGestures = MenuGestures()
+    /** The game picker shows the grid of all games, or one game's page with its Start button. */
+    internal var menuView = MenuView.GRID
+        private set
+    /** The grid column shown at the left edge; swipes move it one column at a time. */
+    internal var gridFirstColumn = 0
+        private set
+    internal val gridPointer = MenuGridPointer()
+    internal val gridActive get() =
+        menuPage == ArcadePage.GAMES && trailCharacterSelection == null && game == null && menuView == MenuView.GRID
+    /** Debug builds only: hides the floor guides so tools/capture_menu_previews.sh records clean gameplay frames. */
+    internal var previewCapture = false
     internal val exitTracker = ExitGestureTracker()
     private val proximityGuard = ProximityGuard()
     internal val proximity: ProximitySnapshot get() = proximityGuard.snapshot
@@ -261,6 +273,8 @@ class GameEngine(
         sound.play(SoundFx.Sfx.SELECT)
         selectedGame = kind
         menuPage = ArcadePage.GAMES
+        menuView = MenuView.DETAIL
+        gridFirstColumn = MenuGrid.firstColumnShowing(kind, gridFirstColumn)
         game = next
         touchInteraction()
         notices.clear("game-start")
@@ -268,6 +282,8 @@ class GameEngine(
     }
 
     fun stopGame() {
+        menuView = MenuView.GRID
+        gridPointer.reset()
         game?.release()
         trailCharacterSelection = null
         roundSettingsOverride = null
@@ -283,10 +299,18 @@ class GameEngine(
         publishStatus(_status.value.trackingFps)
     }
 
-    fun selectGame(kind: GameKind) {
+    /** Opens [kind]'s page from the phone; the round still starts on a raised hand. */
+    fun selectGame(kind: GameKind) = openGame(kind, SoundFx.Sfx.BROWSE)
+
+    /** Opens [kind]'s page from a tapped or pointed-at grid card. */
+    internal fun pickGame(kind: GameKind) = openGame(kind, SoundFx.Sfx.SELECT)
+
+    private fun openGame(kind: GameKind, sfx: SoundFx.Sfx) {
         menuPage = ArcadePage.GAMES
+        menuView = MenuView.DETAIL
         trailCharacterSelection = null
         selectedGame = kind
+        gridFirstColumn = MenuGrid.firstColumnShowing(kind, gridFirstColumn)
         if (game?.roundFinished == true) {
             game?.release()
             game = null
@@ -294,8 +318,32 @@ class GameEngine(
         touchInteraction()
         menuGestures.reset()
         sound.configure(settings)
+        sound.play(sfx)
+        publishStatus(_status.value.trackingFps)
+    }
+
+    /** Back to the grid of all games, with the last chosen game's column on screen. */
+    internal fun showAllGames() {
+        if (game != null) stopGame()
+        trailCharacterSelection = null
+        menuPage = ArcadePage.GAMES
+        menuView = MenuView.GRID
+        gridFirstColumn = MenuGrid.firstColumnShowing(selectedGame, gridFirstColumn)
+        gridPointer.reset()
+        menuGestures.reset()
+        touchInteraction()
         sound.play(SoundFx.Sfx.BROWSE)
         publishStatus(_status.value.trackingFps)
+    }
+
+    /** Moves the grid [columns] columns (+1 shows the next column); stops at either end. */
+    internal fun scrollGrid(columns: Int) {
+        val next = (gridFirstColumn + columns).coerceIn(0, MenuGrid.maxFirstColumn())
+        touchInteraction()
+        if (next == gridFirstColumn) return
+        gridFirstColumn = next
+        gridPointer.clearPoint()
+        sound.play(SoundFx.Sfx.BROWSE)
     }
 
     internal fun openSettings() {
@@ -311,12 +359,13 @@ class GameEngine(
         when {
             menuSuspended -> closeSettings()
             trailCharacterSelection != null -> cancelTrailCharacterSelection()
-            game?.roundFinished == true -> stopGame()
+            game?.roundFinished == true || menuView == MenuView.DETAIL -> showAllGames()
         }
     }
 
     private fun changePage(page: ArcadePage) {
         menuPage = page
+        gridPointer.reset()
         menuGestures.reset()
         exitTracker.reset()
         touchInteraction()
@@ -485,7 +534,7 @@ class GameEngine(
         }
         if (menuVisible) {
             if (!menuSuspended) {
-                if (trailCharacterSelection != null || game?.roundFinished == true) {
+                if (trailCharacterSelection != null || game?.roundFinished == true || menuView == MenuView.DETAIL) {
                     updateExitGesture(frame, freshFrame, now, s, fromMenu = true)
                 } else exitTracker.reset()
                 if (!exitTracker.isOverlayVisible) updateMenu(frame, freshFrame, now, s)
@@ -514,12 +563,17 @@ class GameEngine(
         val gapMs = (graceSeconds * 1000).toLong()
         if (frame == null || lastFrameReceivedMs == 0L || now - lastFrameReceivedMs > gapMs) {
             menuGestures.reset()
+            gridPointer.reset()
             return
         }
         if (!fresh) return
 
         // Menu directions follow the player's own hands even when the picture isn't mirrored.
         val transform = FrameTransform(GameSpace.WIDTH, GameSpace.HEIGHT, frame.width.toFloat(), frame.height.toFloat(), mirror = true)
+        if (gridActive) {
+            updateGrid(frame, transform, settings, gapMs)
+            return
+        }
         val reach = settings.menuReachPercent / 100f
         val candidates = players.mapNotNull { player ->
             if (player.isCoasting) return@mapNotNull null
@@ -541,16 +595,47 @@ class GameEngine(
                 ArcadePage.GAMES -> requestStart(selectedGame, starterTrackId = slot)
                 ArcadePage.SETTINGS -> Unit
             }
-            MenuGesture.PREVIOUS -> browseGames(-1)
-            MenuGesture.NEXT -> browseGames(1)
+            MenuGesture.PREVIOUS -> if (trailCharacterSelection != null) browseGames(-1) else showAllGames()
+            MenuGesture.NEXT -> if (trailCharacterSelection != null) browseGames(1)
             else -> Unit
+        }
+    }
+
+    private fun updateGrid(frame: PoseFrame, transform: FrameTransform, settings: AppSettings, gapMs: Long) {
+        val candidates = players.mapNotNull { player ->
+            if (player.isCoasting) return@mapNotNull null
+            val pose = player.menuMotionPose(transform, settings.landmarkVisibility) ?: return@mapNotNull null
+            GridCandidate(player.trackId, pose, abs(pose.shoulderCenter.x - GameSpace.WIDTH / 2f))
+        }
+        val tuning = GridTuning(
+            columnFraction = settings.menuGridColumnPercent / 100f,
+            rowFraction = settings.menuGridRowPercent / 100f,
+            holdMs = (settings.menuGridHoldSeconds * 1000).toLong(),
+            gapMs = gapMs,
+            neutralMs = (settings.menuGridNeutralSeconds * 1000).toLong(),
+            centerRadius = GameSpace.WIDTH * settings.menuCenterWidthPercent / 200f,
+            swipeFraction = settings.menuSwipeDistancePercent / 100f,
+            swipeMs = (settings.menuSwipeSeconds * 1000).toLong(),
+            swipeCooldownMs = (settings.menuSwipeCooldownSeconds * 1000).toLong(),
+        )
+        when (val command = gridPointer.advance(candidates, frame.timestampMs, tuning)) {
+            is GridCommand.Pick -> MenuGrid.gameInCell(gridFirstColumn, command.cell)?.let(::pickGame)
+            is GridCommand.Scroll -> scrollGrid(command.columns)
+            null -> Unit
         }
     }
 
     internal fun browseGames(direction: Int) {
         val character = trailCharacterSelection
+        if (character == null && gridActive) {
+            scrollGrid(direction)
+            return
+        }
         if (character != null) trailCharacterSelection = character.offset(direction)
-        else selectedGame = selectedGame.offset(direction)
+        else {
+            selectedGame = selectedGame.offset(direction)
+            gridFirstColumn = MenuGrid.firstColumnShowing(selectedGame, gridFirstColumn)
+        }
         game?.release()
         game = null
         touchInteraction()
@@ -573,6 +658,7 @@ class GameEngine(
             retryTrailZone = retryTrailZone,
             retryZombieBuilding = retryZombieBuilding,
             menuPage = menuPage,
+            canGoBackInMenu = menuVisible && (menuView == MenuView.DETAIL || trailCharacterSelection != null),
         )
     }
 
@@ -623,3 +709,5 @@ internal fun effectiveTrackerMaxSlots(settingsMaxPlayers: Int, activeGame: Game?
     val gameSlots = activeGame.summary().scores.size
     return if (gameSlots > 0) minOf(kindLimit, gameSlots) else kindLimit
 }
+
+internal enum class MenuView { GRID, DETAIL }

@@ -439,7 +439,7 @@ class MenuGesturesTest {
         assertEquals(Palette.player(0), unarmed.dotColor)
 
         val ready = mainMenuStatusCue(playersDetected = 1, controllerSlot = 0, armed = true)
-        assertTrue(ready.text.contains("Reach left or right"))
+        assertTrue(ready.text.contains("Raise one hand"))
         assertEquals(0xFF4ADE80.toInt(), ready.dotColor)
     }
 

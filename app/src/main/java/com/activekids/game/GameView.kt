@@ -97,36 +97,43 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
                         engine.browseGames(if (dx < 0f) 1 else -1)
                         performClick()
                     }
-                    hypot(dx, dy) < 60f -> {
-                        when {
-                            engine.retryTrailZone != null && GameMenuOverlay.RESTART_CTRL.contains(gx, gy) -> {
-                                engine.restartTrailFromBeginning()
-                                performClick()
-                            }
-                            engine.trailCharacterSelection != null && GameMenuOverlay.BACK_CTRL.contains(gx, gy) -> {
-                                engine.cancelTrailCharacterSelection()
-                                performClick()
-                            }
-                            GameMenuOverlay.PREV_CTRL.contains(gx, gy) ||
-                                (engine.trailCharacterSelection != null && GameMenuOverlay.PREV_CARD.contains(gx, gy)) -> {
-                                engine.browseGames(-1)
-                                performClick()
-                            }
-                            GameMenuOverlay.NEXT_CTRL.contains(gx, gy) ||
-                                (engine.trailCharacterSelection != null && GameMenuOverlay.NEXT_CARD.contains(gx, gy)) -> {
-                                engine.browseGames(1)
-                                performClick()
-                            }
-                            GameMenuOverlay.START_CTRL.contains(gx, gy) ||
-                                (engine.game == null && GameMenuOverlay.GAME_CARD.contains(gx, gy)) -> {
-                                engine.startGame(engine.selectedGame)
-                                performClick()
-                            }
-                        }
-                    }
+                    hypot(dx, dy) < 60f -> if (tapMenu(gx, gy)) performClick()
                 }
                 return true
             }
+        }
+        return true
+    }
+
+    /** Handles a tap at game-space ([gx], [gy]) on the current menu screen; true when it hit a control. */
+    private fun tapMenu(gx: Float, gy: Float): Boolean {
+        if (engine.gridActive) {
+            when {
+                MenuGrid.LEFT_ARROW.contains(gx, gy) -> engine.scrollGrid(-1)
+                MenuGrid.RIGHT_ARROW.contains(gx, gy) -> engine.scrollGrid(1)
+                else -> {
+                    val kind = menu.gameAtPoint(gx, gy, engine.gridFirstColumn) ?: return false
+                    engine.pickGame(kind)
+                }
+            }
+            return true
+        }
+        if (engine.trailCharacterSelection != null) {
+            when {
+                GameMenuOverlay.BACK_CTRL.contains(gx, gy) -> engine.cancelTrailCharacterSelection()
+                GameMenuOverlay.PREV_CTRL.contains(gx, gy) || GameMenuOverlay.PREV_CARD.contains(gx, gy) -> engine.browseGames(-1)
+                GameMenuOverlay.NEXT_CTRL.contains(gx, gy) || GameMenuOverlay.NEXT_CARD.contains(gx, gy) -> engine.browseGames(1)
+                GameMenuOverlay.START_CTRL.contains(gx, gy) || GameMenuOverlay.GAME_CARD.contains(gx, gy) -> engine.startGame(engine.selectedGame)
+                else -> return false
+            }
+            return true
+        }
+        when {
+            engine.retryTrailZone != null && GameMenuOverlay.RESTART_CTRL.contains(gx, gy) -> engine.restartTrailFromBeginning()
+            GameMenuOverlay.DETAIL_BACK_CTRL.contains(gx, gy) -> engine.showAllGames()
+            GameMenuOverlay.DETAIL_START_CTRL.contains(gx, gy) ||
+                (engine.game == null && GameMenuOverlay.DETAIL_PREVIEW.contains(gx, gy)) -> engine.startGame(engine.selectedGame)
+            else -> return false
         }
         return true
     }
@@ -157,7 +164,7 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
             null
         }
         val zonePlayerCount = activePlayerLimit ?: s.maxPlayers
-        val guidesEnabled = s.showPlayerDividerLines || s.showDepthZoneGuides
+        val guidesEnabled = (s.showPlayerDividerLines || s.showDepthZoneGuides) && !engine.previewCapture
         val calibrationPreview = engine.menuVisible && engine.menuSuspended && guidesEnabled
 
         var transform: FrameTransform? = null
@@ -222,7 +229,7 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
             }
             engine.menuVisible -> {
                 menu.draw(canvas, engine)
-                if (frame != null && transform != null && s.showSkeleton && drawSkeletonOverMenu) {
+                if (!engine.gridActive && frame != null && transform != null && s.showSkeleton && drawSkeletonOverMenu) {
                     drawSkeletons(canvas, transform, menuOverlay = true)
                 }
                 if (engine.exitTracker.isOverlayVisible) drawExitOverlay(canvas, engine)
@@ -274,6 +281,8 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
 
         // During a live round these are the same enrolled poses the game receives, with roster slot numbers.
         for (p in engine.players) {
+            if (menuOverlay && engine.menuView == MenuView.DETAIL && engine.trailCharacterSelection == null &&
+                (!activeGesture || controllerSlot != p.trackId)) continue
             val color = Palette.player(p.slot)
             val isMenuController = controllerSlot == null || p.trackId == controllerSlot
             boneAura.color = ColorUtils.setAlphaComponent(
