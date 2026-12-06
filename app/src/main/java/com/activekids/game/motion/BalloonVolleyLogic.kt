@@ -1,9 +1,12 @@
 package com.activekids.game.motion
 
+import com.activekids.game.GameSpace
+import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 internal enum class VolleyBallKind { BALLOON, BEACH_VOLLEY, RAINBOW_PARTY }
 
@@ -28,6 +31,8 @@ internal data class VolleyBalloon(
     val radius: Float,
     val color: Int,
     val isRainbow: Boolean,
+    val volleyGravity: Float = 0f,
+    val contactY: Float = 0f,
     val lastHitSlot: Int = -1,
     val rallyCount: Int = 0,
     val cooldownMs: Long = 0L,
@@ -66,7 +71,10 @@ internal data class VolleyEvent(
 internal class BalloonVolleyLogic(
     private val playerCount: Int = 1,
     difficulty: GameDifficulty = GameDifficulty.MEDIUM,
+    settings: AppSettings = AppSettings(),
 ) {
+    private val secondsToApex = settings.volleyAirTimeSeconds / 2f
+    private val topMargin = settings.volleyTopMarginPercent / 100f * GameSpace.HEIGHT
     private val gravityPx: Float = when (difficulty) {
         GameDifficulty.EASY -> 340f
         GameDifficulty.MEDIUM -> 400f
@@ -155,9 +163,11 @@ internal class BalloonVolleyLogic(
             val squash = (b.squashMs - clampedDt).coerceAtLeast(0L)
 
             var vx = b.vx
-            var vy = b.vy + effectiveGravity * dtSec
+            val inVolley = b.volleyGravity > 0f && (b.vy < 0f || b.y < b.contactY)
+            val gravity = if (inVolley) b.volleyGravity else effectiveGravity
+            val vy = b.vy + gravity * dtSec
             var nx = b.x + vx * dtSec
-            var ny = b.y + vy * dtSec
+            val ny = b.y + (b.vy + vy) * 0.5f * dtSec
             val nextSpin = (b.spinDeg + vx * dtSec * 0.42f) % 360f
             val nextRibbon = b.ribbonPhase + dtSec * 5.5f
 
@@ -167,10 +177,6 @@ internal class BalloonVolleyLogic(
             } else if (nx > 1800f - b.radius) {
                 nx = 1800f - b.radius
                 vx = -abs(vx).coerceAtLeast(110f)
-            }
-            if (ny < 145f + b.radius) {
-                ny = 145f + b.radius
-                vy = abs(vy) * 0.6f
             }
 
             if (ny >= 1030f) {
@@ -213,6 +219,7 @@ internal class BalloonVolleyLogic(
             // Player bounce check (hands, head, feet)
             if (b.cooldownMs == 0L) {
                 for (slot in 0 until count) {
+                    if (slot == b.lastHitSlot && b.vy < 0f) continue
                     val pose = poses[slot] ?: continue
                     val headPt = Point(pose.shoulderCenter.x, pose.shoulderCenter.y - pose.torsoHeight * 0.25f)
                     val reach = b.radius + hitReachPx
@@ -232,10 +239,15 @@ internal class BalloonVolleyLogic(
                             count >= 2 && slot == 1 -> -290f
                             else -> ((b.x - pose.hipCenter.x) * 1.4f + sin(elapsedMs / 300.0).toFloat() * 90f).coerceIn(-340f, 340f)
                         }
-                        val nextVy = -(560f + (nextId % 2) * 45f)
+                        // Choose a parabola that reaches the top of the court at zero vertical speed.
+                        // Reserve room for the widest glow, including on rainbow balloons.
+                        val rise = (b.y - topMargin - b.radius * 1.45f).coerceAtLeast(0f)
+                        val ascent = secondsToApex * sqrt(gravityPx / effectiveGravity)
                         b = b.copy(
                             vx = crossVx,
-                            vy = nextVy,
+                            vy = -2f * rise / ascent,
+                            volleyGravity = 2f * rise / (ascent * ascent),
+                            contactY = b.y,
                             lastHitSlot = slot,
                             rallyCount = nextRally,
                             cooldownMs = 360L,

@@ -57,7 +57,7 @@ class RoundPacingTest {
     @Test
     fun batchedAndRapidHitsCostOneHeartUntilRecoveryExpires() {
         val settings = AppSettings(mistakeLimit = 3, heartRecoverySeconds = 2)
-        val objective = ObjectiveLogic(GameKind.RIVER_KAYAK.roundGoal(settings))
+        val objective = ObjectiveLogic(GameKind.SOCCER_GOALIE.roundGoal(settings))
         fun playing(mistakes: Int, dtMs: Long) =
             objective.advance(GameSummary("Playing", 60, listOf(0), mistakes = mistakes), dtMs)
 

@@ -1,6 +1,7 @@
 package com.activekids.game.motion
 
 import com.activekids.game.DisplayFont
+import com.activekids.ActiveKidsApp
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -9,12 +10,7 @@ import java.io.IOException
 
 /** Cached 3D wildlife sprites, camera props, savanna backdrop, and font for Animal Safari. */
 internal class AnimalSafariAssets(
-    val eagle: Bitmap?,
-    val frog: Bitmap?,
-    val flamingo: Bitmap?,
-    val elephant: Bitmap?,
-    val giraffe: Bitmap?,
-    val crab: Bitmap?,
+    private val sprites: Map<SafariAnimal, Bitmap?>,
     val paw: Bitmap?,
     val camera: Bitmap?,
     val leaf: Bitmap?,
@@ -24,14 +20,7 @@ internal class AnimalSafariAssets(
     val savannaBg: Bitmap?,
     val displayTypeface: Typeface?,
 ) {
-    fun spriteFor(animal: SafariAnimal): Bitmap? = when (animal) {
-        SafariAnimal.EAGLE -> eagle
-        SafariAnimal.FROG -> frog
-        SafariAnimal.FLAMINGO -> flamingo
-        SafariAnimal.ELEPHANT -> elephant
-        SafariAnimal.GIRAFFE -> giraffe
-        SafariAnimal.CRAB -> crab
-    }
+    fun spriteFor(animal: SafariAnimal): Bitmap? = sprites[animal]
 
     companion object {
         private var cachedContext: Context? = null
@@ -43,12 +32,7 @@ internal class AnimalSafariAssets(
                 cached?.takeIf { cachedContext === appCtx }?.let { return it }
                 val font = DisplayFont.load(appCtx)
                 val loaded = AnimalSafariAssets(
-                    eagle = decode(appCtx, "eagle.webp"),
-                    frog = decode(appCtx, "frog.webp"),
-                    flamingo = decode(appCtx, "flamingo.webp"),
-                    elephant = decode(appCtx, "elephant.webp"),
-                    giraffe = decode(appCtx, "giraffe.webp"),
-                    crab = decode(appCtx, "crab.webp"),
+                    sprites = SafariAnimal.entries.associateWith { decode(appCtx, "${it.name.lowercase()}.webp") },
                     paw = decode(appCtx, "paw.webp"),
                     camera = decode(appCtx, "camera.webp"),
                     leaf = decode(appCtx, "leaf.webp"),
@@ -65,13 +49,15 @@ internal class AnimalSafariAssets(
         }
 
         private fun decode(context: Context, name: String): Bitmap? = try {
-            context.assets.open("animal_safari/$name").use(BitmapFactory::decodeStream)
-        } catch (_: IOException) {
+            context.assets.open("animal_safari/$name").use(BitmapFactory::decodeStream) ?: throw IOException("Invalid bitmap")
+        } catch (error: IOException) {
+            (context as ActiveKidsApp).notices.fallback("safari-art-$name", "Animal Safari is using simplified artwork. Reinstall to restore the pictures.",
+                "safari", "Read $name", error.toString(), "draw simplified card")
             null
         }
 
         internal val EMPTY = AnimalSafariAssets(
-            null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+            emptyMap(), null, null, null, null, null, null, null, null,
         )
     }
 }

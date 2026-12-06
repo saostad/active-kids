@@ -184,70 +184,7 @@ class PlayabilitySimulationTest {
     }
 
     @Test
-    fun povAdventuresCanAllWinRoundGoals() {
-        val sky = SkyGliderLogic()
-        sky.calibrate(body)
-        var skyScore = 0
-        runToGoal(GameKind.SKY_GLIDER) { _, dt ->
-            val target = sky.nextRing()
-            val dx = (target?.x ?: 0f) - sky.gliderX
-            val tilt = (dx * 0.7f).coerceIn(-0.42f, 0.42f)
-            val ty = (target?.y ?: 0f).coerceIn(-0.8f, 0.7f)
-            val wBaseY = body.shoulderCenter.y + ty * body.torsoHeight * 0.65f
-            val pose = body.copy(
-                left = body.left.copy(hand = Point(body.shoulderCenter.x - body.torsoHeight * 0.9f, wBaseY - tilt * body.torsoHeight)),
-                right = body.right.copy(hand = Point(body.shoulderCenter.x + body.torsoHeight * 0.9f, wBaseY + tilt * body.torsoHeight)),
-            )
-            skyScore += sky.advance(dt, pose)
-            listOf(skyScore) to sky.collisions
-        }
-
-        val ski = AlpineSkiLogic(settings.runnerJumpPercent / 100f, ms(settings.runnerJumpSeconds))
-        ski.calibrate(body)
-        var skiScore = 0
-        runToGoal(GameKind.ALPINE_SKI) { _, dt ->
-            val feat = ski.nextFeature()
-            val desiredX = when (feat?.kind) {
-                SkiFeatureKind.SLALOM_GATE -> feat.x
-                SkiFeatureKind.ICE_HAZARD -> if (feat.x >= 0f) -0.6f else 0.6f
-                else -> 0f
-            }
-            val leanShift = (desiredX - ski.skierX).coerceIn(-0.8f, 0.8f) * body.torsoHeight * 0.36f
-            val hipY = when {
-                feat?.kind == SkiFeatureKind.SNOW_RAMP && feat.progress > 0.72f -> body.hipCenter.y - 80f
-                feat?.kind == SkiFeatureKind.TUCK_ZONE && feat.progress > 0.45f -> body.hipCenter.y + 52f
-                else -> body.hipCenter.y
-            }
-            val pose = MotionPose(
-                Arm(Point(body.left.shoulder.x + leanShift, body.left.shoulder.y), body.left.hand),
-                Arm(Point(body.right.shoulder.x + leanShift, body.right.shoulder.y), body.right.hand),
-                Point(body.hipCenter.x, hipY),
-                body.torsoHeight,
-            )
-            skiScore += ski.advance(dt, pose)
-            listOf(skiScore) to ski.collisions
-        }
-
-        val kayak = RiverKayakLogic(playerCount = 1)
-        var kayakScore = 0
-        runToGoal(GameKind.RIVER_KAYAK) { _, dt ->
-            val feat = kayak.nextFeature()
-            val desiredX = if (feat?.kind == KayakFeatureKind.RIVER_BOULDER) {
-                if (feat.x >= 0f) -0.62f else 0.62f
-            } else {
-                feat?.x ?: 0f
-            }
-            val leanShift = (desiredX - kayak.boatX).coerceIn(-0.8f, 0.8f) * body.torsoHeight * 0.34f
-            val pose = MotionPose(
-                Arm(Point(body.left.shoulder.x + leanShift, body.left.shoulder.y), body.left.hand),
-                Arm(Point(body.right.shoulder.x + leanShift, body.right.shoulder.y), body.right.hand),
-                body.hipCenter,
-                body.torsoHeight,
-            )
-            kayakScore += kayak.advance(dt, mapOf(0 to pose))
-            listOf(kayakScore) to kayak.collisions
-        }
-
+    fun coasterRushCanWinRoundGoal() {
         val coaster = CoasterRushLogic(playerCount = 1)
         coaster.calibrate(0, body)
         var coasterScore = 0
@@ -276,19 +213,6 @@ class PlayabilitySimulationTest {
             }
             coasterScore += coaster.advance(dt, mapOf(0 to pose))[0]
             listOf(coasterScore) to coaster.collisions
-        }
-
-        val reef = ReefDiveLogic(playerCount = 1)
-        var reefScore = 0
-        runToGoal(GameKind.REEF_DIVE) { _, dt ->
-            val target = reef.items.firstOrNull { it.kind != ReefItemKind.JELLYFISH }
-            val pose = if (target != null) {
-                body.copy(right = body.right.copy(hand = Point(target.x, target.y)))
-            } else {
-                body
-            }
-            reefScore += reef.advance(dt, mapOf(0 to pose))[0]
-            listOf(reefScore) to reef.collisions
         }
     }
 
@@ -334,31 +258,6 @@ class PlayabilitySimulationTest {
             listOf(lavaScore) to lava.collisions
         }
 
-        val dino = DinoStompLogic(playerCount = 1)
-        dino.calibrate(0, body)
-        var dinoScore = 0
-        var tick = 0
-        runToGoal(GameKind.DINO_STOMP) { _, dt ->
-            tick++
-            val threat = dino.threats.minByOrNull { abs(it.x - 960f) }
-            val pose = when {
-                dino.roarCharge >= 100 -> body.copy(
-                    left = body.left.copy(hand = Point(820f, 290f)),
-                    right = body.right.copy(hand = Point(1100f, 290f)),
-                )
-                threat?.kind == DinoThreatKind.UFO -> body.copy(
-                    right = body.right.copy(hand = Point(threat.x, threat.y)),
-                )
-                threat != null -> {
-                    val jumpY = if (tick % 2 == 0) body.hipCenter.y - 45f else body.hipCenter.y
-                    body.copy(hipCenter = Point(threat.x, jumpY))
-                }
-                else -> body
-            }
-            dinoScore += dino.advance(dt, mapOf(0 to pose))[0]
-            listOf(dinoScore) to dino.collisions
-        }
-
         val volley = BalloonVolleyLogic(playerCount = 1)
         var volleyScore = 0
         runToGoal(GameKind.BALLOON_VOLLEY) { _, dt ->
@@ -400,6 +299,13 @@ class PlayabilitySimulationTest {
                     right = body.right.copy(hand = Point(1280f, shY)),
                     hipCenter = Point(body.hipCenter.x, body.hipCenter.y + 40f),
                 )
+                else -> {
+                    val hands = checkNotNull(safari.targetHands(0))
+                    body.copy(
+                        left = body.left.copy(hand = hands.left(body.shoulderCenter, body.torsoHeight)),
+                        right = body.right.copy(hand = hands.right(body.shoulderCenter, body.torsoHeight)),
+                    )
+                }
             }
             safariScore += safari.advance(dt, mapOf(0 to pose))[0]
             listOf(safariScore) to 0

@@ -5,7 +5,6 @@ import com.activekids.settings.GameDifficulty
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.sin
 import kotlin.random.Random
 
 class ArcadePartyGamesLogicTest {
@@ -385,57 +384,28 @@ class ArcadePartyGamesLogicTest {
     }
 
     @Test
-    fun dinoStompStompsBugsPunchesUfosAndUnleashesMegaRoar() {
-        val logic = DinoStompLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
-        val standing = neutralPose.copy(hipCenter = Point(960f, 690f))
-        logic.calibrate(0, standing)
-        logic.advance(40L, mapOf(0 to standing))
+    fun highVolleyRisesAboveTheOldCeilingAndFloatsBackToContactHeight() {
+        val logic = BalloonVolleyLogic()
+        logic.advance(16, emptyMap())
+        val target = logic.balloons.first()
+        val hand = neutralPose.copy(right = neutralPose.right.copy(hand = Point(target.x, target.y)))
+        logic.advance(16, mapOf(0 to hand))
+        val hit = logic.balloons.first { it.id == target.id }
+        assertTrue(logic.events.any { it.type == VolleyEventType.BOUNCED })
 
-        // First threat is a BUG -> move over it and jump-stomp
-        val bug = logic.threats.first { it.kind == DinoThreatKind.BUG }
-        val stompPose = standing.copy(hipCenter = Point(bug.x, standing.hipCenter.y - 45f))
-        val pts = logic.advance(33L, mapOf(0 to stompPose))
-        assertTrue("Expected stomp points >= 2", pts[0] >= 2)
-        assertEquals(25, logic.roarCharge)
-    }
-
-    @Test
-    fun dinoStompEmitsShockwavesSmashesUfoAndClearsScreenOnMegaRoar() {
-        val logic = DinoStompLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
-        val standing = neutralPose.copy(hipCenter = Point(960f, 690f))
-        logic.calibrate(0, standing)
-        logic.advance(40L, mapOf(0 to standing))
-
-        var ufoSeen = false
-        var shockwaveSeen = false
-        var roarSeen = false
-        var steps = 0
-        while (!roarSeen && steps < 320) {
-            val threats = logic.threats
-            val ufo = threats.firstOrNull { it.kind == DinoThreatKind.UFO }
-            val bug = threats.firstOrNull { it.kind == DinoThreatKind.BUG }
-            val pose = when {
-                logic.roarCharge >= 100 -> standing.copy(
-                    left = Arm(Point(860f, 450f), Point(800f, 260f)),
-                    right = Arm(Point(1060f, 450f), Point(1120f, 260f)),
-                )
-                ufo != null -> standing.copy(right = Arm(Point(1060f, 450f), Point(ufo.x, ufo.y)))
-                bug != null -> standing.copy(hipCenter = Point(bug.x, standing.hipCenter.y - 45f))
-                else -> standing
+        var peakY = hit.y
+        var returnMs = 0
+        for (ms in 16..5000 step 16) {
+            logic.advance(16, emptyMap())
+            val ball = logic.balloons.first { it.id == hit.id }
+            peakY = minOf(peakY, ball.y)
+            if (ball.vy > 0f && ball.y >= hit.y) {
+                returnMs = ms
+                break
             }
-            logic.advance(60L, mapOf(0 to pose))
-            for (ev in logic.events) {
-                if (ev.type == DinoEventType.UFO_SMASHED) ufoSeen = true
-                if (ev.type == DinoEventType.MEGA_ROAR) roarSeen = true
-            }
-            if (logic.shockwaves.isNotEmpty()) shockwaveSeen = true
-            steps++
         }
-        assertTrue("Expected UFO smashed via hand punch", ufoSeen)
-        assertTrue("Expected seismic/plasma shockwave emitted", shockwaveSeen)
-        assertTrue("Expected hands-up at 100% charge to unleash MEGA_ROAR", roarSeen)
-        assertEquals("Mega Roar should reset roarCharge to 0", 0, logic.roarCharge)
-        assertTrue("Mega Roar should clear screen threats", logic.threats.isEmpty())
+        assertTrue("Balloon apex was ${peakY}px", peakY in hit.radius..155f)
+        assertTrue("Returned to hand height after ${returnMs}ms", returnMs in 3200..3600)
     }
 
     @Test
@@ -479,7 +449,7 @@ class ArcadePartyGamesLogicTest {
         var feverSeen = false
         var hoopSeen = false
         var steps = 0
-        while ((!feverSeen || !hoopSeen) && steps < 420) {
+        while ((!feverSeen || !hoopSeen) && steps * 45 < 60_000) {
             val target = logic.balloons.maxByOrNull { it.y }
             val pose = if (target != null && target.y >= 450f) {
                 val pushDx = ((logic.hoopX - target.x) * 0.55f).coerceIn(-220f, 220f)
@@ -502,9 +472,49 @@ class ArcadePartyGamesLogicTest {
     }
 
     @Test
+    fun safariDealsEveryAnimalBeforeReshufflingAndNeverRepeatsAtTheBoundary() {
+        val logic = AnimalSafariLogic(random = Random(8))
+        fun collectDeck() = List(SafariAnimal.entries.size) {
+            val dealt = logic.currentAnimal
+            logic.advance(12_000L, emptyMap())
+            dealt
+        }
+        val first = collectDeck()
+        val second = collectDeck()
+        assertEquals(SafariAnimal.entries.toSet(), first.toSet())
+        assertEquals(first.toSet(), second.toSet())
+        assertTrue(first != second)
+        assertTrue(first.last() != second.first())
+    }
+
+    @Test
+    fun clappingSealRequiresOpenThenClosedHandsFromTheSamePlayer() {
+        val logic = AnimalSafariLogic(playerCount = 2, random = Random(24))
+        repeat(SafariAnimal.entries.size) { if (logic.currentAnimal != SafariAnimal.SEAL) logic.advance(12_000L, emptyMap()) }
+        assertEquals(SafariAnimal.SEAL, logic.currentAnimal)
+        val open = neutralPose.copy(left = neutralPose.left.copy(hand = Point(705f, 532f)),
+            right = neutralPose.right.copy(hand = Point(1215f, 532f)))
+        val closed = neutralPose.copy(left = neutralPose.left.copy(hand = Point(935f, 524f)),
+            right = neutralPose.right.copy(hand = Point(985f, 524f)))
+        // The second player is using the opposite camera orientation.
+        val mirroredOpen = open.copy(left = open.right, right = open.left)
+        val mirroredClosed = closed.copy(left = closed.right, right = closed.left)
+        repeat(15) { logic.advance(100L, mapOf(0 to open, 1 to mirroredClosed)) }
+        assertTrue(logic.completedSlots.isEmpty())
+        // Holding only the closed pose cannot complete the second player's card, even if Player 1 claps.
+        repeat(2) { logic.advance(100L, mapOf(0 to closed, 1 to mirroredClosed)) }
+        assertEquals(setOf(0), logic.completedSlots)
+        repeat(2) { logic.advance(100L, mapOf(0 to closed, 1 to mirroredOpen)) }
+        repeat(2) { logic.advance(100L, mapOf(0 to closed, 1 to mirroredClosed)) }
+        assertEquals(setOf(0, 1), logic.completedSlots)
+        assertEquals(setOf(SafariAnimal.SEAL), logic.masteredAnimals)
+    }
+
+    @Test
     fun animalSafariRecognizesAnimalPosesAndAdvancesWithoutMistakes() {
-        val logic = AnimalSafariLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
+        val logic = AnimalSafariLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM, random = Random(47))
         logic.calibrate(0, neutralPose)
+        repeat(SafariAnimal.entries.size) { if (logic.currentAnimal != SafariAnimal.EAGLE) logic.advance(12_000L, emptyMap()) }
         assertEquals(SafariAnimal.EAGLE, logic.currentAnimal)
 
         val eaglePose = neutralPose.copy(
@@ -512,22 +522,22 @@ class ArcadePartyGamesLogicTest {
             right = Arm(Point(1060f, 450f), Point(1300f, 455f)),
         )
         var score = 0
-        repeat(15) {
+        repeat(20) {
             score += logic.advance(100L, mapOf(0 to eaglePose))[0]
         }
         assertTrue("Expected Eagle mastery score >= 2", score >= 2)
         assertEquals(1, logic.masteredTotal)
-        assertEquals(SafariAnimal.FROG, logic.currentAnimal)
+        assertTrue(logic.currentAnimal != SafariAnimal.EAGLE)
     }
 
     @Test
     fun animalSafariTracksMasteredAlbumStampsAndAwardsFullAlbumBonus() {
-        val logic = AnimalSafariLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
+        val logic = AnimalSafariLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM, random = Random(47))
         logic.calibrate(0, neutralPose)
         val shY = neutralPose.shoulderCenter.y
         var albumCompleteSeen = false
         var steps = 0
-        while (!albumCompleteSeen && steps < 300) {
+        while (!albumCompleteSeen && steps < SafariAnimal.entries.size * 25) {
             val pose = when (logic.currentAnimal) {
                 SafariAnimal.EAGLE -> neutralPose.copy(
                     left = Arm(Point(860f, shY), Point(610f, shY)),
@@ -552,13 +562,20 @@ class ArcadePartyGamesLogicTest {
                     right = Arm(Point(1060f, shY), Point(1280f, shY)),
                     hipCenter = Point(960f, neutralPose.hipCenter.y + 30f),
                 )
+                else -> {
+                    val hands = checkNotNull(logic.targetHands(0))
+                    neutralPose.copy(
+                        left = neutralPose.left.copy(hand = hands.left(neutralPose.shoulderCenter, neutralPose.torsoHeight)),
+                        right = neutralPose.right.copy(hand = hands.right(neutralPose.shoulderCenter, neutralPose.torsoHeight)),
+                    )
+                }
             }
             logic.advance(100L, mapOf(0 to pose))
             if (logic.events.any { it.type == SafariEventType.ALBUM_COMPLETE }) albumCompleteSeen = true
             steps++
         }
-        assertTrue("Expected mastering all 6 animals to complete album", albumCompleteSeen)
+        assertTrue("Expected mastering all animals to complete album", albumCompleteSeen)
         assertEquals(1, logic.albumCompleteCount)
-        assertEquals(6, logic.masteredTotal)
+        assertEquals(SafariAnimal.entries.size, logic.masteredTotal)
     }
 }

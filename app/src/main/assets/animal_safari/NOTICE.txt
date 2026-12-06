@@ -9,6 +9,18 @@ Included WebP conversions (resized/saved RGBA 256x256):
 - elephant.webp <- assets/Elephant/3D/elephant_3d.png
 - giraffe.webp  <- assets/Giraffe/3D/giraffe_3d.png
 - crab.webp     <- assets/Crab/3D/crab_3d.png
+- lion.webp <- assets/Lion/3D/lion_3d.png
+- monkey.webp <- assets/Monkey/3D/monkey_3d.png
+- rabbit.webp <- assets/Rabbit/3D/rabbit_3d.png
+- seal.webp <- assets/Seal/3D/seal_3d.png
+- owl.webp <- assets/Owl/3D/owl_3d.png
+- cat.webp <- assets/Cat/3D/cat_3d.png
+- duck.webp <- assets/Duck/3D/duck_3d.png
+- horse.webp <- assets/Horse/3D/horse_3d.png
+- cow.webp <- assets/Cow/3D/cow_3d.png
+- dog.webp <- assets/Dog/3D/dog_3d.png
+- parrot.webp <- assets/Parrot/3D/parrot_3d.png
+- chicken.webp <- assets/Chicken/3D/chicken_3d.png
 - paw.webp      <- assets/Paw prints/3D/paw_prints_3d.png
 - camera.webp   <- assets/Camera with flash/3D/camera_with_flash_3d.png
 - leaf.webp     <- assets/Leaf fluttering in wind/3D/leaf_fluttering_in_wind_3d.png
@@ -50,3 +62,22 @@ Included conversions:
   Author: gudi&cris
   License: Creative Commons Attribution 2.0 Generic (https://creativecommons.org/licenses/by/2.0)
   Modifications: Cropped to upper golden savanna sky (16:9), scaled to 1280x720, depth blur (radius 2.5), warm sunset color grading, vertical top-to-bottom alpha feathering, WebP quality 82.
+
+4. Animal audio
+Short, leveled mono excerpts. Freesound recordings are CC0 1.0. The pig frog recording is a US National Park Service public-domain work.
+- cow — Mystikuum, https://freesound.org/people/Mystikuum/sounds/401636/
+- horse — 3bagbrew, https://freesound.org/people/3bagbrew/sounds/59569/
+- duck — WavJunction.com, https://freesound.org/people/WavJunction.com/sounds/456770/
+- chicken — Breviceps, https://freesound.org/people/Breviceps/sounds/456803/
+- dog — aunrea, https://freesound.org/people/aunrea/sounds/495658/
+- cat — tuberatanka, https://freesound.org/people/tuberatanka/sounds/110011/
+- lion — Filmscore, https://freesound.org/people/Filmscore/sounds/869002/
+- elephant — ikbenraar, https://freesound.org/people/ikbenraar/sounds/819668/
+- monkey — Bidone, https://freesound.org/people/Bidone/sounds/67361/
+- frog — NPS, https://www.nps.gov/subjects/sound/sounds-pigfrog.htm
+- owl — Patrick_Corra, https://freesound.org/people/Patrick_Corra/sounds/745208/
+- flamingo — Bidone, https://freesound.org/people/Bidone/sounds/67354/
+- parrot — Framefive, https://freesound.org/people/Framefive/sounds/128071/
+- eagle — craigsmith, https://freesound.org/people/craigsmith/sounds/675962/
+- seal — schaarsen, https://freesound.org/people/schaarsen/sounds/495932/
+Rabbit thumps, giraffe footsteps and crab claw clicks are original synthesized movement effects.

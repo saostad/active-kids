@@ -11,17 +11,13 @@ import android.graphics.RectF
 import android.os.SystemClock
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
-import com.activekids.game.motion.AlpineSkiAssets
+import com.activekids.game.motion.SafariAnimal
 import com.activekids.game.motion.AnimalSafariAssets
 import com.activekids.game.motion.BalloonVolleyAssets
 import com.activekids.game.motion.CoasterRushAssets
-import com.activekids.game.motion.DinoStompAssets
 import com.activekids.game.motion.FloorIsLavaAssets
 import com.activekids.game.motion.FruitPunchAssets
 import com.activekids.game.motion.MeteorShieldAssets
-import com.activekids.game.motion.ReefDiveAssets
-import com.activekids.game.motion.RiverKayakAssets
-import com.activekids.game.motion.SkyGliderAssets
 import com.activekids.game.motion.SoccerGoalieAssets
 import com.activekids.game.motion.TaekwondoDojoAssets
 import kotlin.math.PI
@@ -138,145 +134,6 @@ internal object GameMenuArt {
                 canvas.drawLine(cx - radius * 0.13f, hy - radius * 0.02f, cx + radius * 0.13f, hy - radius * 0.02f, stroke)
                 ArcadeArt.drawStar(canvas, cx - radius * 0.38f, cy - radius * 0.32f - bob * 0.5f, radius * 0.13f, radius * 0.06f, 0xFFFFD166.toInt())
             }
-            GameKind.SKY_GLIDER -> {
-                val skyAssets = SkyGliderAssets.load(context)
-                // Fjord water arc + 3D clouds/sun + golden flight portal + gliding kite/wing
-                fill.color = 0xFF0284C7.toInt()
-                rect.set(cx - radius * 0.72f, cy + radius * 0.16f, cx + radius * 0.72f, cy + radius * 0.72f)
-                canvas.drawArc(rect, 180f, 180f, true, fill)
-
-                skyAssets.sun?.let { sunBmp ->
-                    spriteRect.set(cx + radius * 0.24f, cy - radius * 0.70f, cx + radius * 0.74f, cy - radius * 0.20f)
-                    canvas.drawBitmap(sunBmp, null, spriteRect, bitmapPaint)
-                }
-                skyAssets.cloud?.let { cloudBmp ->
-                    spriteRect.set(cx - radius * 0.78f, cy - radius * 0.56f - bob * 0.4f, cx - radius * 0.14f, cy + radius * 0.08f - bob * 0.4f)
-                    canvas.drawBitmap(cloudBmp, null, spriteRect, bitmapPaint)
-                }
-
-                // Glowing sky ring portal
-                stroke.color = 0x9907162B.toInt()
-                stroke.strokeWidth = 13f
-                canvas.drawCircle(cx, cy - radius * 0.12f + bob * 0.4f, radius * 0.36f, stroke)
-                stroke.color = 0xFFFACC15.toInt()
-                stroke.strokeWidth = 7f
-                canvas.drawCircle(cx, cy - radius * 0.12f + bob * 0.4f, radius * 0.36f, stroke)
-
-                val wingBmp = skyAssets.wing
-                val kiteBmp = skyAssets.kite
-                if (kiteBmp != null && wingBmp != null) {
-                    canvas.withSave {
-                        translate(cx + radius * 0.12f, cy - radius * 0.02f - bob * 0.6f)
-                        rotate(-14f)
-                        spriteRect.set(-radius * 0.38f, -radius * 0.38f, radius * 0.38f, radius * 0.38f)
-                        drawBitmap(kiteBmp, null, spriteRect, bitmapPaint)
-                    }
-                    canvas.withSave {
-                        translate(cx - radius * 0.36f, cy + radius * 0.22f + bob * 0.5f)
-                        rotate(-18f)
-                        spriteRect.set(-radius * 0.30f, -radius * 0.30f, radius * 0.30f, radius * 0.30f)
-                        drawBitmap(wingBmp, null, spriteRect, bitmapPaint)
-                    }
-                } else {
-                    stroke.color = 0xFFBAE6FD.toInt()
-                    stroke.strokeWidth = 8f
-                    canvas.drawLine(cx - radius * 0.54f, cy + radius * 0.06f - bob, cx, cy - radius * 0.08f - bob, stroke)
-                    canvas.drawLine(cx, cy - radius * 0.08f - bob, cx + radius * 0.54f, cy + radius * 0.06f - bob, stroke)
-                }
-            }
-            GameKind.ALPINE_SKI -> {
-                val skiAssets = AlpineSkiAssets.load(context)
-                val mountainBmp = skiAssets.mountain
-                val skisBmp = skiAssets.skis
-                if (mountainBmp != null && skisBmp != null) {
-                    // Snow-capped peak + pine tree + slalom flag + carving 3D skis
-                    spriteRect.set(cx - radius * 0.56f, cy - radius * 0.68f, cx + radius * 0.52f, cy + radius * 0.40f)
-                    canvas.drawBitmap(mountainBmp, null, spriteRect, bitmapPaint)
-
-                    skiAssets.pineTree?.let { treeBmp ->
-                        spriteRect.set(cx - radius * 0.80f, cy - radius * 0.14f, cx - radius * 0.22f, cy + radius * 0.48f)
-                        canvas.drawBitmap(treeBmp, null, spriteRect, bitmapPaint)
-                    }
-                    skiAssets.snowflake?.let { flakeBmp ->
-                        spriteRect.set(cx + radius * 0.30f, cy - radius * 0.72f - bob * 0.4f, cx + radius * 0.72f, cy - radius * 0.30f - bob * 0.4f)
-                        canvas.drawBitmap(flakeBmp, null, spriteRect, bitmapPaint)
-                    }
-                    skiAssets.flag?.let { flagBmp ->
-                        spriteRect.set(cx + radius * 0.22f, cy - radius * 0.08f, cx + radius * 0.68f, cy + radius * 0.38f)
-                        canvas.drawBitmap(flagBmp, null, spriteRect, bitmapPaint)
-                    }
-                    // Foreground snow bank arc
-                    fill.color = 0xFFE0F2FE.toInt()
-                    rect.set(cx - radius * 0.72f, cy + radius * 0.18f, cx + radius * 0.72f, cy + radius * 0.74f)
-                    canvas.drawArc(rect, 180f, 180f, true, fill)
-
-                    canvas.withSave {
-                        translate(cx, cy + radius * 0.16f + bob * 0.6f)
-                        rotate(-8f)
-                        spriteRect.set(-radius * 0.40f, -radius * 0.40f, radius * 0.40f, radius * 0.40f)
-                        drawBitmap(skisBmp, null, spriteRect, bitmapPaint)
-                    }
-                } else {
-                    fill.color = 0xFFE0F2FE.toInt()
-                    path.rewind()
-                    path.moveTo(cx - radius * 0.68f, cy + radius * 0.45f)
-                    path.lineTo(cx - radius * 0.18f, cy - radius * 0.36f)
-                    path.lineTo(cx + radius * 0.12f, cy + radius * 0.05f)
-                    path.lineTo(cx + radius * 0.36f, cy - radius * 0.25f)
-                    path.lineTo(cx + radius * 0.68f, cy + radius * 0.45f)
-                    path.close()
-                    canvas.drawPath(path, fill)
-                    stroke.color = 0xFFEF4444.toInt()
-                    stroke.strokeWidth = 6f
-                    canvas.drawLine(cx - radius * 0.44f, cy + radius * 0.34f, cx - radius * 0.44f, cy - radius * 0.12f, stroke)
-                    stroke.color = 0xFF3B82F6.toInt()
-                    stroke.strokeWidth = 9f
-                    canvas.drawLine(cx - radius * 0.12f, cy + radius * 0.56f, cx + radius * 0.14f, cy + radius * 0.12f + bob, stroke)
-                    canvas.drawLine(cx + radius * 0.08f, cy + radius * 0.58f, cx + radius * 0.34f, cy + radius * 0.14f + bob, stroke)
-                }
-            }
-            GameKind.RIVER_KAYAK -> {
-                val riverAssets = RiverKayakAssets.load(context)
-                val canoeBmp = riverAssets.canoe
-                val waveBmp = riverAssets.wave
-                if (canoeBmp != null && waveBmp != null) {
-                    riverAssets.pine?.let { pineBmp ->
-                        spriteRect.set(cx - radius * 0.78f, cy - radius * 0.68f, cx - radius * 0.22f, cy - radius * 0.12f)
-                        canvas.drawBitmap(pineBmp, null, spriteRect, bitmapPaint)
-                    }
-                    // Glowing golden rapids ring behind kayak
-                    stroke.color = 0x9907162B.toInt()
-                    stroke.strokeWidth = 12f
-                    canvas.drawCircle(cx + radius * 0.20f, cy - radius * 0.26f, radius * 0.30f, stroke)
-                    stroke.color = 0xFFFACC15.toInt()
-                    stroke.strokeWidth = 6f
-                    canvas.drawCircle(cx + radius * 0.20f, cy - radius * 0.26f, radius * 0.30f, stroke)
-
-                    spriteRect.set(cx - radius * 0.68f, cy - radius * 0.12f, cx + radius * 0.04f, cy + radius * 0.54f)
-                    canvas.drawBitmap(waveBmp, null, spriteRect, bitmapPaint)
-
-                    canvas.withSave {
-                        translate(cx + radius * 0.06f, cy + radius * 0.18f + bob * 0.6f)
-                        rotate(-8f)
-                        spriteRect.set(-radius * 0.50f, -radius * 0.50f, radius * 0.50f, radius * 0.50f)
-                        drawBitmap(canoeBmp, null, spriteRect, bitmapPaint)
-                    }
-                } else {
-                    stroke.color = 0xFF38BDF8.toInt()
-                    stroke.strokeWidth = 6f
-                    canvas.drawArc(cx - radius * 0.62f, cy - radius * 0.05f, cx - radius * 0.05f, cy + radius * 0.35f, 180f, 180f, false, stroke)
-                    canvas.drawArc(cx + radius * 0.05f, cy - radius * 0.05f, cx + radius * 0.62f, cy + radius * 0.35f, 180f, 180f, false, stroke)
-                    fill.color = 0xFF22D3EE.toInt()
-                    path.rewind()
-                    path.moveTo(cx - radius * 0.24f, cy + radius * 0.56f)
-                    path.quadTo(cx, cy - radius * 0.22f + bob, cx + radius * 0.24f, cy + radius * 0.56f)
-                    path.close()
-                    canvas.drawPath(path, fill)
-                    stroke.color = 0xFFFACC15.toInt()
-                    stroke.strokeWidth = 6f
-                    canvas.drawLine(cx - radius * 0.46f, cy - radius * 0.26f - bob, cx + radius * 0.46f, cy + radius * 0.22f + bob, stroke)
-                }
-            }
             GameKind.COASTER_RUSH -> {
                 val coasterAssets = CoasterRushAssets.load(context)
                 val coasterBmp = coasterAssets.coaster
@@ -313,46 +170,6 @@ internal object GameMenuArt {
                     stroke.strokeWidth = 5f
                     canvas.drawLine(cx - radius * 0.16f, cy - radius * 0.24f + bob, cx - radius * 0.28f, cy - radius * 0.48f + bob, stroke)
                     canvas.drawLine(cx + radius * 0.16f, cy - radius * 0.24f + bob, cx + radius * 0.28f, cy - radius * 0.48f + bob, stroke)
-                }
-            }
-            GameKind.REEF_DIVE -> {
-                val reefAssets = ReefDiveAssets.load(context)
-                // Ocean teal lagoon base + photorealistic giant clam & translucent crystal jellyfish + sea pearl
-                fill.color = 0xFF0F766E.toInt()
-                rect.set(cx - radius * 0.72f, cy + radius * 0.14f, cx + radius * 0.72f, cy + radius * 0.72f)
-                canvas.drawArc(rect, 180f, 180f, true, fill)
-
-                val clamBmp = reefAssets.realClam
-                val jellyBmp = reefAssets.realJellyfish
-                if (clamBmp != null && jellyBmp != null) {
-                    canvas.withSave {
-                        translate(cx + radius * 0.24f, cy - radius * 0.20f - bob * 0.6f)
-                        rotate(8f)
-                        spriteRect.set(-radius * 0.34f, -radius * 0.44f, radius * 0.34f, radius * 0.44f)
-                        bitmapPaint.alpha = 235
-                        drawBitmap(jellyBmp, null, spriteRect, bitmapPaint)
-                        bitmapPaint.alpha = 255
-                    }
-                    canvas.withSave {
-                        translate(cx - radius * 0.12f, cy + radius * 0.14f + bob * 0.4f)
-                        spriteRect.set(-radius * 0.46f, -radius * 0.38f, radius * 0.46f, radius * 0.38f)
-                        drawBitmap(clamBmp, null, spriteRect, bitmapPaint)
-                    }
-                    // Luminous rising pearl beside the clam
-                    fill.color = 0x557DD3FC
-                    canvas.drawCircle(cx - radius * 0.48f, cy - radius * 0.26f - bob, radius * 0.16f, fill)
-                    fill.color = 0xFFF0F9FF.toInt()
-                    canvas.drawCircle(cx - radius * 0.48f, cy - radius * 0.26f - bob, radius * 0.11f, fill)
-                    stroke.color = 0xFF5EEAD4.toInt()
-                    stroke.strokeWidth = 3.5f
-                    canvas.drawCircle(cx + radius * 0.50f, cy + radius * 0.22f, radius * 0.08f, stroke)
-                } else {
-                    ArcadeArt.drawStar(canvas, cx - radius * 0.24f, cy - radius * 0.10f + bob, radius * 0.26f, radius * 0.12f, 0xFFFACC15.toInt(), Color.WHITE, 3f)
-                    fill.color = 0xFFE0F2FE.toInt()
-                    canvas.drawCircle(cx + radius * 0.28f, cy - radius * 0.22f - bob, radius * 0.18f, fill)
-                    stroke.color = 0xFF5EEAD4.toInt()
-                    stroke.strokeWidth = 4f
-                    canvas.drawCircle(cx + radius * 0.42f, cy + radius * 0.16f, radius * 0.09f, stroke)
                 }
             }
             GameKind.FRUIT_NINJA -> {
@@ -472,34 +289,6 @@ internal object GameMenuArt {
                     ArcadeArt.drawStar(canvas, cx - radius * 0.12f, cy - radius * 0.28f - bob, radius * 0.22f, radius * 0.10f, 0xFFFACC15.toInt())
                 }
             }
-            GameKind.DINO_STOMP -> {
-                val assets = DinoStompAssets.load(context)
-                stroke.color = 0xFF84CC16.toInt()
-                stroke.strokeWidth = 5f
-                rect.set(cx - radius * 0.62f, cy + radius * 0.14f, cx + radius * 0.62f, cy + radius * 0.56f)
-                canvas.drawOval(rect, stroke)
-                assets.ufo?.let { ufo ->
-                    spriteRect.set(cx + radius * 0.08f, cy - radius * 0.64f - bob, cx + radius * 0.68f, cy - radius * 0.04f - bob)
-                    canvas.drawBitmap(ufo, null, spriteRect, bitmapPaint)
-                }
-                assets.fxBoom?.let { boom ->
-                    bitmapPaint.alpha = 215
-                    spriteRect.set(cx - radius * 0.58f, cy + radius * 0.02f, cx + radius * 0.10f, cy + radius * 0.56f)
-                    canvas.drawBitmap(boom, null, spriteRect, bitmapPaint)
-                    bitmapPaint.alpha = 255
-                }
-                val trex = assets.trex
-                if (trex != null) {
-                    spriteRect.set(cx - radius * 0.52f, cy - radius * 0.48f + bob, cx + radius * 0.28f, cy + radius * 0.32f + bob)
-                    canvas.drawBitmap(trex, null, spriteRect, bitmapPaint)
-                } else {
-                    fill.color = 0xFF84CC16.toInt()
-                    canvas.drawCircle(cx, cy + radius * 0.16f + bob, radius * 0.26f, fill)
-                    canvas.drawCircle(cx - radius * 0.22f, cy - radius * 0.16f + bob, radius * 0.11f, fill)
-                    canvas.drawCircle(cx, cy - radius * 0.24f + bob, radius * 0.11f, fill)
-                    canvas.drawCircle(cx + radius * 0.22f, cy - radius * 0.16f + bob, radius * 0.11f, fill)
-                }
-            }
             GameKind.BALLOON_VOLLEY -> {
                 val assets = BalloonVolleyAssets.load(context)
                 stroke.color = 0xFFFACC15.toInt()
@@ -532,8 +321,8 @@ internal object GameMenuArt {
                 fill.color = 0xFF15803D.toInt()
                 rect.set(cx - radius * 0.72f, cy + radius * 0.14f, cx + radius * 0.72f, cy + radius * 0.68f)
                 canvas.drawArc(rect, 180f, 180f, true, fill)
-                val eagle = assets.eagle
-                val giraffe = assets.giraffe
+                val eagle = assets.spriteFor(SafariAnimal.EAGLE)
+                val giraffe = assets.spriteFor(SafariAnimal.GIRAFFE)
                 if (eagle != null && giraffe != null) {
                     spriteRect.set(cx + radius * 0.04f, cy - radius * 0.56f, cx + radius * 0.64f, cy + radius * 0.04f)
                     canvas.drawBitmap(giraffe, null, spriteRect, bitmapPaint)

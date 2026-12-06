@@ -1,20 +1,66 @@
 package com.activekids.game.motion
 
+import com.activekids.audio.SoundFx.Sfx
+import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
 import kotlin.math.abs
+import kotlin.random.Random
+
+/** Wrist targets in screen order, measured from the middle of the shoulders in torso lengths. */
+internal data class SafariHands(val leftX: Float, val leftY: Float, val rightX: Float, val rightY: Float) {
+    fun left(center: Point, torso: Float) = Point(center.x + leftX * torso, center.y + leftY * torso)
+    fun right(center: Point, torso: Float) = Point(center.x + rightX * torso, center.y + rightY * torso)
+
+    fun matches(pose: MotionPose, tolerance: Float): Boolean {
+        val mirrored = pose.left.shoulder.x > pose.right.shoulder.x
+        val screenLeft = (if (mirrored) pose.right.hand else pose.left.hand) ?: return false
+        val screenRight = (if (mirrored) pose.left.hand else pose.right.hand) ?: return false
+        val center = pose.shoulderCenter
+        val torso = pose.torsoHeight
+        return screenLeft.distanceTo(left(center, torso)) <= torso * tolerance &&
+            screenRight.distanceTo(right(center, torso)) <= torso * tolerance
+    }
+}
 
 internal enum class SafariAnimal(
     val title: String,
     val cue: String,
     val emoji: String,
     val color: Int,
+    val sound: Sfx,
+    val first: SafariHands? = null,
+    val second: SafariHands? = null,
 ) {
-    EAGLE("Soaring Eagle", "Spread arms wide like eagle wings!", "🦅", 0xFF38BDF8.toInt()),
-    FROG("Leaping Frog", "Squat low like a frog or hop up!", "🐸", 0xFF4ADE80.toInt()),
-    FLAMINGO("Pink Flamingo", "Stand tall & balance on one leg!", "🦩", 0xFFF472B6.toInt()),
-    ELEPHANT("Jungle Elephant", "Swing one arm low in front as a trunk!", "🐘", 0xFF94A3B8.toInt()),
-    GIRAFFE("Tall Giraffe", "Stretch BOTH hands high above your head!", "🦒", 0xFFFACC15.toInt()),
-    CRAB("Beach Crab", "Wide crab claws + slight knee crouch!", "🦀", 0xFFFB7185.toInt()),
+    EAGLE("Soaring Eagle", "Spread your wings!", "🦅", 0xFF38BDF8.toInt(), Sfx.SAFARI_EAGLE),
+    FROG("Leaping Frog", "Squat low or hop!", "🐸", 0xFF4ADE80.toInt(), Sfx.SAFARI_FROG),
+    FLAMINGO("Pink Flamingo", "Stand on one leg!", "🦩", 0xFFF472B6.toInt(), Sfx.SAFARI_FLAMINGO),
+    ELEPHANT("Jungle Elephant", "Swing your trunk!", "🐘", 0xFF94A3B8.toInt(), Sfx.SAFARI_ELEPHANT),
+    GIRAFFE("Tall Giraffe", "Reach both hands high!", "🦒", 0xFFFACC15.toInt(), Sfx.SAFARI_GIRAFFE),
+    CRAB("Beach Crab", "Claws wide, knees bent!", "🦀", 0xFFFB7185.toInt(), Sfx.SAFARI_CRAB),
+    LION("Roaring Lion", "Paws up, then spread!", "🦁", 0xFFFFB340.toInt(), Sfx.SAFARI_LION,
+        SafariHands(-0.43f, -0.42f, 0.43f, -0.42f), SafariHands(-1.12f, 0.24f, 1.12f, 0.24f)),
+    MONKEY("Climbing Monkey", "Reach up, then switch!", "🐒", 0xFFF9AA74.toInt(), Sfx.SAFARI_MONKEY,
+        SafariHands(-0.42f, -0.85f, 0.45f, 0.55f), SafariHands(-0.45f, 0.55f, 0.42f, -0.85f)),
+    RABBIT("Long-Eared Rabbit", "Make two tall ears!", "🐇", 0xFFFFC2DC.toInt(), Sfx.SAFARI_RABBIT,
+        SafariHands(-0.23f, -0.95f, 0.23f, -0.95f)),
+    SEAL("Clapping Seal", "Clap your flippers!", "🦭", 0xFF8CD7EF.toInt(), Sfx.SAFARI_SEAL,
+        SafariHands(-1.12f, 0.32f, 1.12f, 0.32f), SafariHands(-0.08f, 0.32f, 0.08f, 0.32f)),
+    OWL("Wide-Eyed Owl", "Make big owl eyes!", "🦉", 0xFFFFC979.toInt(), Sfx.SAFARI_OWL,
+        SafariHands(-0.27f, -0.35f, 0.27f, -0.35f)),
+    CAT("Stretching Cat", "Paws low, then stretch!", "🐈", 0xFFFFAC75.toInt(), Sfx.SAFARI_CAT,
+        SafariHands(-0.34f, 0.90f, 0.34f, 0.90f), SafariHands(-0.84f, -0.55f, 0.84f, -0.55f)),
+    DUCK("Paddling Duck", "Paddle on each side!", "🦆", 0xFF79D3AD.toInt(), Sfx.SAFARI_DUCK,
+        SafariHands(-0.93f, 0.65f, 0.34f, -0.27f), SafariHands(-0.34f, -0.27f, 0.93f, 0.65f)),
+    HORSE("Trotting Horse", "Lift each front hoof!", "🐎", 0xFFEEAD86.toInt(), Sfx.SAFARI_HORSE,
+        SafariHands(-0.48f, -0.34f, 0.47f, 0.88f), SafariHands(-0.47f, 0.88f, 0.48f, -0.34f)),
+    COW("Curious Cow", "Make two wide horns!", "🐄", 0xFFD6ECE6.toInt(), Sfx.SAFARI_COW,
+        SafariHands(-0.68f, -0.62f, 0.68f, -0.62f)),
+    DOG("Playful Puppy", "Paws up, then dig!", "🐕", 0xFFFDD585.toInt(), Sfx.SAFARI_DOG,
+        SafariHands(-0.40f, -0.20f, 0.40f, -0.20f), SafariHands(-0.45f, 0.84f, 0.45f, 0.84f)),
+    PARROT("Banking Parrot", "Tip your wings each way!", "🦜", 0xFF68DFC0.toInt(), Sfx.SAFARI_PARROT,
+        SafariHands(-1.00f, -0.56f, 0.97f, 0.55f), SafariHands(-0.97f, 0.55f, 1.00f, -0.56f)),
+    CHICKEN("Flapping Chicken", "Flap up, then down!", "🐔", 0xFFFFCE75.toInt(), Sfx.SAFARI_CHICKEN,
+        SafariHands(-0.86f, -0.55f, 0.86f, -0.55f), SafariHands(-0.82f, 0.57f, 0.82f, 0.57f)),
 }
 
 internal enum class SafariEventType {
@@ -32,14 +78,11 @@ internal data class SafariEvent(
     val streak: Int = 0,
 )
 
-/**
- * Pure pose-recognition logic for Animal Safari (1–4 Players):
- * strike fun animal poses — soaring eagle wings, frog hops, flamingo balance, elephant trunk,
- * giraffe stretch, and crab stance — fill your 6-stamp Safari Album with forgiving holds and zero penalties.
- */
 internal class AnimalSafariLogic(
     private val playerCount: Int = 1,
     difficulty: GameDifficulty = GameDifficulty.MEDIUM,
+    settings: AppSettings = AppSettings(),
+    private val random: Random = Random.Default,
 ) {
     private val holdRequiredMs: Long = when (difficulty) {
         GameDifficulty.EASY -> 700L
@@ -52,6 +95,11 @@ internal class AnimalSafariLogic(
         GameDifficulty.HARD -> 8_000L
     }
 
+    private val tolerance = settings.safariPoseTolerancePercent / 100f
+    private val stepMs = (settings.safariStepSeconds * 1_000).toLong()
+    private val photoMs = (settings.safariPhotoSeconds * 1_000).toLong()
+    private val cardHoldMs get() = if (currentAnimal.second == null) holdRequiredMs else stepMs * 2
+    private var deck = SafariAnimal.entries.shuffled(random)
     private val baselineHipY = FloatArray(4) { Float.NaN }
     private val torsoHeights = FloatArray(4) { 200f }
     private val holdMs = LongArray(4)
@@ -81,7 +129,17 @@ internal class AnimalSafariLogic(
     /** Counts every card dealt this round, so a repeat of the same animal is a new card. */
     var cardNumber = 0
         private set
-    val currentAnimal: SafariAnimal get() = SafariAnimal.entries[animalIndex % SafariAnimal.entries.size]
+    val currentAnimal: SafariAnimal get() = deck[animalIndex]
+    val stampPage: List<SafariAnimal>
+        get() {
+            val first = animalIndex / STAMPS_PER_PAGE * STAMPS_PER_PAGE
+            return deck.subList(first, minOf(deck.size, first + STAMPS_PER_PAGE))
+        }
+
+    fun targetHands(slot: Int): SafariHands? = if (holdMs[slot] >= stepMs) {
+        currentAnimal.second ?: currentAnimal.first
+    } else currentAnimal.first
+
     val completedSlots: Set<Int> get() = (0 until playerCount.coerceIn(1, 4)).filterTo(mutableSetOf()) { completedThisCard[it] }
     val masteredAnimals: Set<SafariAnimal> get() = _masteredAnimals
     val promptProgress: Float get() = (promptElapsedMs.toFloat() / promptLimitMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
@@ -90,7 +148,7 @@ internal class AnimalSafariLogic(
     fun isHolding(slot: Int): Boolean = slot in 0..3 && holdingMask[slot]
 
     fun holdProgress(slot: Int): Float = if (slot in 0..3) {
-        (holdMs[slot].toFloat() / holdRequiredMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+        (holdMs[slot].toFloat() / cardHoldMs).coerceIn(0f, 1f)
     } else {
         0f
     }
@@ -139,10 +197,14 @@ internal class AnimalSafariLogic(
                 continue
             }
 
+            val moving = animal.second != null
+            val secondStep = moving && holdMs[slot] >= stepMs
             if (matchesAnimal(slot, pose, animal)) {
                 holdingMask[slot] = true
                 holdMs[slot] += clampedDt
-                if (holdMs[slot] >= holdRequiredMs) {
+                if (moving && !secondStep) holdMs[slot] = minOf(stepMs, holdMs[slot])
+                if (holdMs[slot] >= cardHoldMs) {
+                    val firstStamp = completedThisCard.none { it }
                     completedThisCard[slot] = true
                     activeCompleted++
                     masteredTotal++
@@ -152,7 +214,7 @@ internal class AnimalSafariLogic(
                     gained[slot] += pts
                     snapFlashMs = 240L
                     _events += SafariEvent(SafariEventType.ANIMAL_MASTERED, slot, animal, points = pts, streak = streak)
-                    _masteredAnimals += animal
+                    if (firstStamp) _masteredAnimals += animal
                     if (_masteredAnimals.size == SafariAnimal.entries.size) {
                         albumCompleteCount++
                         gained[slot] += 4
@@ -165,14 +227,14 @@ internal class AnimalSafariLogic(
                 }
             } else {
                 holdingMask[slot] = false
-                holdMs[slot] = (holdMs[slot] - clampedDt).coerceAtLeast(0L)
+                holdMs[slot] = (holdMs[slot] - clampedDt).coerceAtLeast(if (secondStep) stepMs else 0L)
             }
         }
 
         if (activeHumans > 0 && activeCompleted == activeHumans && advanceCooldownMs < 0L) {
             _events += SafariEvent(SafariEventType.CARD_COMPLETE, animal = animal)
-            advanceCooldownMs = if (count == 1) 180L else 650L
-        } else if (promptElapsedMs >= promptLimitMs) {
+            advanceCooldownMs = photoMs
+        } else if (advanceCooldownMs < 0L && promptElapsedMs >= promptLimitMs) {
             if (completedSlots.isEmpty()) streak = 0
             nextAnimal()
         }
@@ -180,7 +242,18 @@ internal class AnimalSafariLogic(
     }
 
     private fun nextAnimal() {
-        animalIndex = (animalIndex + 1) % SafariAnimal.entries.size
+        val previous = currentAnimal
+        animalIndex++
+        if (animalIndex == deck.size) {
+            val shuffled = SafariAnimal.entries.shuffled(random).toMutableList()
+            if (shuffled.first() == previous) {
+                val other = random.nextInt(1, shuffled.size)
+                shuffled[0] = shuffled[other]
+                shuffled[other] = previous
+            }
+            deck = shuffled
+            animalIndex = 0
+        }
         cardNumber++
         promptElapsedMs = 0L
         advanceCooldownMs = -1L
@@ -220,10 +293,12 @@ internal class AnimalSafariLogic(
                 upCount >= 2 || (upCount == 1 && (lh == null || rh == null))
             }
             SafariAnimal.CRAB -> wingSpan >= 1.25f && hipDrop >= 0.06f
+            else -> checkNotNull(targetHands(slot)).matches(pose, tolerance)
         }
     }
 
     private companion object {
+        const val STAMPS_PER_PAGE = 6
         val MILESTONE_STREAKS = setOf(3, 6, 12, 20)
     }
 }

@@ -71,7 +71,7 @@ internal class MusicJukebox(private val random: Random = Random.Default) {
 
 /** Game audio shares Android's media volume and output route. All calls run on the main thread. */
 class SoundFx(context: Context, private val notices: NoticeCenter) {
-    enum class Sfx {
+    enum class Sfx(internal val animalCall: String? = null) {
         STREET_SHOT, STREET_EMPTY, STREET_RELOAD, STREET_READY, STREET_STAGGER, STREET_DEFEAT,
         STREET_KICK_IMPACT, STREET_KICK_FINISH, STREET_PLAYER_IMPACT,
         BUBBLE_SHOT, POND_IMPACT, POP, TICK, GO, FINISH, LOSS, FREEZE,
@@ -80,14 +80,15 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         COMBO_UP, POWERUP, FEVER, BOMB, PERFECT, STAR_AWARD, CLAP, WARNING,
         BOING, HOOFBEAT, WATER_SPLASH, WHOOSH, PADDLE, SLICE, PUNCH, ROAR, KICK, GLOVE_SAVE, WHISTLE,
         STONE_CRACK, LAVA_ERUPT, GEM_CHIME,
-        DINO_STOMP, UFO_SMASH,
         BALLOON_BOUNCE, HOOP_CHIME, COOP_PING,
         SAFARI_SNAP, SAFARI_MASTER,
-        GLIDER_RING, GLIDER_FLAP, GLIDER_THUNDER,
-        SKI_CARVE, SKI_BIG_AIR, SKI_WIPEOUT,
-        KAYAK_PADDLE, KAYAK_RING, KAYAK_BOULDER,
+        SAFARI_EAGLE("eagle"), SAFARI_FROG("frog"), SAFARI_FLAMINGO("flamingo"),
+        SAFARI_ELEPHANT("elephant"), SAFARI_GIRAFFE("giraffe"), SAFARI_CRAB("crab"),
+        SAFARI_LION("lion"), SAFARI_MONKEY("monkey"), SAFARI_RABBIT("rabbit"),
+        SAFARI_SEAL("seal"), SAFARI_OWL("owl"), SAFARI_CAT("cat"),
+        SAFARI_DUCK("duck"), SAFARI_HORSE("horse"), SAFARI_COW("cow"),
+        SAFARI_DOG("dog"), SAFARI_PARROT("parrot"), SAFARI_CHICKEN("chicken"),
         COASTER_THRILL, COASTER_DOUBLE, COASTER_MISS,
-        REEF_PEARL, REEF_CLAM, REEF_ZAP,
         TAEKWONDO_PADDLE, TAEKWONDO_BOARD_CRACK, TAEKWONDO_BLOCK, TAEKWONDO_DRUM,
     }
 
@@ -241,6 +242,11 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     private fun playCue(cue: Cue) {
         if (gain(cue.channel) <= 0f || cue in failedCues || !ensureFocus()) return
         try {
+            if (cue.sound.animalCall != null) {
+                // Only the displayed animal should be heard. Release the previous card's native track.
+                val previous = cues.keys.firstOrNull { it != cue && it.sound.animalCall != null }
+                previous?.let { cues.remove(it)?.release() }
+            }
             val track = cues.getOrPut(cue) { buildCue(cue) }
             stop(track)
             check(track.reloadStaticData() == AudioTrack.SUCCESS) { "Could not rewind cue" }
@@ -411,45 +417,33 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         Sfx.GLOVE_SAVE -> "soccer_goalie/sfx_glove_save.pcm"
         Sfx.STONE_CRACK -> "floor_is_lava/sfx_stone_crack.pcm"
         Sfx.GEM_CHIME -> "floor_is_lava/sfx_gem_chime.pcm"
-        Sfx.DINO_STOMP -> "dino_stomp/sfx_stomp.pcm"
-        Sfx.UFO_SMASH -> "dino_stomp/sfx_ufo_smash.pcm"
         Sfx.BALLOON_BOUNCE -> "balloon_volley/sfx_bounce.pcm"
         Sfx.HOOP_CHIME -> "balloon_volley/sfx_hoop.pcm"
         Sfx.COOP_PING -> "balloon_volley/sfx_coop.pcm"
         Sfx.SAFARI_SNAP -> "animal_safari/sfx_snap.pcm"
         Sfx.SAFARI_MASTER -> "animal_safari/sfx_master.pcm"
-        Sfx.GLIDER_RING -> "sky_glider/sfx_ring.pcm"
-        Sfx.GLIDER_FLAP -> "sky_glider/sfx_flap.pcm"
-        Sfx.GLIDER_THUNDER -> "sky_glider/sfx_thunder.pcm"
-        Sfx.SKI_CARVE -> "alpine_ski/sfx_carve.pcm"
-        Sfx.SKI_BIG_AIR -> "alpine_ski/sfx_big_air.pcm"
-        Sfx.SKI_WIPEOUT -> "alpine_ski/sfx_wipeout.pcm"
-        Sfx.KAYAK_PADDLE -> "river_kayak/sfx_paddle.pcm"
-        Sfx.KAYAK_RING -> "river_kayak/sfx_rapids_ring.pcm"
-        Sfx.KAYAK_BOULDER -> "river_kayak/sfx_boulder.pcm"
         Sfx.COASTER_THRILL -> "coaster_rush/sfx_thrill.pcm"
         Sfx.COASTER_DOUBLE -> "coaster_rush/sfx_double_thrill.pcm"
         Sfx.COASTER_MISS -> "coaster_rush/sfx_miss.pcm"
-        Sfx.REEF_PEARL -> "reef_dive/sfx_pearl.pcm"
-        Sfx.REEF_CLAM -> "reef_dive/sfx_clam.pcm"
-        Sfx.REEF_ZAP -> "reef_dive/sfx_zap.pcm"
         Sfx.TAEKWONDO_PADDLE -> "taekwondo_dojo/sfx_paddle_snap.pcm"
         Sfx.TAEKWONDO_BOARD_CRACK -> "taekwondo_dojo/sfx_board_crack.pcm"
         Sfx.TAEKWONDO_BLOCK -> "taekwondo_dojo/sfx_block_parry.pcm"
         Sfx.TAEKWONDO_DRUM -> "taekwondo_dojo/sfx_buk_drum.pcm"
-        else -> null
+        else -> sfx.animalCall?.let { "animal_safari/call_$it.pcm" }
     }
 
     private fun loadAssetPcm(path: String): ShortArray? = try {
         app.assets.open(path).use { stream ->
             val bytes = stream.readBytes()
             val count = bytes.size / Short.SIZE_BYTES
-            if (count <= 0) return null
+            if (count <= 0 || bytes.size % Short.SIZE_BYTES != 0) throw IOException("Invalid PCM length")
             val out = ShortArray(count)
             ByteBuffer.wrap(bytes, 0, count * Short.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(out)
             out
         }
-    } catch (_: IOException) {
+    } catch (error: IOException) {
+        notices.fallback("audio-asset-$path", "A game sound is using a simpler effect. Reinstall Active Kids to restore it.",
+            "audio", "Read $path", error.toString(), "synthesized cue")
         null
     }
 
@@ -531,28 +525,20 @@ internal object SoundSamples {
         SoundFx.Sfx.STONE_CRACK -> stoneCrack(180)
         SoundFx.Sfx.LAVA_ERUPT -> lavaErupt(300)
         SoundFx.Sfx.GEM_CHIME -> gemChime(190)
-        SoundFx.Sfx.DINO_STOMP -> dinoStomp(195)
-        SoundFx.Sfx.UFO_SMASH -> ufoSmash(180)
         SoundFx.Sfx.BALLOON_BOUNCE -> balloonBounce(150)
         SoundFx.Sfx.HOOP_CHIME -> hoopChime(220)
         SoundFx.Sfx.COOP_PING -> coopPing(175)
         SoundFx.Sfx.SAFARI_SNAP -> safariSnap(110)
+        SoundFx.Sfx.SAFARI_EAGLE, SoundFx.Sfx.SAFARI_FROG, SoundFx.Sfx.SAFARI_FLAMINGO,
+        SoundFx.Sfx.SAFARI_ELEPHANT, SoundFx.Sfx.SAFARI_GIRAFFE, SoundFx.Sfx.SAFARI_CRAB,
+        SoundFx.Sfx.SAFARI_LION, SoundFx.Sfx.SAFARI_MONKEY, SoundFx.Sfx.SAFARI_RABBIT,
+        SoundFx.Sfx.SAFARI_SEAL, SoundFx.Sfx.SAFARI_OWL, SoundFx.Sfx.SAFARI_CAT,
+        SoundFx.Sfx.SAFARI_DUCK, SoundFx.Sfx.SAFARI_HORSE, SoundFx.Sfx.SAFARI_COW,
+        SoundFx.Sfx.SAFARI_DOG, SoundFx.Sfx.SAFARI_PARROT, SoundFx.Sfx.SAFARI_CHICKEN -> safariSnap(110)
         SoundFx.Sfx.SAFARI_MASTER -> safariMaster(210)
-        SoundFx.Sfx.GLIDER_RING -> gliderRing()
-        SoundFx.Sfx.GLIDER_FLAP -> gliderFlap(165)
-        SoundFx.Sfx.GLIDER_THUNDER -> gliderThunder(220)
-        SoundFx.Sfx.SKI_CARVE -> skiCarve(150)
-        SoundFx.Sfx.SKI_BIG_AIR -> skiBigAir()
-        SoundFx.Sfx.SKI_WIPEOUT -> skiWipeout(210)
-        SoundFx.Sfx.KAYAK_PADDLE -> kayakPaddle(140)
-        SoundFx.Sfx.KAYAK_RING -> kayakRing()
-        SoundFx.Sfx.KAYAK_BOULDER -> kayakBoulder(200)
         SoundFx.Sfx.COASTER_THRILL -> coasterThrill()
         SoundFx.Sfx.COASTER_DOUBLE -> coasterDouble()
         SoundFx.Sfx.COASTER_MISS -> coasterMiss(200)
-        SoundFx.Sfx.REEF_PEARL -> reefPearl()
-        SoundFx.Sfx.REEF_CLAM -> reefClam()
-        SoundFx.Sfx.REEF_ZAP -> reefZap(195)
         SoundFx.Sfx.TAEKWONDO_PADDLE -> snare(155)
         SoundFx.Sfx.TAEKWONDO_BOARD_CRACK -> tkdBoardCrack(240)
         SoundFx.Sfx.TAEKWONDO_BLOCK -> snare(140)
@@ -572,24 +558,6 @@ internal object SoundSamples {
         }
     }
 
-    private fun reefPearl(): ShortArray =
-        sequence(783.99 to 50, 1174.66 to 90)
-
-    private fun reefClam(): ShortArray =
-        sequence(523.25 to 50, 783.99 to 50, 1046.50 to 50, 1567.98 to 90)
-
-    private fun reefZap(ms: Int): ShortArray {
-        val length = SAMPLE_RATE * ms / 1000
-        var phase = 0.0
-        return ShortArray(length) { index ->
-            val t = index.toDouble() / length
-            val freq = 340.0 * exp(-4.5 * t) + 110.0 + 35.0 * sin(2 * PI * 38.0 * t)
-            phase += 2 * PI * freq / SAMPLE_RATE
-            val env = minOf(1.0, t * 50.0) * (1.0 - t) * exp(-2.0 * t)
-            (sin(phase) * env * AMPLITUDE).toInt().toShort()
-        }
-    }
-
     private fun coasterThrill(): ShortArray =
         sequence(523.25 to 50, 783.99 to 50, 1046.50 to 90)
 
@@ -605,102 +573,6 @@ internal object SoundSamples {
             phase += 2 * PI * freq / SAMPLE_RATE
             val env = minOf(1.0, t * 40.0) * (1.0 - t)
             (sin(phase) * env * AMPLITUDE).toInt().toShort()
-        }
-    }
-
-    private fun kayakPaddle(ms: Int): ShortArray {
-        val length = SAMPLE_RATE * ms / 1000
-        var phase = 0.0
-        var seed = 0x2B97C4F1L
-        return ShortArray(length) { index ->
-            val t = index.toDouble() / length
-            seed = seed * 6364136223846793005L + 1442695040888963407L
-            val spray = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
-            phase += 2 * PI * (280.0 - 110.0 * t) / SAMPLE_RATE
-            val env = minOf(1.0, t * 45.0) * (1.0 - t) * exp(-2.5 * t)
-            ((0.64 * spray + 0.36 * sin(phase)) * env * AMPLITUDE).toInt().toShort()
-        }
-    }
-
-    private fun kayakRing(): ShortArray =
-        sequence(698.46 to 55, 880.0 to 55, 1174.66 to 95)
-
-    private fun kayakBoulder(ms: Int): ShortArray {
-        val length = SAMPLE_RATE * ms / 1000
-        var phase = 0.0
-        var seed = 0x91D3A72BL
-        return ShortArray(length) { index ->
-            val t = index.toDouble() / length
-            seed = seed * 6364136223846793005L + 1442695040888963407L
-            val knock = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
-            phase += 2 * PI * (125.0 * exp(-6.0 * t) + 48.0) / SAMPLE_RATE
-            val thump = sin(phase) * exp(-3.8 * t)
-            val env = minOf(1.0, t * 55.0) * (1.0 - t)
-            ((0.65 * thump + 0.35 * knock * exp(-4.2 * t)) * env * AMPLITUDE).toInt().toShort()
-        }
-    }
-
-    private fun skiCarve(ms: Int): ShortArray {
-        val length = SAMPLE_RATE * ms / 1000
-        var phase = 0.0
-        var seed = 0x52C9A4E1L
-        return ShortArray(length) { index ->
-            val t = index.toDouble() / length
-            seed = seed * 6364136223846793005L + 1442695040888963407L
-            val snow = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
-            phase += 2 * PI * (480.0 + 420.0 * t) / SAMPLE_RATE
-            val env = minOf(1.0, t * 40.0) * (1.0 - t)
-            ((0.62 * snow * exp(-2.4 * t) + 0.38 * sin(phase)) * env * AMPLITUDE).toInt().toShort()
-        }
-    }
-
-    private fun skiBigAir(): ShortArray =
-        sequence(587.33 to 55, 783.99 to 55, 1046.50 to 95)
-
-    private fun skiWipeout(ms: Int): ShortArray {
-        val length = SAMPLE_RATE * ms / 1000
-        var phase = 0.0
-        var seed = 0x41F09C7BL
-        return ShortArray(length) { index ->
-            val t = index.toDouble() / length
-            seed = seed * 6364136223846793005L + 1442695040888963407L
-            val slush = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
-            phase += 2 * PI * (145.0 * exp(-5.8 * t) + 46.0) / SAMPLE_RATE
-            val thud = sin(phase) * exp(-3.6 * t)
-            val env = minOf(1.0, t * 50.0) * (1.0 - t)
-            ((0.62 * thud + 0.38 * slush * exp(-3.5 * t)) * env * AMPLITUDE).toInt().toShort()
-        }
-    }
-
-    private fun gliderRing(): ShortArray =
-        sequence(659.25 to 60, 880.0 to 60, 1174.66 to 95)
-
-    private fun gliderFlap(ms: Int): ShortArray {
-        val length = SAMPLE_RATE * ms / 1000
-        var phase = 0.0
-        var seed = 0x3A81F4D9L
-        return ShortArray(length) { index ->
-            val t = index.toDouble() / length
-            seed = seed * 6364136223846793005L + 1442695040888963407L
-            val air = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
-            phase += 2 * PI * (240.0 + 360.0 * t) / SAMPLE_RATE
-            val env = minOf(1.0, t * 28.0) * (1.0 - t) * exp(-2.2 * t)
-            ((0.68 * air + 0.32 * sin(phase)) * env * AMPLITUDE).toInt().toShort()
-        }
-    }
-
-    private fun gliderThunder(ms: Int): ShortArray {
-        val length = SAMPLE_RATE * ms / 1000
-        var phase = 0.0
-        var seed = 0x71D4B82EL
-        return ShortArray(length) { index ->
-            val t = index.toDouble() / length
-            seed = seed * 6364136223846793005L + 1442695040888963407L
-            val crackle = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
-            phase += 2 * PI * (135.0 * exp(-5.0 * t) + 52.0) / SAMPLE_RATE
-            val rumble = sin(phase) * exp(-3.5 * t)
-            val env = minOf(1.0, t * 55.0) * (1.0 - t)
-            ((0.60 * rumble + 0.40 * crackle * exp(-4.8 * t)) * env * AMPLITUDE).toInt().toShort()
         }
     }
 
@@ -737,37 +609,6 @@ internal object SoundSamples {
 
     private fun coopPing(ms: Int): ShortArray =
         sequence(659.25 to 60, 1046.50 to 115)
-
-    private fun dinoStomp(ms: Int): ShortArray {
-        val length = SAMPLE_RATE * ms / 1000
-        var phase = 0.0
-        var seed = 0x6D4A1F2BL
-        return ShortArray(length) { index ->
-            val t = index.toDouble() / length
-            seed = seed * 6364136223846793005L + 1442695040888963407L
-            val crunch = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
-            phase += 2 * PI * (165.0 * exp(-7.2 * t) + 48.0) / SAMPLE_RATE
-            val thud = sin(phase) * exp(-4.5 * t)
-            val dust = crunch * exp(-10.5 * t)
-            val env = minOf(1.0, t * 75.0) * (1.0 - t)
-            ((0.76 * thud + 0.24 * dust) * env * AMPLITUDE).toInt().toShort()
-        }
-    }
-
-    private fun ufoSmash(ms: Int): ShortArray {
-        val length = SAMPLE_RATE * ms / 1000
-        var phase = 0.0
-        var seed = 0x91E37B2DL
-        return ShortArray(length) { index ->
-            val t = index.toDouble() / length
-            seed = seed * 6364136223846793005L + 1442695040888963407L
-            val spark = (((seed ushr 33).toInt() % 2001) - 1000) / 1000.0
-            val freq = 1480.0 * exp(-4.5 * t) + 210.0
-            phase += 2 * PI * freq / SAMPLE_RATE
-            val env = minOf(1.0, t * 65.0) * (1.0 - t) * exp(-2.2 * t)
-            ((0.68 * sin(phase) + 0.32 * spark * exp(-6.0 * t)) * env * AMPLITUDE).toInt().toShort()
-        }
-    }
 
     private fun stoneCrack(ms: Int): ShortArray {
         val length = SAMPLE_RATE * ms / 1000

@@ -139,15 +139,10 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
         GameKind.BUBBLE_POP -> ((tuned.roundSeconds - tuned.bubbleRiseSeconds / 2) * tuned.bubblesPerSecond).toInt()
         GameKind.TRAIL_DASH -> opportunities(ms(tuned.runnerApproachSeconds), ms(tuned.runnerSpacingSeconds + tuned.runnerCrossTrackExtraSeconds))
         GameKind.HORSE_JUMP -> (HorseJumpCourse.fencesWithin(duration).size * 3).coerceAtLeast(1)
-        GameKind.SKY_GLIDER -> opportunities(3_200L, 1_450L) * 4
-        GameKind.ALPINE_SKI -> opportunities(3_100L, 1_450L) * 4
-        GameKind.RIVER_KAYAK -> opportunities(3_200L, 1_500L) * 4
         GameKind.COASTER_RUSH -> opportunities(4_200L, 3_700L) * 6
-        GameKind.REEF_DIVE -> opportunities(950L, 900L) * 4
         GameKind.FRUIT_NINJA -> opportunities(900L, 820L) * 4
         GameKind.SOCCER_GOALIE -> opportunities(1_800L, 1_450L) * 4
         GameKind.FLOOR_IS_LAVA -> opportunities(4_000L, 4_000L) * 4
-        GameKind.DINO_STOMP -> opportunities(1_120L, 1_120L) * 4
         GameKind.BALLOON_VOLLEY -> opportunities(1_000L, 800L) * 4
         GameKind.ANIMAL_SAFARI -> opportunities(700L, 2_500L) * 4
         GameKind.FREEZE_DANCE -> (duration / ms(tuned.danceSeconds + tuned.freezeSeconds)).toInt()
@@ -178,11 +173,11 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
     val scaledTarget = ceil(GoalSetting.valueOf(name).target(tuned) * diff.goalMultiplier * durationFraction).toInt().coerceAtLeast(1)
     return RoundGoal(
         target = minOf(scaledTarget, limit.coerceAtLeast(1)),
-        shared = this == GameKind.METEOR_SHIELD || this == GameKind.RIVER_KAYAK || this == GameKind.SOCCER_GOALIE,
+        shared = this == GameKind.METEOR_SHIELD || this == GameKind.SOCCER_GOALIE,
         mistakeLimit = when (this) {
             GameKind.TRAIL_DASH, GameKind.HORSE_JUMP,
-            GameKind.SKY_GLIDER, GameKind.ALPINE_SKI, GameKind.RIVER_KAYAK, GameKind.COASTER_RUSH, GameKind.REEF_DIVE,
-            GameKind.FRUIT_NINJA, GameKind.SOCCER_GOALIE, GameKind.FLOOR_IS_LAVA, GameKind.DINO_STOMP, GameKind.BALLOON_VOLLEY,
+            GameKind.COASTER_RUSH,
+            GameKind.FRUIT_NINJA, GameKind.SOCCER_GOALIE, GameKind.FLOOR_IS_LAVA, GameKind.BALLOON_VOLLEY,
             GameKind.PENGUIN_PARADE, GameKind.METEOR_SHIELD -> tuned.mistakeLimit
             GameKind.DUCK_POND, GameKind.ZOMBIE_STREET -> tuned.mistakeLimit
             else -> null
@@ -200,15 +195,10 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
 
 private val POV_NO_PRACTICE_GAMES = setOf(
     GameKind.HORSE_JUMP,
-    GameKind.SKY_GLIDER,
-    GameKind.ALPINE_SKI,
-    GameKind.RIVER_KAYAK,
     GameKind.COASTER_RUSH,
-    GameKind.REEF_DIVE,
     GameKind.FRUIT_NINJA,
     GameKind.SOCCER_GOALIE,
     GameKind.FLOOR_IS_LAVA,
-    GameKind.DINO_STOMP,
     GameKind.BALLOON_VOLLEY,
 )
 
@@ -354,6 +344,11 @@ internal class ObjectiveGame(
             if (firstPersonRideActive) {
                 val status = listOfNotNull(progressLabel, livesSummaryText).joinToString("    ·    ")
                 ArcadeArt.drawOutlinedText(canvas, status, GameSpace.WIDTH - 44f, 64f, 30f, Color.WHITE, Paint.Align.RIGHT)
+            } else if (kind == GameKind.BALLOON_VOLLEY) {
+                ArcadeArt.drawOutlinedText(canvas, progressLabel, 44f, 987f, 32f, Color.WHITE, Paint.Align.LEFT)
+                livesSummaryText?.let { lives ->
+                    ArcadeArt.drawOutlinedText(canvas, lives, 44f, 1030f, 30f, Color.WHITE, Paint.Align.LEFT)
+                }
             } else {
                 drawLiveGoalPill(canvas)
                 drawGoalMetToast(canvas)

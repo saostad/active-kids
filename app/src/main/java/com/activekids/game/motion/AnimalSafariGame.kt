@@ -30,14 +30,15 @@ internal class AnimalSafariGame(
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val feverPillLabel: String? = null
-    override val countdownCaption = "Copy the animal and hold still for the photo."
+    override val countdownCaption = "Copy the animal’s move for a photo."
 
     private val assets = AnimalSafariAssets.load(context)
     /** Fruit Punch-style warm dusk wash over the camera picture, so the skeleton reads against a bright room. */
     private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x120A04, topAlpha = 0x30, bottomAlpha = 0x80, edgeAlpha = 0x90)
     private val playerCount = minOf(settings.maxPlayers, 4).coerceAtLeast(1)
-    private val logic = AnimalSafariLogic(playerCount, settings.difficultyFor(GameKind.ANIMAL_SAFARI))
+    private val logic = AnimalSafariLogic(playerCount, settings.difficultyFor(GameKind.ANIMAL_SAFARI), settings)
 
+    private var soundedCard = -1
     private var hasStartedPlay = false
     private val lastPoses = arrayOfNulls<MotionPose>(4)
     private var missingMs = 0L
@@ -70,18 +71,16 @@ internal class AnimalSafariGame(
 
     internal val activeAnimalForSim: SafariAnimal get() = logic.currentAnimal
 
+    internal fun targetHandsForSim(slot: Int) = logic.targetHands(slot)
+
     override fun readyToPlay(poses: Map<Int, MotionPose>, dtMs: Long): Boolean {
         if (!hasStartedPlay) {
             if (poses.isEmpty()) return false
-            for (i in 0 until playerCount) poses[i]?.let {
-                lastPoses[i] = it
-                logic.calibrate(i, it)
-            }
+            for ((slot, pose) in poses) logic.calibrate(slot, pose)
             missingMs = 0L
             return true
         }
         return if (poses.isNotEmpty()) {
-            for (i in 0 until playerCount) poses[i]?.let { lastPoses[i] = it }
             missingMs = 0L
             true
         } else {
@@ -92,12 +91,12 @@ internal class AnimalSafariGame(
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
         hasStartedPlay = true
-        val merged = buildMap {
-            for (i in 0 until playerCount) {
-                (poses[i] ?: lastPoses[i])?.let { put(i, it) }
-            }
+        for (slot in 0 until playerCount) lastPoses[slot] = poses[slot]
+        val gained = logic.advance(dtMs, poses)
+        if (soundedCard != logic.cardNumber) {
+            cue(logic.currentAnimal.sound)
+            soundedCard = logic.cardNumber
         }
-        val gained = logic.advance(dtMs, merged)
         var anyScored = false
         for (i in 0 until playerCount) {
             if (gained[i] > 0) {
@@ -143,13 +142,12 @@ internal class AnimalSafariGame(
 
     private fun drawSafariAtmosphere(canvas: Canvas) {
         // Alpha-feathered golden Serengeti horizon softly across top edge; center stays clear
-        assets.savannaBg?.let { bg ->
-            bitmapPaint.alpha = 115
-            rect.set(0f, 0f, GameSpace.WIDTH, 265f)
-            canvas.drawBitmap(bg, null, rect, bitmapPaint)
-            bitmapPaint.alpha = 255
+        stage.backdrop(canvas) {
+            assets.savannaBg?.let { bg ->
+                rect.set(0f, 0f, GameSpace.WIDTH, 265f)
+                canvas.drawBitmap(bg, null, rect, bitmapPaint)
+            }
         }
-        stage.shade(canvas)
 
         // Subtle savanna meadow floor accent along very bottom
         paint.color = 0xAA14532D.toInt()
@@ -215,17 +213,17 @@ internal class AnimalSafariGame(
         strokePaint.color = ColorUtils.setAlphaComponent(animal.color, 130)
         strokePaint.strokeWidth = 2.5f
         canvas.drawRoundRect(rect, 18f, 18f, strokePaint)
-        drawPoseGuideDiagram(canvas, animal, cardCx, top + 252f, animal.color)
-
-        val shortCue = when (animal) {
-            SafariAnimal.EAGLE -> "ARMS WIDE LIKE WINGS!"
-            SafariAnimal.FROG -> "SQUAT LOW OR HOP!"
-            SafariAnimal.FLAMINGO -> "STAND ON ONE LEG!"
-            SafariAnimal.ELEPHANT -> "SWING TRUNK IN FRONT!"
-            SafariAnimal.GIRAFFE -> "REACH BOTH HANDS HIGH!"
-            SafariAnimal.CRAB -> "WIDE CLAWS + SQUAT!"
+        if (animal.second == null) {
+            drawPoseGuideDiagram(canvas, animal, cardCx, top + 252f, animal.color, animal.first)
+        } else {
+            val onlyPlayer = lastPoses.indices.singleOrNull { lastPoses[it] != null }
+            val target = onlyPlayer?.let(logic::targetHands)
+            val dim = ColorUtils.setAlphaComponent(animal.color, 135)
+            drawPoseGuideDiagram(canvas, animal, cardCx - 62f, top + 252f, if (target == animal.second) dim else animal.color, animal.first)
+            drawDisplayText(canvas, "→", cardCx, top + 261f, 28f, Color.WHITE)
+            drawPoseGuideDiagram(canvas, animal, cardCx + 62f, top + 252f, if (target == animal.first) dim else animal.color, animal.second)
         }
-        if (showCue) ArcadeArt.drawOutlinedText(canvas, shortCue, cardCx, top + 350f, 19f, Color.WHITE, outlineWidth = 3f)
+        if (showCue) ArcadeArt.drawOutlinedText(canvas, animal.cue.uppercase(), cardCx, top + 350f, 19f, Color.WHITE, outlineWidth = 3f)
 
         // Prompt timer progress track along bottom inner edge
         val trackL = left + 22f
@@ -241,7 +239,7 @@ internal class AnimalSafariGame(
         }
     }
 
-    private fun drawPoseGuideDiagram(canvas: Canvas, animal: SafariAnimal, cx: Float, cy: Float, color: Int) {
+    private fun drawPoseGuideDiagram(canvas: Canvas, animal: SafariAnimal, cx: Float, cy: Float, color: Int, hands: SafariHands?) {
         val crouch = if (animal == SafariAnimal.FROG || animal == SafariAnimal.CRAB) 11f else 0f
         val lean = if (animal == SafariAnimal.FLAMINGO) 7f else 0f
         val shY = cy - 16f + crouch
@@ -274,6 +272,22 @@ internal class AnimalSafariGame(
             }
         }
 
+        if (hands != null) {
+            val center = Point(cx, shY)
+            fun arm(side: Float, hand: Point) {
+                val shoulder = cx + side * 8f
+                val elbowX = (shoulder + hand.x) / 2f + side * 6f
+                val elbowY = (shY + hand.y) / 2f + 6f
+                canvas.drawLine(shoulder, shY, elbowX, elbowY, strokePaint)
+                canvas.drawLine(elbowX, elbowY, hand.x, hand.y, strokePaint)
+                canvas.drawCircle(hand.x, hand.y, 4.5f, paint)
+            }
+            canvas.drawLine(cx - 8f, shY, cx + 8f, shY, strokePaint)
+            arm(-1f, hands.left(center, 34f))
+            arm(1f, hands.right(center, 34f))
+            return
+        }
+
         // Arms
         when (animal) {
             SafariAnimal.EAGLE, SafariAnimal.FLAMINGO -> {
@@ -300,11 +314,11 @@ internal class AnimalSafariGame(
                 canvas.drawLine(cx, shY, cx + 28f, shY - 8f, strokePaint)
                 canvas.drawLine(cx + 28f, shY - 8f, cx + 32f, shY - 24f, strokePaint)
             }
+            else -> error("Missing guide for $animal")
         }
     }
 
     private fun drawPlayerHoldAuras(canvas: Canvas) {
-        val animal = logic.currentAnimal
         for (slot in 0 until playerCount) {
             val pose = lastPoses[slot] ?: continue
             val pColor = Palette.player(slot)
@@ -388,7 +402,7 @@ internal class AnimalSafariGame(
         )
         ArcadeArt.drawOutlinedText(
             canvas,
-            "${logic.masteredTotal} SNAPPED · SET ${logic.albumCompleteCount + 1}",
+            "${logic.masteredAnimals.size}/${SafariAnimal.entries.size} STAMPS",
             right - 18f,
             top + 36f,
             18f,
@@ -398,7 +412,7 @@ internal class AnimalSafariGame(
         )
 
         // 6 mini animal stamp slots inside the pill
-        val animals = SafariAnimal.entries
+        val animals = logic.stampPage
         val startX = left + 112f
         val slotGap = 62f
         val cy = top + 74f

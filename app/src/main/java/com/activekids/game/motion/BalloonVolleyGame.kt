@@ -43,7 +43,7 @@ internal class BalloonVolleyGame(
     /** Fruit Punch-style twilight-beach wash over the camera picture, so the skeleton and balloons stand out. */
     private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x07101C, topAlpha = 0x30, bottomAlpha = 0x80, edgeAlpha = 0x90)
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
-    private val logic = BalloonVolleyLogic(playerCount, settings.difficultyFor(GameKind.BALLOON_VOLLEY))
+    private val logic = BalloonVolleyLogic(playerCount, settings.difficultyFor(kind), settings)
 
     private var hasStartedPlay = false
     private var hoopScores = 0
@@ -98,12 +98,10 @@ internal class BalloonVolleyGame(
     override fun readyToPlay(poses: Map<Int, MotionPose>, dtMs: Long): Boolean {
         if (!hasStartedPlay) {
             if (poses.isEmpty()) return false
-            for (i in 0 until playerCount) poses[i]?.let { lastPoses[i] = it }
             missingMs = 0L
             return true
         }
         return if (poses.isNotEmpty()) {
-            for (i in 0 until playerCount) poses[i]?.let { lastPoses[i] = it }
             missingMs = 0L
             true
         } else {
@@ -114,13 +112,9 @@ internal class BalloonVolleyGame(
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
         hasStartedPlay = true
-        val merged = buildMap {
-            for (i in 0 until playerCount) {
-                (poses[i] ?: lastPoses[i])?.let { put(i, it) }
-            }
-        }
+        for (slot in 0 until playerCount) lastPoses[slot] = poses[slot]
         limbTrails.update(poses)
-        val gained = logic.advance(dtMs, merged)
+        val gained = logic.advance(dtMs, poses)
         var anyScored = false
         for (i in 0 until playerCount) {
             if (gained[i] > 0) {
@@ -185,19 +179,17 @@ internal class BalloonVolleyGame(
         drawCourtFeature(canvas)
         drawBalloonsAndFx(canvas)
         drawPlayerVolleyCues(canvas)
-        drawFeverBanner(canvas)
         drawBottomPartyMeter(canvas)
     }
 
     private fun drawBeachAtmosphere(canvas: Canvas) {
         // Sunny feathered sky exclusively across top perimeter; center camera stays crystal clear
-        assets.skyBg?.let { bg ->
-            bitmapPaint.alpha = 115
-            rect.set(0f, 0f, GameSpace.WIDTH, 280f)
-            canvas.drawBitmap(bg, null, rect, bitmapPaint)
-            bitmapPaint.alpha = 255
+        stage.backdrop(canvas) {
+            assets.skyBg?.let { bg ->
+                rect.set(0f, 0f, GameSpace.WIDTH, 280f)
+                canvas.drawBitmap(bg, null, rect, bitmapPaint)
+            }
         }
-        stage.shade(canvas)
 
         // Decorative beach palm & sun neatly tucked at outer left/right edges outside playfield
         assets.palm?.let { palm ->
@@ -479,22 +471,11 @@ internal class BalloonVolleyGame(
         }
     }
 
-    private fun drawFeverBanner(canvas: Canvas) {
-        if (!logic.isPartyFeverActive) return
-        val pulse = 0.5f + 0.5f * abs(sin(playTimeMs * 0.012f))
-        val border = ColorUtils.blendARGB(0xFFF472B6.toInt(), 0xFFFACC15.toInt(), pulse)
-        val left = CENTER_X - 315f
-        val top = 182f
-        val right = CENTER_X + 315f
-        val bot = 244f
-        ArcadeArt.drawGlassPill(canvas, left, top, right, bot, 22f, 0xE62E1038.toInt(), border, 3.5f)
-        assets.partyPopper?.let { bm ->
-            spriteRect.set(left + 16f, top + 8f, left + 62f, top + 54f)
-            canvas.drawBitmap(bm, null, spriteRect, bitmapPaint)
-            spriteRect.set(right - 62f, top + 8f, right - 16f, top + 54f)
-            canvas.drawBitmap(bm, null, spriteRect, bitmapPaint)
-        }
-        drawDisplayText(canvas, "PARTY FEVER!  •  FLOATY BONUS!", CENTER_X, top + 41f, 26f, 0xFFFEF08A.toInt(), outlineWidth = 4.5f)
+    override fun drawTopHud(canvas: Canvas) {
+        val clock = "%d:%02d".format(secondsLeft / 60, secondsLeft % 60)
+        ArcadeArt.drawOutlinedText(canvas, clock, CENTER_X, 987f, 40f, Color.WHITE)
+        val scoreLine = participants.joinToString("    ·    ") { slot -> "P${slot + 1}  ${scores[slot]}" }
+        ArcadeArt.drawOutlinedText(canvas, scoreLine, CENTER_X, 1030f, 30f, Color.WHITE)
     }
 
     private fun drawBottomPartyMeter(canvas: Canvas) {
