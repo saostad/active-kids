@@ -23,21 +23,31 @@ import com.activekids.pose.Landmark
 import com.activekids.pose.PoseLandmarks
 import com.activekids.pose.TrackedPlayer
 import kotlin.math.atan2
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
+/** Blender-rendered walker sheet (tools/blender/render_zombie_walker.sh): one row per costume. */
 internal object StreetZombieArt {
+    private const val WALK_FRAMES = 12
+    private const val STAGGER_FRAMES = 4
+    private const val COLUMNS = WALK_FRAMES + STAGGER_FRAMES
+    private const val COSTUMES = 6
+    /** One full shamble (two steps) lasts WALK_FRAMES * WALK_FRAME_MS. */
+    private const val WALK_FRAME_MS = 85L
     private var sheet: Bitmap? = null
     private val src = Rect()
     private val dst = RectF()
-    private val paint = Paint().apply { isFilterBitmap = false }
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
 
-    fun draw(canvas: Canvas, context: Context?, cx: Float, feet: Float, height: Float, costume: Int, age: Long, alpha: Int = 255, widthScale: Float = 1f) {
+    /** [stagger] in 0..1 blends from the walk cycle into the arms-up hit recoil. */
+    fun draw(canvas: Canvas, context: Context?, cx: Float, feet: Float, height: Float, costume: Int, age: Long,
+             alpha: Int = 255, widthScale: Float = 1f, stagger: Float = 0f) {
         val resources = context?.resources ?: return
         val bitmap = sheet ?: BitmapFactory.decodeResource(resources, R.drawable.zombie_walk).also { sheet = it }
-        val beat = ((age / 155L) % 4).toInt()
-        val frame = if (beat == 3) 1 else beat
-        val width = bitmap.width / 3
-        val row = bitmap.height / 6
+        val recoil = (stagger.coerceIn(0f, 1f) * STAGGER_FRAMES).roundToInt()
+        val frame = if (recoil > 0) WALK_FRAMES + recoil - 1 else ((age / WALK_FRAME_MS) % WALK_FRAMES).toInt()
+        val width = bitmap.width / COLUMNS
+        val row = bitmap.height / COSTUMES
         src.set(frame * width, costume * row, (frame + 1) * width, (costume + 1) * row)
         val half = height * width / row / 2 * widthScale
         dst.set(cx - half, feet - height, cx + half, feet)
@@ -354,7 +364,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         }
         val age = (time - walker.born) * if (walker.enemy == StreetEnemy.RUNNER) 2 else 1
         canvas.withRotation(tilt, x, y) {
-            drawWalkerSprite(this, walker, x, y, h, age, alpha, width)
+            drawWalkerSprite(this, walker, x, y, h, age, alpha, width, time)
         }
         if (alpha == 255 && time < walker.arrives && (warning || walker.enemy != StreetEnemy.WALKER)) {
             val badge = when {
@@ -368,12 +378,13 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     }
 
     private fun drawWalkerSprite(canvas: Canvas, walker: StreetWalker, x: Float, y: Float, h: Float,
-                                 animationAge: Long, alpha: Int, bodyWidth: Float) {
+                                 animationAge: Long, alpha: Int, bodyWidth: Float, animationTime: Long) {
         paint.color = 0x99101B29.toInt()
         canvas.drawOval(x - h * .35f, y - h * .055f, x + h * .35f, y + h * .055f, paint)
         val sheet = porter
         if (sheet == null) {
-            StreetZombieArt.draw(canvas, context, x, y, h, walker.costume, animationAge, alpha, bodyWidth)
+            StreetZombieArt.draw(canvas, context, x, y, h, walker.costume, animationAge + walker.id * 170L, alpha,
+                bodyWidth, walker.stagger(animationTime))
         } else {
             val beat = ((animationAge / 170L + walker.id) % 4).toInt()
             val frame = if (beat == 3) 1 else beat

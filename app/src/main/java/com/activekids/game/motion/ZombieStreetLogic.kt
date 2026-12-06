@@ -15,6 +15,7 @@ internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, v
     val leader: StreetWalker? = null,
 ) {
     private var staggerUntil = born
+    private var staggerStart = born
     private var pausedTravelMs = 0L
     private var recoilStart = born
     private var recoilMs = 0L
@@ -56,6 +57,7 @@ internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, v
     private fun unfinishedRecoil(at: Long) = (recoilMs - (at - recoilStart)).coerceIn(0L, recoilMs)
 
     private fun stagger(at: Long, stun: Long) {
+        if (at >= staggerUntil) staggerStart = at
         val until = maxOf(staggerUntil, at + stun)
         pausedTravelMs += until - maxOf(staggerUntil, at)
         staggerUntil = until
@@ -64,6 +66,13 @@ internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, v
     fun depart(at: Long) { goneAt = at }
 
     fun staggered(at: Long) = at in born until staggerUntil
+
+    /** Recoil pose strength: snaps back fast, holds, then eases back into the walk before the stagger ends. */
+    fun stagger(at: Long): Float {
+        if (!staggered(at)) return 0f
+        val p = (at - staggerStart).toFloat() / (staggerUntil - staggerStart).coerceAtLeast(1L)
+        return minOf(1f, p / .2f, (1f - p) / .35f).coerceIn(0f, 1f)
+    }
     fun approachRemaining(at: Long) = arrives - maxOf(at, staggerUntil)
     fun kickDistance(at: Long) = approachRemaining(at) - if (at in recoilStart until kickRecoveryUntil) recoilMs else 0L
 

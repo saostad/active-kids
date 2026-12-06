@@ -347,4 +347,13 @@ class ZombieStreetLogicTest {
         assertNull(kick.update(340, rightKick))
         assertEquals(StreetKick.Foot.RIGHT, kick.update(420, rightKick))
     }
+    @Test fun staggerPoseSnapsBackHoldsAndEasesOutBeforeWalkingAgain() {
+        val walker = StreetWalker(0, 0, 0, 0, 5000)
+        assertEquals(0f, walker.stagger(900), 0f)
+        assertEquals(StreetHit.STAGGER, walker.kick(1000, 600, 2, 250))
+        assertEquals(0f, walker.stagger(1000), 0f)
+        assertEquals(1f, walker.stagger(1200), 0f)
+        assertTrue(walker.stagger(1550) in 0f..1f && walker.stagger(1550) < 1f)
+        assertEquals(0f, walker.stagger(1600), 0f)
+    }
 }
