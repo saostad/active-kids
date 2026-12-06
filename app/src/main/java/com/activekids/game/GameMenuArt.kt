@@ -556,71 +556,22 @@ internal object GameMenuArt {
                 ArcadeArt.drawOutlinedText(canvas, "♪  ♫", cx, cy + radius * 0.45f, radius * 0.34f, 0xFFFDE047.toInt(), outlineWidth = 4f)
             }
             GameKind.PENGUIN_PARADE -> {
-                // Cozy belly-sliding penguin hero
-                fill.color = 0xFF1E293B.toInt()
-                canvas.drawCircle(cx - radius * 0.16f, cy + radius * 0.22f + bob, radius * 0.32f, fill)
-                fill.color = 0xFFF4F9FF.toInt()
-                canvas.drawCircle(cx - radius * 0.16f, cy + radius * 0.30f + bob, radius * 0.21f, fill)
-                // Outstretched flippers
-                stroke.color = 0xFF1E293B.toInt()
-                stroke.strokeWidth = radius * 0.12f
-                canvas.drawLine(cx - radius * 0.42f, cy + radius * 0.10f + bob, cx - radius * 0.62f, cy + radius * 0.24f + bob, stroke)
-                canvas.drawLine(cx + radius * 0.10f, cy + radius * 0.10f + bob, cx + radius * 0.26f, cy + radius * 0.18f + bob, stroke)
-                // Red scarf
-                stroke.color = 0xFFEF4444.toInt()
-                stroke.strokeWidth = radius * 0.11f
-                canvas.drawLine(cx - radius * 0.34f, cy - radius * 0.02f + bob, cx + radius * 0.04f, cy - radius * 0.02f + bob, stroke)
-                // Head, catchlight eyes, pointed triangular beak
-                fill.color = 0xFF1E293B.toInt()
-                canvas.drawCircle(cx - radius * 0.16f, cy - radius * 0.22f + bob, radius * 0.24f, fill)
-                fill.color = Color.WHITE
-                canvas.drawCircle(cx - radius * 0.24f, cy - radius * 0.26f + bob, radius * 0.06f, fill)
-                canvas.drawCircle(cx - radius * 0.08f, cy - radius * 0.26f + bob, radius * 0.06f, fill)
-                fill.color = 0xFF0F172A.toInt()
-                canvas.drawCircle(cx - radius * 0.23f, cy - radius * 0.26f + bob, radius * 0.03f, fill)
-                canvas.drawCircle(cx - radius * 0.07f, cy - radius * 0.26f + bob, radius * 0.03f, fill)
-                path.rewind()
-                path.moveTo(cx - radius * 0.23f, cy - radius * 0.18f + bob)
-                path.lineTo(cx - radius * 0.09f, cy - radius * 0.18f + bob)
-                path.lineTo(cx - radius * 0.16f, cy - radius * 0.08f + bob)
-                path.close()
-                fill.color = 0xFFF59E0B.toInt()
-                canvas.drawPath(path, fill)
-
-                // Real-shaped leaping salmon fish next to the penguin
-                val fx = cx + radius * 0.42f
-                val fy = cy - radius * 0.22f - bob * 0.9f
-                val fs = radius * 0.30f
-                // Forked tail fin
-                path.rewind()
-                path.moveTo(fx - fs * 0.55f, fy)
-                path.lineTo(fx - fs * 1.15f, fy - fs * 0.48f)
-                path.lineTo(fx - fs * 0.90f, fy)
-                path.lineTo(fx - fs * 1.15f, fy + fs * 0.48f)
-                path.close()
-                fill.color = 0xFFEA580C.toInt()
-                canvas.drawPath(path, fill)
-                // Dorsal fin
-                path.rewind()
-                path.moveTo(fx - fs * 0.22f, fy - fs * 0.30f)
-                path.quadTo(fx + fs * 0.02f, fy - fs * 0.72f, fx + fs * 0.22f, fy - fs * 0.34f)
-                path.close()
-                canvas.drawPath(path, fill)
-                // Tapered fish body
-                path.rewind()
-                path.moveTo(fx + fs * 0.85f, fy)
-                path.cubicTo(fx + fs * 0.55f, fy - fs * 0.50f, fx - fs * 0.25f, fy - fs * 0.48f, fx - fs * 0.65f, fy)
-                path.cubicTo(fx - fs * 0.25f, fy + fs * 0.48f, fx + fs * 0.55f, fy + fs * 0.50f, fx + fs * 0.85f, fy)
-                path.close()
-                fill.color = 0xFFFB923C.toInt()
-                canvas.drawPath(path, fill)
-                // Eye & catchlight
-                fill.color = Color.WHITE
-                canvas.drawCircle(fx + fs * 0.44f, fy - fs * 0.08f, fs * 0.14f, fill)
-                fill.color = 0xFF0F172A.toInt()
-                canvas.drawCircle(fx + fs * 0.46f, fy - fs * 0.08f, fs * 0.08f, fill)
-                fill.color = Color.WHITE
-                canvas.drawCircle(fx + fs * 0.48f, fy - fs * 0.11f, fs * 0.03f, fill)
+                // The painted penguin hero gliding past a golden fish, matching the in-game art.
+                val penguinAssets = com.activekids.game.motion.PenguinParadeAssets.load(context)
+                penguinAssets.fishGolden?.let { fish ->
+                    val w = radius * 0.62f
+                    val h = w * fish.height / fish.width
+                    val fy = cy - radius * 0.5f - bob * 0.9f
+                    spriteRect.set(cx + radius * 0.06f, fy - h / 2f, cx + radius * 0.06f + w, fy + h / 2f)
+                    canvas.drawBitmap(fish, null, spriteRect, bitmapPaint)
+                }
+                penguinAssets.penguinHero?.let { hero ->
+                    val w = radius * 1.3f
+                    val h = w * hero.height / hero.width
+                    val py = cy + radius * 0.2f + bob
+                    spriteRect.set(cx - w / 2f - radius * 0.08f, py - h / 2f, cx + w / 2f - radius * 0.08f, py + h / 2f)
+                    canvas.drawBitmap(hero, null, spriteRect, bitmapPaint)
+                }
             }
             GameKind.METEOR_SHIELD -> {
                 val assets = MeteorShieldAssets.load(context)
