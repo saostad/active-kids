@@ -220,7 +220,10 @@ internal class AnimalSafariGame(
             SafariAnimal.GIRAFFE -> "REACH BOTH HANDS HIGH!"
             SafariAnimal.CRAB -> "WIDE CLAWS + SQUAT!"
         }
-        ArcadeArt.drawOutlinedText(canvas, shortCue, cardCx, top + 350f, 19f, Color.WHITE, outlineWidth = 3f)
+        // The pose diagram stays; the words only coach the first few cards of each animal.
+        if (hints.show("safari-cue-${animal.name}", logic.cardNumber)) {
+            ArcadeArt.drawOutlinedText(canvas, shortCue, cardCx, top + 350f, 19f, Color.WHITE, outlineWidth = 3f)
+        }
 
         // Prompt timer progress track along bottom inner edge
         val trackL = left + 22f

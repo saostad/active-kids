@@ -205,7 +205,7 @@ internal class CoasterRushGame(
         val cueState = logic.activeCue(LEAD_MS) ?: return
         val pulse = 0.65f + 0.35f * sin(logic.elapsedMs * 0.014f)
         when (cueState.cue.action) {
-            CoasterAction.DUCK -> {
+            CoasterAction.DUCK -> if (hints.show("coaster-low-structure", cueState.cue)) {
                 ArcadeArt.drawGlassPill(canvas, CENTER_X - 245f, 178f, CENTER_X + 245f, 220f, 18f, 0xCC0A1526.toInt(), 0xFFF59E0B.toInt(), 2.5f)
                 ArcadeArt.drawOutlinedText(canvas, "LOW STRUCTURE · DUCK!", CENTER_X, 207f, 23f, 0xFFFDE68A.toInt(), outlineWidth = 3f)
             }
@@ -276,7 +276,8 @@ internal class CoasterRushGame(
         val iconColor = if (cueState.inActionWindow) Color.WHITE else ColorUtils.setAlphaComponent(action.color, 235)
         drawActionIcon(canvas, action, CENTER_X, cy, iconColor, cueState.inActionWindow)
 
-        // Compact sleek glass action prompt pill below timing ring
+        // Compact sleek glass action prompt pill below timing ring; after a few of each move the icon is enough.
+        if (!hints.show("coaster-move-$action", cueState.cue)) return
         val pillL = CENTER_X - 188f
         val pillR = CENTER_X + 188f
         val pillT = 582f

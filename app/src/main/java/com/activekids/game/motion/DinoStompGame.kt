@@ -41,6 +41,7 @@ internal class DinoStompGame(
     private val logic = DinoStompLogic(playerCount, settings.difficultyFor(GameKind.DINO_STOMP))
 
     private var hasStartedPlay = false
+    private var roarsUsed = 0
     private val lastPoses = arrayOfNulls<MotionPose>(2)
     private var missingMs = 0L
 
@@ -148,6 +149,7 @@ internal class DinoStompGame(
                     fx.popup(if (ev.isGolden) "GOLD SMASH! +${ev.points}" else "SMASH! +${ev.points}", ev.x, ev.y - 62f, col, 48f, 840L)
                 }
                 DinoEventType.MEGA_ROAR -> {
+                    roarsUsed++
                     cue(SoundFx.Sfx.ROAR)
                     fx.shake(22f, 380L)
                     fx.confettiShower(GameSpace.WIDTH, 36)
@@ -490,6 +492,8 @@ internal class DinoStompGame(
 
     private fun drawRoarBanner(canvas: Canvas) {
         if (logic.roarCharge < 100) return
+        // The roar meter still glows when ready; the how-to banner only coaches the first few roars.
+        if (!hints.show("dino-roar", roarsUsed)) return
         val pulse = 0.5f + 0.5f * abs(sin(playTimeMs * 0.012f))
         val border = ColorUtils.blendARGB(0xFFF59E0B.toInt(), 0xFFFEF08A.toInt(), pulse)
         val left = CENTER_X - 320f

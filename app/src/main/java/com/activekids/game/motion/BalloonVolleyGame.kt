@@ -43,6 +43,7 @@ internal class BalloonVolleyGame(
     private val logic = BalloonVolleyLogic(playerCount, settings.difficultyFor(GameKind.BALLOON_VOLLEY))
 
     private var hasStartedPlay = false
+    private var hoopScores = 0
     private val lastPoses = arrayOfNulls<MotionPose>(2)
     private var missingMs = 0L
 
@@ -146,6 +147,7 @@ internal class BalloonVolleyGame(
                     fx.popup("RALLY ×${ev.rally}! +${ev.points}", ev.x, ev.y - 60f, 0xFFFACC15.toInt(), 48f, 900L)
                 }
                 VolleyEventType.HOOP_BONUS -> {
+                    hoopScores++
                     cue(SoundFx.Sfx.HOOP_CHIME)
                     fx.confettiShower(GameSpace.WIDTH, 20)
                     fx.popup("SKY HOOP! +${ev.points}", ev.x, ev.y - 56f, 0xFF4ADE80.toInt(), 50f, 950L)
@@ -265,7 +267,10 @@ internal class BalloonVolleyGame(
                 }
             }
 
-            drawDisplayText(canvas, "+3 HOOP", hx, hy + r + 26f, 24f, 0xFFFEF08A.toInt(), outlineWidth = 4f)
+            // The label explains the hoop until the player has scored it a few times.
+            if (hints.show("volley-hoop", hoopScores)) {
+                drawDisplayText(canvas, "+3 HOOP", hx, hy + r + 26f, 24f, 0xFFFEF08A.toInt(), outlineWidth = 4f)
+            }
         } else {
             // Crisp Beach Volleyball Net across center court
             val netTop = 656f

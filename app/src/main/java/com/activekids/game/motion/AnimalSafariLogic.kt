@@ -78,6 +78,9 @@ internal class AnimalSafariLogic(
     var snapFlashMs = 0L
         private set
 
+    /** Counts every card dealt this round, so a repeat of the same animal is a new card. */
+    var cardNumber = 0
+        private set
     val currentAnimal: SafariAnimal get() = SafariAnimal.entries[animalIndex % SafariAnimal.entries.size]
     val completedSlots: Set<Int> get() = (0 until playerCount.coerceIn(1, 4)).filterTo(mutableSetOf()) { completedThisCard[it] }
     val masteredAnimals: Set<SafariAnimal> get() = _masteredAnimals
@@ -178,6 +181,7 @@ internal class AnimalSafariLogic(
 
     private fun nextAnimal() {
         animalIndex = (animalIndex + 1) % SafariAnimal.entries.size
+        cardNumber++
         promptElapsedMs = 0L
         advanceCooldownMs = -1L
         holdMs.fill(0L)

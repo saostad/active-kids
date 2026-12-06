@@ -11,6 +11,7 @@ import androidx.core.graphics.withSave
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
 import com.activekids.game.Game
+import com.activekids.game.HintBudget
 import com.activekids.game.GameEffects
 import com.activekids.game.GameKind
 import com.activekids.game.GameProgressRepository
@@ -461,6 +462,7 @@ internal class TaekwondoDojoGame(
     )
 
     private val assets = TaekwondoDojoAssets.load(context)
+    private val hints = HintBudget(settings.helperHintRepeats)
     private val curriculum = TaekwondoCurriculumPlanner.buildCurriculum(settings.taekwondoBelt)
     private val maxSlots = settings.maxPlayers.coerceAtLeast(1)
     private val logic = TaekwondoDojoLogic(
@@ -1466,7 +1468,7 @@ internal class TaekwondoDojoGame(
                 paint.color = 0xFFE6C288.toInt()
                 canvas.drawRoundRect(tx - 115f, ty - 85f, tx + 115f, ty + 85f, 10f, 10f, paint)
             }
-            ArcadeArt.drawOutlinedText(canvas, "STRIKE BULLSEYE!", tx, (ty - boardW * 0.60f - 14f).coerceAtLeast(242f), 22f, 0xFFFDE68A.toInt(), outlineWidth = 4f)
+            if (hints.show("dojo-board", logic.moveIndex)) ArcadeArt.drawOutlinedText(canvas, "STRIKE BULLSEYE!", tx, (ty - boardW * 0.60f - 14f).coerceAtLeast(242f), 22f, 0xFFFDE68A.toInt(), outlineWidth = 4f)
         } else {
             val t = (logic.boardShatterElapsedMs / 950f).coerceIn(0f, 1.4f)
             val sep = 26f + t * 145f

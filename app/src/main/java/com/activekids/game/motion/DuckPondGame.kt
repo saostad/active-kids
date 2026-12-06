@@ -158,7 +158,9 @@ internal class DuckFlight(
     private var trafficClock = 0L
     private val trafficAge get() = trafficClock % trafficPeriod - (trafficPeriod - baseDuration)
     val trafficVisible get() = trafficAge >= 0
-    val plane get() = (trafficClock / trafficPeriod) % 2 == 0L
+    /** Which crossing the plane or helicopter is on; each pass is a new object for the helper-label budget. */
+    val trafficCrossing get() = trafficClock / trafficPeriod
+    val plane get() = trafficCrossing % 2 == 0L
     val trafficX get() = trafficXAt(trafficAge, plane)
     val trafficY get() = if (plane) 476f else 350f
     private fun trafficXAt(age: Long, plane: Boolean): Float {
@@ -663,6 +665,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         animalDst.set(cx - 102f, cy - 102f, cx + 102f, cy + 102f)
         paint.color = Color.WHITE
         canvas.drawBitmap(sheet, animalSrc, animalDst, paint)
+        if (!hints.show("duck-traffic", flight.trafficCrossing)) return
         ArcadeArt.drawGlassPill(canvas, cx - 64f, cy - 146f, cx + 64f, cy - 95f, 20f,
             0xFF77292D.toInt(), Color.WHITE, 3f)
         ArcadeArt.drawOutlinedText(canvas, "SKIP", cx, cy - 109f, 33f, Color.WHITE)

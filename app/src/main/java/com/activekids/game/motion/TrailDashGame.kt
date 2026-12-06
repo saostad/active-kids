@@ -49,6 +49,8 @@ internal class TrailDashGame(
     override val showPlayerScorePills = false
 
     private val jumpDurationMs = (settings.runnerJumpSeconds * 1000f).toLong()
+    private val powerUpPickups = IntArray(2)
+    private val lastHeldPowerUp = arrayOfNulls<TrailPowerUp>(2)
     private val assets = TrailDashAssets.load(context)
     private val trail = TrailDashLogic(
         approachMs = (settings.runnerApproachSeconds * 1000f).toLong(),
@@ -1142,6 +1144,7 @@ internal class TrailDashGame(
         }
 
         val cue = trail.obstacleCue(obstacle) ?: return
+        if (!hints.show("trail-obstacle-${obstacle.kind}", obstacle)) return
         val badgeBottom = top - 8f
         val badgeHeight = 31f + depth * 21f
         val halfWidth = 58f + depth * 38f
@@ -1624,6 +1627,9 @@ internal class TrailDashGame(
         val orbR = 82f
         val eliminated = runner?.eliminated == true
         val pu = if (eliminated) null else runner?.heldPowerUp
+        val slot = (runner?.slot ?: 0).coerceIn(0, 1)
+        if (pu != null && lastHeldPowerUp[slot] == null) powerUpPickups[slot]++
+        lastHeldPowerUp[slot] = pu
         val shieldOn = !eliminated && runner?.shieldActive == true
         val magnetOn = !eliminated && (runner?.magnetMs ?: 0L) > 0L
         val smashOn = !eliminated && (runner?.turboSmashMs ?: 0L) > 0L
@@ -1666,14 +1672,15 @@ internal class TrailDashGame(
         } else {
             ArcadeArt.drawOutlinedText(canvas, "?", cx, cy + 24f, 64f, 0xFF94A3B8.toInt(), outlineWidth = 4f)
         }
+        // "RAISE HAND!" and "GET [?] ORB" teach the orb; after a few power-ups the orb speaks for itself.
         val orbLabel = when {
             eliminated -> "${prefix}OUT OF HEARTS"
-            pu != null -> "${prefix}RAISE HAND!"
+            pu != null -> "${prefix}RAISE HAND!".takeIf { hints.show("trail-raise-hand", slot * 1000 + powerUpPickups[slot]) }
             smashOn -> "${prefix}TURBO SMASH!"
             shieldOn -> "${prefix}SHIELD ON!"
             magnetOn -> "${prefix}COIN MAGNET!"
-            else -> "${prefix}GET [?] ORB"
-        }
+            else -> "${prefix}GET [?] ORB".takeUnless { hints.exhausted("trail-raise-hand") }
+        } ?: return
         ArcadeArt.drawGlassPill(canvas, cx - 104f, 1020f, cx + 104f, 1060f, 16f, 0xDD0F172A.toInt(), orbBorder, 2f)
         ArcadeArt.drawOutlinedText(canvas, orbLabel, cx, 1048f, 20f, Color.WHITE, outlineWidth = 3f)
     }

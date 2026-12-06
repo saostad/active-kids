@@ -210,7 +210,9 @@ internal class ZombieStreetLogic(
         private set
     var shieldHits = 0
         private set
-    private var breaks = 0
+    /** Supply breaks started this round; also names each crate and bonus for the helper-label budget. */
+    var breaks = 0
+        private set
 
     /**
      * Collects the waiting heart or shield when the player steps to its side. A heart lowers the impact

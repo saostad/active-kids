@@ -295,7 +295,7 @@ internal class AlpineSkiGame(
                     strokePaint.strokeWidth = 2f + 1.8f * depth
                     canvas.drawArc(sx - archW * 0.45f, archTop + 6f * depth, sx + archW * 0.45f, archBot, 188f, 164f, false, strokePaint)
 
-                    if (p > 0.40f) {
+                    if (p > 0.40f && hints.show("ski-tuck", item.id)) {
                         ArcadeArt.drawGlassPill(canvas, CENTER_X - 210f, 326f, CENTER_X + 210f, 376f, 20f, 0xCC0A1526.toInt(), 0xFF38BDF8.toInt(), 2.5f)
                         ArcadeArt.drawOutlinedText(canvas, "SPEED TUCK • CROUCH LOW", CENTER_X, 360f, 24f, 0xFFE0F2FE.toInt(), outlineWidth = 3.5f)
                     }
@@ -345,7 +345,7 @@ internal class AlpineSkiGame(
                     canvas.drawLine(sx - w * 0.41f, sy - h + 4f, sx - w * 0.44f, sy - h - wandH, strokePaint)
                     canvas.drawLine(sx + w * 0.41f, sy - h + 4f, sx + w * 0.44f, sy - h - wandH, strokePaint)
 
-                    if (p > 0.40f) {
+                    if (p > 0.40f && hints.show("ski-ramp", item.id)) {
                         ArcadeArt.drawGlassPill(canvas, CENTER_X - 160f, 326f, CENTER_X + 160f, 376f, 20f, 0xCC0A1526.toInt(), 0xFFFACC15.toInt(), 2.5f)
                         ArcadeArt.drawOutlinedText(canvas, "JUMP RAMP!", CENTER_X, 360f, 25f, 0xFFFDE68A.toInt(), outlineWidth = 3.5f)
                     }

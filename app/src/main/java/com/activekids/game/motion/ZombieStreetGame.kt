@@ -501,13 +501,18 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             drawWalkerSprite(this, walker, x, y, h, age, alpha, width, time)
         }
         if (alpha == 255 && time < walker.arrives && (warning || walker.enemy != StreetEnemy.WALKER)) {
+            // The "!" warning always shows; the enemy-type names only introduce the first few of each kind,
+            // after which a heavy just shows its remaining hits once it has been damaged.
             val badge = when {
                 warning -> "!"
-                walker.enemy == StreetEnemy.HEAVY -> "HEAVY %d/%d".format(walker.health, walker.enemy.hits)
-                else -> "RUNNER"
+                walker.enemy == StreetEnemy.HEAVY && hints.show("zombie-heavy", walker.id) -> "HEAVY %d/%d".format(walker.health, walker.enemy.hits)
+                walker.enemy == StreetEnemy.HEAVY -> "%d/%d".format(walker.health, walker.enemy.hits).takeIf { walker.health < walker.enemy.hits }
+                else -> "RUNNER".takeIf { hints.show("zombie-runner", walker.id) }
             }
-            display(canvas, badge, x, (y - h).coerceAtLeast(205f) - 14f,
-                if (warning) 64f else 34f, if (warning) warn else kind.secondaryColor)
+            if (badge != null) {
+                display(canvas, badge, x, (y - h).coerceAtLeast(205f) - 14f,
+                    if (warning) 64f else 34f, if (warning) warn else kind.secondaryColor)
+            }
         }
     }
 
@@ -544,7 +549,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             paint.color = Color.WHITE
             canvas.drawBitmap(crate, null, bounds, paint)
             display(canvas, "+%d".format(crateShells), x + 92f, 830f + bob, 46f, mint, Paint.Align.LEFT)
-            display(canvas, if (side < 0) "‹ STEP LEFT" else "STEP RIGHT ›", x, 772f, 36f, Color.WHITE)
+            if (hints.show("zombie-crate", street.breaks)) display(canvas, if (side < 0) "‹ STEP LEFT" else "STEP RIGHT ›", x, 772f, 36f, Color.WHITE)
             return
         }
         paint.color = 0xCC153B32.toInt()
@@ -552,7 +557,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         paint.color = mint
         canvas.drawRect(x - 92f, 848f, x + 92f, 854f, paint)
         ArcadeArt.drawOutlinedText(canvas, "AMMO +%d".format(crateShells), x, 910f, 30f, mint)
-        ArcadeArt.drawOutlinedText(canvas, if (side < 0) "STEP LEFT" else "STEP RIGHT", x, 811f, 29f, Color.WHITE)
+        if (hints.show("zombie-crate", street.breaks)) ArcadeArt.drawOutlinedText(canvas, if (side < 0) "STEP LEFT" else "STEP RIGHT", x, 811f, 29f, Color.WHITE)
     }
 
     /** The waiting heart or shield, bobbing on the floor of the alley opposite the ammo crate. */
@@ -575,6 +580,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             canvas.drawCircle(x, 872f + bob, 62f, paint)
             display(canvas, if (kind == StreetBonus.HEART) "♥" else "S", x, 898f + bob, 70f, Color.WHITE)
         }
+        if (!hints.show("zombie-bonus-$kind", street.breaks)) return
         val label = if (kind == StreetBonus.HEART) "+1 HEART" else "SHIELD"
         display(canvas, label, x, 788f + bob, 38f, color)
     }

@@ -12,6 +12,7 @@ import com.activekids.game.Game
 import com.activekids.game.GameEffects
 import com.activekids.game.GameSpace
 import com.activekids.game.GameSummary
+import com.activekids.game.HintBudget
 import com.activekids.game.Palette
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.TrackedPlayer
@@ -35,6 +36,8 @@ internal abstract class TimedMotionGame(
     protected val participants = sortedSetOf<Int>()
     protected val scores = IntArray(settings.maxPlayers)
     protected val fx = GameEffects()
+    /** Helper labels on objects show for the first few of each kind per round (Settings → All games). */
+    protected val hints = HintBudget(settings.helperHintRepeats)
     protected var playTimeMs = 0L
         private set
     protected var latestSettings: AppSettings = settings

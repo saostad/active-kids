@@ -465,7 +465,7 @@ internal class PenguinParadeGame(
 
             val phase = (row.arrives % 10_000L) * 0.002f
             when (row.kind) {
-                IceRowKind.BOOST_GATE -> drawBoostGate(canvas, targetX, y, radius, depth, timeSec)
+                IceRowKind.BOOST_GATE -> drawBoostGate(canvas, targetX, y, radius, depth, timeSec, hints.show("penguin-boost", row.arrives))
                 IceRowKind.GOLDEN_FISH -> {
                     val facing = if (row.fish > 0) -1f else 1f
                     drawFishCharacter(
@@ -480,6 +480,7 @@ internal class PenguinParadeGame(
                         golden = true,
                         isSalmon = true,
                         bitmap = assets.fishGolden,
+                        showValue = hints.show("penguin-golden", row.arrives),
                     )
                 }
                 IceRowKind.NORMAL -> {
@@ -551,7 +552,7 @@ internal class PenguinParadeGame(
         canvas.drawOval(shadowRect, fishFillPaint)
     }
 
-    private fun drawBoostGate(canvas: Canvas, x: Float, y: Float, radius: Float, depth: Float, timeSec: Float) {
+    private fun drawBoostGate(canvas: Canvas, x: Float, y: Float, radius: Float, depth: Float, timeSec: Float, showLabel: Boolean) {
         val pulse = 1f + sin(timeSec * 8f) * 0.07f
         ringPaint.color = 0x665EEAD4
         ringPaint.strokeWidth = (6f + depth * 6f)
@@ -568,7 +569,7 @@ internal class PenguinParadeGame(
             shapes.ring(canvas, 0xFF2DD4BF.toInt(), Point(x, y), radius * 0.95f * pulse, 9f + depth * 8f)
             shapes.circle(canvas, 0x445EEAD4, Point(x, y), radius * 0.82f * pulse)
         }
-        ArcadeArt.drawOutlinedText(canvas, "BOOST +2", x, y + radius * 0.72f + 12f, 15f + depth * 17f, 0xFF99F6E4.toInt(), outlineWidth = 3.5f)
+        if (showLabel) ArcadeArt.drawOutlinedText(canvas, "BOOST +2", x, y + radius * 0.72f + 12f, 15f + depth * 17f, 0xFF99F6E4.toInt(), outlineWidth = 3.5f)
     }
 
     private fun drawFishCharacter(
@@ -583,6 +584,7 @@ internal class PenguinParadeGame(
         golden: Boolean,
         isSalmon: Boolean,
         bitmap: Bitmap?,
+        showValue: Boolean = false,
     ) {
         val bob = sin(timeSec * 7.5f + phase) * radius * 0.14f
         val tilt = sin(timeSec * 6.2f + phase) * 9f * facing
@@ -631,7 +633,7 @@ internal class PenguinParadeGame(
         }
         canvas.restore()
 
-        if (golden && depth > 0.22f) {
+        if (golden && showValue && depth > 0.22f) {
             val pillW = 36f + depth * 26f
             val pillH = 16f + depth * 10f
             val pillY = fishY - radius * 0.85f

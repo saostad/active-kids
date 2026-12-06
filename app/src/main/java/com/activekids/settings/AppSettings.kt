@@ -184,6 +184,7 @@ data class AppSettings(
     val goalRates: Map<String, Int> = emptyMap(),
     val mistakeLimit: Int = 8,
     val heartRecoverySeconds: Int = 3,
+    val helperHintRepeats: Int = 3,
     val hazardPracticeSeconds: Int = 30,
     val playerReturnSeconds: Int = 8,
     val menuHoldSeconds: Float = 0.8f,
@@ -409,7 +410,13 @@ object SettingSpecs {
         0f, 120f, 5f, unit = " s", read = { it.minimumWinSeconds.toFloat() },
         write = { s, v -> s.copy(minimumWinSeconds = v.roundToInt()) },
     )
-    val round = listOf(roundSeconds, minimumWinSeconds, countdownSeconds, heartRecoverySeconds)
+    val helperHintRepeats = NumberSpec(
+        "helperHintRepeats", "Helper labels per object type",
+        "How many objects of each kind show a helper label such as JUMP or DODGE before the labels stop. 0 hides them.",
+        0f, 10f, 1f, unit = "", read = { it.helperHintRepeats.toFloat() },
+        write = { s, v -> s.copy(helperHintRepeats = v.roundToInt()) },
+    )
+    val round = listOf(roundSeconds, minimumWinSeconds, countdownSeconds, heartRecoverySeconds, helperHintRepeats)
     val bubblePop = listOf(bubblesPerSecond, bubbleSizePercent, handRadiusPercent, bubbleRiseSeconds)
     val runnerZoneSeconds = NumberSpec(
         "runnerZoneSeconds", "Time per level", "Trail Dash runs through eight levels. This is the minimum time in each.",

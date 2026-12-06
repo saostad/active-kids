@@ -33,7 +33,14 @@ These universal rules apply to **every game** in Active Kids (existing and futur
 - `ObjectiveGame` owns heart loss and shows the protection countdown on the game HUD. The countdown advances with gameplay time and freezes whenever the round pauses.
 - Heart and shield pickups go through `ObjectiveGame` too: a game with pickups implements `HeartRecoveryGame`, offers a heart only to players `updateHeartEligibility` reports as missing one, and heals by lowering its reported mistake count. Protective pickups (shields) must not be used up while `updateHeartsAtRisk` is false (warm-up), because those hits cost nothing.
 
-## 6. Architecture & verification for every game
+## 6. Helper labels fade after the first few objects
+
+- Text that teaches what to do with an object — "JUMP!", "DUCK", "STEP LEFT", "REPAIR +2", "RAISE HAND!", an enemy-type badge, a how-to banner — shows only for the **first few objects of each kind**, then disappears so it stops taking up the screen. The count is **Helper labels per object type** in Settings → Game rules → All games (`AppSettings.helperHintRepeats`, 3 by default; 0 hides them from the start).
+- Gate every such label with a `HintBudget` (`TimedMotionGame.hints`; games that don't extend `TimedMotionGame` keep their own `HintBudget(settings.helperHintRepeats)`): `hints.show(key, objectId)` returns true for the first N distinct objects under that key and keeps returning true for an object it already admitted, so a label never vanishes halfway through an object's approach. Use one key per object kind, and a stable id per object (a data-class instance, a spawn counter or an arrival time; never something that repeats, such as a wrapped index).
+- A standing how-to line that isn't tied to one object retires once its objects have been introduced: draw it while `!hints.exhausted(key)`.
+- Keep what isn't teaching: warnings ("!"), countdowns, status, scores and changing values (a heavy enemy's remaining hits once it's damaged) stay visible. Icons, rings and telegraphs stay too; only the words go.
+
+## 7. Architecture & verification for every game
 
 - **Advance gameplay strictly inside `Game.update(dtMs, players, ...)` using `dtMs`**: never advance round timers, obstacle spawns, or POV video timestamps from wall-clock time (`System.currentTimeMillis` / `SystemClock.uptimeMillis`), so engine-level pauses (player exit, proximity guard, menu overlay) freeze the game cleanly with zero time drift.
 - **Use `GameKind.roundGoal(settings)`**: do not hardcode custom absence-timeout losses; `roundGoal` automatically disables `returnMs` when `pauseWhenPlayerLeaves` is enabled.
@@ -44,3 +51,4 @@ These universal rules apply to **every game** in Active Kids (existing and futur
   4. In multiplayer games, a second player joins by raising one hand, and if one player steps out the other keeps playing while the missing player can rejoin by raising a hand.
   5. Translucent enrolled-player skeletons and `P1`/`P2` badges remain clearly visible over gameplay.
   6. Consecutive hits cost one heart until the recovery window expires. Check that the countdown freezes on pause and that one player's recovery does not protect a teammate who has a separate heart count.
+  7. Helper labels on objects ("JUMP!", "STEP LEFT", enemy names, how-to banners) show for the first few objects of each kind only, then disappear, while warnings, countdowns and scores stay.

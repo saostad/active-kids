@@ -509,6 +509,9 @@ internal class MeteorShieldGame(
         return cleared.isNotEmpty()
     }
 
+    /** The meteor-shower call-out is a new instruction, so it gets its own few meteors of coaching. */
+    private fun promptHintKey() = if (meteorField.wave >= 3) "meteor-shower-prompt" else "meteor-prompt"
+
     override fun drawPlay(canvas: Canvas) {
         val center = GameSpace.WIDTH / 2f
         val nowMs = SystemClock.uptimeMillis()
@@ -565,7 +568,10 @@ internal class MeteorShieldGame(
                 else -> "Move hands across the base to block meteors!"
             }
             val promptColor = if (meteorField.wave >= 3) 0xFFFDE047.toInt() else Color.WHITE
-            ArcadeArt.drawOutlinedText(canvas, promptMsg, center, 232f, 42f, promptColor, outlineWidth = 5f)
+            // The how-to line only coaches the first few meteors of each phase, then frees the sky.
+            if (!hints.exhausted(promptHintKey())) {
+                ArcadeArt.drawOutlinedText(canvas, promptMsg, center, 232f, 42f, promptColor, outlineWidth = 5f)
+            }
         }
 
         // Orbital Lunar Base, Energy Shield Arcs & Escort Interceptors
@@ -635,6 +641,7 @@ internal class MeteorShieldGame(
         val crystalBmp = assets.crystal
         meteorField.meteors.forEach { meteor ->
             if (!meteorField.isVisible(meteor)) return@forEach
+            hints.show(promptHintKey(), meteor)
             val point = meteorField.center(meteor)
             val color = when (meteor.kind) {
                 MeteorKind.CRYSTAL -> 0xFF38BDF8.toInt()
@@ -698,7 +705,9 @@ internal class MeteorShieldGame(
                             0xFFE0F2FE.toInt(),
                         )
                     }
-                    ArcadeArt.drawOutlinedText(canvas, "REPAIR +2", point.x, point.y + r * 0.92f, 24f, 0xFF7DD3FC.toInt(), outlineWidth = 3.5f)
+                    if (hints.show("meteor-repair", meteor)) {
+                        ArcadeArt.drawOutlinedText(canvas, "REPAIR +2", point.x, point.y + r * 0.92f, 24f, 0xFF7DD3FC.toInt(), outlineWidth = 3.5f)
+                    }
                 } else {
                     shapes.glowCircle(canvas, color, ColorUtils.setAlphaComponent(color, 70), point, r)
                     shapes.circle(canvas, 0xFFFAE8D6.toInt(), point, r * 0.65f)

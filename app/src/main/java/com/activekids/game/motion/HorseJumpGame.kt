@@ -312,7 +312,9 @@ internal class HorseJumpGame(
             canvas.drawPath(path, strokePaint)
 
             val actionText = if (fence.isWater) "SPLASH JUMP!" else "JUMP!"
-            ArcadeArt.drawOutlinedText(canvas, actionText, CENTER_X, ringCy + 34f, 52f, 0xFFFFF3B0.toInt(), outlineWidth = 6f)
+            if (hints.show(if (fence.isWater) "horse-splash" else "horse-jump", fence)) {
+                ArcadeArt.drawOutlinedText(canvas, actionText, CENTER_X, ringCy + 34f, 52f, 0xFFFFF3B0.toInt(), outlineWidth = 6f)
+            }
         } else {
             val secLeft = ((cue.msUntilTakeoff + 499L) / 1000L).coerceAtLeast(1L)
             paint.color = 0x330B1424
@@ -323,8 +325,10 @@ internal class HorseJumpGame(
             strokePaint.color = ColorUtils.setAlphaComponent(badgeColor, 185)
             strokePaint.strokeWidth = 5f
             canvas.drawCircle(CENTER_X, ringCy, outerR, strokePaint)
-            ArcadeArt.drawOutlinedText(canvas, "GET READY", CENTER_X, ringCy - 2f, 30f, 0xFFFDE68A.toInt(), outlineWidth = 4f)
-            ArcadeArt.drawOutlinedText(canvas, "in ${secLeft}s", CENTER_X, ringCy + 36f, 28f, Color.WHITE, outlineWidth = 4f)
+            if (hints.show("horse-get-ready", fence)) {
+                ArcadeArt.drawOutlinedText(canvas, "GET READY", CENTER_X, ringCy - 2f, 30f, 0xFFFDE68A.toInt(), outlineWidth = 4f)
+                ArcadeArt.drawOutlinedText(canvas, "in ${secLeft}s", CENTER_X, ringCy + 36f, 28f, Color.WHITE, outlineWidth = 4f)
+            }
         }
     }
 
@@ -372,7 +376,7 @@ internal class HorseJumpGame(
         strokePaint.strokeWidth = 7f
         canvas.drawLine(riderCx, riderY - 10f, riderCx, riderY + 14f, strokePaint)
         canvas.drawLine(riderCx - 16f, riderY - 4f, riderCx + 16f, riderY - 4f, strokePaint)
-        ArcadeArt.drawOutlinedText(canvas, "HOP ↑", riderCx, b - 18f, 20f, Color.WHITE, outlineWidth = 3f)
+        if (!hints.exhausted("horse-jump")) ArcadeArt.drawOutlinedText(canvas, "HOP ↑", riderCx, b - 18f, 20f, Color.WHITE, outlineWidth = 3f)
     }
 
     private fun drawCourseProgress(canvas: Canvas) {
