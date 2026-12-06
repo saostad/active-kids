@@ -214,6 +214,7 @@ internal class HorseJumpGame(
             showingPracticeCourse = false
             notices?.clear("horse-course-video")
         }
+        drawJumpMeter(canvas)
         drawFenceCue(canvas)
     }
 
@@ -227,6 +228,35 @@ internal class HorseJumpGame(
         if (showingPracticeCourse) notices?.clear("horse-course-video")
         videoPlayer?.release()
         videoPlayer = null
+    }
+
+    private fun drawJumpMeter(canvas: Canvas) {
+        val airborne = logic.airborne
+        val accent = if (airborne) 0xFF4ADE80.toInt() else 0xFF38BDF8.toInt()
+        ArcadeArt.drawGlassPill(canvas, 28f, 836f, 276f, 1054f, 26f, 0xCC0A1526.toInt(), accent, 3f)
+        ArcadeArt.drawDisplayText(canvas, if (airborne) "AIRBORNE!" else "JUMP METER",
+            152f, 872f, 22f, accent, outlineWidth = 3f)
+
+        val lift = logic.liveLiftFraction.coerceIn(0f, 1f)
+        val barTop = 890f
+        val barBottom = 1030f
+        paint.color = 0xAA08101E.toInt()
+        canvas.drawRoundRect(64f, barTop, 104f, barBottom, 12f, 12f, paint)
+        paint.color = accent
+        val fillTop = barBottom - 4f - (barBottom - barTop - 8f) * lift
+        canvas.drawRoundRect(68f, fillTop, 100f, barBottom - 4f, 9f, 9f, paint)
+        paint.color = 0xFFFACC15.toInt()
+        canvas.drawRoundRect(56f, barTop + 2f, 112f, barTop + 6f, 2f, 2f, paint)
+
+        val riderLift = if (airborne) sin(logic.jumpProgress * PI).toFloat() else lift * 0.65f
+        val riderY = 1010f - 98f * riderLift
+        paint.color = if (airborne) accent else 0xFFBAE6FD.toInt()
+        canvas.drawCircle(190f, riderY - 22f, 13f, paint)
+        canvas.drawRoundRect(186.5f, riderY - 10f, 193.5f, riderY + 17f, 3.5f, 3.5f, paint)
+        canvas.drawRoundRect(171f, riderY - 7.5f, 209f, riderY - 0.5f, 3.5f, 3.5f, paint)
+        if (!hints.exhausted("horse-jump")) {
+            ArcadeArt.drawOutlinedText(canvas, "HOP ↑", 190f, 1036f, 20f, Color.WHITE, outlineWidth = 3f)
+        }
     }
 
     private fun drawFenceCue(canvas: Canvas) {
@@ -244,18 +274,19 @@ internal class HorseJumpGame(
                 }
             }
             logic.elapsedMs < jumpResultUntilMs -> jumpResult
-            logic.airborne -> "↑  Airborne"
             else -> return
         }
         // A small cue at the edge leaves the approaching fence and the horse's ears in view.
         val accent = if (cue?.inJumpWindow == true) 0xFFFFE29B.toInt() else Color.WHITE
-        ArcadeArt.drawOutlinedText(canvas, message, 44f, 998f, 42f, accent, Paint.Align.LEFT, outlineWidth = 6f)
+        val right = GameSpace.WIDTH - 44f
+        ArcadeArt.drawOutlinedText(canvas, message, right, 998f, 42f, accent, Paint.Align.RIGHT, outlineWidth = 6f)
         if (cue != null && logic.feetVisible && logic.feetPlantedHintMs == 0L) {
             val progress = 1f - (cue.msUntilTakeoff.toFloat() / fenceCueMs).coerceIn(0f, 1f)
             paint.color = 0xAA29251E.toInt()
-            canvas.drawRoundRect(44f, 1018f, 324f, 1028f, 5f, 5f, paint)
+            val left = right - 280f
+            canvas.drawRoundRect(left, 1018f, right, 1028f, 5f, 5f, paint)
             paint.color = accent
-            canvas.drawRoundRect(44f, 1018f, 44f + 280f * progress, 1028f, 5f, 5f, paint)
+            canvas.drawRoundRect(left, 1018f, left + (right - left) * progress, 1028f, 5f, 5f, paint)
         }
     }
 
