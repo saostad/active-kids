@@ -3,7 +3,6 @@ package com.activekids.game.motion
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.os.SystemClock
 import androidx.core.graphics.ColorUtils
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
@@ -250,8 +249,12 @@ internal class MorningWorkoutGame(
         fx.update(dtMs)
     }
 
+    /** Game time for ambient particles: it only advances in [update], so it freezes on pause. */
+    private var ambientClockMs = 0L
+
     override fun update(dtMs: Long, players: List<TrackedPlayer>, transform: FrameTransform?, settings: AppSettings) {
         fx.update(dtMs)
+        ambientClockMs += dtMs
         if (logic.isComplete) return
         players.forEach { if (it.slot in logic.totalReps.indices) participants.add(it.slot) }
 
@@ -281,7 +284,7 @@ internal class MorningWorkoutGame(
         sparkleTimerMs += dtMs
         if (sparkleTimerMs >= 520L) {
             sparkleTimerMs = 0L
-            val sx = 140f + ((SystemClock.uptimeMillis() * 13) % 1640L)
+            val sx = 140f + ((ambientClockMs * 13) % 1640L)
             fx.ambientDrop(
                 sx, 175f, ParticleStyle.SPARKLE,
                 ColorUtils.setAlphaComponent(logic.currentStep.exercise.phase.accentColor, 130),
@@ -376,7 +379,7 @@ internal class MorningWorkoutGame(
 
     private fun drawWaiting(canvas: Canvas) {
         ArcadeArt.drawGlassPill(canvas, 300f, 345f, 1620f, 685f, 44f, 0xDF101E34.toInt(), kind.accentColor, 4f)
-        ArcadeArt.drawOutlinedText(canvas, "$durationMinutes-Minute Morning Workout", GameSpace.WIDTH / 2f, 475f, 72f, Color.WHITE, outlineWidth = 7f)
+        ArcadeArt.drawDisplayText(canvas, "$durationMinutes-Minute Morning Workout", GameSpace.WIDTH / 2f, 475f, 72f, Color.WHITE, outlineWidth = 7f)
         ArcadeArt.drawOutlinedText(canvas, "Warm-Up  •  Cardio Wake-Up  •  Strength  •  Cool-Down Stretch", GameSpace.WIDTH / 2f, 546f, 32f, 0xFFFDE68A.toInt(), outlineWidth = 4f)
         ArcadeArt.drawOutlinedText(canvas, "Step into full view with head, hands, and feet visible to start", GameSpace.WIDTH / 2f, 614f, 32f, 0xFFBAE6FD.toInt(), outlineWidth = 4f)
     }
@@ -388,7 +391,7 @@ internal class MorningWorkoutGame(
         val cy = 485f
         ArcadeArt.drawGlassPill(canvas, 390f, 230f, 1530f, 815f, 48f, 0xD2101D34.toInt(), kind.accentColor, 4f)
         ArcadeArt.drawArcRing(canvas, cx, cy, 148f, 18f, frac, 0x4436527A, kind.accentColor)
-        ArcadeArt.drawOutlinedText(canvas, num.toString(), cx, cy + 56f, 175f, 0xFFFDE68A.toInt(), outlineWidth = 10f)
+        ArcadeArt.drawDisplayText(canvas, num.toString(), cx, cy + 60f, 175f, 0xFFFDE68A.toInt(), outlineWidth = 10f)
         ArcadeArt.drawOutlinedText(canvas, "$durationMinutes-Minute Morning Workout", cx, 718f, 46f, Color.WHITE, outlineWidth = 5f)
     }
 
@@ -406,7 +409,7 @@ internal class MorningWorkoutGame(
         val cx = GameSpace.WIDTH / 2f
         val rem = logic.remainingSessionSeconds
         ArcadeArt.drawGlassPill(canvas, cx - 190f, 18f, cx + 190f, 106f, 28f, 0xDD111D32.toInt(), accent, 3.5f)
-        ArcadeArt.drawOutlinedText(canvas, "%d:%02d".format(rem / 60, rem % 60), cx, 82f, 56f, Color.WHITE, outlineWidth = 6f)
+        ArcadeArt.drawDisplayText(canvas, "%d:%02d".format(rem / 60, rem % 60), cx, 84f, 56f, Color.WHITE, outlineWidth = 6f)
 
         // Right: Reps & kcal burned
         val totalAllReps = logic.totalReps.sum()
@@ -609,7 +612,7 @@ internal class MorningWorkoutGame(
         ArcadeArt.drawGlassPill(canvas, 368f, 44f, 1552f, 772f, 44f, 0xE8101E32.toInt(), 0xFFFBBF24.toInt(), 5f)
         ArcadeArt.drawGlassPill(canvas, center - 335f, 74f, center + 335f, 134f, 26f, 0xFF282038.toInt(), kind.accentColor, 3f)
         ArcadeArt.drawOutlinedText(canvas, "$durationMinutes-MINUTE MORNING WORKOUT COMPLETE", center, 117f, 28f, Color.WHITE, outlineWidth = 4f)
-        ArcadeArt.drawOutlinedText(canvas, "GREAT MORNING!", center, 244f, 104f, 0xFFFDE68A.toInt(), outlineWidth = 9f)
+        ArcadeArt.drawDisplayText(canvas, "GREAT MORNING!", center, 244f, 104f, 0xFFFDE68A.toInt(), outlineWidth = 9f)
 
         val totalReps = logic.totalReps.sum()
         val kcal = logic.caloriesBurned.toInt()

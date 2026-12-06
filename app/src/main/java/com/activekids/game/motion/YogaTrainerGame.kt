@@ -3,7 +3,6 @@ package com.activekids.game.motion
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.os.SystemClock
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import com.activekids.audio.SoundFx
@@ -202,8 +201,12 @@ internal class YogaTrainerGame(
         fx.update(dtMs)
     }
 
+    /** Game time for ambient particles: it only advances in [update], so it freezes on pause. */
+    private var ambientClockMs = 0L
+
     override fun update(dtMs: Long, players: List<TrackedPlayer>, transform: FrameTransform?, settings: AppSettings) {
         fx.update(dtMs)
+        ambientClockMs += dtMs
         if (logic.isComplete) return
         players.forEach { if (it.slot in logic.masteredCounts.indices) participants.add(it.slot) }
 
@@ -233,7 +236,7 @@ internal class YogaTrainerGame(
         petalTimerMs += dtMs
         if (petalTimerMs >= 480L) {
             petalTimerMs = 0L
-            val px = 120f + ((SystemClock.uptimeMillis() * 13) % 1680L)
+            val px = 120f + ((ambientClockMs * 13) % 1680L)
             fx.ambientDrop(px, 180f, ParticleStyle.PETAL, 0x885EEAD4.toInt(), vx = -14f, vy = 52f, size = 13f, lifeMs = 2600L)
         }
 
@@ -305,7 +308,7 @@ internal class YogaTrainerGame(
 
     private fun drawWaiting(canvas: Canvas) {
         ArcadeArt.drawGlassPill(canvas, 330f, 355f, 1590f, 675f, 44f, 0xDF0F1E30.toInt(), kind.accentColor, 4f)
-        ArcadeArt.drawOutlinedText(canvas, "Yoga Training Session", GameSpace.WIDTH / 2f, 485f, 80f, Color.WHITE, outlineWidth = 7f)
+        ArcadeArt.drawDisplayText(canvas, "Yoga Training Session", GameSpace.WIDTH / 2f, 485f, 80f, Color.WHITE, outlineWidth = 7f)
         ArcadeArt.drawOutlinedText(canvas, "Unroll your mat and step back so your whole body is visible", GameSpace.WIDTH / 2f, 580f, 38f, 0xFFBAE6FD.toInt(), outlineWidth = 4f)
     }
 
@@ -316,7 +319,7 @@ internal class YogaTrainerGame(
         val cy = 485f
         ArcadeArt.drawGlassPill(canvas, 390f, 230f, 1530f, 815f, 48f, 0xD20F1C33.toInt(), kind.accentColor, 4f)
         ArcadeArt.drawArcRing(canvas, cx, cy, 148f, 18f, frac, 0x4436527A, kind.accentColor)
-        ArcadeArt.drawOutlinedText(canvas, num.toString(), cx, cy + 56f, 175f, 0xFF6EE7B7.toInt(), outlineWidth = 10f)
+        ArcadeArt.drawDisplayText(canvas, num.toString(), cx, cy + 60f, 175f, 0xFF6EE7B7.toInt(), outlineWidth = 10f)
         ArcadeArt.drawOutlinedText(canvas, "Take a deep breath and stand in Mountain pose", cx, 718f, 46f, Color.WHITE, outlineWidth = 5f)
     }
 
@@ -331,7 +334,7 @@ internal class YogaTrainerGame(
         val cx = GameSpace.WIDTH / 2f
         val secs = (logic.sessionElapsedMs / 1000L).toInt()
         ArcadeArt.drawGlassPill(canvas, cx - 190f, 18f, cx + 190f, 106f, 28f, 0xDD111D32.toInt(), accent, 3.5f)
-        ArcadeArt.drawOutlinedText(canvas, "%d:%02d".format(secs / 60, secs % 60), cx, 82f, 56f, Color.WHITE, outlineWidth = 6f)
+        ArcadeArt.drawDisplayText(canvas, "%d:%02d".format(secs / 60, secs % 60), cx, 84f, 56f, Color.WHITE, outlineWidth = 6f)
 
         // Right: Breath Pacer & Alignment
         val fb = logic.lastFeedback.firstOrNull()
@@ -439,7 +442,7 @@ internal class YogaTrainerGame(
         ArcadeArt.drawGlassPill(canvas, 368f, 44f, 1552f, 772f, 44f, 0xE8102032.toInt(), 0xFF4ADE80.toInt(), 5f)
         ArcadeArt.drawGlassPill(canvas, center - 260f, 74f, center + 260f, 134f, 26f, 0xFF163547.toInt(), kind.accentColor, 3f)
         ArcadeArt.drawOutlinedText(canvas, "YOGA TRAINING COMPLETE", center, 117f, 34f, Color.WHITE, outlineWidth = 4f)
-        ArcadeArt.drawOutlinedText(canvas, "NAMASTE!", center, 245f, 110f, 0xFF7BF1A8.toInt(), outlineWidth = 9f)
+        ArcadeArt.drawDisplayText(canvas, "NAMASTE!", center, 245f, 110f, 0xFF7BF1A8.toInt(), outlineWidth = 9f)
 
         val bestMastered = logic.masteredCounts.maxOrNull() ?: 0
         val avgAlign = if (participants.isEmpty()) 0 else participants.sumOf { logic.averageAlignmentPercent(it) } / participants.size

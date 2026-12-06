@@ -612,8 +612,12 @@ internal class TaekwondoDojoGame(
         fx.update(dtMs)
     }
 
+    /** Game time for ambient particles: it only advances in [update], so it freezes on pause. */
+    private var ambientClockMs = 0L
+
     override fun update(dtMs: Long, players: List<TrackedPlayer>, transform: FrameTransform?, settings: AppSettings) {
         fx.update(dtMs)
+        ambientClockMs += dtMs
         updateSplinters(dtMs)
         if (logic.isComplete) return
 
@@ -695,7 +699,7 @@ internal class TaekwondoDojoGame(
         sparkleTimerMs += dtMs
         if (sparkleTimerMs >= 640L) {
             sparkleTimerMs = 0L
-            val sx = 160f + ((SystemClock.uptimeMillis() * 17) % 1600L)
+            val sx = 160f + ((ambientClockMs * 17) % 1600L)
             fx.ambientDrop(
                 sx, 155f, ParticleStyle.SPARKLE,
                 ColorUtils.setAlphaComponent(logic.currentMove.belt.color, 115),
