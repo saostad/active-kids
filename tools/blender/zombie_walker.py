@@ -32,7 +32,11 @@ COSTUMES = [
     ((.55, .68, .45), (.25, .45, .72), (.42, .42, .46), (.30, .20, .25), (.93, .93, .90), "bun", (.85, .35, .45)),
     ((.48, .64, .36), (.12, .55, .52), (.24, .22, .40), (.35, .20, .10), (.48, .30, .16), "bowl", (.95, .95, .95)),
     ((.50, .67, .42), (.85, .40, .62), (.42, .20, .36), (.70, .25, .45), (.96, .85, .52), "bow", (.78, .38, .78)),
+    # Hotel hall (level 2) staff: bellhop and chef.
+    ((.50, .66, .40), (.55, .10, .14), (.10, .10, .12), (.10, .08, .08), (.55, .10, .14), "pillbox", (.95, .76, .25)),
+    ((.52, .68, .44), (.93, .93, .90), (.30, .30, .34), (.15, .13, .12), (.97, .97, .95), "toque", (.20, .30, .55)),
 ]
+STREET_COSTUMES = 6
 
 
 def build(costume):
@@ -132,6 +136,19 @@ def build(costume):
     elif hair_style == "bowl":
         blob("Bowl", (0, -.01, 1.76), (.33, .30, .2), hair, head)
         box("Fringe", (0, -.24, 1.8), (.48, .06, .07), hair, head, bevel=.03)
+    elif hair_style == "pillbox":
+        blob("HairCap", (0, .02, 1.74), (.3, .27, .17), material("Hair2", (.12, .1, .08), .6), head)
+        capsule("Pillbox", (0, -.02, 1.82), (0, -.02, 1.92), .17, hair, head, squash=(1, .95))
+        capsule("HatBand", (0, -.02, 1.83), (0, -.02, 1.86), .175, accent, head, outline=0)
+        for i in range(3):
+            blob(f"Button{i}", (0, -.157, 1.2 - i * .1), (.022, .01, .022), accent, chest, outline=0)
+        capsule("Strap", (-.2, -.155, 1.28), (.2, -.155, 1.28), .015, accent, chest, outline=0)
+    elif hair_style == "toque":
+        capsule("ToqueBand", (0, -.02, 1.8), (0, -.02, 1.9), .2, hair, head)
+        for i in range(5):
+            a = (i - 2) * .55
+            blob(f"Puff{i}", (math.sin(a) * .13, math.cos(a) * .06 - .02, 2.0 + .03 * math.cos(a)), (.11, .11, .1), hair, head)
+        capsule("Neckerchief", (-.1, -.13, 1.3), (.1, -.13, 1.3), .04, accent, chest, outline=0)
     elif hair_style == "bow":
         blob("HairCap", (0, .02, 1.74), (.32, .29, .2), hair, head)
         for side in (-1, 1):

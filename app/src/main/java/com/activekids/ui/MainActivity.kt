@@ -202,7 +202,8 @@ class MainActivity : ComponentActivity() {
                     val playersOverride = if (intent.hasExtra("sim_count")) intent.getIntExtra("sim_count", 1) else null
                     val yogaMinutes = if (intent.hasExtra("sim_yoga_minutes")) intent.getIntExtra("sim_yoga_minutes", 15) else null
                     val yogaDuration = yogaMinutes?.let { mins -> YogaDuration.entries.firstOrNull { it.minutes == mins } }
-                    app.engine.startDebugGame(kind, roundOverride, countdownOverride, playersOverride, yogaDuration, simDiff, simLimbMode)
+                    app.engine.startDebugGame(kind, roundOverride, countdownOverride, playersOverride, yogaDuration, simDiff, simLimbMode,
+                        zombieIndoors = intent.getBooleanExtra("sim_zombie_indoors", false))
                 }
             }
         }

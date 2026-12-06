@@ -189,6 +189,7 @@ class GameEngine(
         yogaDurationOverride: YogaDuration? = null,
         difficultyOverride: GameDifficulty? = null,
         limbModeOverride: LimbInputMode? = null,
+        zombieIndoors: Boolean = false,
     ) {
         val base = settingsRepo.settings.value
         var overridden = base.copy(
@@ -207,6 +208,7 @@ class GameEngine(
             overridden,
             trailCampaign = roundSecondsOverride == null,
             horseFullCourse = roundSecondsOverride == null,
+            zombieStartIndoors = kind == GameKind.ZOMBIE_STREET && zombieIndoors,
         )
     }
 

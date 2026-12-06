@@ -683,7 +683,7 @@ internal object GameMenuArt {
                     canvas.drawCircle(cx + radius * 0.16f, cy - radius * 0.22f + bob, radius * 0.14f, fill)
                 }
             }
-            GameKind.ZOMBIE_STREET -> com.activekids.game.motion.StreetZombieArt.draw(
+            GameKind.ZOMBIE_STREET -> com.activekids.game.motion.StreetZombieArt.STREET.draw(
                 canvas, context, cx, cy + radius + bob, radius * 2f, 1, SystemClock.uptimeMillis())
             GameKind.DUCK_POND -> com.activekids.game.motion.MallardArt.draw(canvas, context, cx, cy + bob, radius, ((SystemClock.uptimeMillis() / 90) % 8).toInt())
             GameKind.YOGA_TRAINER -> {

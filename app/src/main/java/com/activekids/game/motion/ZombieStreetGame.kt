@@ -27,15 +27,10 @@ import kotlin.math.atan2
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** Blender-rendered walker sheet (tools/blender/render_zombie_walker.sh): one row per costume. */
-internal object StreetZombieArt {
-    private const val WALK_FRAMES = 12
-    private const val STAGGER_FRAMES = 4
-    private const val COLUMNS = WALK_FRAMES + STAGGER_FRAMES
-    private const val COSTUMES = 6
-    /** One full shamble (two steps) lasts WALK_FRAMES * WALK_FRAME_MS. */
-    private const val WALK_FRAME_MS = 85L
-    private const val DEFEAT_FRAMES = 6
+/** Blender-rendered walker sheets (tools/blender/render_zombie_walker.sh): one row per costume. */
+internal class StreetZombieArt private constructor(
+    private val walkSheet: Int, private val defeatSheetId: Int, private val costumes: Int,
+) {
     private var sheet: Bitmap? = null
     private var defeatSheet: Bitmap? = null
     private val src = Rect()
@@ -46,12 +41,13 @@ internal object StreetZombieArt {
     fun draw(canvas: Canvas, context: Context?, cx: Float, feet: Float, height: Float, costume: Int, age: Long,
              alpha: Int = 255, widthScale: Float = 1f, stagger: Float = 0f) {
         val resources = context?.resources ?: return
-        val bitmap = sheet ?: BitmapFactory.decodeResource(resources, R.drawable.zombie_walk).also { sheet = it }
+        val bitmap = sheet ?: BitmapFactory.decodeResource(resources, walkSheet).also { sheet = it }
         val recoil = (stagger.coerceIn(0f, 1f) * STAGGER_FRAMES).roundToInt()
         val frame = if (recoil > 0) WALK_FRAMES + recoil - 1 else ((age / WALK_FRAME_MS) % WALK_FRAMES).toInt()
         val width = bitmap.width / COLUMNS
-        val row = bitmap.height / COSTUMES
-        src.set(frame * width, costume * row, (frame + 1) * width, (costume + 1) * row)
+        val row = bitmap.height / costumes
+        val costumeRow = costume.mod(costumes)
+        src.set(frame * width, costumeRow * row, (frame + 1) * width, (costumeRow + 1) * row)
         val half = height * width / row / 2 * widthScale
         dst.set(cx - half, feet - height, cx + half, feet)
         paint.alpha = alpha
@@ -62,15 +58,28 @@ internal object StreetZombieArt {
     fun drawDefeat(canvas: Canvas, context: Context?, cx: Float, feet: Float, height: Float, costume: Int,
                    progress: Float, alpha: Int, widthScale: Float, mirrored: Boolean) {
         val resources = context?.resources ?: return
-        val bitmap = defeatSheet ?: BitmapFactory.decodeResource(resources, R.drawable.zombie_defeat).also { defeatSheet = it }
+        val bitmap = defeatSheet ?: BitmapFactory.decodeResource(resources, defeatSheetId).also { defeatSheet = it }
         val frame = (progress.coerceIn(0f, 1f) * DEFEAT_FRAMES).toInt().coerceAtMost(DEFEAT_FRAMES - 1)
         val width = bitmap.width / DEFEAT_FRAMES
-        val row = bitmap.height / COSTUMES
-        src.set(frame * width, costume * row, (frame + 1) * width, (costume + 1) * row)
+        val row = bitmap.height / costumes
+        val costumeRow = costume.mod(costumes)
+        src.set(frame * width, costumeRow * row, (frame + 1) * width, (costumeRow + 1) * row)
         val half = height * width / row / 2 * widthScale
         dst.set(cx - half, feet - height, cx + half, feet)
         paint.alpha = alpha
         canvas.withScale(if (mirrored) -1f else 1f, 1f, cx, feet) { drawBitmap(bitmap, src, dst, paint) }
+    }
+
+    companion object {
+        private const val WALK_FRAMES = 12
+        private const val STAGGER_FRAMES = 4
+        private const val COLUMNS = WALK_FRAMES + STAGGER_FRAMES
+        /** One full shamble (two steps) lasts WALK_FRAMES * WALK_FRAME_MS. */
+        private const val WALK_FRAME_MS = 85L
+        private const val DEFEAT_FRAMES = 6
+        val STREET = StreetZombieArt(R.drawable.zombie_walk, R.drawable.zombie_defeat, costumes = 6)
+        /** Level 2 hotel staff: bellhop and chef. */
+        val HALL = StreetZombieArt(R.drawable.zombie_hall_walk, R.drawable.zombie_hall_defeat, costumes = 2)
     }
 }
 
@@ -115,8 +124,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         waveSize = settings.zombieWaveSize, breakMs = (settings.zombieBreakSeconds * 1000).toLong(),
         holdoutMs = settings.zombieHoldoutSeconds * 1000L, staggerMs = (settings.zombieStaggerSeconds * 1000).toLong())
     private val scenery = context?.let { MidnightStreet(it.resources, settings.zombieWalkSpeed, indoors) }
-    private val porter = if (indoors) context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.zombie_ghoul) } else null
-    private val porterFrame = Rect()
+    private val zombieArt = if (indoors) StreetZombieArt.HALL else StreetZombieArt.STREET
     private val bounds = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val mint = 0xFFB5FFF1.toInt()
@@ -405,18 +413,10 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         val x = walker.x(at)
         val y = walker.feet(at)
         val fade = 1f - ((since - FALL_MS).toFloat() / FALLEN_FADE_MS).coerceIn(0f, 1f)
-        if (porter != null) {
-            // The indoor ghoul has no topple frames: let it sink and fade where it stood.
-            val sink = (since.toFloat() / (FALL_MS + FALLEN_FADE_MS)).coerceIn(0f, 1f)
-            canvas.withScale(1f + .15f * sink, 1f - .55f * sink, x, y) {
-                drawWalkerSprite(this, walker, x, y, h, walker.goneAt - walker.born, (255 * fade).toInt(), 1f, at)
-            }
-            return
-        }
         paint.color = Color.argb((0x99 * fade).toInt(), 0x10, 0x1B, 0x29)
         canvas.drawOval(x - h * .5f, y - h * .06f, x + h * .5f, y + h * .06f, paint)
         val width = walker.enemy.bodyWidth
-        StreetZombieArt.drawDefeat(canvas, context, x, y, h, walker.costume, since.toFloat() / FALL_MS,
+        zombieArt.drawDefeat(canvas, context, x, y, h, walker.costume, since.toFloat() / FALL_MS,
             (255 * fade).toInt(), width, mirrored = walker.id % 2 == 1)
     }
 
@@ -424,22 +424,10 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
                                  animationAge: Long, alpha: Int, bodyWidth: Float, animationTime: Long) {
         paint.color = 0x99101B29.toInt()
         canvas.drawOval(x - h * .35f, y - h * .055f, x + h * .35f, y + h * .055f, paint)
-        val sheet = porter
-        if (sheet == null) {
-            StreetZombieArt.draw(canvas, context, x, y, h, walker.costume, animationAge + walker.id * 170L, alpha,
-                bodyWidth, walker.stagger(animationTime))
-        } else {
-            val beat = ((animationAge / 170L + walker.id) % 4).toInt()
-            val frame = if (beat == 3) 1 else beat
-            val width = sheet.width / 3
-            porterFrame.set(frame * width, 0, (frame + 1) * width, sheet.height)
-            val half = h * width / sheet.height * .5f * bodyWidth
-            bounds.set(x - half, y - h, x + half, y)
-            paint.color = Color.WHITE
-            paint.alpha = alpha
-            canvas.drawBitmap(sheet, porterFrame, bounds, paint)
-        }
+        zombieArt.draw(canvas, context, x, y, h, walker.costume, animationAge + walker.id * 170L, alpha,
+            bodyWidth, walker.stagger(animationTime))
     }
+
     private fun drawSupply(canvas: Canvas) {
         val side = street.supplySide ?: return
         if (!street.supplyBreak) return
