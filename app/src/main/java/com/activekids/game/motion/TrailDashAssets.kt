@@ -3,17 +3,35 @@ package com.activekids.game.motion
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Rect
 import com.activekids.ActiveKidsApp
 import java.io.IOException
 
+/**
+ * One row of square frames rendered by tools/blender/render_trail_runners.sh:
+ * portrait, [RUN_FRAMES] run frames seen from behind, slide, tuck.
+ */
+internal class RunnerSheet(val bitmap: Bitmap) {
+    private val size = bitmap.height
+    val portrait: Bitmap = Bitmap.createBitmap(bitmap, 0, 0, size, size)
+
+    fun run(frame: Int, out: Rect) = column(1 + frame.mod(RUN_FRAMES), out)
+    fun slide(out: Rect) = column(1 + RUN_FRAMES, out)
+    fun tuck(out: Rect) = column(2 + RUN_FRAMES, out)
+
+    private fun column(index: Int, out: Rect): Rect {
+        out.set(index * size, 0, (index + 1) * size, size)
+        return out
+    }
+
+    companion object {
+        const val RUN_FRAMES = 8
+        const val COLUMNS = RUN_FRAMES + 3
+    }
+}
+
 internal class TrailDashAssets(
-    val heroRun: Bitmap?,
-    val heroRunB: Bitmap?,
-    val heroSlide: Bitmap?,
-    val heroSpinball: Bitmap?,
-    val rivalBlaze: Bitmap?,
-    val rivalVolt: Bitmap?,
-    val rivalNova: Bitmap?,
+    private val runners: Map<TrailCharacter, RunnerSheet>,
     val propRing: Bitmap?,
     val propPalm: Bitmap?,
     val propPillar: Bitmap?,
@@ -30,12 +48,8 @@ internal class TrailDashAssets(
     val roadSky: Bitmap?,
     val roadMystic: Bitmap?,
 ) {
-    fun portrait(character: TrailCharacter): Bitmap? = when (character) {
-        TrailCharacter.DASH -> heroRun
-        TrailCharacter.VOLT -> rivalVolt
-        TrailCharacter.NOVA -> rivalNova
-        TrailCharacter.BLAZE -> rivalBlaze
-    }
+    fun runner(character: TrailCharacter): RunnerSheet? = runners[character]
+    fun portrait(character: TrailCharacter): Bitmap? = runners[character]?.portrait
 
     companion object {
         private var cachedContext: Context? = null
@@ -46,13 +60,10 @@ internal class TrailDashAssets(
             synchronized(this) {
                 cached?.takeIf { cachedContext === appCtx }?.let { return it }
                 val loaded = TrailDashAssets(
-                    heroRun = decode(appCtx, "hero_run.webp"),
-                    heroRunB = decode(appCtx, "hero_run_b.webp"),
-                    heroSlide = decode(appCtx, "hero_slide.webp"),
-                    heroSpinball = decode(appCtx, "hero_spinball.webp"),
-                    rivalBlaze = decode(appCtx, "rival_blaze.webp"),
-                    rivalVolt = decode(appCtx, "rival_volt.webp"),
-                    rivalNova = decode(appCtx, "rival_nova.webp"),
+                    runners = TrailCharacter.entries.mapNotNull { character ->
+                        val name = "runner_${character.name.lowercase()}.webp"
+                        decode(appCtx, name)?.let { sheet -> runnerSheet(appCtx, name, sheet)?.let { character to it } }
+                    }.toMap(),
                     propRing = decode(appCtx, "prop_ring.webp"),
                     propPalm = decode(appCtx, "prop_palm.webp"),
                     propPillar = decode(appCtx, "prop_pillar.webp"),
@@ -91,9 +102,17 @@ internal class TrailDashAssets(
             return bitmap
         }
 
+        private fun runnerSheet(context: Context, name: String, bitmap: Bitmap): RunnerSheet? {
+            if (bitmap.width == bitmap.height * RunnerSheet.COLUMNS) return RunnerSheet(bitmap)
+            (context as? ActiveKidsApp)?.notices?.fallback("trail-art-fallback-$name", "Trail Dash is using simplified artwork.",
+                "trail-dash", "load runner sheet", "unexpected sheet size ${bitmap.width}x${bitmap.height}",
+                "simplified artwork", mapOf("asset" to name))
+            return null
+        }
+
         private val EMPTY = TrailDashAssets(
-            null, null, null, null, null, null, null, null, null, null, null,
-            null, null, null, null, null, null, null, null, null, null, null,
+            emptyMap(), null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null,
         )
     }
 }

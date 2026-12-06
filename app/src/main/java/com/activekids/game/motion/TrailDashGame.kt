@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -168,14 +167,6 @@ internal class TrailDashGame(
 
     private val p1AfterimageFilter = PorterDuffColorFilter(0xFF38BDF8.toInt(), PorterDuff.Mode.SRC_ATOP)
     private val p2AfterimageFilter = PorterDuffColorFilter(0xFFFACC15.toInt(), PorterDuff.Mode.SRC_ATOP)
-    private val p2GoldFilter = ColorMatrixColorFilter(
-        floatArrayOf(
-            0.10f, 0.15f, 0.95f, 0f, 0f,
-            0.05f, 0.35f, 0.65f, 0f, 0f,
-            0.85f, 0.15f, 0.00f, 0f, 0f,
-            0f, 0f, 0f, 1f, 0f,
-        ),
-    )
 
     private val afterimages = Array(2) { Array(AFTERIMAGE_SLOTS) { AfterimageSlot() } }
     private val afterimageWriteIdx = IntArray(2)
@@ -203,8 +194,7 @@ internal class TrailDashGame(
         var y = 0f
         var ducking = false
         var airborne = false
-        var useRunB = false
-        var strideFlip = 1f
+        var runFrame = 0
         var tiltDeg = 0f
         var spinAngle = 0f
     }
@@ -343,14 +333,12 @@ internal class TrailDashGame(
                 val slotObj = afterimages[idx][writePos]
                 val hop = if (airborneNow) jumpArc(jNow) * 195f else 0f
                 val bounce = if (!airborneNow && !r.ducking) abs(sin(trail.elapsedMs / 75.0)).toFloat() * 12f else 0f
-                val cadence = (trail.elapsedMs * r.speedMultiplier(trail.wave, true) / 115f).toInt()
                 slotObj.valid = true
                 slotObj.x = rxNow
                 slotObj.y = RUNNER_Y - hop - bounce
                 slotObj.ducking = r.ducking
                 slotObj.airborne = airborneNow
-                slotObj.useRunB = cadence % 2 == 1
-                slotObj.strideFlip = if ((cadence / 2) % 2 == 0) 1f else -1f
+                slotObj.runFrame = runFrame(r)
                 slotObj.tiltDeg = r.bankAngle * 14f
                 slotObj.spinAngle = (trail.elapsedMs * 1.4f) % 360f
                 afterimageWriteIdx[idx] = (writePos + 1) % AFTERIMAGE_SLOTS
@@ -1250,14 +1238,13 @@ internal class TrailDashGame(
                 val lagX = s.x - (age * r.bankAngle * 14f)
                 val lagY = s.y + age * 12f
                 bitmapPaint.alpha = (115 - age * 28).coerceAtLeast(25)
-                drawHeroPose(canvas, lagX, lagY, heroH, s.ducking, s.airborne, s.useRunB, s.strideFlip, s.tiltDeg, s.spinAngle, character, isGoldP2, applyGoldFilter = false)
+                drawHeroPose(canvas, lagX, lagY, heroH, s.ducking, s.airborne, s.runFrame, s.tiltDeg, s.spinAngle, character)
             }
             bitmapPaint.colorFilter = null
         }
 
         val ghost = r.invulnerableMs > 0L && (r.invulnerableMs / 80L) % 2L == 1L
         bitmapPaint.alpha = if (ghost) 120 else 255
-        val cadence = (trail.elapsedMs * r.speedMultiplier(trail.wave, true) / 115f).toInt()
         drawHeroPose(
             canvas,
             x,
@@ -1265,13 +1252,10 @@ internal class TrailDashGame(
             heroH,
             r.ducking,
             airborne,
-            useRunB = cadence % 2 == 1,
-            strideFlip = if ((cadence / 2) % 2 == 0) 1f else -1f,
+            runFrame = runFrame(r),
             tiltDeg = r.bankAngle * 14f,
             spinAngle = (trail.elapsedMs * 1.4f) % 360f,
             character = character,
-            isGoldP2 = isGoldP2,
-            applyGoldFilter = true,
         )
         bitmapPaint.alpha = 255
         bitmapPaint.colorFilter = null
@@ -1321,6 +1305,10 @@ internal class TrailDashGame(
         }
     }
 
+    /** Run-cycle frame; a full stride lasts RUN_STRIDE_MS at base speed and quickens with the runner. */
+    private fun runFrame(r: TrailRunner): Int =
+        (trail.elapsedMs * r.speedMultiplier(trail.wave, true) * RunnerSheet.RUN_FRAMES / RUN_STRIDE_MS).toInt()
+
     private fun drawHeroPose(
         canvas: Canvas,
         x: Float,
@@ -1328,113 +1316,35 @@ internal class TrailDashGame(
         heroH: Float,
         ducking: Boolean,
         airborne: Boolean,
-        useRunB: Boolean,
-        strideFlip: Float,
+        runFrame: Int,
         tiltDeg: Float,
         spinAngle: Float,
         character: TrailCharacter,
-        isGoldP2: Boolean,
-        applyGoldFilter: Boolean,
     ) {
         val sc = heroH / 265f
-        if (character != TrailCharacter.DASH) {
-            val portrait = assets.portrait(character)
-            if (portrait != null) {
-                val height = heroH * if (ducking) 0.62f else 1f
-                val width = height * portrait.width / portrait.height
-                canvas.withSave {
-                    translate(x, y)
-                    rotate(if (airborne) tiltDeg - 15f else tiltDeg, 0f, -height / 2f)
-                    scale(strideFlip, 1f)
-                    rect.set(-width / 2f, -height, width / 2f, 0f)
-                    drawBitmap(portrait, null, rect, bitmapPaint)
-                }
-                return
-            }
+        val sheet = assets.runner(character)
+        if (sheet == null) {
+            paint.color = character.accent.toInt()
+            canvas.drawCircle(x, y - 105f * sc, 55f * sc, paint)
+            return
         }
-        when {
-            airborne -> {
-                val spinBmp = assets.heroSpinball
-                val spinY = y - 108f * sc
-                val spinSize = 165f * sc
-                if (spinBmp != null) {
-                    if (isGoldP2 && applyGoldFilter) bitmapPaint.colorFilter = p2GoldFilter
-                    canvas.withSave {
-                        translate(x, spinY)
-                        rotate(spinAngle)
-                        rect.set(-spinSize / 2f, -spinSize / 2f, spinSize / 2f, spinSize / 2f)
-                        drawBitmap(spinBmp, null, rect, bitmapPaint)
-                    }
-                    if (isGoldP2 && applyGoldFilter) bitmapPaint.colorFilter = null
-                } else {
-                    paint.color = if (isGoldP2) 0xFFFACC15.toInt() else 0xFF2563EB.toInt()
-                    canvas.drawCircle(x, spinY, 68f * sc, paint)
+        // Frames are square with the runner standing on the bottom edge and some headroom above.
+        val size = heroH * RUNNER_FRAME_SCALE
+        rect.set(-size / 2f, -size, size / 2f, 0f)
+        canvas.withSave {
+            translate(x, y)
+            when {
+                airborne -> {
+                    rotate(spinAngle, 0f, -size / 2f)
+                    drawBitmap(sheet.bitmap, sheet.tuck(srcRect), rect, bitmapPaint)
                 }
-            }
-            ducking -> {
-                val slideBmp = assets.heroSlide
-                if (slideBmp != null) {
-                    val drawH = 212f * sc
-                    val drawW = drawH * (slideBmp.width.toFloat() / slideBmp.height.coerceAtLeast(1))
-                    if (isGoldP2 && applyGoldFilter) bitmapPaint.colorFilter = p2GoldFilter
-                    canvas.withSave {
-                        translate(x, y)
-                        rotate(tiltDeg * 0.5f, 0f, -75f * sc)
-                        rect.set(-drawW / 2f, -drawH, drawW / 2f, 0f)
-                        drawBitmap(slideBmp, null, rect, bitmapPaint)
-                    }
-                    if (isGoldP2 && applyGoldFilter) bitmapPaint.colorFilter = null
-                } else {
-                    val fallback = if (isGoldP2) assets.rivalVolt else assets.heroRun
-                    val crouchScaleY = 0.62f
-                    if (fallback != null) {
-                        val drawW = heroH * (fallback.width.toFloat() / fallback.height.coerceAtLeast(1))
-                        canvas.withSave {
-                            translate(x, y)
-                            rotate(-24f, 0f, -95f * crouchScaleY * sc)
-                            scale(strideFlip, crouchScaleY)
-                            rect.set(-drawW / 2f, -heroH, drawW / 2f, 0f)
-                            drawBitmap(fallback, null, rect, bitmapPaint)
-                        }
-                    } else {
-                        paint.color = if (isGoldP2) 0xFFFACC15.toInt() else 0xFF2563EB.toInt()
-                        canvas.drawCircle(x, y - 65f * sc, 55f * sc, paint)
-                    }
+                ducking -> {
+                    rotate(tiltDeg * 0.5f, 0f, -75f * sc)
+                    drawBitmap(sheet.bitmap, sheet.slide(srcRect), rect, bitmapPaint)
                 }
-            }
-            isGoldP2 -> {
-                val voltBmp = assets.rivalVolt ?: assets.heroRun
-                if (voltBmp != null) {
-                    if (assets.rivalVolt == null && applyGoldFilter) bitmapPaint.colorFilter = p2GoldFilter
-                    val drawW = heroH * (voltBmp.width.toFloat() / voltBmp.height.coerceAtLeast(1))
-                    canvas.withSave {
-                        translate(x, y)
-                        rotate(tiltDeg, 0f, -95f * sc)
-                        scale(strideFlip, 1f)
-                        rect.set(-drawW / 2f, -heroH, drawW / 2f, 0f)
-                        drawBitmap(voltBmp, null, rect, bitmapPaint)
-                    }
-                    if (assets.rivalVolt == null && applyGoldFilter) bitmapPaint.colorFilter = null
-                } else {
-                    paint.color = 0xFFFACC15.toInt()
-                    canvas.drawCircle(x, y - 105f * sc, 55f * sc, paint)
-                }
-            }
-            else -> {
-                val runBmp = (if (useRunB) assets.heroRunB else assets.heroRun) ?: assets.heroRun
-                val flip = if (assets.heroRunB != null) 1f else strideFlip
-                if (runBmp != null) {
-                    val drawW = heroH * (runBmp.width.toFloat() / runBmp.height.coerceAtLeast(1))
-                    canvas.withSave {
-                        translate(x, y)
-                        rotate(tiltDeg, 0f, -95f * sc)
-                        scale(flip, 1f)
-                        rect.set(-drawW / 2f, -heroH, drawW / 2f, 0f)
-                        drawBitmap(runBmp, null, rect, bitmapPaint)
-                    }
-                } else {
-                    paint.color = 0xFF2563EB.toInt()
-                    canvas.drawCircle(x, y - 105f * sc, 55f * sc, paint)
+                else -> {
+                    rotate(tiltDeg, 0f, -95f * sc)
+                    drawBitmap(sheet.bitmap, sheet.run(runFrame, srcRect), rect, bitmapPaint)
                 }
             }
         }
@@ -1867,6 +1777,10 @@ internal class TrailDashGame(
         const val TRACK_SLICES = 36
         const val TRACK_COLS = 4
         const val AFTERIMAGE_SLOTS = 4
+        /** One full run cycle (two steps) at base speed. */
+        const val RUN_STRIDE_MS = 460f
+        /** Runner frames are square with headroom, so they draw a little taller than the hero height. */
+        const val RUNNER_FRAME_SCALE = 1.15f
         const val MAX_SCENE_SLOTS = 96
         const val TRACKING_GRACE_MS = 1500L
         const val PLAYER_DROP_MS = 1000L
