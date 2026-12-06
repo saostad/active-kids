@@ -106,7 +106,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         DANCE_TROPICAL(R.raw.music_dance_tropical, "Tropical Bounce"),
         DANCE_ROBOT(R.raw.music_dance_robot, "Robot Funk"),
         DANCE_FIESTA(R.raw.music_dance_fiesta, "Carnival Fiesta"),
-        SONIC_RUSH(R.raw.music_sonic_rush, "Sonic Rush"),
+        TURBO_RUSH(R.raw.music_turbo_rush, "Turbo Rush"),
         SKY_GLIDER(R.raw.music_sky_glider, "Sky Glider"),
         PIXEL_BOUNCE(R.raw.music_pixel_bounce, "Pixel Bounce"),
         STARLIGHT_HOP(R.raw.music_starlight_hop, "Starlight Hop"),
@@ -119,7 +119,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                 DANCE_DISCO, DANCE_POP, DANCE_TROPICAL, DANCE_ROBOT, DANCE_FIESTA,
             )
             val RUNNER_PLAYLIST = listOf(
-                SONIC_RUSH, SKY_GLIDER, TRAIL, DANCE_POP, DANCE_ROBOT, PIXEL_BOUNCE, DANCE_DISCO,
+                TURBO_RUSH, SKY_GLIDER, TRAIL, DANCE_POP, DANCE_ROBOT, PIXEL_BOUNCE, DANCE_DISCO,
             )
             val ARCADE_PLAYLIST = listOf(
                 PIXEL_BOUNCE, ARCADE, SKY_GLIDER, DANCE_POP, DANCE_TROPICAL, DANCE_FIESTA, STARLIGHT_HOP,
@@ -128,7 +128,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                 STARLIGHT_HOP, DREAM, DANCE_TROPICAL, PIXEL_BOUNCE, DANCE_DISCO, SKY_GLIDER,
             )
             val GROOVE_PLAYLIST = listOf(
-                DOJO_PULSE, STUDIO_GROOVE, SONIC_RUSH, DANCE_ROBOT, DANCE_DISCO, DANCE_FIESTA,
+                DOJO_PULSE, STUDIO_GROOVE, TURBO_RUSH, DANCE_ROBOT, DANCE_DISCO, DANCE_FIESTA,
             )
             val ZEN_PLAYLIST = listOf(
                 YOGA_ZEN, ZEN_BREEZE, STARLIGHT_HOP, DREAM,
@@ -137,10 +137,10 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                 DANCE_TROPICAL, PIXEL_BOUNCE, DANCE_FIESTA, SKY_GLIDER,
             )
             val WORKOUT_CARDIO_PLAYLIST = listOf(
-                SONIC_RUSH, DANCE_POP, DANCE_DISCO, DANCE_ROBOT, TRAIL,
+                TURBO_RUSH, DANCE_POP, DANCE_DISCO, DANCE_ROBOT, TRAIL,
             )
             val WORKOUT_STRENGTH_PLAYLIST = listOf(
-                DOJO_PULSE, STUDIO_GROOVE, SONIC_RUSH, DANCE_ROBOT,
+                DOJO_PULSE, STUDIO_GROOVE, TURBO_RUSH, DANCE_ROBOT,
             )
         }
     }

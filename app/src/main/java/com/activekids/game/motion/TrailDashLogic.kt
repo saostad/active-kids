@@ -47,8 +47,8 @@ enum class TrailZone private constructor(
     val title: String, val subtitle: String, val accent: Long = 0xFF34D399,
     val sky: Long = 0xFF101C35, internal val signature: TrailObstacleKind = TrailObstacleKind.LOG,
 ) {
-    EMERALD_COAST("EMERALD COAST", "Checkered Cliffs & Palms"),
-    SKY_SANCTUARY("SKY SANCTUARY", "Floating Ruins & Clouds"),
+    EMERALD_COAST("PALM COAST", "Sunny Cliffs & Palms"),
+    SKY_SANCTUARY("CLOUD TEMPLE", "Floating Ruins & Clouds"),
     NEON_SPEEDWAY("MYSTIC GROVE", "Moonlit Jungle & Temple Ruins"),
     GLACIER_PASS("GLACIER PASS", "Ice Peaks", 0xFF93E5FF, 0xFF152D57, TrailObstacleKind.BOULDER),
     SUNSET_CANYON("SUNSET CANYON", "Red Rock Mesas", 0xFFFFAF67, 0xFF4A162A, TrailObstacleKind.LOG),

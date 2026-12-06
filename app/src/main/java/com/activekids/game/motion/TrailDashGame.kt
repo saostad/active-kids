@@ -1543,7 +1543,7 @@ internal class TrailDashGame(
         if (!twoPlayers) {
             val r = primary
             val posture = when {
-                (r?.boostMs ?: trail.boostMs) > 0L -> "SONIC BOOST"
+                (r?.boostMs ?: trail.boostMs) > 0L -> "SUPER BOOST"
                 (r?.jumpProgress(trail.elapsedMs, jumpDurationMs) ?: trail.jumpProgress) < 1f -> "SPIN JUMP"
                 r?.ducking == true -> "POWER SLIDE"
                 else -> (r?.lane ?: trail.lane).name
