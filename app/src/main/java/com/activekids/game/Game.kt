@@ -86,7 +86,7 @@ enum class GameKind(
         "ARCADE", 4, 0xFF56CCF2.toInt(), 0xFF3B82F6.toInt(),
     ),
     TRAIL_DASH(
-        "Trail Dash", "Race through ${TrailZone.entries.size} zones solo or with a friend! Lean or step, jump, slide, grab rings & boost pads, and raise a hand for power-ups!",
+        "Trail Dash", "Race through ${TrailZone.entries.size} zones solo or with a friend! Lean or step, jump, slide, grab star coins & boost pads, and raise a hand for power-ups!",
         "RUNNER", 2, 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(),
     ),
     HORSE_JUMP(

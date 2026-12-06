@@ -466,7 +466,7 @@ internal class TrailDashGame(
                             )
                         }
                     }
-                    val msg = if (ev.ringsLost > 0) "${whoPrefix}HIT! -${ev.ringsLost} RINGS" else "${whoPrefix}OUCH!"
+                    val msg = if (ev.ringsLost > 0) "${whoPrefix}HIT! -${ev.ringsLost} COINS" else "${whoPrefix}OUCH!"
                     fx.popup(msg, rx, RUNNER_Y - 220f, 0xFFFCA5A5.toInt(), 48f)
                 }
             }
@@ -992,7 +992,7 @@ internal class TrailDashGame(
             canvas.drawPath(path, strokePaint)
         }
 
-        val ringBmp = assets.propRing
+        val ringBmp = assets.propCoin
         if (ringBmp != null) {
             val halfW = (size * 0.5f) * spinFrac
             val halfH = size * 0.5f
@@ -1351,7 +1351,7 @@ internal class TrailDashGame(
     }
 
     private fun drawScatteredRings(canvas: Canvas) {
-        val ringBmp = assets.propRing
+        val ringBmp = assets.propCoin
         for (sr in scatteredRings) {
             val alpha = (255f * (sr.lifeMs / 320f).coerceIn(0f, 1f)).toInt()
             val sz = 28f
@@ -1455,7 +1455,7 @@ internal class TrailDashGame(
         }
         val ringFill = (shownRings.coerceIn(0, 30) / 30f)
         ArcadeArt.drawArcRing(canvas, dialCx, dialCy, dialR - 14f, 6.5f, ringFill, 0x33475569, 0xFFFFD166.toInt())
-        assets.propRing?.let { ringBmp ->
+        assets.propCoin?.let { ringBmp ->
             rect.set(dialCx - 50f, dialCy - 56f, dialCx - 16f, dialCy - 22f)
             canvas.drawBitmap(ringBmp, null, rect, bitmapPaint)
         }
@@ -1670,7 +1670,7 @@ internal class TrailDashGame(
             pu != null -> "${prefix}RAISE HAND!"
             smashOn -> "${prefix}TURBO SMASH!"
             shieldOn -> "${prefix}SHIELD ON!"
-            magnetOn -> "${prefix}RING MAGNET!"
+            magnetOn -> "${prefix}COIN MAGNET!"
             else -> "${prefix}GET [?] ORB"
         }
         ArcadeArt.drawGlassPill(canvas, cx - 104f, 1020f, cx + 104f, 1060f, 16f, 0xDD0F172A.toInt(), orbBorder, 2f)

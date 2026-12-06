@@ -32,7 +32,7 @@ internal class RunnerSheet(val bitmap: Bitmap) {
 
 internal class TrailDashAssets(
     private val runners: Map<TrailCharacter, RunnerSheet>,
-    val propRing: Bitmap?,
+    val propCoin: Bitmap?,
     val propPalm: Bitmap?,
     val propPillar: Bitmap?,
     val propItemBox: Bitmap?,
@@ -64,7 +64,7 @@ internal class TrailDashAssets(
                         val name = "runner_${character.name.lowercase()}.webp"
                         decode(appCtx, name)?.let { sheet -> runnerSheet(appCtx, name, sheet)?.let { character to it } }
                     }.toMap(),
-                    propRing = decode(appCtx, "prop_ring.webp"),
+                    propCoin = decode(appCtx, "prop_coin.webp"),
                     propPalm = decode(appCtx, "prop_palm.webp"),
                     propPillar = decode(appCtx, "prop_pillar.webp"),
                     propItemBox = decode(appCtx, "prop_item_box.webp"),
