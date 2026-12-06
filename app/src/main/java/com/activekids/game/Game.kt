@@ -253,7 +253,7 @@ enum class GameKind(
         if (this == MORNING_WORKOUT) return MorningWorkoutGame(tuned, sound, progress)
         if (this == TAEKWONDO_DOJO) return TaekwondoDojoGame(tuned, sound, progress, context)
         val game = when (this) {
-            BUBBLE_POP -> BubblePopGame(tuned, sound)
+            BUBBLE_POP -> BubblePopGame(tuned, sound, context)
             TRAIL_DASH -> TrailDashGame(tuned, sound, context, trailCharacter, campaign, trailStartZone, playableMs)
             HORSE_JUMP -> HorseJumpGame(tuned, sound, context, playableMs)
             SKY_GLIDER -> SkyGliderGame(tuned, sound, context)

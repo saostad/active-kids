@@ -1,13 +1,14 @@
 package com.activekids.game.bubblepop
 
+import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.RadialGradient
 import android.graphics.Shader
-import android.graphics.Typeface
-import android.os.SystemClock
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import com.activekids.audio.SoundFx
@@ -21,6 +22,7 @@ import com.activekids.game.HandTrail
 import com.activekids.game.Hands
 import com.activekids.game.Palette
 import com.activekids.game.ParticleStyle
+import com.activekids.game.motion.SeeThroughStage
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
@@ -29,7 +31,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-class BubblePopGame(settings: AppSettings, private val sound: SoundFx) : Game {
+class BubblePopGame(settings: AppSettings, private val sound: SoundFx, context: Context? = null) : Game {
     override val kind = GameKind.BUBBLE_POP
 
     private val limbMode = settings.limbInputMode
@@ -52,6 +54,13 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx) : Game {
     private var announcedStart = false
     private var lastWave = 1
     private var ambientTimerMs = 0L
+    /** Game time for animation (sunbeams, rainbow ring, urchin spin): it only advances in [update], so it freezes on pause. */
+    private var clockMs = 0L
+    private val art = BubblePopAssets.load(context)
+    private val reefStage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x03142A, topAlpha = 0x48, bottomAlpha = 0x8C)
+    private val feverStage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x1E0A2E, topAlpha = 0x50, bottomAlpha = 0x96)
+    private val sprite = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val spriteDst = RectF()
     private var hands: List<HandPoint> = emptyList()
     private val handTrails = Array(settings.maxPlayers.coerceAtLeast(1) * 5) { HandTrail(8) }
     private val fx = GameEffects()
@@ -70,21 +79,18 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx) : Game {
         }
     }
     private val spikePath = Path()
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    }
 
     override fun update(dtMs: Long, players: List<TrackedPlayer>, transform: FrameTransform?, settings: AppSettings) {
         hands = if (transform == null) emptyList() else players.flatMap {
             Hands.points(it, transform, settings.landmarkVisibility, settings.limbInputMode)
         }
+        clockMs += dtMs
         if (logic.phase == BubblePhase.PLAYING) {
             fx.update(dtMs)
             ambientTimerMs += dtMs
             if (ambientTimerMs >= 160L) {
                 ambientTimerMs = 0L
-                val rx = 60f + (SystemClock.uptimeMillis() % 1800L)
+                val rx = 60f + (clockMs % 1800L)
                 fx.ambientDrop(rx, GameSpace.HEIGHT - 20f, ParticleStyle.BUBBLE_DROP, 0x8893C5FD.toInt(), vx = 0f, vy = -85f, size = 7f, lifeMs = 2200L)
             }
             hands.forEachIndexed { idx, hand ->
@@ -206,9 +212,8 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx) : Game {
     }
 
     private fun drawAmbientReef(canvas: Canvas) {
-        val tint = if (logic.feverActive) 0x553B1648 else 0x480A2342
-        ArcadeArt.drawAmbientVignette(canvas, tint, 0x9908223A.toInt(), if (logic.feverActive) 0xFFE879F9.toInt() else 0xFF38BDF8.toInt())
-        val t = (SystemClock.uptimeMillis() % 6000L) / 6000f
+        (if (logic.feverActive) feverStage else reefStage).shade(canvas)
+        val t = (clockMs % 6000L) / 6000f
         // Subtle sunbeams at top edges
         fill.color = 0x107DD3FC
         for (i in 0..2) {
@@ -224,8 +229,9 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx) : Game {
     }
 
     private fun drawBubbles(canvas: Canvas) {
-        val pulse = (SystemClock.uptimeMillis() % 1200L) / 1200f
+        val pulse = (clockMs % 1200L) / 1200f
         for (b in logic.bubbles) {
+            if (drawSprite(canvas, b, pulse)) continue
             when (b.kind) {
                 BubbleKind.SPIKY -> {
                     val cx = b.x
@@ -259,8 +265,7 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx) : Game {
                     ArcadeArt.drawStar(canvas, b.x, b.y, b.radius * 0.46f, b.radius * 0.21f, 0xFFFFFBEB.toInt())
                 }
                 BubbleKind.RAINBOW -> {
-                    val ringColors = intArrayOf(0xFFF472B6.toInt(), 0xFF60A5FA.toInt(), 0xFF4ADE80.toInt(), 0xFFFACC15.toInt())
-                    val ringColor = ringColors[((pulse * 4f).toInt()) % ringColors.size]
+                    val ringColor = RAINBOW_RING[((pulse * RAINBOW_RING.size).toInt()) % RAINBOW_RING.size]
                     fill.color = ColorUtils.setAlphaComponent(ringColor, 75)
                     canvas.drawCircle(b.x, b.y, b.radius * 1.25f, fill)
                     fill.color = 0xAA312E81.toInt()
@@ -299,6 +304,57 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx) : Game {
                 }
             }
         }
+    }
+
+    /** Draws [b] with its Blender sprite; false when that sprite didn't load, so the vector shape stands in. */
+    private fun drawSprite(canvas: Canvas, b: Bubble, pulse: Float): Boolean {
+        val bitmap = when (b.kind) {
+            BubbleKind.SPIKY -> art.spiky
+            BubbleKind.GOLDEN -> art.gold
+            BubbleKind.RAINBOW -> art.rainbow
+            else -> art.tinted.getOrNull(b.colorIndex)
+        } ?: return false
+        val wave = sin((pulse + b.id * 0.37f) * 2f * PI.toFloat())
+        when (b.kind) {
+            BubbleKind.SPIKY -> canvas.withSave {
+                // Spike tips reach 1.18 radii, as the vector urchin did; it rocks a little so it looks alive.
+                rotate(wave * URCHIN_ROCK_DEGREES, b.x, b.y)
+                drawBitmapAt(this, bitmap, b.x, b.y, b.radius * SPIKY_TIP / BubblePopAssets.SPIKY_FILL)
+            }
+            BubbleKind.GOLDEN -> {
+                fill.color = ColorUtils.setAlphaComponent(0xFFFACC15.toInt(), (70 + wave * 30).toInt())
+                canvas.drawCircle(b.x, b.y, b.radius * (1.22f + wave * 0.04f), fill)
+                drawBitmapAt(canvas, bitmap, b.x, b.y, b.radius / BubblePopAssets.BUBBLE_FILL)
+            }
+            BubbleKind.RAINBOW -> {
+                val ringColor = RAINBOW_RING[((pulse * RAINBOW_RING.size).toInt()) % RAINBOW_RING.size]
+                fill.color = ColorUtils.setAlphaComponent(ringColor, 70)
+                canvas.drawCircle(b.x, b.y, b.radius * 1.25f, fill)
+                drawBitmapAt(canvas, bitmap, b.x, b.y, b.radius / BubblePopAssets.BUBBLE_FILL)
+                stroke.color = ringColor
+                stroke.strokeWidth = b.radius * 0.07f
+                canvas.drawCircle(b.x, b.y, b.radius * 0.98f, stroke)
+                ArcadeArt.drawDisplayText(canvas, "2×", b.x, b.y + b.radius * 0.24f, b.radius * 0.7f, Color.WHITE, outlineWidth = 5f)
+            }
+            BubbleKind.CLUSTER -> {
+                drawBitmapAt(canvas, bitmap, b.x, b.y, b.radius / BubblePopAssets.BUBBLE_FILL)
+                fill.color = ColorUtils.setAlphaComponent(Palette.bubble(b.colorIndex), 220)
+                canvas.drawCircle(b.x - b.radius * 0.26f, b.y - b.radius * 0.1f, b.radius * 0.22f, fill)
+                canvas.drawCircle(b.x + b.radius * 0.26f, b.y - b.radius * 0.1f, b.radius * 0.22f, fill)
+                canvas.drawCircle(b.x, b.y + b.radius * 0.28f, b.radius * 0.22f, fill)
+            }
+            else -> canvas.withSave {
+                // Soap film wobbles a little as it rises.
+                scale(1f + wave * WOBBLE, 1f - wave * WOBBLE, b.x, b.y)
+                drawBitmapAt(this, bitmap, b.x, b.y, b.radius / BubblePopAssets.BUBBLE_FILL)
+            }
+        }
+        return true
+    }
+
+    private fun drawBitmapAt(canvas: Canvas, bitmap: Bitmap, x: Float, y: Float, half: Float) {
+        spriteDst.set(x - half, y - half, x + half, y + half)
+        canvas.drawBitmap(bitmap, null, spriteDst, sprite)
     }
 
     private fun drawPops(canvas: Canvas) {
@@ -340,15 +396,15 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx) : Game {
         val secs = logic.secondsLeft
         val urgent = secs in 1..10
         ArcadeArt.drawGlassPill(canvas, cx - 190f, 18f, cx + 190f, 106f, 28f, 0xDD111D32.toInt(), if (urgent) 0xFFFB7185.toInt() else kind.accentColor, 3.5f)
-        ArcadeArt.drawOutlinedText(canvas, "%d:%02d".format(secs / 60, secs % 60), cx, 82f, 58f, if (urgent) 0xFFFFA8B8.toInt() else Color.WHITE, outlineWidth = 6f)
+        ArcadeArt.drawDisplayText(canvas, "%d:%02d".format(secs / 60, secs % 60), cx, 84f, 58f, if (urgent) 0xFFFFA8B8.toInt() else Color.WHITE, outlineWidth = 6f)
 
         if (logic.wave > 1) {
             ArcadeArt.drawGlassPill(canvas, 578f, 26f, 744f, 98f, 24f, 0xD8152440.toInt(), kind.secondaryColor, 2.5f)
-            ArcadeArt.drawOutlinedText(canvas, "WAVE ${logic.wave}", 661f, 74f, 32f, kind.secondaryColor, outlineWidth = 4f)
+            ArcadeArt.drawDisplayText(canvas, "WAVE ${logic.wave}", 661f, 76f, 32f, kind.secondaryColor, outlineWidth = 4f)
         }
         if (logic.feverActive) {
             ArcadeArt.drawGlassPill(canvas, 1176f, 26f, 1342f, 98f, 24f, 0xE642124D.toInt(), 0xFFE879F9.toInt(), 3f)
-            ArcadeArt.drawOutlinedText(canvas, "×2 · ${(logic.feverRemainingMs + 999L) / 1000L}s", 1259f, 73f, 28f, 0xFFF5D0FE.toInt(), outlineWidth = 4f)
+            ArcadeArt.drawDisplayText(canvas, "×2 · ${(logic.feverRemainingMs + 999L) / 1000L}s", 1259f, 75f, 28f, 0xFFF5D0FE.toInt(), outlineWidth = 4f)
         }
 
         val scores = logic.scores
@@ -361,7 +417,7 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx) : Game {
             val r = l + pillW
             val pColor = Palette.player(slot)
             ArcadeArt.drawGlassPill(canvas, l, 118f, r, 174f, 22f, 0xD8101C30.toInt(), pColor, 2.5f)
-            ArcadeArt.drawOutlinedText(canvas, "P${slot + 1}  $score", (l + r) / 2f, 159f, 38f, pColor, outlineWidth = 4f)
+            ArcadeArt.drawDisplayText(canvas, "P${slot + 1}  $score", (l + r) / 2f, 161f, 38f, pColor, outlineWidth = 4f)
         }
     }
 
@@ -369,8 +425,8 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx) : Game {
         val cx = GameSpace.WIDTH / 2f
         val cy = 485f
         ArcadeArt.drawGlassPill(canvas, 390f, 230f, 1530f, 815f, 48f, 0xD20F1C33.toInt(), kind.accentColor, 4f)
-        ArcadeArt.drawOutlinedText(canvas, kind.title.uppercase(), cx, 296f, 36f, kind.accentColor, outlineWidth = 4f)
-        ArcadeArt.drawOutlinedText(canvas, logic.countdownSecondsLeft.toString(), cx, cy + 56f, 195f, 0xFFFFE066.toInt(), outlineWidth = 10f)
+        ArcadeArt.drawDisplayText(canvas, kind.title.uppercase(), cx, 298f, 40f, kind.accentColor, outlineWidth = 4f)
+        ArcadeArt.drawDisplayText(canvas, logic.countdownSecondsLeft.toString(), cx, cy + 60f, 195f, 0xFFFFE066.toInt(), outlineWidth = 10f)
         val subtitle = when (limbMode) {
             LimbInputMode.BUTT_ONLY -> "BUTT ONLY! Wiggle & bump bubbles with your butt!"
             LimbInputMode.FEET_ONLY -> "FEET ONLY! Kick bubbles — dodge spiky urchins!"
@@ -384,8 +440,15 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx) : Game {
     private fun drawResults(canvas: Canvas) {
         fill.color = Color.argb(170, 0, 0, 0)
         canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, fill)
-        text.color = Color.WHITE
-        text.textSize = 140f
-        canvas.drawText("Time's up!", GameSpace.WIDTH / 2f, 360f, text)
+        ArcadeArt.drawDisplayText(canvas, "TIME'S UP!", GameSpace.WIDTH / 2f, 360f, 140f, Color.WHITE, outlineWidth = 10f)
+    }
+
+    private companion object {
+        /** How far the urchin's spike tips reach, in bubble radii (the hit circle is one radius). */
+        const val SPIKY_TIP = 1.18f
+        /** How much a soap bubble squashes and stretches as it wobbles. */
+        const val WOBBLE = 0.035f
+        const val URCHIN_ROCK_DEGREES = 9f
+        val RAINBOW_RING = intArrayOf(0xFFF472B6.toInt(), 0xFF60A5FA.toInt(), 0xFF4ADE80.toInt(), 0xFFFACC15.toInt())
     }
 }
