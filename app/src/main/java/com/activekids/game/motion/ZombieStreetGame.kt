@@ -5,9 +5,15 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withRotation
 import androidx.core.graphics.withSave
 import androidx.core.graphics.withScale
@@ -15,6 +21,8 @@ import com.activekids.R
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
+import com.activekids.game.GameSpace
+import com.activekids.game.Palette
 import com.activekids.game.difficultyFor
 import com.activekids.game.ParticleStyle
 import com.activekids.settings.AppSettings
@@ -133,6 +141,37 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     private val shake = settings.zombieShake
     private var lastContact: StreetWalker? = null
     private var lastContactDamaged = false
+    private val art = ZombieStreetAssets.load(context)
+    private val sceneryAlpha = (settings.zombieSceneryOpacityPercent * 255 / 100).coerceIn(0, 255)
+    private val nightWash = LinearGradient(0f, 0f, 0f, GameSpace.HEIGHT,
+        0x2205080F, 0x9905080F.toInt(), Shader.TileMode.CLAMP)
+    private val edgeLeft = LinearGradient(0f, 0f, EDGE_SHADE, 0f, 0x9904060B.toInt(), 0x0004060B, Shader.TileMode.CLAMP)
+    private val edgeRight = LinearGradient(GameSpace.WIDTH - EDGE_SHADE, 0f, GameSpace.WIDTH, 0f,
+        0x0004060B, 0x9904060B.toInt(), Shader.TileMode.CLAMP)
+    private val washPaint = Paint()
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val laser = DashPathEffect(floatArrayOf(18f, 16f), 0f)
+    private val chevron = Path()
+    private val displayFont = art.font ?: Typeface.DEFAULT_BOLD
+    private val displayFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = displayFont }
+    private val displayOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = displayFont
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val detailText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+    }
+    private val player = Palette.player(0)
+    private val warn = 0xFFFF9672.toInt()
+    private val handTrail = ArrayDeque<Point>()
+    private var leftFoot: Point? = null
+    private var rightFoot: Point? = null
     internal val targetZone get() = 4 + (street.walkers.minByOrNull { it.arrives }?.side ?: 0)
     internal val simulateShot get() = ammo.loaded > 0 && !ammo.reloading && street.walkers.isNotEmpty()
     internal val simulateCloseKick get() = street.walkers.any { it.kickDistance(street.now) in 1L..kickWindowMs }
@@ -140,7 +179,8 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     internal val supplySide get() = street.supplySide
     override val mistakes get() = street.impacts
     override val wave get() = street.wave
-    override val showWavePill get() = true
+    /** The wave is shown on the ammo card instead, like Fruit Punch keeps its own HUD. */
+    override val showWavePill get() = false
 
     override fun extractPose(player: TrackedPlayer, transform: FrameTransform, visibility: Float): MotionPose? {
         currentLandmarks = player.landmarks
@@ -165,6 +205,9 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             kickDetector.reset()
             lastKickLandmarks = null
             aim = StreetAim(aim.stanceX, aim.stanceX, null)
+            handTrail.clear()
+            leftFoot = null
+            rightFoot = null
         }
         return visible
     }
@@ -174,6 +217,13 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         val stanceX = (legX(pose.leftLeg, pose.hipCenter) + legX(pose.rightLeg, pose.hipCenter)) / 2f
         val jumped = reloadJump.update(playTimeMs, dtMs, pose)
         controls.update(pose, aimOnly = true)
+        val hand = controls.pointingHand
+        if (hand == null) handTrail.clear() else {
+            handTrail.addLast(hand)
+            while (handTrail.size > MAX_TRAIL_POINTS) handTrail.removeFirst()
+        }
+        leftFoot = pose.leftLeg?.let { it.ankle ?: it.knee }
+        rightFoot = pose.rightLeg?.let { it.ankle ?: it.knee }
         val foot = if (reloadJump.airborne) {
             kickDetector.reset()
             lastKickLandmarks = currentLandmarks
@@ -269,7 +319,13 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
 
     override fun drawPlay(canvas: Canvas) {
         val now = street.now
-        scenery?.draw(canvas, if (street.holdout) street.holdoutStart else now, street.holdout)
+        scenery?.let { scene ->
+            // Like Fruit Punch's stall: a see-through backdrop lets the camera picture and skeleton read through.
+            val layer = if (sceneryAlpha < 255) canvas.saveLayerAlpha(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, sceneryAlpha) else null
+            scene.draw(canvas, if (street.holdout) street.holdoutStart else now, street.holdout)
+            layer?.let(canvas::restoreToCount)
+        }
+        drawNightWash(canvas)
         fallen.removeAll { now - it.goneAt >= FALL_MS + FALLEN_FADE_MS }
         fallen.sortedBy { it.depth(it.goneAt) }.forEach { drawFallen(canvas, it, now) }
         street.walkers.sortedBy { it.depth(now) }.forEach { drawWalker(canvas, it, now) }
@@ -278,6 +334,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         val target = aimed?.let(street::nearest)
         val closeTarget = street.kickTarget(kickLane(aim), kickWindowMs)
         val (aimX, aimY) = street.sight(aim)
+        if (aimed != null) drawLaser(canvas, aimX, aimY, target != null)
         if (aimed != null) {
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 5f
@@ -328,21 +385,29 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
                     kickDetector.progress(playTimeMs).let { it * it })
             }
         }
-        val hint = when {
-            closeTarget != null && !kickDetector.ready -> "Close range · Set both feet down"
-            closeTarget != null -> "Close range · Kick to stagger"
-            ammo.reloading -> "Reloading"
-            now - emptyAt < 650L -> "EMPTY"
-            ammo.dry -> "Out of shells • Step to the next ammo crate"
-            ammo.loaded == 0 -> reloadHint
-            street.supplyBreak && street.walkers.isEmpty() -> if (manualReload && ammo.needsReload) "Supply break • $reloadHint" else "Supply break"
-            aimed == null && ammo.needsReload && manualReload -> reloadHint
-            aimed == null -> "Point left, center, or right"
-            !kickDetector.ready -> "Set both feet down to fire again"
-            target != null -> "Locked · Kick to fire"
-            else -> if (indoors) "Watch the doorways" else "Watch the alleys"
+        drawFootRings(canvas, now)
+        drawHandTrail(canvas, target != null || closeTarget != null)
+        val (title, detail) = when {
+            closeTarget != null && !kickDetector.ready -> "CLOSE RANGE" to "Set both feet down"
+            closeTarget != null -> "CLOSE RANGE" to "Kick to stagger"
+            ammo.reloading -> "RELOADING" to "Shells loading"
+            now - emptyAt < 650L -> "EMPTY" to reloadHint
+            ammo.dry -> "OUT OF SHELLS" to "Step to the next ammo crate"
+            ammo.loaded == 0 -> "RELOAD" to reloadHint
+            street.supplyBreak && street.walkers.isEmpty() -> "SUPPLY BREAK" to
+                if (manualReload && ammo.needsReload) reloadHint else "Next wave coming"
+            aimed == null && ammo.needsReload && manualReload -> "RELOAD" to reloadHint
+            aimed == null -> "AIM" to "Point left, center, or right"
+            !kickDetector.ready -> "FEET DOWN" to "Set both feet down to fire again"
+            target != null -> "LOCKED" to "Kick to fire"
+            else -> "WATCH OUT" to if (indoors) "Watch the doorways" else "Watch the alleys"
         }
-        label(canvas, hint, 960f, 792f, 36f, if (target != null || closeTarget != null) mint else Color.WHITE)
+        val titleColor = when {
+            target != null || closeTarget != null -> mint
+            title == "EMPTY" || title == "OUT OF SHELLS" -> warn
+            else -> Color.WHITE
+        }
+        drawStatusCard(canvas, title, detail, titleColor)
         drawCombatHud(canvas)
         lastContact?.let { walker ->
             val fade = (1f - (now - walker.arrives) / 390f).coerceIn(0f, 1f)
@@ -401,8 +466,8 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
                 walker.enemy == StreetEnemy.HEAVY -> "HEAVY %d/%d".format(walker.health, walker.enemy.hits)
                 else -> "RUNNER"
             }
-            ArcadeArt.drawOutlinedText(canvas, badge, x, (y - h).coerceAtLeast(205f) - 14f,
-                if (warning) 56f else 29f, if (warning) 0xFFFF9672.toInt() else kind.secondaryColor)
+            display(canvas, badge, x, (y - h).coerceAtLeast(205f) - 14f,
+                if (warning) 64f else 34f, if (warning) warn else kind.secondaryColor)
         }
     }
 
@@ -432,6 +497,16 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         val side = street.supplySide ?: return
         if (!street.supplyBreak) return
         val x = StreetAim.CENTER + side * 470f
+        val crate = art.crate
+        if (crate != null) {
+            val bob = sin(street.now * .006f) * 6f
+            bounds.set(x - 82f, 790f + bob, x + 82f, 954f + bob)
+            paint.color = Color.WHITE
+            canvas.drawBitmap(crate, null, bounds, paint)
+            display(canvas, "+%d".format(crateShells), x + 92f, 830f + bob, 46f, mint, Paint.Align.LEFT)
+            display(canvas, if (side < 0) "‹ STEP LEFT" else "STEP RIGHT ›", x, 772f, 36f, Color.WHITE)
+            return
+        }
         paint.color = 0xCC153B32.toInt()
         canvas.drawRoundRect(x - 92f, 827f, x + 92f, 944f, 15f, 15f, paint)
         paint.color = mint
@@ -441,16 +516,26 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     }
 
     private fun drawCombatHud(canvas: Canvas) {
-        ArcadeArt.drawGlassPill(canvas, 55f, 912f, 390f, 1044f, 21f, 0xE31C2731.toInt(), mint, 3f)
-        val fill = ammo.progress
+        ArcadeArt.drawGlassPill(canvas, 40f, 900f, 470f, 1050f, 26f, 0xDC141C24.toInt(), mint, 3f)
+        val shell = art.shell
         for (slot in 0..1) {
-            val x = 89f + slot * 41f
-            paint.color = if (slot < ammo.loaded || fill * 2 > slot) kind.secondaryColor else 0xFF4F606D.toInt()
-            canvas.drawRoundRect(x, 940f, x + 27f, 1005f, 7f, 7f, paint)
+            val loaded = slot < ammo.loaded
+            val filling = ammo.reloading && ammo.progress * 2 > slot
+            val x = 66f + slot * 62f
+            if (shell != null) {
+                paint.color = Color.WHITE
+                paint.alpha = if (loaded || filling) 255 else 70
+                bounds.set(x, 914f, x + 54f, 1036f)
+                canvas.drawBitmap(shell, null, bounds, paint)
+                paint.alpha = 255
+            } else {
+                paint.color = if (loaded || filling) kind.secondaryColor else 0xFF4F606D.toInt()
+                canvas.drawRoundRect(x + 10f, 940f, x + 37f, 1005f, 7f, 7f, paint)
+            }
         }
-        val ammoLabel = if (ammo.reloading) "LOADING" else "%d / %d".format(ammo.loaded, ammo.spare)
-        ArcadeArt.drawOutlinedText(canvas, ammoLabel, 258f, 981f, 39f, Color.WHITE)
-        ArcadeArt.drawOutlinedText(canvas, "LOADED / SPARE", 258f, 1011f, 19f, mint)
+        val ammoLabel = if (ammo.reloading) "LOADING" else "+%d SPARE".format(ammo.spare)
+        display(canvas, ammoLabel, 330f, 968f, 44f, Color.WHITE)
+        display(canvas, "WAVE ${street.wave}", 330f, 1024f, 34f, mint)
         val danger = street.walkers.minByOrNull { it.arrives }
         if (danger != null && danger.arrives - street.now <= warningMs) {
             val x = StreetAim.CENTER + danger.side * 660f
@@ -459,16 +544,133 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
                 1 -> "ATTACK ›"
                 else -> "ATTACK AHEAD"
             }
-            ArcadeArt.drawOutlinedText(canvas, warning,
-                x, 275f, 48f, 0xFFFF9672.toInt())
+            display(canvas, warning, x, 275f, 56f, warn)
+            if (danger.side != 0) drawEdgeChevrons(canvas, danger.side)
         }
-        if (street.holdout) ArcadeArt.drawOutlinedText(canvas, "EXIT HOLDOUT", 960f, 212f, 42f, kind.secondaryColor)
+        if (street.holdout) display(canvas, "EXIT HOLDOUT", 960f, 212f, 48f, kind.secondaryColor)
+    }
+
+    private fun drawStatusCard(canvas: Canvas, title: String, detail: String, titleColor: Int) {
+        ArcadeArt.drawGlassPill(canvas, 1360f, 900f, 1880f, 1050f, 26f, 0xDC141C24.toInt(),
+            if (titleColor == Color.WHITE) 0x99B5FFF1.toInt() else titleColor, 3f)
+        display(canvas, title, 1620f, 976f, 54f, titleColor)
+        detailText.textSize = 30f
+        detailText.textSize = 30f * minOf(1f, 470f / detailText.measureText(detail).coerceAtLeast(1f))
+        detailText.color = 0xFFE2E8F0.toInt()
+        canvas.drawText(detail, 1620f, 1024f, detailText)
+    }
+
+    /** Darkens the street toward the bottom and edges so walkers, HUD and skeleton stand out. */
+    private fun drawNightWash(canvas: Canvas) {
+        washPaint.shader = nightWash
+        canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, washPaint)
+        washPaint.shader = edgeLeft
+        canvas.drawRect(0f, 0f, EDGE_SHADE, GameSpace.HEIGHT, washPaint)
+        washPaint.shader = edgeRight
+        canvas.drawRect(GameSpace.WIDTH - EDGE_SHADE, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, washPaint)
+        washPaint.shader = null
+    }
+
+    /** A faint dashed sight line from the aiming hand to the reticle. */
+    private fun drawLaser(canvas: Canvas, aimX: Float, aimY: Float, locked: Boolean) {
+        val hand = handTrail.lastOrNull() ?: return
+        stroke.pathEffect = laser
+        stroke.strokeWidth = 4f
+        stroke.color = if (locked) ColorUtils.setAlphaComponent(mint, 150) else 0x66FFFFFF
+        canvas.drawLine(hand.x, hand.y, aimX, aimY, stroke)
+        stroke.pathEffect = null
+    }
+
+    /** Fruit Punch-style ribbon behind the aiming hand, with a glowing tip right on the hand. */
+    private fun drawHandTrail(canvas: Canvas, locked: Boolean) {
+        val tip = handTrail.lastOrNull() ?: return
+        val core = if (locked) mint else Color.WHITE
+        for (i in 1 until handTrail.size) {
+            val frac = i.toFloat() / handTrail.size
+            val a = handTrail.elementAt(i - 1)
+            val b = handTrail.elementAt(i)
+            stroke.color = ColorUtils.setAlphaComponent(player, (frac * 200).toInt())
+            stroke.strokeWidth = 3f + frac * 11f
+            canvas.drawLine(a.x, a.y, b.x, b.y, stroke)
+            stroke.color = ColorUtils.setAlphaComponent(core, (frac * 190).toInt())
+            stroke.strokeWidth = 1f + frac * 4f
+            canvas.drawLine(a.x, a.y, b.x, b.y, stroke)
+        }
+        paint.color = 0xD51B1824.toInt()
+        canvas.drawCircle(tip.x, tip.y, 17f, paint)
+        stroke.strokeWidth = 4f
+        stroke.color = player
+        canvas.drawCircle(tip.x, tip.y, 16f, stroke)
+        paint.color = core
+        canvas.drawCircle(tip.x, tip.y, 6f, paint)
+    }
+
+    /**
+     * A floor ring under each foot: dim while the feet must settle, filling while a kick is being
+     * confirmed, and bursting when the kick fires, so players can see every kick being read.
+     */
+    private fun drawFootRings(canvas: Canvas, now: Long) {
+        val strike = bootStrike?.takeIf { now - it.time < kickRecoveryMs }
+        for ((foot, point) in arrayOf(StreetKick.Foot.LEFT to leftFoot, StreetKick.Foot.RIGHT to rightFoot)) {
+            val p = point ?: continue
+            val y = p.y.coerceAtMost(GameSpace.HEIGHT - FOOT_RING * .5f)
+            bounds.set(p.x - FOOT_RING, y - FOOT_RING * .42f, p.x + FOOT_RING, y + FOOT_RING * .42f)
+            stroke.strokeWidth = 5f
+            stroke.color = if (kickDetector.ready) ColorUtils.setAlphaComponent(player, 150) else 0x7894A3B8
+            canvas.drawOval(bounds, stroke)
+            if (kickDetector.raisedFoot == foot) {
+                stroke.strokeWidth = 9f
+                stroke.color = mint
+                canvas.drawArc(bounds, -90f, 360f * kickDetector.progress(playTimeMs), false, stroke)
+            }
+            if (strike?.foot == foot) {
+                val t = (now - strike.time).toFloat() / kickRecoveryMs
+                val grow = 1f + t * .9f
+                bounds.set(p.x - FOOT_RING * grow, y - FOOT_RING * .42f * grow, p.x + FOOT_RING * grow, y + FOOT_RING * .42f * grow)
+                stroke.strokeWidth = 10f * (1f - t)
+                stroke.color = ColorUtils.setAlphaComponent(mint, ((1f - t) * 230).toInt())
+                canvas.drawOval(bounds, stroke)
+            }
+        }
+    }
+
+    /** Pulsing arrows on the screen edge pointing at the alley the next zombie arrives from. */
+    private fun drawEdgeChevrons(canvas: Canvas, side: Int) {
+        val edge = if (side < 0) 46f else GameSpace.WIDTH - 46f
+        stroke.strokeWidth = 12f
+        for (k in 0..2) {
+            val pulse = .5f + .5f * sin(street.now * .012f - k * 1.1f)
+            stroke.color = ColorUtils.setAlphaComponent(warn, (90 + pulse * 165).toInt())
+            val tipX = edge - side * k * 34f
+            chevron.rewind()
+            chevron.moveTo(tipX - side * 30f, 490f)
+            chevron.lineTo(tipX, 540f)
+            chevron.lineTo(tipX - side * 30f, 590f)
+            canvas.drawPath(chevron, stroke)
+        }
+    }
+
+    private fun display(canvas: Canvas, value: String, x: Float, y: Float, size: Float, color: Int,
+                        align: Paint.Align = Paint.Align.CENTER) {
+        displayOutline.textSize = size
+        displayOutline.textAlign = align
+        displayOutline.color = 0xFF0A1220.toInt()
+        displayOutline.strokeWidth = size * .14f
+        canvas.drawText(value, x, y, displayOutline)
+        displayFill.textSize = size
+        displayFill.textAlign = align
+        displayFill.color = color
+        canvas.drawText(value, x, y, displayFill)
     }
 
     private companion object {
         /** Topple animation length, then how long the fallen body takes to fade away. */
         const val FALL_MS = 480L
         const val FALLEN_FADE_MS = 420L
+        /** Hand-trail length, floor-ring radius and edge-shade width, in game pixels. */
+        const val MAX_TRAIL_POINTS = 9
+        const val FOOT_RING = 64f
+        const val EDGE_SHADE = 240f
     }
 }
 

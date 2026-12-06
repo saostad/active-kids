@@ -36,6 +36,9 @@ internal class DuckControls(
         private set
     var horizontalReach: Float? = null
         private set
+    /** The hand currently doing the aiming, in game space; null while neither hand points. */
+    var pointingHand: Point? = null
+        private set
     private var aimLeft: Boolean? = null
 
     fun update(pose: MotionPose?, aimOnly: Boolean = false): DuckShotMove? {
@@ -47,6 +50,7 @@ internal class DuckControls(
         if (pose == null || pose.torsoHeight <= 0f) {
             aim = null
             horizontalReach = null
+            pointingHand = null
             aimLeft = null
             ready = false
             return null
@@ -78,6 +82,7 @@ internal class DuckControls(
             else -> 1
         }
         val pointingHand = arm.hand?.takeIf { aimLeft != null }
+        this.pointingHand = pointingHand
         horizontalReach = pointingHand?.let { (it.x - arm.shoulder.x) / pose.torsoHeight }
         aim = pointingHand?.let {
             3 * band(it.y - arm.shoulder.y, middleFraction) + band(it.x - arm.shoulder.x, centerFraction)

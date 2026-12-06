@@ -164,6 +164,7 @@ data class AppSettings(
     val zombieHoldoutSeconds: Int = 12,
     val zombieWalkSpeed: Float = 2.4f,
     val zombieShake: Float = 15f,
+    val zombieSceneryOpacityPercent: Int = 72,
     val duckShotsPerPass: Int = 3,
     val duckTrafficInterval: Int = 3,
     val duckMaxBirds: Int = 3,
@@ -532,6 +533,8 @@ object SettingSpecs {
                 { it.zombieWalkSpeed }, { s, v -> s.copy(zombieWalkSpeed = v) }),
             gameNumber("zombieShake", "Impact shake", "Strength of camera shake on contact. Zero turns it off.", 0f..24f, 1f, " px",
                 { it.zombieShake }, { s, v -> s.copy(zombieShake = v) }),
+            gameNumber("zombieSceneryOpacityPercent", "Street scenery opacity", "How solid the street looks. Lower values let your camera picture and skeleton show through, like Fruit Punch.", 40f..100f, 5f, " %",
+                { it.zombieSceneryOpacityPercent.toFloat() }, { s, v -> s.copy(zombieSceneryOpacityPercent = v.roundToInt()) }),
         ),
         "Duck Pond" to listOf(
             gameNumber("duckShotsPerPass", "Shots per target", "Bubble shots available on each Medium or Hard pass. Hard removes one.", 2f..6f, 1f, "",

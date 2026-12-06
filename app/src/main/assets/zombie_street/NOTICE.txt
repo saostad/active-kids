@@ -1,0 +1,7 @@
+Third-Party Assets in app/src/main/assets/zombie_street/
+
+1. Bangers (SIL Open Font License 1.1)
+Source repository: https://github.com/googlefonts/bangers (via https://github.com/google/fonts/tree/main/ofl/bangers)
+Copyright 2010 The Bangers Project Authors
+- Bangers-Regular.ttf  (unmodified)
+- Bangers-OFL.txt      (full license text)
