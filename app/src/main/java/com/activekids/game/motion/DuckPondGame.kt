@@ -17,6 +17,7 @@ import com.activekids.game.GameKind
 import com.activekids.settings.GameDifficulty
 import com.activekids.game.difficultyFor
 import com.activekids.settings.AppSettings
+import com.activekids.ActiveKidsApp
 import com.activekids.R
 import kotlin.math.PI
 import kotlin.math.sin
@@ -419,10 +420,20 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
     private val difficulty = settings.difficultyFor(kind)
     override val countdownCaption = "Aim with one hand. Kick or bump your hips to fire!"
     override val scoreSound = SoundFx.Sfx.POP
-    private val background = context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.duck_pond_marsh) }
-    private val netFloat = context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.duck_pond_net_float) }
-    private val trafficArt = context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.duck_pond_air_traffic) }
-    private val animals = context?.let { BitmapFactory.decodeResource(it.resources, R.drawable.duck_pond_animals) }
+    private val background = decodeArt(R.drawable.duck_pond_marsh, "duck_pond_marsh")
+    private val netFloat = decodeArt(R.drawable.duck_pond_net_float, "duck_pond_net_float")
+    private val trafficArt = decodeArt(R.drawable.duck_pond_air_traffic, "duck_pond_air_traffic")
+    private val animals = decodeArt(R.drawable.duck_pond_animals, "duck_pond_animals")
+    /** Fruit Punch-style see-through marsh under an evening wash, so the camera picture and skeleton read through. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x06100C, topAlpha = 0x50, bottomAlpha = 0x90, edgeAlpha = 0x90)
+
+    private fun decodeArt(id: Int, name: String): Bitmap? {
+        val ctx = context ?: return null
+        return BitmapFactory.decodeResource(ctx.resources, id) ?: null.also {
+            (ctx.applicationContext as? ActiveKidsApp)?.notices?.fallback("duck-art-fallback-$name", "Duck Pond is using simplified artwork.",
+                "duck-pond", "load artwork", "missing or invalid bitmap", "simplified artwork", mapOf("asset" to name))
+        }
+    }
     private val animalSrc = Rect()
     private val animalDst = RectF()
     private val floatBounds = RectF()
@@ -497,16 +508,22 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
 
     override fun drawPlay(canvas: Canvas) {
         paint.color = Color.WHITE
-        background?.let { canvas.drawBitmap(it, null, bounds, paint) }
+        background?.let {
+            paint.alpha = stage.sceneryAlpha
+            canvas.drawBitmap(it, null, bounds, paint)
+            paint.alpha = 255
+        }
+        stage.shade(canvas)
         for (cell in 0 until 9) {
             val left = cell % 3 * 640f
             val top = 178f + cell / 3 * 244f
             val selected = flight.assisted && aim == cell
-            paint.color = if (selected) 0x6652EED1 else 0x1815333C
+            // Unselected cells stay a faint guide so the marsh and the player read through, like Fruit Punch's stall.
+            paint.color = if (selected) 0x6652EED1 else 0x0C15333C
             canvas.drawRoundRect(left + 6f, top + 5f, left + 634f, top + 239f, 24f, 24f, paint)
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = if (selected) 7f else 2.5f
-            paint.color = if (selected) 0xFF92FFDE.toInt() else 0x77F8EDCA
+            paint.strokeWidth = if (selected) 7f else 2f
+            paint.color = if (selected) 0xFF92FFDE.toInt() else 0x33F8EDCA
             canvas.drawRoundRect(left + 6f, top + 5f, left + 634f, top + 239f, 24f, 24f, paint)
             paint.style = Paint.Style.FILL
         }
@@ -567,7 +584,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
                 val distance = 55f + 85f * burst
                 canvas.drawCircle(x + kotlin.math.cos(angle).toFloat() * distance, y + sin(angle).toFloat() * distance, 20f - 12f * burst, paint)
             }
-            ArcadeArt.drawOutlinedText(canvas, if (flight.incoming) "Deflected!" else "POP!", x, y + 15f, 46f, Color.WHITE)
+            ArcadeArt.drawDisplayText(canvas, if (flight.incoming) "Deflected!" else "POP!", x, y + 15f, 46f, Color.WHITE)
         }
         if (flight.trafficVisible) drawTraffic(canvas)
         val cell = aim ?: shotCell
@@ -668,7 +685,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         if (!hints.show("duck-traffic", flight.trafficCrossing)) return
         ArcadeArt.drawGlassPill(canvas, cx - 64f, cy - 146f, cx + 64f, cy - 95f, 20f,
             0xFF77292D.toInt(), Color.WHITE, 3f)
-        ArcadeArt.drawOutlinedText(canvas, "SKIP", cx, cy - 109f, 33f, Color.WHITE)
+        ArcadeArt.drawDisplayText(canvas, "SKIP", cx, cy - 109f, 33f, Color.WHITE)
     }
 
     private fun drawAnimal(canvas: Canvas, frame: Int, x: Float, y: Float, radius: Float, facing: Float) {

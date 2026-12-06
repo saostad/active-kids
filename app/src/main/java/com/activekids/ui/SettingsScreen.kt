@@ -279,6 +279,7 @@ fun SettingsScreen(repo: SettingsRepository, onBack: () -> Unit) {
                     if (s.showSkeleton) {
                         item(SettingSpecs.skeletonOpacityPercent.key) { NumberRow(SettingSpecs.skeletonOpacityPercent, s, update) }
                     }
+                    item(SettingSpecs.sceneryOpacityPercent.key) { NumberRow(SettingSpecs.sceneryOpacityPercent, s, update) }
                     item { SwitchRow("Mirror picture (like a mirror)", s.mirrorView) { v -> update { it.copy(mirrorView = v) } } }
                     item { SwitchRow("Sound effects", s.soundOn) { v -> update { it.copy(soundOn = v) } } }
                     item { SwitchRow("Background music", s.musicOn) { v -> update { it.copy(musicOn = v) } } }

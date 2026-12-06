@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import com.activekids.audio.SoundFx
 import com.activekids.core.NoticeCenter
+import com.activekids.game.DisplayFont
 import com.activekids.game.GameEngine
 import com.activekids.game.GameProgressRepository
 import com.activekids.settings.SettingsRepository
@@ -23,6 +24,7 @@ class ActiveKidsApp : Application() {
     override fun onCreate() {
         super.onCreate()
         notices = NoticeCenter()
+        DisplayFont.load(this)
         settings = SettingsRepository(this, notices)
         progress = GameProgressRepository(this)
         sound = SoundFx(this, notices)

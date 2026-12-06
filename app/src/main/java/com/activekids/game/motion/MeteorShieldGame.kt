@@ -10,7 +10,6 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Shader
-import android.os.SystemClock
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import com.activekids.audio.SoundFx
@@ -338,6 +337,8 @@ internal class MeteorShieldGame(
     private val megaBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         colorFilter = LightingColorFilter(0xFFFFD8A8.toInt(), 0x004A1400)
     }
+    /** Fruit Punch-style deep-space wash over the bright nebula, so the skeleton and meteors stand out. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x04060F, topAlpha = 0x40, bottomAlpha = 0x80, edgeAlpha = 0x90)
     private val nebulaPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
         alpha = 148
         xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
@@ -514,7 +515,7 @@ internal class MeteorShieldGame(
 
     override fun drawPlay(canvas: Canvas) {
         val center = GameSpace.WIDTH / 2f
-        val nowMs = SystemClock.uptimeMillis()
+        val nowMs = playTimeMs
         val nowSec = nowMs / 1000f
         val t = (nowMs % 5000L) / 5000f
 
@@ -534,6 +535,7 @@ internal class MeteorShieldGame(
             paint.color = ColorUtils.setAlphaComponent(STAR_COLORS[i % STAR_COLORS.size], (115 + twinkle * 125).toInt())
             canvas.drawCircle(sx, sy, 2f + 2.2f * twinkle, paint)
         }
+        stage.shade(canvas)
 
         if (roles.size == 2) {
             if (!latestSettings.showPlayerDividerLines) {
@@ -544,14 +546,14 @@ internal class MeteorShieldGame(
                 when {
                     slot in eliminatedSlots -> {
                         shapes.rect(canvas, 0x55120916, index * zoneWidth, 170f, (index + 1) * zoneWidth, MeteorShieldLogic.BASE_Y, 0f)
-                        ArcadeArt.drawOutlinedText(canvas, "P${slot + 1} OUT OF HEARTS", GameSpace.WIDTH * (index + 0.5f) / 2, 232f, 36f, 0xFF94A3B8.toInt(), outlineWidth = 4f)
+                        ArcadeArt.drawDisplayText(canvas, "P${slot + 1} OUT OF HEARTS", GameSpace.WIDTH * (index + 0.5f) / 2, 232f, 36f, 0xFF94A3B8.toInt(), outlineWidth = 4f)
                     }
                     slot in presence.absentLongSlots -> {
                         shapes.rect(canvas, 0x33120916, index * zoneWidth, 170f, (index + 1) * zoneWidth, MeteorShieldLogic.BASE_Y, 0f)
-                        ArcadeArt.drawOutlinedText(canvas, "P${slot + 1} STEPPED AWAY", GameSpace.WIDTH * (index + 0.5f) / 2, 232f, 36f, 0xFF94A3B8.toInt(), outlineWidth = 4f)
+                        ArcadeArt.drawDisplayText(canvas, "P${slot + 1} STEPPED AWAY", GameSpace.WIDTH * (index + 0.5f) / 2, 232f, 36f, 0xFF94A3B8.toInt(), outlineWidth = 4f)
                     }
                     else -> {
-                        ArcadeArt.drawOutlinedText(canvas, "P${slot + 1} SHIELD ZONE", GameSpace.WIDTH * (index + 0.5f) / 2, 232f, 40f, Palette.player(slot), outlineWidth = 4f)
+                        ArcadeArt.drawDisplayText(canvas, "P${slot + 1} SHIELD ZONE", GameSpace.WIDTH * (index + 0.5f) / 2, 232f, 40f, Palette.player(slot), outlineWidth = 4f)
                     }
                 }
             }
@@ -706,7 +708,7 @@ internal class MeteorShieldGame(
                         )
                     }
                     if (hints.show("meteor-repair", meteor)) {
-                        ArcadeArt.drawOutlinedText(canvas, "REPAIR +2", point.x, point.y + r * 0.92f, 24f, 0xFF7DD3FC.toInt(), outlineWidth = 3.5f)
+                        ArcadeArt.drawDisplayText(canvas, "REPAIR +2", point.x, point.y + r * 0.92f, 24f, 0xFF7DD3FC.toInt(), outlineWidth = 3.5f)
                     }
                 } else {
                     shapes.glowCircle(canvas, color, ColorUtils.setAlphaComponent(color, 70), point, r)
@@ -737,7 +739,7 @@ internal class MeteorShieldGame(
                         drawBitmap(meteorBmp, null, spriteRect, if (meteor.kind == MeteorKind.MEGA) megaBitmapPaint else bitmapPaint)
                     }
                     if (meteor.kind == MeteorKind.MEGA) {
-                        ArcadeArt.drawOutlinedText(canvas, "2X", point.x + r * 0.72f, point.y - r * 0.56f, 28f, 0xFFFDE047.toInt(), outlineWidth = 4f)
+                        ArcadeArt.drawDisplayText(canvas, "2X", point.x + r * 0.72f, point.y - r * 0.56f, 28f, 0xFFFDE047.toInt(), outlineWidth = 4f)
                     }
                 } else {
                     shapes.glowCircle(canvas, color, ColorUtils.setAlphaComponent(color, 70), point, r)

@@ -567,7 +567,11 @@ object ArcadeArt {
         align: Paint.Align = Paint.Align.CENTER,
         outlineColor: Int = 0xD0091222.toInt(),
         outlineWidth: Float = 6f,
+        typeface: Typeface? = null,
     ) {
+        val face = typeface ?: Typeface.DEFAULT_BOLD
+        outlineTextPaint.typeface = face
+        textPaint.typeface = face
         outlineTextPaint.textAlign = align
         outlineTextPaint.textSize = size
         outlineTextPaint.color = outlineColor
@@ -579,6 +583,19 @@ object ArcadeArt {
         textPaint.color = color
         canvas.drawText(text, x, y, textPaint)
     }
+
+    /** [drawOutlinedText] in the shared cartoon display face (see [DisplayFont]), for titles, banners and HUD cards. */
+    fun drawDisplayText(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        y: Float,
+        size: Float,
+        color: Int,
+        align: Paint.Align = Paint.Align.CENTER,
+        outlineColor: Int = 0xD0091222.toInt(),
+        outlineWidth: Float = 6f,
+    ) = drawOutlinedText(canvas, text, x, y, size, color, align, outlineColor, outlineWidth, DisplayFont.loaded)
 
     fun drawGradientBackdrop(canvas: Canvas, topColor: Int, bottomColor: Int, height: Float = GameSpace.HEIGHT) {
         val paint = cachedGradPaint?.takeIf {

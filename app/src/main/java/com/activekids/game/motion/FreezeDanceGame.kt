@@ -4,7 +4,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.os.SystemClock
 import androidx.core.graphics.ColorUtils
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
@@ -177,6 +176,8 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
     override val kind = GameKind.FREEZE_DANCE
     override val countdownCaption = "Move to the music. Freeze when it stops."
     override val scoreSound = SoundFx.Sfx.MATCH
+    /** Fruit Punch-style dance-floor wash over the camera picture, so dancers see their skeleton clearly. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x0C0616, topAlpha = 0x30, bottomAlpha = 0x80, edgeAlpha = 0x90)
     private val dance = FreezeDanceLogic(
         (settings.danceSeconds * 1000).toLong(),
         (settings.freezeSeconds * 1000).toLong(),
@@ -198,6 +199,8 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
         get() = if (musicActive && !dance.freezing) listOf(djDeck.current) else emptyList()
     override val streak: Int get() = streakCount
     override val wave: Int get() = (dance.freezeIndex / 3 + 1).coerceAtMost(3)
+    // The phase card already names the freeze style, so the generic wave pill stays hidden.
+    override val showWavePill = false
     override val statusBadge: String? get() = if (dance.freezing) null else "♪ ${djDeck.current.title}"
 
     override fun readyToPlay(poses: Map<Int, MotionPose>) = (started || poses.isNotEmpty()).also { started = it }
@@ -250,7 +253,8 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
 
     override fun drawPlay(canvas: Canvas) {
         val cx = GameSpace.WIDTH / 2f
-        val t = (SystemClock.uptimeMillis() % 4000L) / 4000f
+        val t = (playTimeMs % 4000L) / 4000f
+        stage.shade(canvas)
 
         if (!dance.freezing) {
             // Sweeping disco spotlight beams synced to the beat
@@ -297,8 +301,8 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
             dance.warningWindow -> "GET READY"
             else -> "DANCE!"
         }
-        ArcadeArt.drawOutlinedText(canvas, styleTitle, cueX, 316f, 38f, Color.WHITE, outlineWidth = 4f)
-        ArcadeArt.drawOutlinedText(canvas, mainTitle, cueX, 412f, 86f, bannerColor, outlineWidth = 7f)
+        ArcadeArt.drawDisplayText(canvas, styleTitle, cueX, 316f, 38f, Color.WHITE, outlineWidth = 4f)
+        ArcadeArt.drawDisplayText(canvas, mainTitle, cueX, 412f, 86f, bannerColor, outlineWidth = 7f)
         val subtitle = when {
             dance.settling -> "Stop moving now"
             dance.freezing -> "Hold still"
@@ -308,15 +312,17 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
         ArcadeArt.drawOutlinedText(canvas, subtitle, cueX, 482f, 42f, Color.WHITE, outlineWidth = 4f)
         shapes.bar(canvas, 130f, 518f, 480f, dance.remaining, bannerColor)
 
-        // Per-player bottom Groove / Stability cards
+        // Per-player Groove / Stability cards stack in a right-hand column that mirrors the phase card,
+        // keeping the middle of the screen clear so kids can watch themselves dance and freeze.
         participants.forEachIndexed { index, slot ->
-            val cardX = GameSpace.WIDTH * (index + 1) / (participants.size + 1)
+            val cardX = GameSpace.WIDTH - cueX
+            val top = 250f + index * 135f
             val pColor = Palette.player(slot)
             if (dance.settling) {
                 val col = 0xFFBAE6FD.toInt()
-                ArcadeArt.drawGlassPill(canvas, cardX - 165f, 750f, cardX + 165f, 870f, 24f, 0xD8111F33.toInt(), col, 3f)
-                ArcadeArt.drawOutlinedText(canvas, "P${slot + 1} STOP & LOCK", cardX, 800f, 28f, col, outlineWidth = 3f)
-                shapes.bar(canvas, cardX - 135f, 822f, 270f, dance.settleProgress, col)
+                ArcadeArt.drawGlassPill(canvas, cardX - 165f, top, cardX + 165f, top + 120f, 24f, 0xD8111F33.toInt(), col, 3f)
+                ArcadeArt.drawOutlinedText(canvas, "P${slot + 1} STOP & LOCK", cardX, top + 50f, 28f, col, outlineWidth = 3f)
+                shapes.bar(canvas, cardX - 135f, top + 72f, 270f, dance.settleProgress, col)
             } else if (dance.freezing) {
                 val still = slot in dance.stillPlayers
                 val wobble = dance.wobbleFor(slot)
@@ -325,16 +331,16 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
                     wobble > 0.72f -> 0xFFFDE047.toInt()
                     else -> 0xFF7DD3FC.toInt()
                 }
-                ArcadeArt.drawGlassPill(canvas, cardX - 165f, 750f, cardX + 165f, 870f, 24f, 0xD8111F33.toInt(), statusCol, 3f)
+                ArcadeArt.drawGlassPill(canvas, cardX - 165f, top, cardX + 165f, top + 120f, 24f, 0xD8111F33.toInt(), statusCol, 3f)
                 val txt = if (!still) "P${slot + 1} MOVED!" else if (wobble > 0.72f) "P${slot + 1} HOLD STILL!" else "P${slot + 1} FROZEN ✓"
-                ArcadeArt.drawOutlinedText(canvas, txt, cardX, 800f, 30f, statusCol, outlineWidth = 4f)
-                shapes.bar(canvas, cardX - 135f, 822f, 270f, if (!still) 1f else wobble.coerceIn(0f, 1f), statusCol)
+                ArcadeArt.drawOutlinedText(canvas, txt, cardX, top + 50f, 30f, statusCol, outlineWidth = 4f)
+                shapes.bar(canvas, cardX - 135f, top + 72f, 270f, if (!still) 1f else wobble.coerceIn(0f, 1f), statusCol)
             } else {
                 val groove = dance.grooveFor(slot)
                 val ready = groove >= 0.65f
-                ArcadeArt.drawGlassPill(canvas, cardX - 165f, 750f, cardX + 165f, 870f, 24f, 0xD8152038.toInt(), if (ready) 0xFFFFD166.toInt() else pColor, 3f)
-                ArcadeArt.drawOutlinedText(canvas, if (ready) "P${slot + 1} GROOVE +2 READY!" else "P${slot + 1} GROOVE", cardX, 800f, 26f, if (ready) 0xFFFFE066.toInt() else pColor, outlineWidth = 3f)
-                shapes.bar(canvas, cardX - 135f, 822f, 270f, groove, if (ready) 0xFFFFD166.toInt() else pColor)
+                ArcadeArt.drawGlassPill(canvas, cardX - 165f, top, cardX + 165f, top + 120f, 24f, 0xD8152038.toInt(), if (ready) 0xFFFFD166.toInt() else pColor, 3f)
+                ArcadeArt.drawOutlinedText(canvas, if (ready) "P${slot + 1} GROOVE +2 READY!" else "P${slot + 1} GROOVE", cardX, top + 50f, 26f, if (ready) 0xFFFFE066.toInt() else pColor, outlineWidth = 3f)
+                shapes.bar(canvas, cardX - 135f, top + 72f, 270f, groove, if (ready) 0xFFFFD166.toInt() else pColor)
             }
         }
     }

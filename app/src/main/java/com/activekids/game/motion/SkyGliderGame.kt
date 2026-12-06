@@ -92,6 +92,8 @@ internal class SkyGliderGame(
         0f, 520f, 0f, GameSpace.HEIGHT,
         0xFF0D9488.toInt(), 0xFF0F172A.toInt(), Shader.TileMode.CLAMP,
     )
+    /** Fruit Punch-style see-through footage under a high-altitude navy wash, so the skeleton stands out. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x06101C, topAlpha = 0x60, bottomAlpha = 0xA0, edgeAlpha = 0x90)
     private val topScrim = LinearGradient(
         0f, 0f, 0f, 145f,
         0x88071324.toInt(), Color.TRANSPARENT, Shader.TileMode.CLAMP,
@@ -191,12 +193,15 @@ internal class SkyGliderGame(
         val bankDeg = -logic.bankInput * 6.5f
         val zoom = if (logic.flapBoostMs > 0L) 1.045f else 1f
         val offsetY = -logic.gliderY * 26f
-        val drawn = videoPlayer?.drawFrame(
-            canvas, videoDest, bitmapPaint, tiltDegrees = bankDeg, zoom = zoom, offsetY = offsetY,
-        ) == true
-        if (!drawn) {
-            drawFallbackFlight(canvas, bankDeg)
+        stage.scenery(canvas) {
+            val drawn = videoPlayer?.drawFrame(
+                canvas, videoDest, bitmapPaint, tiltDegrees = bankDeg, zoom = zoom, offsetY = offsetY,
+            ) == true
+            if (!drawn) {
+                drawFallbackFlight(canvas, bankDeg)
+            }
         }
+        stage.shade(canvas)
 
         drawFlightAtmosphere(canvas)
         drawSkyObjects(canvas)

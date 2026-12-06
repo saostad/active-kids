@@ -40,7 +40,16 @@ These universal rules apply to **every game** in Active Kids (existing and futur
 - A standing how-to line that isn't tied to one object retires once its objects have been introduced: draw it while `!hints.exhausted(key)`.
 - Keep what isn't teaching: warnings ("!"), countdowns, status, scores and changing values (a heavy enemy's remaining hits once it's damaged) stay visible. Icons, rings and telegraphs stay too; only the words go.
 
-## 7. Architecture & verification for every game
+## 7. The Fruit Punch look: see-through scenery, body-anchored feedback, a clear centre
+
+Fruit Punch is the reference for how a game looks around the player. Every game follows the same recipe:
+
+- **See-through scenery with a dark wash.** Draw the backdrop (painted scene, track, POV video) through a `SeeThroughStage`: `stage.scenery(canvas) { … }` draws it at **Scenery opacity** from Settings → Display (`AppSettings.sceneryOpacityPercent`, 65% by default), then `stage.shade(canvas)` adds a themed dark wash and shaded side edges. Game objects go on top at full strength. The camera picture shows faintly through, and the translucent skeleton stays readable over bright snow, sky, water or turf. Never hard-code a backdrop alpha; derive it from the setting.
+- **Body-anchored feedback.** When hands or feet drive the game, show where they are with `LimbTrails` (fading ribbons with a glowing tip on each tracked limb, updated in `updatePlay` so they freeze on pause) or a game-specific marker on the limb. Players should see the result of every movement instantly.
+- **A clear centre and the game's own HUD.** Hide the generic top pills (`showWavePill = false`, `feverPillLabel = null`) when the game already shows that information in its own themed card, and keep the middle of the screen for the player and the objects.
+- **Telegraphs.** Warn where the next object will come from (edge arrows, a shadow, a pulse) before it arrives.
+
+## 8. Architecture & verification for every game
 
 - **Advance gameplay strictly inside `Game.update(dtMs, players, ...)` using `dtMs`**: never advance round timers, obstacle spawns, or POV video timestamps from wall-clock time (`System.currentTimeMillis` / `SystemClock.uptimeMillis`), so engine-level pauses (player exit, proximity guard, menu overlay) freeze the game cleanly with zero time drift.
 - **Use `GameKind.roundGoal(settings)`**: do not hardcode custom absence-timeout losses; `roundGoal` automatically disables `returnMs` when `pauseWhenPlayerLeaves` is enabled.
@@ -52,3 +61,4 @@ These universal rules apply to **every game** in Active Kids (existing and futur
   5. Translucent enrolled-player skeletons and `P1`/`P2` badges remain clearly visible over gameplay.
   6. Consecutive hits cost one heart until the recovery window expires. Check that the countdown freezes on pause and that one player's recovery does not protect a teammate who has a separate heart count.
   7. Helper labels on objects ("JUMP!", "STEP LEFT", enemy names, how-to banners) show for the first few objects of each kind only, then disappear, while warnings, countdowns and scores stay.
+  8. The scenery is see-through at the Settings → Display → Scenery opacity value, with a dark wash so the skeleton stays readable, and 100% makes it solid again.

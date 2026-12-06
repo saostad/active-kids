@@ -43,6 +43,8 @@ internal class SoccerGoalieGame(
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
     private val logic = SoccerGoalieLogic(playerCount, settings.difficultyFor(GameKind.SOCCER_GOALIE), settings.heartRecoveryMs)
     private val assets = SoccerGoalieAssets.load(context)
+    /** Fruit Punch-style see-through stadium under a night wash, so the skeleton reads over the crowd. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x050B16, topAlpha = 0x30, bottomAlpha = 0x70, edgeAlpha = 0x90)
     private val displayTypeface = assets.displayTypeface ?: Typeface.DEFAULT_BOLD
 
     private var hasStartedPlay = false
@@ -245,7 +247,7 @@ internal class SoccerGoalieGame(
     private fun drawStadiumBackdrop(canvas: Canvas) {
         val bg = assets.stadiumBg
         if (bg != null) {
-            bitmapPaint.alpha = 132
+            bitmapPaint.alpha = stage.sceneryAlpha
             rect.set(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)
             canvas.drawBitmap(bg, null, rect, bitmapPaint)
             bitmapPaint.alpha = 255
@@ -253,6 +255,8 @@ internal class SoccerGoalieGame(
         paint.color = Color.WHITE
         paint.shader = stadiumWash
         canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
+        paint.shader = null
+        stage.shade(canvas)
 
         // Subtle floodlight pools & lens flares outside the HUD
         paint.shader = floodGlowLeft

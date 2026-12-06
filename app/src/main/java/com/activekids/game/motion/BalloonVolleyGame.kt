@@ -22,6 +22,7 @@ import com.activekids.game.Palette
 import com.activekids.game.ParticleStyle
 import com.activekids.game.difficultyFor
 import com.activekids.settings.AppSettings
+import com.activekids.settings.LimbInputMode
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -39,12 +40,15 @@ internal class BalloonVolleyGame(
     override val countdownCaption = "Tap the ball up before it touches the sand."
 
     private val assets = BalloonVolleyAssets.load(context)
+    /** Fruit Punch-style twilight-beach wash over the camera picture, so the skeleton and balloons stand out. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x07101C, topAlpha = 0x30, bottomAlpha = 0x80, edgeAlpha = 0x90)
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
     private val logic = BalloonVolleyLogic(playerCount, settings.difficultyFor(GameKind.BALLOON_VOLLEY))
 
     private var hasStartedPlay = false
     private var hoopScores = 0
     private val lastPoses = arrayOfNulls<MotionPose>(2)
+    private val limbTrails = LimbTrails(playerCount, LimbInputMode.HANDS_AND_FEET)
     private var missingMs = 0L
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -115,6 +119,7 @@ internal class BalloonVolleyGame(
                 (poses[i] ?: lastPoses[i])?.let { put(i, it) }
             }
         }
+        limbTrails.update(poses)
         val gained = logic.advance(dtMs, merged)
         var anyScored = false
         for (i in 0 until playerCount) {
@@ -192,6 +197,7 @@ internal class BalloonVolleyGame(
             canvas.drawBitmap(bg, null, rect, bitmapPaint)
             bitmapPaint.alpha = 255
         }
+        stage.shade(canvas)
 
         // Decorative beach palm & sun neatly tucked at outer left/right edges outside playfield
         assets.palm?.let { palm ->
@@ -450,6 +456,7 @@ internal class BalloonVolleyGame(
     }
 
     private fun drawPlayerVolleyCues(canvas: Canvas) {
+        limbTrails.draw(canvas)
         for (slot in 0 until playerCount) {
             val pose = lastPoses[slot] ?: continue
             val pColor = Palette.player(slot)

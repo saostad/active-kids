@@ -52,6 +52,8 @@ internal class TrailDashGame(
     private val powerUpPickups = IntArray(2)
     private val lastHeldPowerUp = arrayOfNulls<TrailPowerUp>(2)
     private val assets = TrailDashAssets.load(context)
+    /** Fruit Punch-style see-through track under a night-navy wash, so the skeleton reads over bright bricks and ice. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x060A18, topAlpha = 0x40, bottomAlpha = 0x90, edgeAlpha = 0x90)
     private val trail = TrailDashLogic(
         approachMs = (settings.runnerApproachSeconds * 1000f).toLong(),
         spacingMs = (settings.runnerSpacingSeconds * 1000f).toLong(),
@@ -79,12 +81,9 @@ internal class TrailDashGame(
     override val streak get() = trail.runners.filterNot { it.eliminated }.maxOfOrNull { it.streak } ?: 0
     override val wave get() = trail.wave
     override val feverActive get() = trail.runners.any { !it.eliminated && (it.boostMs > 0L || it.turboActive(true)) }
-    override val feverPillLabel
-        get() = when {
-            trail.runners.any { !it.eliminated && it.boostMs > 0L } -> "BOOST ×2"
-            trail.runners.any { !it.eliminated && it.turboActive(true) } -> "SUPER ×2"
-            else -> null
-        }
+    // The level banner already names the wave and the speed dial shows the ×2, so the generic pills stay hidden.
+    override val showWavePill = false
+    override val feverPillLabel: String? = null
 
     override fun onPlayersEliminated(newlyEliminated: Set<Int>) {
         trail.setEliminated(eliminatedSlots)
@@ -489,14 +488,19 @@ internal class TrailDashGame(
             TrailZone.SKY_SANCTUARY -> 0x5E092038 to 0x7A091D34
             else -> 0x5E10122E to 0x7A091B24
         }
-        if (trail.wave > 3) drawNewZoneBackdrop(canvas, trail.currentZone)
-        ArcadeArt.drawAmbientVignette(canvas, topBand, botBand, zoneAccent)
-
         val primaryBank = trail.bankAngle
+        stage.scenery(canvas) {
+            if (trail.wave > 3) drawNewZoneBackdrop(canvas, trail.currentZone)
+            ArcadeArt.drawAmbientVignette(canvas, topBand, botBand, zoneAccent)
+            canvas.withSave {
+                rotate(-primaryBank * 1.5f, CENTER, RUNNER_Y)
+                drawTrack(canvas, zoneAccent)
+            }
+        }
+        stage.shade(canvas)
+
         canvas.withSave {
             rotate(-primaryBank * 1.5f, CENTER, RUNNER_Y)
-            drawTrack(canvas, zoneAccent)
-
             sceneCount = 0
             val propBmp = when (trail.currentZone) {
                 TrailZone.EMERALD_COAST -> assets.propPalm
@@ -1415,7 +1419,7 @@ internal class TrailDashGame(
         if (secondsLeft in 1..15) {
             val flashAlpha = (150 + 100 * abs(sin(trail.elapsedMs / 180.0))).toInt().coerceIn(0, 255)
             ArcadeArt.drawGlassPill(canvas, CENTER - 110f, sprintTop, CENTER + 110f, sprintTop + 28f, 12f, 0xDD450A0A.toInt(), ColorUtils.setAlphaComponent(0xFFF43F5E.toInt(), flashAlpha), 2f)
-            ArcadeArt.drawOutlinedText(canvas, "FINAL SPRINT!", CENTER, sprintTop + 21f, 19f, 0xFFFECDD3.toInt(), outlineWidth = 3f)
+            ArcadeArt.drawDisplayText(canvas, "FINAL SPRINT!", CENTER, sprintTop + 21f, 19f, 0xFFFECDD3.toInt(), outlineWidth = 3f)
         }
 
         // 2. Top-right Brushed-Metal Ring Tachometer & Speed Gauge + MPH
@@ -1463,9 +1467,13 @@ internal class TrailDashGame(
             rect.set(dialCx - 50f, dialCy - 56f, dialCx - 16f, dialCy - 22f)
             canvas.drawBitmap(ringBmp, null, rect, bitmapPaint)
         }
-        ArcadeArt.drawOutlinedText(canvas, "$shownRings", dialCx, dialCy + 15f, 44f, Color.WHITE, outlineWidth = 5f)
-        ArcadeArt.drawGlassPill(canvas, dialCx - 68f, 250f, dialCx + 68f, 286f, 14f, 0xCC0F172A.toInt(), 0xFF38BDF8.toInt(), 2f)
-        ArcadeArt.drawOutlinedText(canvas, "$shownMph MPH", dialCx, 276f, 22f, 0xFF7DD3FC.toInt(), outlineWidth = 3f)
+        ArcadeArt.drawDisplayText(canvas, "$shownRings", dialCx, dialCy + 15f, 44f, Color.WHITE, outlineWidth = 5f)
+        // A boost or super-speed doubles points; the MPH pill turns gold and says so instead of a separate top pill.
+        val doubled = activeRunners.any { it.boostMs > 0L || it.turboActive(true) }
+        val mphColor = if (doubled) 0xFFFACC15.toInt() else 0xFF38BDF8.toInt()
+        ArcadeArt.drawGlassPill(canvas, dialCx - 78f, 250f, dialCx + 78f, 286f, 14f, 0xCC0F172A.toInt(), mphColor, 2f)
+        ArcadeArt.drawOutlinedText(canvas, if (doubled) "$shownMph MPH ×2" else "$shownMph MPH", dialCx, 276f, 22f,
+            if (doubled) 0xFFFDE68A.toInt() else 0xFF7DD3FC.toInt(), outlineWidth = 3f)
         if (shownStreak >= 3) {
             val comboCol = if (anyTurbo) 0xFFFACC15.toInt() else 0xFF4ADE80.toInt()
             val comboText = if (anyTurbo) "${shownStreak}× SUPERSONIC!" else "${shownStreak}× COMBO!"
@@ -1668,9 +1676,9 @@ internal class TrailDashGame(
             rect.set(cx - ir, cy - ir, cx + ir, cy + ir)
             canvas.drawBitmap(activeIcon, null, rect, bitmapPaint)
         } else if (eliminated) {
-            ArcadeArt.drawOutlinedText(canvas, "OUT", cx, cy + 16f, 40f, 0xFFFB7185.toInt(), outlineWidth = 4f)
+            ArcadeArt.drawDisplayText(canvas, "OUT", cx, cy + 16f, 40f, 0xFFFB7185.toInt(), outlineWidth = 4f)
         } else {
-            ArcadeArt.drawOutlinedText(canvas, "?", cx, cy + 24f, 64f, 0xFF94A3B8.toInt(), outlineWidth = 4f)
+            ArcadeArt.drawDisplayText(canvas, "?", cx, cy + 24f, 64f, 0xFF94A3B8.toInt(), outlineWidth = 4f)
         }
         // "RAISE HAND!" and "GET [?] ORB" teach the orb; after a few power-ups the orb speaks for itself.
         val orbLabel = when {

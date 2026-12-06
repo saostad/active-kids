@@ -81,6 +81,8 @@ internal class RiverKayakGame(
         0f, 420f, 0f, GameSpace.HEIGHT,
         0xFF0284C7.toInt(), 0xFF0F172A.toInt(), Shader.TileMode.CLAMP,
     )
+    /** Fruit Punch-style see-through footage under a shaded canyon teal wash, so the skeleton stands out. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x04110E, topAlpha = 0x50, bottomAlpha = 0x90, edgeAlpha = 0x90)
     private val topScrim = LinearGradient(
         0f, 0f, 0f, 155f,
         0x88071324.toInt(), Color.TRANSPARENT, Shader.TileMode.CLAMP,
@@ -180,12 +182,15 @@ internal class RiverKayakGame(
         val waveBob = sin(logic.elapsedMs / 240f) * 8f
         val roll = -logic.boatRoll * 4.5f
         val zoom = if (logic.surgeMs > 0L) 1.045f else 1f
-        val drawn = videoPlayer?.drawFrame(
-            canvas, videoDest, bitmapPaint, tiltDegrees = roll, zoom = zoom, offsetY = waveBob,
-        ) == true
-        if (!drawn) {
-            drawFallbackRiver(canvas, roll)
+        stage.scenery(canvas) {
+            val drawn = videoPlayer?.drawFrame(
+                canvas, videoDest, bitmapPaint, tiltDegrees = roll, zoom = zoom, offsetY = waveBob,
+            ) == true
+            if (!drawn) {
+                drawFallbackRiver(canvas, roll)
+            }
         }
+        stage.shade(canvas)
 
         drawRiverAtmosphere(canvas)
         drawRiverFeatures(canvas)

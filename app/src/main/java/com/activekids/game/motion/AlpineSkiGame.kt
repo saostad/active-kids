@@ -84,6 +84,8 @@ internal class AlpineSkiGame(
         0f, 420f, 0f, GameSpace.HEIGHT,
         0xFFF8FAFC.toInt(), 0xFFCBD5E1.toInt(), Shader.TileMode.CLAMP,
     )
+    /** Fruit Punch-style see-through footage under a cool navy, strong enough to tame bright snow wash, so the skeleton stands out. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x0A1424, topAlpha = 0x60, bottomAlpha = 0xA0, edgeAlpha = 0x90)
     private val topScrim = LinearGradient(
         0f, 0f, 0f, 145f,
         0x88071324.toInt(), Color.TRANSPARENT, Shader.TileMode.CLAMP,
@@ -184,10 +186,13 @@ internal class AlpineSkiGame(
         val jumpArc = if (logic.airborne) sin(logic.jumpProgress * PI.toFloat()).coerceIn(0f, 1f) else 0f
         val tilt = -logic.skierX * 5.2f
         val zoom = (if (logic.tucking || logic.tuckBoostMs > 0L) 1.045f else 1f) + jumpArc * 0.045f
-        val drawn = videoPlayer?.drawFrame(canvas, videoDest, bitmapPaint, tiltDegrees = tilt, zoom = zoom) == true
-        if (!drawn) {
-            drawFallbackSlope(canvas, tilt)
+        stage.scenery(canvas) {
+            val drawn = videoPlayer?.drawFrame(canvas, videoDest, bitmapPaint, tiltDegrees = tilt, zoom = zoom) == true
+            if (!drawn) {
+                drawFallbackSlope(canvas, tilt)
+            }
         }
+        stage.shade(canvas)
 
         drawAlpineAtmosphere(canvas)
         drawSkiFeatures(canvas)

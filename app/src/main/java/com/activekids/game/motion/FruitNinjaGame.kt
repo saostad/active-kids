@@ -50,7 +50,8 @@ internal class FruitNinjaGame(
     private val comboLabel = arrayOfNulls<String>(2)
     private val comboUntil = LongArray(2)
     private var popupLane = 0
-    private val handTrails = Array(2) { Array(2) { ArrayDeque<Point>() } }
+    private val handTrails = LimbTrails(playerCount, maxPoints = MAX_TRAIL_POINTS)
+    private val sceneryAlpha = settings.sceneryOpacityPercent.coerceIn(0, 100) * 255 / 100
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val tintedBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -115,20 +116,7 @@ internal class FruitNinjaGame(
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
         hasStartedPlay = true
-        for (slot in 0 until playerCount) {
-            val p = poses[slot]
-            val hands = arrayOf(p?.left?.hand, p?.right?.hand)
-            for (h in 0..1) {
-                val pt = hands[h]
-                val trail = handTrails[slot][h]
-                if (pt != null) {
-                    trail.addLast(pt)
-                    while (trail.size > MAX_TRAIL_POINTS) trail.removeFirst()
-                } else {
-                    trail.clear()
-                }
-            }
-        }
+        handTrails.update(poses)
 
         val gained = logic.advance(dtMs, poses)
         var anyScored = false
@@ -213,10 +201,10 @@ internal class FruitNinjaGame(
         val wood = assets.dojoWood
         if (wood != null) {
             bitmapPaint.alpha = when {
-                logic.isFrenzyActive -> 178
-                logic.isFreezeActive -> 150
-                else -> 164
-            }
+                logic.isFrenzyActive -> sceneryAlpha + MODE_ALPHA_SHIFT
+                logic.isFreezeActive -> sceneryAlpha - MODE_ALPHA_SHIFT
+                else -> sceneryAlpha
+            }.coerceIn(0, 255)
             rect.set(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)
             canvas.drawBitmap(wood, null, rect, bitmapPaint)
             bitmapPaint.alpha = 255
@@ -538,35 +526,7 @@ internal class FruitNinjaGame(
             logic.isFreezeActive -> 0xFFE0F2FE.toInt()
             else -> Color.WHITE
         }
-        for (slot in 0 until playerCount) {
-            val col = Palette.player(slot)
-            for (h in 0..1) {
-                val trail = handTrails[slot][h]
-                if (trail.isEmpty()) continue
-                if (trail.size >= 2) {
-                    val trailCount = trail.size
-                    for (i in 1 until trailCount) {
-                        val frac = i.toFloat() / trailCount
-                        val prev = trail[i - 1]
-                        val curr = trail[i]
-                        strokePaint.color = ColorUtils.setAlphaComponent(col, (frac * 220).toInt())
-                        strokePaint.strokeWidth = 3f + frac * 12f
-                        canvas.drawLine(prev.x, prev.y, curr.x, curr.y, strokePaint)
-                        strokePaint.color = ColorUtils.setAlphaComponent(ribbonCore, (frac * 200).toInt())
-                        strokePaint.strokeWidth = 1f + frac * 5f
-                        canvas.drawLine(prev.x, prev.y, curr.x, curr.y, strokePaint)
-                    }
-                }
-                val tip = trail.last()
-                paint.color = 0xD51B1824.toInt()
-                canvas.drawCircle(tip.x, tip.y, 16f, paint)
-                strokePaint.strokeWidth = 4f
-                strokePaint.color = Palette.player(slot)
-                canvas.drawCircle(tip.x, tip.y, 15f, strokePaint)
-                paint.color = ribbonCore
-                canvas.drawCircle(tip.x, tip.y, 6f, paint)
-            }
-        }
+        handTrails.draw(canvas, ribbonCore)
     }
 
     private fun drawActiveModeBanner(canvas: Canvas) {
@@ -676,6 +636,8 @@ internal class FruitNinjaGame(
     private companion object {
         const val COMBO_LABEL_MS = 680L
         const val MAX_TRAIL_POINTS = 10
+        /** Frenzy makes the stall a touch more solid and freeze a touch more see-through. */
+        const val MODE_ALPHA_SHIFT = 14
         const val TRACKING_GRACE_MS = 1_500L
     }
 }

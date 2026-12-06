@@ -164,7 +164,6 @@ data class AppSettings(
     val zombieHoldoutSeconds: Int = 12,
     val zombieWalkSpeed: Float = 2.4f,
     val zombieShake: Float = 15f,
-    val zombieSceneryOpacityPercent: Int = 72,
     val zombieBonusEveryBreaks: Int = 1,
     val zombieShieldHits: Int = 2,
     val duckShotsPerPass: Int = 3,
@@ -199,6 +198,7 @@ data class AppSettings(
     val showCameraPicture: Boolean = true,
     val showSkeleton: Boolean = true,
     val skeletonOpacityPercent: Int = 45,
+    val sceneryOpacityPercent: Int = 65,
     val mirrorView: Boolean = true,
     val limbInputMode: LimbInputMode = LimbInputMode.HANDS_FEET_BUTT,
     val gameDifficulties: Map<String, GameDifficulty> = emptyMap(),
@@ -542,8 +542,6 @@ object SettingSpecs {
                 { it.zombieWalkSpeed }, { s, v -> s.copy(zombieWalkSpeed = v) }),
             gameNumber("zombieShake", "Impact shake", "Strength of camera shake on contact. Zero turns it off.", 0f..24f, 1f, " px",
                 { it.zombieShake }, { s, v -> s.copy(zombieShake = v) }),
-            gameNumber("zombieSceneryOpacityPercent", "Street scenery opacity", "How solid the street looks. Lower values let your camera picture and skeleton show through, like Fruit Punch.", 40f..100f, 5f, " %",
-                { it.zombieSceneryOpacityPercent.toFloat() }, { s, v -> s.copy(zombieSceneryOpacityPercent = v.roundToInt()) }),
             gameNumber("zombieBonusEveryBreaks", "Heart & shield drops", "Every this many supply breaks, a heart (if you are missing one) or a shield waits on the side opposite the ammo crate. 0 turns them off.", 0f..4f, 1f, " breaks",
                 { it.zombieBonusEveryBreaks.toFloat() }, { s, v -> s.copy(zombieBonusEveryBreaks = v.roundToInt()) }),
             gameNumber("zombieShieldHits", "Shield strength", "How many zombie hits one shield blocks before it breaks.", 1f..5f, 1f, " hits",
@@ -582,7 +580,13 @@ object SettingSpecs {
                 { it.duckCenterPercent }, { s, v -> s.copy(duckCenterPercent = v) }),
         ),
     )
-    val display = listOf(cameraBrightnessPercent, skeletonOpacityPercent)
+    val sceneryOpacityPercent = NumberSpec(
+        "sceneryOpacityPercent", "Scenery opacity",
+        "How solid game backgrounds and videos look. Lower values let your camera picture show through and make the skeletons stand out, like Fruit Punch.",
+        40f, 100f, 5f, unit = " %", read = { it.sceneryOpacityPercent.toFloat() },
+        write = { s, v -> s.copy(sceneryOpacityPercent = v.roundToInt()) },
+    )
+    val display = listOf(cameraBrightnessPercent, skeletonOpacityPercent, sceneryOpacityPercent)
     val audio = listOf(
         gameNumber("musicVolumePercent", "Music volume", "Background tracks and rhythm accompaniment.", 0f..100f, 5f, " %",
             { it.musicVolumePercent }, { s, v -> s.copy(musicVolumePercent = v) }),

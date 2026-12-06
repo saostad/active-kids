@@ -92,6 +92,8 @@ internal class ReefDiveGame(
         0f, 0f, 0f, GameSpace.HEIGHT,
         0xFF0369A1.toInt(), 0xFF0F172A.toInt(), Shader.TileMode.CLAMP,
     )
+    /** Fruit Punch-style see-through footage under a deep-water blue wash, so the skeleton stands out. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x021018, topAlpha = 0x50, bottomAlpha = 0x90, edgeAlpha = 0x90)
     private val topScrim = LinearGradient(
         0f, 0f, 0f, 165f,
         0x88041E2B.toInt(), Color.TRANSPARENT, Shader.TileMode.CLAMP,
@@ -181,10 +183,13 @@ internal class ReefDiveGame(
 
     override fun drawPlay(canvas: Canvas) {
         val driftY = sin(logic.elapsedMs / 900.0).toFloat() * 10f
-        val drawn = videoPlayer?.drawFrame(canvas, videoDest, bitmapPaint, offsetY = driftY) == true
-        if (!drawn) {
-            drawFallbackOcean(canvas)
+        stage.scenery(canvas) {
+            val drawn = videoPlayer?.drawFrame(canvas, videoDest, bitmapPaint, offsetY = driftY) == true
+            if (!drawn) {
+                drawFallbackOcean(canvas)
+            }
         }
+        stage.shade(canvas)
 
         drawUnderwaterAtmosphere(canvas)
         drawAmbientBubbles(canvas)
@@ -397,7 +402,7 @@ internal class ReefDiveGame(
         val tx = left + 112f
         val rx = right - 20f
 
-        ArcadeArt.drawOutlinedText(
+        ArcadeArt.drawDisplayText(
             canvas,
             "DIVE DECK",
             tx,

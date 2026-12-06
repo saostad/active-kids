@@ -10,7 +10,6 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.os.SystemClock
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
@@ -169,6 +168,8 @@ internal class PenguinParadeGame(
     override val feverPillLabel get() = if (slope.boostActive) "AURORA RUSH" else null
 
     private val assets = PenguinParadeAssets.load(context)
+    /** Fruit Punch-style see-through ice chute under an arctic-night wash, so the skeleton reads over the pale ice. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x061226, topAlpha = 0x30, bottomAlpha = 0x80, edgeAlpha = 0x90)
     private val shapes = PartyCanvas()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -289,7 +290,7 @@ internal class PenguinParadeGame(
         snowTimerMs += dtMs
         if (snowTimerMs >= 140L) {
             snowTimerMs = 0L
-            val sx = ((SystemClock.uptimeMillis() * 7) % 1860L) + 30f
+            val sx = ((playTimeMs * 7) % 1860L) + 30f
             fx.ambientDrop(sx, 160f, ParticleStyle.SNOW, Color.WHITE, vx = -22f, vy = 120f, size = 10f, lifeMs = 2400L)
         }
         val gained = slope.advance(dtMs, pose.lean)
@@ -325,7 +326,7 @@ internal class PenguinParadeGame(
 
     override fun drawPlay(canvas: Canvas) {
         val cx = GameSpace.WIDTH / 2f
-        val nowMs = SystemClock.uptimeMillis()
+        val nowMs = playTimeMs
         val t = (nowMs % 6000L) / 6000f
         val edgeScroll = (playTimeMs % 1200L) / 1200f
 
@@ -333,7 +334,8 @@ internal class PenguinParadeGame(
         val accent = if (slope.boostActive) 0xFF2DD4BF.toInt() else kind.accentColor
         ArcadeArt.drawAmbientVignette(canvas, 0x580A1B38, 0x6C0B2239, accent)
         drawAurora(canvas, t)
-        drawGlacierChute(canvas, cx, edgeScroll)
+        stage.scenery(canvas) { drawGlacierChute(canvas, cx, edgeScroll) }
+        stage.shade(canvas)
         drawHintBanner(canvas, cx)
         drawRowItems(canvas, cx, nowMs)
         drawPenguinHero(canvas, cx, nowMs)
@@ -569,7 +571,7 @@ internal class PenguinParadeGame(
             shapes.ring(canvas, 0xFF2DD4BF.toInt(), Point(x, y), radius * 0.95f * pulse, 9f + depth * 8f)
             shapes.circle(canvas, 0x445EEAD4, Point(x, y), radius * 0.82f * pulse)
         }
-        if (showLabel) ArcadeArt.drawOutlinedText(canvas, "BOOST +2", x, y + radius * 0.72f + 12f, 15f + depth * 17f, 0xFF99F6E4.toInt(), outlineWidth = 3.5f)
+        if (showLabel) ArcadeArt.drawDisplayText(canvas, "BOOST +2", x, y + radius * 0.72f + 12f, 15f + depth * 17f, 0xFF99F6E4.toInt(), outlineWidth = 3.5f)
     }
 
     private fun drawFishCharacter(
@@ -642,7 +644,7 @@ internal class PenguinParadeGame(
             canvas.drawRoundRect(pillRect, pillH, pillH, meterPaint)
             meterStrokePaint.color = 0xFFFACC15.toInt()
             canvas.drawRoundRect(pillRect, pillH, pillH, meterStrokePaint)
-            ArcadeArt.drawOutlinedText(canvas, "+3", cx, pillY + pillH * 0.55f, 16f + depth * 12f, 0xFFFEF08A.toInt(), outlineWidth = 3f)
+            ArcadeArt.drawDisplayText(canvas, "+3", cx, pillY + pillH * 0.55f, 16f + depth * 12f, 0xFFFEF08A.toInt(), outlineWidth = 3f)
         }
     }
 

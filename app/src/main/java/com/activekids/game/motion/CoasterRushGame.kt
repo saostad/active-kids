@@ -71,6 +71,8 @@ internal class CoasterRushGame(
         0f, 480f, 0f, GameSpace.HEIGHT,
         0xFFEA580C.toInt(), 0xFF431407.toInt(), Shader.TileMode.CLAMP,
     )
+    /** Fruit Punch-style see-through footage under a dusky violet, so sunset sky and track still glow wash, so the skeleton stands out. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x0B0614, topAlpha = 0x50, bottomAlpha = 0x90, edgeAlpha = 0x90)
     private val topScrim = LinearGradient(
         0f, 0f, 0f, 155f,
         0x88071324.toInt(), Color.TRANSPARENT, Shader.TileMode.CLAMP,
@@ -161,12 +163,15 @@ internal class CoasterRushGame(
 
     override fun drawPlay(canvas: Canvas) {
         val zoom = 1f + logic.thrillZoom
-        val drawn = videoPlayer?.drawFrame(
-            canvas, videoDest, bitmapPaint, tiltDegrees = logic.cameraTilt, zoom = zoom,
-        ) == true
-        if (!drawn) {
-            drawFallbackTrack(canvas)
+        stage.scenery(canvas) {
+            val drawn = videoPlayer?.drawFrame(
+                canvas, videoDest, bitmapPaint, tiltDegrees = logic.cameraTilt, zoom = zoom,
+            ) == true
+            if (!drawn) {
+                drawFallbackTrack(canvas)
+            }
         }
+        stage.shade(canvas)
 
         drawCoasterAtmosphere(canvas)
         drawOpenCueHud(canvas)

@@ -1,5 +1,6 @@
 package com.activekids.game.motion
 
+import com.activekids.game.DisplayFont
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -27,9 +28,7 @@ internal class SoccerGoalieAssets(
             val appCtx = context?.applicationContext ?: return EMPTY
             synchronized(this) {
                 cached?.takeIf { cachedContext === appCtx }?.let { return it }
-                val font = runCatching {
-                    Typeface.createFromAsset(appCtx.assets, "fruit_punch/LuckiestGuy-Regular.ttf")
-                }.getOrNull()
+                val font = DisplayFont.load(appCtx)
                 val loaded = SoccerGoalieAssets(
                     ballSoccer = decode(appCtx, "ball_soccer.webp"),
                     trophyGold = decode(appCtx, "trophy_gold.webp"),

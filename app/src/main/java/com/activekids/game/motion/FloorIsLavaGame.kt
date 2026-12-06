@@ -38,6 +38,8 @@ internal class FloorIsLavaGame(
     override val countdownCaption = "Step onto green rocks before the lava rises."
 
     private val assets = FloorIsLavaAssets.load(context)
+    /** Fruit Punch-style smoky cavern wash over the camera picture, so the skeleton and stones stand out. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x120604, topAlpha = 0x30, bottomAlpha = 0x80, edgeAlpha = 0x90)
     private val playerCount = minOf(settings.maxPlayers, 3).coerceAtLeast(1)
     private val logic = FloorIsLavaLogic(
         playerCount = playerCount,
@@ -217,6 +219,7 @@ internal class FloorIsLavaGame(
             canvas.drawBitmap(bg, null, rect, bitmapPaint)
             bitmapPaint.alpha = 255
         }
+        stage.shade(canvas)
 
         // Subtle heat glow along extreme left & right room borders during Warning/Eruption
         val edgeIntensity = when (logic.phase) {

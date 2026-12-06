@@ -6,12 +6,10 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withRotation
@@ -144,13 +142,9 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     private var lastContact: StreetWalker? = null
     private var lastContactDamaged = false
     private val art = ZombieStreetAssets.load(context)
-    private val sceneryAlpha = (settings.zombieSceneryOpacityPercent * 255 / 100).coerceIn(0, 255)
-    private val nightWash = LinearGradient(0f, 0f, 0f, GameSpace.HEIGHT,
-        0x2205080F, 0x9905080F.toInt(), Shader.TileMode.CLAMP)
-    private val edgeLeft = LinearGradient(0f, 0f, EDGE_SHADE, 0f, 0x9904060B.toInt(), 0x0004060B, Shader.TileMode.CLAMP)
-    private val edgeRight = LinearGradient(GameSpace.WIDTH - EDGE_SHADE, 0f, GameSpace.WIDTH, 0f,
-        0x0004060B, 0x9904060B.toInt(), Shader.TileMode.CLAMP)
-    private val washPaint = Paint()
+    /** Night-blue wash: light at the top so the skyline reads, dark along the floor where walkers and pickups stand. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x05080F, topAlpha = 0x22, bottomAlpha = 0x99,
+        edgeAlpha = 0x99, edgeWidth = EDGE_SHADE)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -354,12 +348,9 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     override fun drawPlay(canvas: Canvas) {
         val now = street.now
         scenery?.let { scene ->
-            // Like Fruit Punch's stall: a see-through backdrop lets the camera picture and skeleton read through.
-            val layer = if (sceneryAlpha < 255) canvas.saveLayerAlpha(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, sceneryAlpha) else null
-            scene.draw(canvas, if (street.holdout) street.holdoutStart else now, street.holdout)
-            layer?.let(canvas::restoreToCount)
+            stage.scenery(canvas) { scene.draw(canvas, if (street.holdout) street.holdoutStart else now, street.holdout) }
         }
-        drawNightWash(canvas)
+        stage.shade(canvas)
         fallen.removeAll { now - it.goneAt >= FALL_MS + FALLEN_FADE_MS }
         fallen.sortedBy { it.depth(it.goneAt) }.forEach { drawFallen(canvas, it, now) }
         street.walkers.sortedBy { it.depth(now) }.forEach { drawWalker(canvas, it, now) }
@@ -653,16 +644,6 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     }
 
     /** Darkens the street toward the bottom and edges so walkers, HUD and skeleton stand out. */
-    private fun drawNightWash(canvas: Canvas) {
-        washPaint.shader = nightWash
-        canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, washPaint)
-        washPaint.shader = edgeLeft
-        canvas.drawRect(0f, 0f, EDGE_SHADE, GameSpace.HEIGHT, washPaint)
-        washPaint.shader = edgeRight
-        canvas.drawRect(GameSpace.WIDTH - EDGE_SHADE, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, washPaint)
-        washPaint.shader = null
-    }
-
     /** A faint dashed sight line from the aiming hand to the reticle. */
     private fun drawLaser(canvas: Canvas, aimX: Float, aimY: Float, locked: Boolean) {
         val hand = handTrail.lastOrNull() ?: return

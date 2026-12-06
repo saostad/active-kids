@@ -33,6 +33,8 @@ internal class AnimalSafariGame(
     override val countdownCaption = "Copy the animal and hold still for the photo."
 
     private val assets = AnimalSafariAssets.load(context)
+    /** Fruit Punch-style warm dusk wash over the camera picture, so the skeleton reads against a bright room. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x120A04, topAlpha = 0x30, bottomAlpha = 0x80, edgeAlpha = 0x90)
     private val playerCount = minOf(settings.maxPlayers, 4).coerceAtLeast(1)
     private val logic = AnimalSafariLogic(playerCount, settings.difficultyFor(GameKind.ANIMAL_SAFARI))
 
@@ -147,6 +149,7 @@ internal class AnimalSafariGame(
             canvas.drawBitmap(bg, null, rect, bitmapPaint)
             bitmapPaint.alpha = 255
         }
+        stage.shade(canvas)
 
         // Subtle savanna meadow floor accent along very bottom
         paint.color = 0xAA14532D.toInt()
@@ -183,7 +186,9 @@ internal class AnimalSafariGame(
         val left = 26f
         val top = 218f
         val right = 342f
-        val bot = 612f
+        // The pose diagram stays; the words only coach the first few cards of each animal, then the card shrinks.
+        val showCue = hints.show("safari-cue-${animal.name}", logic.cardNumber)
+        val bot = if (showCue) 612f else 566f
         val cardCx = (left + right) * 0.5f
 
         ArcadeArt.drawGlassPill(canvas, left, top, right, bot, 28f, 0xDF0D1C14.toInt(), animal.color, 3.5f)
@@ -220,10 +225,7 @@ internal class AnimalSafariGame(
             SafariAnimal.GIRAFFE -> "REACH BOTH HANDS HIGH!"
             SafariAnimal.CRAB -> "WIDE CLAWS + SQUAT!"
         }
-        // The pose diagram stays; the words only coach the first few cards of each animal.
-        if (hints.show("safari-cue-${animal.name}", logic.cardNumber)) {
-            ArcadeArt.drawOutlinedText(canvas, shortCue, cardCx, top + 350f, 19f, Color.WHITE, outlineWidth = 3f)
-        }
+        if (showCue) ArcadeArt.drawOutlinedText(canvas, shortCue, cardCx, top + 350f, 19f, Color.WHITE, outlineWidth = 3f)
 
         // Prompt timer progress track along bottom inner edge
         val trackL = left + 22f

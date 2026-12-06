@@ -70,6 +70,8 @@ internal class HorseJumpGame(
     private val rect = RectF()
     private val path = Path()
     private val videoDest = RectF(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)
+    /** Fruit Punch-style see-through footage under a warm dusk wash, so the skeleton stands out on bright turf. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x0B0A06, topAlpha = 0x50, bottomAlpha = 0x90, edgeAlpha = 0x90)
     private val topScrim = LinearGradient(
         0f, 0f, 0f, 165f,
         0xBA050D1A.toInt(), Color.TRANSPARENT, Shader.TileMode.CLAMP,
@@ -228,13 +230,16 @@ internal class HorseJumpGame(
         val jumpArc = if (logic.airborne) sin(logic.jumpProgress * PI).toFloat().coerceIn(0f, 1f) else 0f
         val zoom = 1f + jumpArc * 0.024f
 
-        canvas.withSave {
-            if (zoom > 1.001f) scale(zoom, zoom, CENTER_X, 440f)
-            val drawn = videoPlayer?.drawFrame(canvas, videoDest, bitmapPaint) == true
-            if (!drawn) {
-                drawFallbackRideScene(canvas, jumpArc)
+        stage.scenery(canvas) {
+            canvas.withSave {
+                if (zoom > 1.001f) scale(zoom, zoom, CENTER_X, 440f)
+                val drawn = videoPlayer?.drawFrame(canvas, videoDest, bitmapPaint) == true
+                if (!drawn) {
+                    drawFallbackRideScene(canvas, jumpArc)
+                }
             }
         }
+        stage.shade(canvas)
 
         if (logic.stumbleMs > 0L) {
             val alpha = ((logic.stumbleMs / 450f) * 90f).toInt().coerceIn(0, 90)
@@ -313,7 +318,7 @@ internal class HorseJumpGame(
 
             val actionText = if (fence.isWater) "SPLASH JUMP!" else "JUMP!"
             if (hints.show(if (fence.isWater) "horse-splash" else "horse-jump", fence)) {
-                ArcadeArt.drawOutlinedText(canvas, actionText, CENTER_X, ringCy + 34f, 52f, 0xFFFFF3B0.toInt(), outlineWidth = 6f)
+                ArcadeArt.drawDisplayText(canvas, actionText, CENTER_X, ringCy + 34f, 52f, 0xFFFFF3B0.toInt(), outlineWidth = 6f)
             }
         } else {
             val secLeft = ((cue.msUntilTakeoff + 499L) / 1000L).coerceAtLeast(1L)
@@ -326,7 +331,7 @@ internal class HorseJumpGame(
             strokePaint.strokeWidth = 5f
             canvas.drawCircle(CENTER_X, ringCy, outerR, strokePaint)
             if (hints.show("horse-get-ready", fence)) {
-                ArcadeArt.drawOutlinedText(canvas, "GET READY", CENTER_X, ringCy - 2f, 30f, 0xFFFDE68A.toInt(), outlineWidth = 4f)
+                ArcadeArt.drawDisplayText(canvas, "GET READY", CENTER_X, ringCy - 2f, 30f, 0xFFFDE68A.toInt(), outlineWidth = 4f)
                 ArcadeArt.drawOutlinedText(canvas, "in ${secLeft}s", CENTER_X, ringCy + 36f, 28f, Color.WHITE, outlineWidth = 4f)
             }
         }
@@ -340,7 +345,7 @@ internal class HorseJumpGame(
         val airborne = logic.airborne
         val border = if (airborne) 0xFF4ADE80.toInt() else 0xFF38BDF8.toInt()
         ArcadeArt.drawGlassPill(canvas, l, t, r, b, 26f, 0xCC0A1526.toInt(), border, 3f)
-        ArcadeArt.drawOutlinedText(canvas, if (airborne) "AIRBORNE!" else "JUMP METER", (l + r) * 0.5f, t + 36f, 22f, border, outlineWidth = 3f)
+        ArcadeArt.drawDisplayText(canvas, if (airborne) "AIRBORNE!" else "JUMP METER", (l + r) * 0.5f, t + 36f, 22f, border, outlineWidth = 3f)
 
         val barL = l + 36f
         val barR = l + 76f

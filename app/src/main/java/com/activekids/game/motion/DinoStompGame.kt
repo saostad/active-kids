@@ -22,6 +22,7 @@ import com.activekids.game.Palette
 import com.activekids.game.ParticleStyle
 import com.activekids.game.difficultyFor
 import com.activekids.settings.AppSettings
+import com.activekids.settings.LimbInputMode
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -37,12 +38,15 @@ internal class DinoStompGame(
     override val countdownCaption = "Stomp the bugs. Reach up for the UFOs."
 
     private val assets = DinoStompAssets.load(context)
+    /** Fruit Punch-style night-city wash over the camera picture, so the skeleton and invaders stand out. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x0A0612, topAlpha = 0x30, bottomAlpha = 0x80, edgeAlpha = 0x90)
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
     private val logic = DinoStompLogic(playerCount, settings.difficultyFor(GameKind.DINO_STOMP))
 
     private var hasStartedPlay = false
     private var roarsUsed = 0
     private val lastPoses = arrayOfNulls<MotionPose>(2)
+    private val handTrails = LimbTrails(playerCount, LimbInputMode.HANDS_ONLY)
     private var missingMs = 0L
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -119,6 +123,7 @@ internal class DinoStompGame(
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
         hasStartedPlay = true
+        handTrails.update(poses)
         val merged = buildMap {
             for (i in 0 until playerCount) {
                 (poses[i] ?: lastPoses[i])?.let { put(i, it) }
@@ -193,6 +198,7 @@ internal class DinoStompGame(
             canvas.drawBitmap(bg, null, rect, bitmapPaint)
             bitmapPaint.alpha = 255
         }
+        stage.shade(canvas)
 
         paint.shader = leftNeonGlow
         canvas.drawRect(0f, 0f, 64f, GameSpace.HEIGHT, paint)
@@ -416,6 +422,7 @@ internal class DinoStompGame(
 
     private fun drawPlayerDinoEffects(canvas: Canvas) {
         val roarReady = logic.roarCharge >= 100
+        handTrails.draw(canvas, if (roarReady) 0xFFFEF08A.toInt() else Color.WHITE)
         for (slot in 0 until playerCount) {
             val pose = lastPoses[slot] ?: continue
             val pColor = Palette.player(slot)
