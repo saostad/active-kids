@@ -7,7 +7,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from kit import ortho_camera, render, reset_scene  # noqa: E402
+import bpy  # noqa: E402
+from kit import blob, material, ortho_camera, render, reset_scene  # noqa: E402
 from trail_runner import RUNNERS, build, look_lights, run_pose  # noqa: E402
 
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -77,7 +78,56 @@ def jumping_jack(j):
     j["head"].rotation_euler = (r(-8), 0, 0)
 
 
+def bubble(name, center, radius, tint):
+    """A soap bubble: a clear tinted film with a bright window highlight."""
+    film = material(f"{name}Film", tint, .05)
+    bsdf = film.node_tree.nodes["Principled BSDF"]
+    bsdf.inputs["Coat Weight"].default_value = 1
+    # Thin-film look: clear in the middle, bright glowing rim at grazing angles.
+    nodes, links = film.node_tree.nodes, film.node_tree.links
+    facing = nodes.new("ShaderNodeLayerWeight")
+    facing.inputs["Blend"].default_value = .5
+    rim = nodes.new("ShaderNodeMath")
+    rim.operation = "POWER"
+    rim.inputs[1].default_value = 2.2
+    links.new(facing.outputs["Facing"], rim.inputs[0])
+    alpha = nodes.new("ShaderNodeMapRange")
+    alpha.inputs["To Min"].default_value = .12
+    alpha.inputs["To Max"].default_value = .95
+    links.new(rim.outputs[0], alpha.inputs["Value"])
+    links.new(alpha.outputs["Result"], bsdf.inputs["Alpha"])
+    glow = nodes.new("ShaderNodeMath")
+    glow.operation = "MULTIPLY"
+    glow.inputs[1].default_value = 2.5
+    links.new(rim.outputs[0], glow.inputs[0])
+    bsdf.inputs["Emission Color"].default_value = (*(c * .85 + .15 for c in tint), 1)
+    links.new(glow.outputs[0], bsdf.inputs["Emission Strength"])
+    film.surface_render_method = "BLENDED"
+    blob(name, center, (radius,) * 3, film, None, outline=0, segments=(48, 32))
+    shine = material(f"{name}Shine", (1, 1, 1), .1, (1, 1, 1))
+    blob(f"{name}Glint", (center[0] - radius * .4, center[1] - radius, center[2] + radius * .42),
+         (radius * .16, radius * .05, radius * .12), shine, None, outline=0)
+
+
+def bubble_reach(j):
+    """Bubble Pop: one hand stretched up to pop a bubble, more bubbles drifting by."""
+    neutral(j)
+    j["hips"].rotation_euler = (0, r(6), 0)
+    j["chest"].rotation_euler = (0, r(-8), 0)
+    j["head"].rotation_euler = (r(-14), r(-6), 0)
+    j["shoulder.R"].rotation_euler = (0, r(-158), 0)
+    j["elbow.R"].rotation_euler = (0, r(-8), 0)
+    j["shoulder.L"].rotation_euler = (r(-25), r(40), 0)
+    j["elbow.L"].rotation_euler = (0, r(-70), 0)
+    j["thigh.L"].rotation_euler = (r(-50), r(6), 0)
+    j["knee.L"].rotation_euler = (r(75), 0, 0)
+    bubble("BubbleBig", (.5, -.3, 1.86), .26, (.35, .75, 1))
+    bubble("BubblePink", (-.66, -.3, 1.72), .2, (1, .45, .75))
+    bubble("BubbleGold", (-.68, -.3, .98), .15, (1, .82, .3))
+
+
 ICONS = {
+    "bubble_pop": ("dash", bubble_reach),
     "freeze_dance": ("dash", freeze_dance),
     "yoga_trainer": ("nova", tree_pose),
     "yoga_flow": ("volt", warrior_pose),
@@ -94,7 +144,7 @@ def main():
         scene.view_settings.exposure = .45
         joints = build(RUNNERS[runner])
         look_lights()
-        ortho_camera(scene, 2.45, (0, 0, 1.08), yaw=-10, tilt=4)
+        ortho_camera(scene, 2.45 if name != "bubble_pop" else 2.75, (0, 0, 1.08 if name != "bubble_pop" else 1.2), yaw=-10, tilt=4)
         pose(joints)
         render(scene, os.path.join(OUT, f"{name}.png"))
 

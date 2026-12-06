@@ -56,6 +56,7 @@ internal object GameMenuArt {
 
         when (kind) {
             GameKind.BUBBLE_POP -> {
+                if (drawFigure(canvas, context, kind, cx, cy, radius, bob)) return
                 drawBubble(canvas, cx - radius * 0.25f, cy - radius * 0.1f + bob, radius * 0.42f, 0xFF56CCF2.toInt())
                 drawBubble(canvas, cx + radius * 0.34f, cy + radius * 0.25f - bob, radius * 0.27f, 0xFFF472B6.toInt())
                 drawBubble(canvas, cx + radius * 0.26f, cy - radius * 0.38f + bob * 0.7f, radius * 0.22f, 0xFFFFD166.toInt())
