@@ -225,6 +225,7 @@ internal class ObjectiveGame(
     internal val eliminatedSlots: Set<Int> get() = objective.eliminatedSlots
     internal val won get() = objective.result == RoundResult.WON
     override val roundFinished get() = objective.result != null
+    override val firstPersonRideActive get() = !roundFinished && innerGame.firstPersonRideActive
     val retryTrailZone
         get() = if (objective.result == RoundResult.TOO_MANY_MISTAKES) (innerGame as? TrailDashGame)?.retryZone else null
     override val musicActive get() = !roundFinished && innerGame.musicActive
@@ -289,7 +290,7 @@ internal class ObjectiveGame(
             if (objective.goalMet && !celebratedGoal) {
                 celebratedGoal = true
                 goalBannerMs = 2_400L
-                celebrationFx.confettiShower(GameSpace.WIDTH, 32)
+                if (!firstPersonRideActive) celebrationFx.confettiShower(GameSpace.WIDTH, 32)
                 if (settings.soundOn) sound.play(SoundFx.Sfx.STAR_AWARD)
             }
             if (newlyEliminated.isNotEmpty()) {
@@ -350,9 +351,14 @@ internal class ObjectiveGame(
         if (result == null) {
             innerGame.draw(canvas)
             celebrationFx.draw(canvas)
-            drawLiveGoalPill(canvas)
-            drawGoalMetToast(canvas)
-            drawLiveRightPill(canvas)
+            if (firstPersonRideActive) {
+                val status = listOfNotNull(progressLabel, livesSummaryText).joinToString("    ·    ")
+                ArcadeArt.drawOutlinedText(canvas, status, GameSpace.WIDTH - 44f, 64f, 30f, Color.WHITE, Paint.Align.RIGHT)
+            } else {
+                drawLiveGoalPill(canvas)
+                drawGoalMetToast(canvas)
+                drawLiveRightPill(canvas)
+            }
             drawPlayerEliminatedToast(canvas)
             returnPrompt?.let {
                 ArcadeArt.drawGlassPill(canvas, 560f, 755f, 1360f, 845f, 32f, 0xEC1A142E.toInt(), 0xFFFFB86C.toInt(), 4f)

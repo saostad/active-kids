@@ -16,11 +16,11 @@ These universal rules apply to **every game** in Active Kids (existing and futur
 - In multiplayer rounds, if **some** enrolled players step out while at least one enrolled player remains in frame, the remaining players keep playing uninterrupted. Input for the missing seat is withheld; the missing player can automatically reconnect on their existing `trackId`, or reclaim the missing seat via a deliberate raised-hand hold after `GameRoster.MISSING_RECLAIM_GRACE_MS`.
 - Eliminated seats stay closed for the rest of the round and cannot be reclaimed.
 
-## 3. Always-visible translucent player skeletons
+## 3. Translucent player skeletons
 
-- Enrolled players are rendered with a light, translucent body skeleton overlay (`AppSettings.showSkeleton = true`, default `skeletonOpacityPercent = 45%`) and color-coded `P1`, `P2`, ... badges drawn **above** every game's background and scenery in `GameView`.
+- Enrolled players are rendered with a light, translucent body skeleton overlay (`AppSettings.showSkeleton = true`, default `skeletonOpacityPercent = 45%`) and color-coded `P1`, `P2`, ... badges drawn **above** the game’s background and scenery by default in `GameView`.
 - Only enrolled players get active player skeletons and badges so everyone in the room can instantly see which person is being tracked as which player. Unenrolled people and bystanders remain unmarked unless they are actively raising a hand to join or resume.
-- Games must draw inside `Game.draw(...)` beneath `GameView`'s shared overlay pass and must never hide or suppress the player skeleton overlay.
+- Games draw inside `Game.draw(...)` beneath the shared overlay pass. Horse Jump uses the rider’s first-person view during active riding. GameView shows tracking again during setup, loss-of-player recovery and proximity warnings.
 
 ## 4. Anti-jump identity lock
 
@@ -42,7 +42,7 @@ These universal rules apply to **every game** in Active Kids (existing and futur
 
 ## 7. The Fruit Punch look: see-through scenery, body-anchored feedback, a clear centre
 
-Fruit Punch is the reference for how a game looks around the player. Every game follows the same recipe:
+Fruit Punch is the reference for how a game looks around the player. Horse Jump uses its full-brightness helmet-camera footage and keeps timing cues at the screen edge during the ride. The following recipe applies to the other games:
 
 - **See-through scenery with a dark wash.** Draw the backdrop (painted scene, track, POV video) through a `SeeThroughStage`: `stage.scenery(canvas) { … }` draws it at **Scenery opacity** from Settings → Display (`AppSettings.sceneryOpacityPercent`, 65% by default), then `stage.shade(canvas)` adds a themed dark wash and shaded side edges. Game objects go on top at full strength. The camera picture shows faintly through, and the translucent skeleton stays readable over bright snow, sky, water or turf. Never hard-code a backdrop alpha; derive it from the setting.
 - **Body-anchored feedback.** When hands or feet drive the game, show where they are with `LimbTrails` (fading ribbons with a glowing tip on each tracked limb, updated in `updatePlay` so they freeze on pause) or a game-specific marker on the limb. Players should see the result of every movement instantly.
@@ -58,7 +58,7 @@ Fruit Punch is the reference for how a game looks around the player. Every game 
   2. The starter plays alone after completing the raised-hand hold.
   3. Stepping out of view pauses the round without ending it, freezes timers/video/music, and raising one hand resumes from the exact paused state (including with a new `trackId`).
   4. In multiplayer games, a second player joins by raising one hand, and if one player steps out the other keeps playing while the missing player can rejoin by raising a hand.
-  5. Translucent enrolled-player skeletons and `P1`/`P2` badges remain clearly visible over gameplay.
+  5. Translucent enrolled-player skeletons and `P1`/`P2` badges remain clearly visible over gameplay, except during Horse Jump’s active first-person ride.
   6. Consecutive hits cost one heart until the recovery window expires. Check that the countdown freezes on pause and that one player's recovery does not protect a teammate who has a separate heart count.
   7. Helper labels on objects ("JUMP!", "STEP LEFT", enemy names, how-to banners) show for the first few objects of each kind only, then disappear, while warnings, countdowns and scores stay.
-  8. The scenery is see-through at the Settings → Display → Scenery opacity value, with a dark wash so the skeleton stays readable, and 100% makes it solid again.
+  8. Outside Horse Jump, the scenery is see-through at the Settings → Display → Scenery opacity value, with a dark wash so the skeleton stays readable, and 100% makes it solid again.

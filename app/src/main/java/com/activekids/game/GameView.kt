@@ -158,6 +158,9 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
 
         val s = engine.settings
         val frame = engine.currentFrame
+        val prox = engine.proximity
+        val riding = !engine.menuVisible && engine.game?.firstPersonRideActive == true && !engine.playerPaused &&
+            prox.state == ProximityState.CLEAR && !engine.exitTracker.isOverlayVisible
         val activePlayerLimit = if (!engine.menuVisible) {
             effectiveTrackerMaxSlots(s.maxPlayers, engine.game)
         } else {
@@ -171,7 +174,7 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
         if (frame != null) {
             val t = engine.transformFor(frame)
             transform = t
-            if (s.showCameraPicture && (s.cameraBrightnessPercent > 0 || calibrationPreview)) {
+            if (!riding && s.showCameraPicture && (s.cameraBrightnessPercent > 0 || calibrationPreview)) {
                 val effectiveBrightness = if (calibrationPreview) maxOf(s.cameraBrightnessPercent, 70) else s.cameraBrightnessPercent
                 bitmapPaint.alpha = effectiveBrightness * 255 / 100
                 dest.set(t.destLeft, t.destTop, t.destRight, t.destBottom)
@@ -202,7 +205,7 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
                         }
                     }
                 }
-                playZone.drawBaseLayer(canvas, layout, playerMarkers, calibrationMode = calibrationPreview)
+                if (!riding) playZone.drawBaseLayer(canvas, layout, playerMarkers, calibrationMode = calibrationPreview)
             }
         } else {
             null
@@ -238,11 +241,9 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
                 }
             }
             else -> {
-                // Full-screen game scenery can cover the camera layer. Draw the enrolled poses above it.
-                if (transform != null && s.showSkeleton) {
+                if (transform != null && s.showSkeleton && !riding) {
                     drawSkeletons(canvas, transform, menuOverlay = false)
                 }
-                val prox = engine.proximity
                 if (prox.state == ProximityState.CLEAR) {
                     if (s.showDepthZoneGuides && zoneLayout != null) {
                         playZone.drawForegroundAlerts(canvas, zoneLayout, playerMarkers)

@@ -71,6 +71,8 @@ internal interface HeartRecoveryGame {
 interface Game {
     val kind: GameKind
     val roundFinished: Boolean get() = false
+    /** The filmed ride is on screen and supplies its own visual feedback for movement. */
+    val firstPersonRideActive: Boolean get() = false
     val musicActive: Boolean get() = false
     val currentMusic: SoundFx.Music? get() = if (musicActive) kind.backgroundMusic else null
     val currentMusicPlaylist: List<SoundFx.Music> get() = if (musicActive) kind.backgroundPlaylist else emptyList()

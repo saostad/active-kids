@@ -213,7 +213,7 @@ internal abstract class TimedMotionGame(
         ArcadeArt.drawOutlinedText(canvas, kind.title.uppercase(), cx, 296f, 36f, kind.accentColor, outlineWidth = 4f)
     }
 
-    private fun drawTopHud(canvas: Canvas) {
+    protected open fun drawTopHud(canvas: Canvas) {
         val cx = GameSpace.WIDTH / 2f
         val timerUrgent = secondsLeft in 1..10
         val timerBorder = if (timerUrgent) 0xFFFB7185.toInt() else kind.accentColor

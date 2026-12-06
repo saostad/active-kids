@@ -125,6 +125,7 @@ data class AppSettings(
     val runnerHeartIntervalSeconds: Int = 22,
     val runnerJumpPercent: Float = 25f,
     val runnerJumpSeconds: Float = 0.6f,
+    val horseFenceCueSeconds: Float = 2.6f,
     val horseFootLiftPercent: Float = 10f,
     val horseFootConfirmSeconds: Float = 0.4f,
     val horseFootVisibility: Float = 0.2f,
@@ -469,6 +470,8 @@ object SettingSpecs {
 
     val partyGames = listOf(
         "Horse Jump" to listOf(
+            gameNumber("horseFenceCueSeconds", "Fence cue time", "How long the fence cue appears before takeoff and the result stays after a jump.", 1f..4f, 0.2f, " s",
+                { it.horseFenceCueSeconds }, { s, v -> s.copy(horseFenceCueSeconds = v) }),
             gameNumber("horseFootLiftPercent", "Feet off the ground", "How high both feet must rise for a jump to count (% of torso height). Stops arm-pumping from counting as a jump.", 4f..30f, 1f, " %",
                 { it.horseFootLiftPercent }, { s, v -> s.copy(horseFootLiftPercent = v) }),
             gameNumber("horseFootConfirmSeconds", "Takeoff matching time", "How far apart the body rising and the feet lifting may be and still count as one jump.", 0.1f..0.6f, 0.05f, " s",
