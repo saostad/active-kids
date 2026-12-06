@@ -1,6 +1,7 @@
-"""Zombie Street props: a cartoon shotgun shell for the ammo HUD and a supply crate topped with shells.
+"""Zombie Street props: a cartoon shotgun shell for the ammo HUD, a supply crate topped with shells,
+and the heart and shield bonus pickups.
 
-    blender -b --factory-startup -P street_props.py -- OUT_DIR [--only shell|crate]
+    blender -b --factory-startup -P street_props.py -- OUT_DIR [--only shell|crate|heart|shield]
 """
 import math
 import os
@@ -119,12 +120,107 @@ def render_crate():
     render(scene, os.path.join(OUT, "crate.png"))
 
 
+def extruded(name, outline_pts, depth, mat, bevel, outline=.03):
+    """A puffy badge: a flat outline extruded toward the camera (-Y) and rounded off with a bevel."""
+    mesh = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    verts = [bm.verts.new((x, depth / 2, z)) for x, z in outline_pts]
+    face = bm.faces.new(verts)
+    ext = bmesh.ops.extrude_face_region(bm, geom=[face])
+    bmesh.ops.translate(bm, verts=[v for v in ext["geom"] if isinstance(v, bmesh.types.BMVert)], vec=(0, -depth, 0))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = link(bpy.data.objects.new(name, mesh))
+    mod = obj.modifiers.new("bevel", "BEVEL")
+    mod.width = bevel
+    mod.segments = 8
+    mod.limit_method = "NONE"
+    bpy.context.view_layer.update()
+    return finish(obj, mat, None, outline)
+
+
+def render_heart():
+    scene = reset_scene(256, 256, samples=64)
+    scene.view_settings.exposure = -.1
+    use_outline()
+    red = material("HeartRed", (1, .02, .1), .22)
+    shine = material("HeartShine", (1, 1, 1), .1, (1, 1, 1))
+    # Metaballs melt the two lobes and the tapering point into one puffy, cartoon heart.
+    meta = bpy.data.metaballs.new("Heart")
+    meta.resolution = .03
+    meta.render_resolution = .03
+    for x, z, radius in ((-.46, .32, .6), (.46, .32, .6), (0, -.1, .5), (-.4, -.06, .46), (.4, -.06, .46),
+                         (-.3, -.34, .4), (.3, -.34, .4), (-.15, -.58, .34), (.15, -.58, .34), (0, -.72, .3)):
+        ball = meta.elements.new()
+        ball.co = (x, 0, z)
+        ball.radius = radius
+    holder = link(bpy.data.objects.new("HeartMeta", meta))
+    holder.scale = (1, .55, 1)
+    bpy.context.view_layer.update()
+    deps = bpy.context.evaluated_depsgraph_get()
+    mesh = bpy.data.meshes.new_from_object(holder.evaluated_get(deps))
+    bpy.data.objects.remove(holder)
+    heart = link(bpy.data.objects.new("Heart", mesh))
+    heart.scale = (1, .55, 1)
+    finish(heart, red, None, .03)
+    from kit import blob
+    blob("Glint", (-.5, -.36, .5), (.13, .04, .08), shine, None, outline=0)
+    blob("Glint2", (-.32, -.37, .64), (.05, .02, .04), shine, None, outline=0)
+    lights()
+    ortho_camera(scene, 2.6, (0, 0, -.12), yaw=-14, tilt=6)
+    render(scene, os.path.join(OUT, "heart.png"))
+
+
+def render_shield():
+    scene = reset_scene(256, 256, samples=64)
+    scene.view_settings.exposure = -.1
+    use_outline()
+    blue = material("ShieldBlue", (.12, .5, 1), .3)
+    gold = material("ShieldGold", (1, .78, .18), .35)
+    star_mat = material("ShieldStar", (1, .86, .22), .3)
+
+    def crest(scale):
+        # Classic heater-shield outline: flat top with rounded shoulders, sides curving to a point.
+        pts = []
+        for i in range(17):
+            a = math.pi * i / 16
+            pts.append((-.82 + .82 * (1 - math.cos(a)), .62 + .18 * math.sin(a)))
+        pts = [(x, z) for x, z in pts]
+        # Sides bulge outward before tapering to the point.
+        for i in range(1, 25):
+            t = i / 24
+            pts.append((.82 * math.cos(t * math.pi / 2) ** .8, .62 - 1.62 * t))
+        for i in range(23, 0, -1):
+            t = i / 24
+            pts.append((-.82 * math.cos(t * math.pi / 2) ** .8, .62 - 1.62 * t))
+        return [(x * scale, z * scale + .1) for x, z in reversed(pts)]
+
+    extruded("Rim", crest(1.0), .26, gold, .07)
+    face = extruded("Face", crest(.84), .22, blue, .05, outline=0)
+    face.location.y = -.06
+    star = []
+    for i in range(10):
+        a = math.pi / 2 + i * math.pi / 5
+        rad = .44 if i % 2 == 0 else .19
+        star.append((rad * math.cos(a), .02 + rad * math.sin(a)))
+    emblem = extruded("Star", list(reversed(star)), .1, star_mat, .03, outline=.015)
+    emblem.location.y = -.2
+    lights()
+    ortho_camera(scene, 2.25, (0, 0, -.05), yaw=-14, tilt=6)
+    render(scene, os.path.join(OUT, "shield.png"))
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     if ONLY in (None, "shell"):
         render_shell()
     if ONLY in (None, "crate"):
         render_crate()
+    if ONLY in (None, "heart"):
+        render_heart()
+    if ONLY in (None, "shield"):
+        render_shield()
 
 
 if __name__ == "__main__":

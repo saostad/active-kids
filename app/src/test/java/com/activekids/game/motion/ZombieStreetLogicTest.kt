@@ -39,6 +39,88 @@ class ZombieStreetLogicTest {
 
     private fun aim(side: Int) = StreetAim.from(StreetAim.CENTER, side.toFloat(), 0.38f)
 
+    private fun bonusStreet(every: Int = 1) =
+        ZombieStreetLogic(6000, 1700, 400, 3000, 30000, 1f, Random(17), bonusEveryBreaks = every, shieldHitsPerPickup = 2)
+
+    /** Shoots the four opening zombies until the first supply break opens. */
+    private fun clearOpeningWave(s: ZombieStreetLogic) {
+        s.advance(5100)
+        while (!s.supplyBreak) {
+            val target = s.walkers.minByOrNull { it.arrives } ?: break
+            s.fire(aim(target.side))
+            s.advance(400)
+        }
+    }
+
+    @Test fun shieldFromASupplyBreakBlocksTheNextHitsBeforeAnyHeartIsLost() {
+        val s = bonusStreet()
+        clearOpeningWave(s)
+        assertTrue(s.supplyBreak)
+        assertEquals(StreetBonus.SHIELD, s.bonus)
+        assertEquals(-checkNotNull(s.supplySide), s.bonusSide)
+        assertNull("standing in the middle must not collect it", s.claimBonus(StreetAim.CENTER))
+        assertEquals(StreetBonus.SHIELD, s.claimBonus(StreetAim.LEFT_ALLEY))
+        assertNull(s.bonus)
+        assertEquals(2, s.shieldHits)
+        val impactsBefore = s.impacts
+        var blocks = 0
+        var hits = 0
+        // Let the next wave walk in untouched: the shield takes the first two, then hearts are at risk again.
+        repeat(300) { s.advance(100, onBlock = { blocks++ }, onContact = { _, damaged -> if (damaged) hits++ }) }
+        assertEquals(2, blocks)
+        assertEquals(0, s.shieldHits)
+        assertTrue(hits > 0)
+        assertEquals(impactsBefore + hits, s.impacts)
+    }
+
+    @Test fun warmUpContactsDoNotUseUpTheShield() {
+        val s = bonusStreet()
+        clearOpeningWave(s)
+        s.claimBonus(StreetAim.LEFT_ALLEY)
+        s.heartsAtRisk = false
+        var blocks = 0
+        repeat(300) { s.advance(100, onBlock = { blocks++ }) }
+        assertEquals(0, blocks)
+        assertEquals(2, s.shieldHits)
+    }
+
+    @Test fun heartDropsOnlyWhileAHeartIsMissingAndGivesOneBack() {
+        val s = bonusStreet()
+        s.advance(5100)
+        s.heartsMissing = true
+        while (!s.supplyBreak) s.advance(100)
+        val lost = s.impacts
+        assertTrue(lost > 0)
+        assertEquals(StreetBonus.HEART, s.bonus)
+        assertNull("the crate side must not collect the heart", s.claimBonus(StreetAim.CENTER - checkNotNull(s.bonusSide) * 470f))
+        assertEquals(StreetBonus.HEART, s.claimBonus(StreetAim.CENTER + checkNotNull(s.bonusSide) * 470f))
+        assertEquals(lost - 1, s.impacts)
+    }
+
+    @Test fun bonusFrequencyFollowsTheSettingAndZeroTurnsItOff() {
+        val off = ZombieStreetLogic(6000, 1700, 400, 3000, 30000, 1f, Random(17))
+        clearOpeningWave(off)
+        assertNull(off.bonus)
+        val everyOther = bonusStreet(every = 2)
+        clearOpeningWave(everyOther)
+        assertTrue(everyOther.supplyBreak)
+        assertNull("the first break is skipped when drops come every second break", everyOther.bonus)
+    }
+
+    @Test fun lowerImpactCountRestoresASharedHeartAndOnlyMissingHeartsAreEligible() {
+        val objective = ObjectiveLogic(GameKind.ZOMBIE_STREET.roundGoal(AppSettings()))
+        val limit = AppSettings().mistakeLimit
+        val playing = GameSummary("Playing", 60, listOf(0), 0)
+        objective.advance(playing, 31_000L)
+        assertEquals(emptySet<Int>(), objective.heartRecoveryEligible(listOf(0)))
+        objective.advance(playing.copy(mistakes = 1), 100L)
+        assertEquals(limit - 1, objective.remainingMistakes)
+        assertEquals(setOf(0), objective.heartRecoveryEligible(listOf(0)))
+        objective.advance(playing.copy(mistakes = 0), 100L)
+        assertEquals(limit, objective.remainingMistakes)
+        assertEquals(emptySet<Int>(), objective.heartRecoveryEligible(listOf(0)))
+    }
+
     @Test fun aChildOrAdultCanPointAcrossTheStreetFromEitherStanceWithEitherHand() {
         for (size in listOf(95f, 230f)) for (useLeft in listOf(true, false)) {
             val controls = DuckControls(.38f, .28f, .2f, .22f)

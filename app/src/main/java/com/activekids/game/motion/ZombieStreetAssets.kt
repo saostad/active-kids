@@ -8,14 +8,16 @@ import com.activekids.ActiveKidsApp
 import com.activekids.R
 
 /**
- * Zombie Street's own art kit: the Bangers display font and the Blender shell and supply crate
+ * Zombie Street's own art kit: the Bangers display font and the Blender shell, supply crate, heart and shield
  * (tools/blender/render_street_props.sh). Anything missing falls back to the plain HUD with a notice.
  */
-internal class ZombieStreetAssets private constructor(val font: Typeface?, val shell: Bitmap?, val crate: Bitmap?) {
+internal class ZombieStreetAssets private constructor(
+    val font: Typeface?, val shell: Bitmap?, val crate: Bitmap?, val heart: Bitmap?, val shield: Bitmap?,
+) {
     companion object {
         private var cachedContext: Context? = null
         private var cached: ZombieStreetAssets? = null
-        private val EMPTY = ZombieStreetAssets(null, null, null)
+        private val EMPTY = ZombieStreetAssets(null, null, null, null, null)
 
         fun load(context: Context?): ZombieStreetAssets {
             val appCtx = context?.applicationContext ?: return EMPTY
@@ -25,6 +27,8 @@ internal class ZombieStreetAssets private constructor(val font: Typeface?, val s
                     font = font(appCtx),
                     shell = decode(appCtx, R.drawable.zombie_shell, "zombie_shell"),
                     crate = decode(appCtx, R.drawable.zombie_crate, "zombie_crate"),
+                    heart = decode(appCtx, R.drawable.zombie_heart, "zombie_heart"),
+                    shield = decode(appCtx, R.drawable.zombie_shield, "zombie_shield"),
                 )
                 cachedContext = appCtx
                 cached = loaded

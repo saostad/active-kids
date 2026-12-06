@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Renders the Zombie Street shell and supply crate into app/src/main/res/drawable-nodpi/zombie_{shell,crate}.webp.
+# Renders the Zombie Street shell, supply crate, heart and shield into app/src/main/res/drawable-nodpi/zombie_*.webp.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
@@ -17,3 +17,5 @@ pack() {
 }
 pack shell zombie_shell 72x128
 pack crate zombie_crate 256x256
+pack heart zombie_heart 192x192
+pack shield zombie_shield 192x192

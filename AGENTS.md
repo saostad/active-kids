@@ -31,6 +31,7 @@ These universal rules apply to **every game** in Active Kids (existing and futur
 
 - After losing a heart, the affected player or team gets **Heart recovery time** from Settings → Game rules → All games (`AppSettings.heartRecoverySeconds`, 3 seconds by default). During that window, further hits cost zero hearts and do not extend the window. When players have separate heart counts, each player's protection runs independently.
 - `ObjectiveGame` owns heart loss and shows the protection countdown on the game HUD. The countdown advances with gameplay time and freezes whenever the round pauses.
+- Heart and shield pickups go through `ObjectiveGame` too: a game with pickups implements `HeartRecoveryGame`, offers a heart only to players `updateHeartEligibility` reports as missing one, and heals by lowering its reported mistake count. Protective pickups (shields) must not be used up while `updateHeartsAtRisk` is false (warm-up), because those hits cost nothing.
 
 ## 6. Architecture & verification for every game
 

@@ -60,6 +60,14 @@ internal interface EliminationAwareGame {
     fun setEliminatedPlayers(slots: Set<Int>)
 }
 
+/** Games with heart pickups learn which players are missing a heart, so pickups only heal real losses. */
+internal interface HeartRecoveryGame {
+    fun updateHeartEligibility(eligible: Set<Int>)
+
+    /** False during the warm-up, when hits cannot cost a heart, so protective pickups are not wasted. */
+    fun updateHeartsAtRisk(atRisk: Boolean) {}
+}
+
 interface Game {
     val kind: GameKind
     val roundFinished: Boolean get() = false

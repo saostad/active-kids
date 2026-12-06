@@ -21,6 +21,7 @@ import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
+import com.activekids.game.HeartRecoveryGame
 import com.activekids.game.ParticleStyle
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.PoseLandmarks
@@ -41,7 +42,7 @@ internal class TrailDashGame(
     private val campaign: Boolean = true,
     startZone: TrailZone = TrailZone.EMERALD_COAST,
     roundDurationMs: Long = settings.roundSeconds * 1000L,
-) : TimedMotionGame(settings.copy(maxPlayers = settings.maxPlayers.coerceAtMost(2)), sound, roundDurationMs) {
+) : TimedMotionGame(settings.copy(maxPlayers = settings.maxPlayers.coerceAtMost(2)), sound, roundDurationMs), HeartRecoveryGame {
     override val kind = GameKind.TRAIL_DASH
     override val scoreSound = SoundFx.Sfx.CLEAR
     override val countdownCaption = "Step to steer. Jump low barriers and duck high ones."
@@ -67,7 +68,7 @@ internal class TrailDashGame(
     val retryZone: TrailZone?
         get() = trail.currentZone.takeIf { campaign && it != TrailZone.EMERALD_COAST }
 
-    fun updateHeartEligibility(eligible: Set<Int>) {
+    override fun updateHeartEligibility(eligible: Set<Int>) {
         trail.runnersMissingHearts = eligible
     }
 

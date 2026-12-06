@@ -9,6 +9,7 @@ import kotlin.random.Random
 
 internal enum class StreetEnemy(val hits: Int) { WALKER(1), HEAVY(2), RUNNER(1) }
 internal enum class StreetHit { MISS, STAGGER, DEFEAT }
+internal enum class StreetBonus { HEART, SHIELD }
 internal data class StreetKickContact(val walker: StreetWalker, val hit: StreetHit, val point: Point)
 
 internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, val born: Long, val travel: Long, val indoors: Boolean = false, val enemy: StreetEnemy = StreetEnemy.WALKER, val row: Int = 0,
@@ -170,6 +171,10 @@ internal class ZombieStreetLogic(
     private val breakMs: Long = 4000L,
     holdoutMs: Long = 12000L,
     private val staggerMs: Long = 600L,
+    /** A heart or shield appears every this many supply breaks; 0 turns bonus pickups off. */
+    private val bonusEveryBreaks: Int = 0,
+    /** Zombie hits one shield blocks. */
+    private val shieldHitsPerPickup: Int = 0,
 ) {
     val walkers = mutableListOf<StreetWalker>()
     val pulses = mutableListOf<StreetPulse>()
@@ -195,6 +200,34 @@ internal class ZombieStreetLogic(
     var supplySide: Int? = null
         private set
     val supplyBreak get() = now < supplyUntil
+    /** Set from the round's heart pool: true while the player is missing at least one heart. */
+    var heartsMissing = false
+    /** Set from the round: false during the warm-up, when contacts are free and must not use up the shield. */
+    var heartsAtRisk = true
+    var bonus: StreetBonus? = null
+        private set
+    var bonusSide: Int? = null
+        private set
+    var shieldHits = 0
+        private set
+    private var breaks = 0
+
+    /**
+     * Collects the waiting heart or shield when the player steps to its side. A heart lowers the impact
+     * count, which the round's heart pool turns back into a heart; a shield tops up the blocking charges.
+     */
+    fun claimBonus(stanceX: Float): StreetBonus? {
+        val side = bonusSide ?: return null
+        val kind = bonus ?: return null
+        if ((stanceX - StreetAim.CENTER) * side < (StreetAim.RIGHT_ALLEY - StreetAim.CENTER) / 2) return null
+        bonus = null
+        bonusSide = null
+        when (kind) {
+            StreetBonus.HEART -> if (impacts > 0) impacts--
+            StreetBonus.SHIELD -> shieldHits = maxOf(shieldHits, shieldHitsPerPickup)
+        }
+        return kind
+    }
 
     fun claimSupply(stanceX: Float): Boolean {
         val side = supplySide ?: return false
@@ -250,6 +283,7 @@ internal class ZombieStreetLogic(
         onContact: (StreetWalker, Boolean) -> Unit = { _, _ -> },
         onSpawn: (StreetWalker) -> Unit = {},
         onSupply: () -> Unit = {},
+        onBlock: (StreetWalker) -> Unit = {},
     ) {
         val end = now + dt
         startSupplyBreakIfCleared(onSupply)
@@ -270,6 +304,13 @@ internal class ZombieStreetLogic(
             }
             walkers.removeAll { walker ->
                 if (walker.arrives != now) return@removeAll false
+                if (heartsAtRisk && now >= protectedUntil && shieldHits > 0) {
+                    // The shield takes the hit instead of a heart.
+                    shieldHits--
+                    walker.depart(now)
+                    onBlock(walker)
+                    return@removeAll true
+                }
                 val damaged = now >= protectedUntil
                 if (damaged) {
                     impacts++
@@ -337,7 +378,14 @@ internal class ZombieStreetLogic(
         waitingForClear = false
         nextSpawn = now + if (holdout) breakMs / 2 else breakMs
         supplyUntil = nextSpawn
-        supplySide = if (wave % 2 == 0) -1 else 1
+        val crateSide = if (wave % 2 == 0) -1 else 1
+        supplySide = crateSide
+        breaks++
+        if (bonusEveryBreaks > 0 && breaks % bonusEveryBreaks == 0) {
+            // Opposite the ammo crate; it waits there until collected or replaced at a later break.
+            bonus = if (heartsMissing) StreetBonus.HEART else StreetBonus.SHIELD
+            bonusSide = -crateSide
+        }
         onSupply()
     }
 }

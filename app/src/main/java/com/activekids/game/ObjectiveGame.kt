@@ -70,6 +70,20 @@ internal class ObjectiveLogic(private val goal: RoundGoal) {
     val goalMet get() = points >= goal.target
     val returnSecondsLeft: Long? get() = goal.returnMs?.takeIf { waitingMs > 0L }?.let { seconds(it - waitingMs) }
 
+    /**
+     * Players a heart pickup can heal: per-player pools below the limit, or every slot when a shared
+     * pool is missing a heart. Eliminated players and full pools are never eligible.
+     */
+    fun heartRecoveryEligible(slots: Iterable<Int>): Set<Int> {
+        val limit = goal.mistakeLimit ?: return emptySet()
+        if (playerHearts.isNotEmpty()) return playerHearts.filterValues { it.remaining in 1 until limit }.keys.toSet()
+        val shared = sharedHearts ?: return emptySet()
+        return if (shared.remaining in 1 until limit) slots.toSet() else emptySet()
+    }
+
+    /** Whether a hit can cost a heart right now: hearts are on and the warm-up is over. */
+    val heartsAtRisk get() = goal.mistakeLimit != null && playedMs >= goal.practiceMs
+
     fun recoverySecondsLeft(slot: Int? = null): Long {
         val pool = if (slot == null) sharedHearts else playerHearts[slot]
         return if (pool == null || pool.remaining == 0) 0L else seconds(pool.protectedUntilMs - playedMs)
@@ -247,9 +261,9 @@ internal class ObjectiveGame(
         goalBannerMs = (goalBannerMs - dtMs).coerceAtLeast(0L)
         eliminatedBannerMs = (eliminatedBannerMs - dtMs).coerceAtLeast(0L)
         val prevEliminated = objective.eliminatedSlots.toSet()
-        if (innerGame is TrailDashGame) {
-            val limit = goal.mistakeLimit
-            innerGame.updateHeartEligibility(objective.playerRemainingMistakes.filterValues { limit != null && it in 1 until limit }.keys)
+        (innerGame as? HeartRecoveryGame)?.let {
+            it.updateHeartEligibility(objective.heartRecoveryEligible(current.scores.indices))
+            it.updateHeartsAtRisk(objective.heartsAtRisk)
         }
         innerGame.update(dtMs, players, transform, settings)
         current = innerGame.summary()

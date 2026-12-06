@@ -22,6 +22,7 @@ import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
+import com.activekids.game.HeartRecoveryGame
 import com.activekids.game.Palette
 import com.activekids.game.difficultyFor
 import com.activekids.game.ParticleStyle
@@ -92,7 +93,7 @@ internal class StreetZombieArt private constructor(
 }
 
 internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private val context: Context?, private val indoors: Boolean = false) :
-    TimedMotionGame(settings, sound) {
+    TimedMotionGame(settings, sound), HeartRecoveryGame {
     override val kind = GameKind.ZOMBIE_STREET
     private val manualReload = settings.zombieManualReload
     private val reloadHint = if (manualReload) "Hop to reload" else "Reloads automatically when empty"
@@ -130,7 +131,8 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         (settings.zombieIntervalSeconds * 1000).toLong(), (settings.zombiePulseSeconds * 1000).toLong(),
         settings.heartRecoveryMs, settings.roundSeconds * 1000L, settings.zombieFinalSpeed, indoors = indoors,
         waveSize = settings.zombieWaveSize, breakMs = (settings.zombieBreakSeconds * 1000).toLong(),
-        holdoutMs = settings.zombieHoldoutSeconds * 1000L, staggerMs = (settings.zombieStaggerSeconds * 1000).toLong())
+        holdoutMs = settings.zombieHoldoutSeconds * 1000L, staggerMs = (settings.zombieStaggerSeconds * 1000).toLong(),
+        bonusEveryBreaks = settings.zombieBonusEveryBreaks, shieldHitsPerPickup = settings.zombieShieldHits)
     private val scenery = context?.let { MidnightStreet(it.resources, settings.zombieWalkSpeed, indoors) }
     private val zombieArt = if (indoors) StreetZombieArt.HALL else StreetZombieArt.STREET
     private val bounds = RectF()
@@ -176,7 +178,18 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     internal val simulateShot get() = ammo.loaded > 0 && !ammo.reloading && street.walkers.isNotEmpty()
     internal val simulateCloseKick get() = street.walkers.any { it.kickDistance(street.now) in 1L..kickWindowMs }
     internal val simulateReload get() = manualReload && ammo.loaded == 0 && ammo.needsReload && !ammo.reloading
-    internal val supplySide get() = street.supplySide
+    /** Where the simulated player should step: the ammo crate first, then a waiting heart or shield. */
+    internal val supplySide get() = street.supplySide ?: street.bonusSide
+    private val heartPink = 0xFFFF6B8A.toInt()
+    private val shieldBlue = 0xFF60C5FF.toInt()
+
+    override fun updateHeartEligibility(eligible: Set<Int>) {
+        street.heartsMissing = eligible.isNotEmpty()
+    }
+
+    override fun updateHeartsAtRisk(atRisk: Boolean) {
+        street.heartsAtRisk = atRisk
+    }
     override val mistakes get() = street.impacts
     override val wave get() = street.wave
     /** The wave is shown on the ammo card instead, like Fruit Punch keeps its own HUD. */
@@ -238,6 +251,19 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             fx.popup("+%d shells".format(crateShells), stanceX, 665f, mint, 55f, 850L)
             cue(SoundFx.Sfx.COLLECT)
         }
+        when (street.claimBonus(stanceX)) {
+            StreetBonus.HEART -> {
+                fx.popup("+1 HEART", stanceX, 640f, heartPink, 62f, 1000L)
+                fx.burst(stanceX, 720f, ParticleStyle.SPARKLE, 18, heartPink)
+                cue(SoundFx.Sfx.POWERUP)
+            }
+            StreetBonus.SHIELD -> {
+                fx.popup("SHIELD UP!", stanceX, 640f, shieldBlue, 62f, 1000L)
+                fx.burst(stanceX, 720f, ParticleStyle.RING, 1, shieldBlue, speed = 0f, size = 130f, lifeMs = 520L)
+                cue(SoundFx.Sfx.SHIELD)
+            }
+            null -> Unit
+        }
         when (ammo.advance(dtMs, jumped)) {
             StreetAmmo.Event.STARTED -> cue(SoundFx.Sfx.STREET_RELOAD)
             StreetAmmo.Event.READY -> cue(SoundFx.Sfx.STREET_READY)
@@ -297,7 +323,15 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             cue(if (damaged) SoundFx.Sfx.STREET_PLAYER_IMPACT else SoundFx.Sfx.SHIELD)
         }, onSpawn = { walker ->
             cue(if (walker.enemy == StreetEnemy.RUNNER) SoundFx.Sfx.MOVE else SoundFx.Sfx.ROAR)
-        }, onSupply = { cue(SoundFx.Sfx.SPARKLE) })
+        }, onSupply = { cue(SoundFx.Sfx.SPARKLE) }, onBlock = { walker ->
+            val x = walker.x(walker.arrives)
+            lastContact = walker
+            lastContactDamaged = false
+            fx.popup("BLOCKED!", x, 520f, shieldBlue, 68f, 850L)
+            fx.burst(x, 600f, ParticleStyle.SPARKLE, 20, shieldBlue)
+            fx.shake(shake / 3f, kickRecoveryMs)
+            cue(SoundFx.Sfx.SHIELD)
+        })
         val danger = street.walkers.minByOrNull { it.arrives }
         if (danger != null && danger.id != lastWarned && danger.arrives - street.now <= warningMs) {
             lastWarned = danger.id
@@ -330,6 +364,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         fallen.sortedBy { it.depth(it.goneAt) }.forEach { drawFallen(canvas, it, now) }
         street.walkers.sortedBy { it.depth(now) }.forEach { drawWalker(canvas, it, now) }
         drawSupply(canvas)
+        drawBonus(canvas)
         val aimed = aim.side
         val target = aimed?.let(street::nearest)
         val closeTarget = street.kickTarget(kickLane(aim), kickWindowMs)
@@ -394,8 +429,12 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             now - emptyAt < 650L -> "EMPTY" to reloadHint
             ammo.dry -> "OUT OF SHELLS" to "Step to the next ammo crate"
             ammo.loaded == 0 -> "RELOAD" to reloadHint
-            street.supplyBreak && street.walkers.isEmpty() -> "SUPPLY BREAK" to
-                if (manualReload && ammo.needsReload) reloadHint else "Next wave coming"
+            street.supplyBreak && street.walkers.isEmpty() -> "SUPPLY BREAK" to when {
+                manualReload && ammo.needsReload -> reloadHint
+                street.bonus == StreetBonus.HEART -> "Grab the heart to heal"
+                street.bonus == StreetBonus.SHIELD -> "Grab the shield to block hits"
+                else -> "Next wave coming"
+            }
             aimed == null && ammo.needsReload && manualReload -> "RELOAD" to reloadHint
             aimed == null -> "AIM" to "Point left, center, or right"
             !kickDetector.ready -> "FEET DOWN" to "Set both feet down to fire again"
@@ -407,6 +446,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             title == "EMPTY" || title == "OUT OF SHELLS" -> warn
             else -> Color.WHITE
         }
+        drawShieldField(canvas)
         drawStatusCard(canvas, title, detail, titleColor)
         drawCombatHud(canvas)
         lastContact?.let { walker ->
@@ -513,6 +553,52 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         canvas.drawRect(x - 92f, 848f, x + 92f, 854f, paint)
         ArcadeArt.drawOutlinedText(canvas, "AMMO +%d".format(crateShells), x, 910f, 30f, mint)
         ArcadeArt.drawOutlinedText(canvas, if (side < 0) "STEP LEFT" else "STEP RIGHT", x, 811f, 29f, Color.WHITE)
+    }
+
+    /** The waiting heart or shield, bobbing on the floor of the alley opposite the ammo crate. */
+    private fun drawBonus(canvas: Canvas) {
+        val side = street.bonusSide ?: return
+        val kind = street.bonus ?: return
+        val x = StreetAim.CENTER + side * 470f
+        val bob = sin(street.now * .007f) * 9f
+        val color = if (kind == StreetBonus.HEART) heartPink else shieldBlue
+        val glow = .5f + .5f * sin(street.now * .009f)
+        paint.color = ColorUtils.setAlphaComponent(color, (60 + 60 * glow).toInt())
+        canvas.drawOval(x - 96f, 928f, x + 96f, 968f, paint)
+        val image = if (kind == StreetBonus.HEART) art.heart else art.shield
+        if (image != null) {
+            bounds.set(x - 72f, 800f + bob, x + 72f, 944f + bob)
+            paint.color = Color.WHITE
+            canvas.drawBitmap(image, null, bounds, paint)
+        } else {
+            paint.color = color
+            canvas.drawCircle(x, 872f + bob, 62f, paint)
+            display(canvas, if (kind == StreetBonus.HEART) "♥" else "S", x, 898f + bob, 70f, Color.WHITE)
+        }
+        val label = if (kind == StreetBonus.HEART) "+1 HEART" else "SHIELD"
+        display(canvas, label, x, 788f + bob, 38f, color)
+    }
+
+    /** While shielded: a glowing force field along the bottom of the screen and a hit counter over the ammo card. */
+    private fun drawShieldField(canvas: Canvas) {
+        val hits = street.shieldHits
+        if (hits <= 0) return
+        val pulse = .5f + .5f * sin(street.now * .006f)
+        bounds.set(-260f, 700f, GameSpace.WIDTH + 260f, 1560f)
+        stroke.strokeWidth = 46f
+        stroke.color = ColorUtils.setAlphaComponent(shieldBlue, (26 + 22 * pulse).toInt())
+        canvas.drawArc(bounds, 200f, 140f, false, stroke)
+        stroke.strokeWidth = 8f
+        stroke.color = ColorUtils.setAlphaComponent(shieldBlue, (110 + 80 * pulse).toInt())
+        canvas.drawArc(bounds, 200f, 140f, false, stroke)
+        ArcadeArt.drawGlassPill(canvas, 40f, 830f, 300f, 888f, 22f, 0xDC0F2236.toInt(), shieldBlue, 3f)
+        val icon = art.shield
+        if (icon != null) {
+            bounds.set(52f, 832f, 106f, 886f)
+            paint.color = Color.WHITE
+            canvas.drawBitmap(icon, null, bounds, paint)
+        }
+        display(canvas, "SHIELD ×$hits", 200f, 873f, 36f, shieldBlue)
     }
 
     private fun drawCombatHud(canvas: Canvas) {
