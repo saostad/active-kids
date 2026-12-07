@@ -52,7 +52,7 @@ class MagicPianoLogicTest {
 
     @Test
     fun allSongsAndSpeedLevelsGenerateValidMonotonicProgressivelyFasterCharts() {
-        assertEquals(10, PianoSong.entries.size)
+        assertEquals(11, PianoSong.entries.size)
         assertEquals(5, PianoSpeedLevel.entries.size)
 
         for (song in PianoSong.entries) {
@@ -266,6 +266,26 @@ class MagicPianoLogicTest {
         assertTrue(
             "Counts should climb monotonically: $easyCount < ${normalChart.size} < $hardCount < $expertCount < $masterCount",
             easyCount < normalChart.size && normalChart.size < hardCount && hardCount < expertCount && expertCount < masterCount,
+        )
+    }
+
+    @Test
+    fun gangnamStyleAudioSongHonorsBreakdownPausesAndDropsAcrossAllSpeedLevels() {
+        assertEquals("magic_piano/gangnam_style.mp3", PianoSong.GANGNAM_STYLE.audioAssetPath)
+        val normalChart = MagicPianoLibrary.buildChart(PianoSong.GANGNAM_STYLE, PianoSpeedLevel.NORMAL, 160_000L)
+        assertTrue("No tiles during Chorus 1 vocal pause (66.0–67.2s)", normalChart.none { it.arriveMs in 66_000L..67_150L })
+        assertTrue("Drop tile should hit right on Chorus 1 drop (68.69s)", normalChart.any { it.arriveMs in 68_450L..68_950L })
+        assertTrue("No tiles during Chorus 2 vocal pause (147.8–149.0s)", normalChart.none { it.arriveMs in 147_800L..148_950L })
+        assertTrue("Drop tile should hit right on Chorus 2 drop (150.51s)", normalChart.any { it.arriveMs in 150_250L..150_750L })
+
+        val easyCount = MagicPianoLibrary.buildChart(PianoSong.GANGNAM_STYLE, PianoSpeedLevel.EASY, 120_000L).size
+        val normal120 = MagicPianoLibrary.buildChart(PianoSong.GANGNAM_STYLE, PianoSpeedLevel.NORMAL, 120_000L).size
+        val hardCount = MagicPianoLibrary.buildChart(PianoSong.GANGNAM_STYLE, PianoSpeedLevel.HARD, 120_000L).size
+        val expertCount = MagicPianoLibrary.buildChart(PianoSong.GANGNAM_STYLE, PianoSpeedLevel.EXPERT, 120_000L).size
+        val masterCount = MagicPianoLibrary.buildChart(PianoSong.GANGNAM_STYLE, PianoSpeedLevel.MASTER, 120_000L).size
+        assertTrue(
+            "Counts should climb monotonically: $easyCount < $normal120 < $hardCount < $expertCount < $masterCount",
+            easyCount < normal120 && normal120 < hardCount && hardCount < expertCount && expertCount < masterCount,
         )
     }
 }

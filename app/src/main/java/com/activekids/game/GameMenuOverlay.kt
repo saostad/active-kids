@@ -27,6 +27,7 @@ import com.activekids.game.motion.MagicPianoLibrary
 import com.activekids.game.motion.Point
 import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.TrailDashAssets
+import com.activekids.settings.GameDifficulty
 import com.activekids.settings.LimbInputMode
 import com.activekids.settings.PianoSong
 import com.activekids.settings.PianoSpeedLevel
@@ -89,6 +90,10 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             drawSettingsNotice(canvas)
             return
         }
+        engine.difficultySelection?.let {
+            drawDifficultyPicker(canvas, engine, engine.selectedGame, it)
+            return
+        }
         engine.trailCharacterSelection?.let {
             drawCharacterPicker(canvas, engine, it)
             return
@@ -123,7 +128,9 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             retryZone != null -> "Retry zone ${retryZone.ordinal + 1}"
             engine.retryZombieBuilding -> "Retry building"
             replay -> "Play again"
-            else -> "Start"
+            selected == GameKind.MAGIC_PIANO -> "Pick Song ›"
+            selected == GameKind.TRAIL_DASH -> "Pick Runner ›"
+            else -> "Pick Difficulty ›"
         }
         if (retryZone != null) {
             navButton(canvas, RESTART_CTRL, "Restart run")
@@ -190,7 +197,8 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         gridAnimMs = nowMs
 
         val pointer = engine.gridPointer
-        val focusCell = pointer.cell?.takeIf { pointer.armed && pointer.controller != null }
+        val activeScrollDir = pointer.scrollDirection.takeIf { it != 0 && pointer.armed && pointer.controller != null } ?: 0
+        val focusCell = pointer.cell?.takeIf { activeScrollDir == 0 && pointer.armed && pointer.controller != null }
         val focused = focusCell?.let { MenuGrid.gameInCell(engine.gridFirstColumn, it) }
         val firstDrawn = gridScroll.toInt() - 1
         canvas.withSave {
@@ -210,11 +218,16 @@ internal class GameMenuOverlay(private val context: Context? = null) {
                 drawGridCard(this, engine, focused, card, focus = true, progress = pointer.progress)
             }
         }
-        if (focused != null) pointer.hand?.let { drawAimBeam(canvas, it, card, focused.accentColor, engine.settings.mirrorView, nowMs) }
-        drawGridArrows(canvas, engine.gridFirstColumn, nowMs)
+        if (focused != null) {
+            pointer.hand?.let { drawAimBeam(canvas, it, card, focused.accentColor, engine.settings.mirrorView, nowMs) }
+        } else if (activeScrollDir != 0) {
+            val arrowBounds = if (activeScrollDir < 0) MenuGrid.LEFT_ARROW else MenuGrid.RIGHT_ARROW
+            pointer.scrollHand?.let { drawAimBeam(canvas, it, arrowBounds, accent, engine.settings.mirrorView, nowMs) }
+        }
+        drawGridArrows(canvas, engine.gridFirstColumn, nowMs, activeScrollDir, if (activeScrollDir != 0) pointer.scrollProgress else 0f)
         drawPageDots(canvas, engine.gridFirstColumn)
 
-        val cue = gridStatusCue(engine.players.size, pointer.controller != null, pointer.armed, focused)
+        val cue = gridStatusCue(engine.players.size, pointer.controller != null, pointer.armed, focused, activeScrollDir)
         ArcadeArt.drawOutlinedText(canvas, cue.text, 960f, 1056f, 32f, cue.textColor, outlineWidth = 4f)
     }
 
@@ -352,20 +365,45 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         canvas.drawPath(ringSegment, stroke)
     }
 
-    private fun drawGridArrows(canvas: Canvas, firstColumn: Int, nowMs: Long) {
+    private fun drawGridArrows(
+        canvas: Canvas,
+        firstColumn: Int,
+        nowMs: Long,
+        activeScrollDir: Int = 0,
+        scrollProgress: Float = 0f,
+    ) {
         val pulse = 0.5f + 0.5f * sin((nowMs % 1600L) / 1600f * 2f * PI.toFloat())
-        if (firstColumn > 0) drawArrow(canvas, MenuGrid.LEFT_ARROW, -1, pulse)
-        if (firstColumn < MenuGrid.maxFirstColumn()) drawArrow(canvas, MenuGrid.RIGHT_ARROW, 1, pulse)
+        if (firstColumn > 0) {
+            drawArrow(canvas, MenuGrid.LEFT_ARROW, -1, pulse, active = activeScrollDir < 0, progress = if (activeScrollDir < 0) scrollProgress else 0f)
+        }
+        if (firstColumn < MenuGrid.maxFirstColumn()) {
+            drawArrow(canvas, MenuGrid.RIGHT_ARROW, 1, pulse, active = activeScrollDir > 0, progress = if (activeScrollDir > 0) scrollProgress else 0f)
+        }
     }
 
-    private fun drawArrow(canvas: Canvas, bounds: RectF, direction: Int, pulse: Float) {
-        val cx = bounds.centerX() + direction * pulse * 6f
+    private fun drawArrow(
+        canvas: Canvas,
+        bounds: RectF,
+        direction: Int,
+        pulse: Float,
+        active: Boolean = false,
+        progress: Float = 0f,
+    ) {
+        val cx = bounds.centerX() + direction * pulse * (if (active) 3f else 6f)
         val cy = bounds.centerY()
-        paint.color = ColorUtils.setAlphaComponent(0xFF16264A.toInt(), 220)
-        canvas.drawCircle(cx, cy, 40f, paint)
-        stroke.color = ColorUtils.setAlphaComponent(accent, (150 + pulse * 105).toInt())
-        stroke.strokeWidth = 3f
-        canvas.drawCircle(cx, cy, 40f, stroke)
+        val radius = if (active) 48f else 42f
+        if (active) {
+            paint.color = ColorUtils.setAlphaComponent(accent, 90)
+            canvas.drawCircle(cx, cy, radius + 12f, paint)
+        }
+        paint.color = if (active) 0xF01C3A66.toInt() else ColorUtils.setAlphaComponent(0xFF16264A.toInt(), 225)
+        canvas.drawCircle(cx, cy, radius, paint)
+        stroke.color = if (active) Color.WHITE else ColorUtils.setAlphaComponent(accent, (150 + pulse * 105).toInt())
+        stroke.strokeWidth = if (active) 4f else 3f
+        canvas.drawCircle(cx, cy, radius, stroke)
+        if (active && progress > 0f) {
+            ArcadeArt.drawArcRing(canvas, cx, cy, radius + 5f, 9f, progress, 0x33FFFFFF, Color.WHITE)
+        }
         chevron.rewind()
         chevron.moveTo(cx - direction * 9f, cy - 18f)
         chevron.lineTo(cx + direction * 11f, cy)
@@ -373,6 +411,10 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         stroke.color = Color.WHITE
         stroke.strokeWidth = 8f
         canvas.drawPath(chevron, stroke)
+        val armCaption = if (direction < 0) "LEFT" else "RIGHT"
+        val captionColor = if (active) Color.WHITE else accent
+        ArcadeArt.drawOutlinedText(canvas, "HOLD", cx, cy + radius + 28f, 18f, captionColor, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, armCaption, cx, cy + radius + 48f, 19f, Color.WHITE, outlineWidth = 3f)
     }
 
     private fun drawPageDots(canvas: Canvas, firstColumn: Int) {
@@ -488,7 +530,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         val suspended = engine.menuSuspended
         paint.color = 0xB40A1427.toInt()
         canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
-        ArcadeArt.drawOutlinedText(canvas, "Choose your Trail Dash runner", 960f, 153f, 72f, Color.WHITE, outlineWidth = 5f)
+        ArcadeArt.drawOutlinedText(canvas, "STEP 1 · Choose your Trail Dash runner", 960f, 153f, 64f, Color.WHITE, outlineWidth = 5f)
         ArcadeArt.drawGlassPill(canvas, BACK_CTRL.left, BACK_CTRL.top, BACK_CTRL.right, BACK_CTRL.bottom,
             16f, 0xFF15243D.toInt(), accent, 2f)
         ArcadeArt.drawOutlinedText(canvas, "‹ Back", 132f, 105f, 34f, Color.WHITE, outlineWidth = 3f)
@@ -500,12 +542,12 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             suspended -> "Settings are open on the phone"
             gestures.playerSlot == null -> "Stand in the center to use gestures, or tap to choose"
             !gestures.armed -> "Lower your hands before choosing"
-            else -> "Reach left or right to browse • Raise one hand to race"
+            else -> "Hold left or right arm out to browse • Raise one hand to pick difficulty"
         }
-        ArcadeArt.drawOutlinedText(canvas, instruction, 960f, 824f, 36f, Color.WHITE, outlineWidth = 4f)
-        control(canvas, PREV_CTRL, "‹  ${previous.title}", "Reach left", MenuGesture.PREVIOUS, gestures, suspended)
-        control(canvas, START_CTRL, "Race as ${selected.title}", "Raise one hand", MenuGesture.CONFIRM, gestures, suspended)
-        control(canvas, NEXT_CTRL, "${next.title}  ›", "Reach right", MenuGesture.NEXT, gestures, suspended)
+        ArcadeArt.drawOutlinedText(canvas, instruction, 960f, 824f, 34f, Color.WHITE, outlineWidth = 4f)
+        control(canvas, PREV_CTRL, "‹  ${previous.title}", "Hold left arm", MenuGesture.PREVIOUS, gestures, suspended)
+        control(canvas, START_CTRL, "Pick Difficulty ›", "Raise one hand", MenuGesture.CONFIRM, gestures, suspended)
+        control(canvas, NEXT_CTRL, "${next.title}  ›", "Hold right arm", MenuGesture.NEXT, gestures, suspended)
     }
 
     private fun characterCard(canvas: Canvas, character: TrailCharacter, card: RectF, selected: Boolean) {
@@ -522,6 +564,169 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         }
         ArcadeArt.drawOutlinedText(canvas, character.title, card.centerX(), card.bottom - 39f,
             if (selected) 58f else 42f, color, outlineWidth = 4f)
+    }
+
+    // ---- Universal pre-game difficulty picker (for all games except Magic Piano's 5-tier speed picker) -----------
+
+    private fun drawDifficultyPicker(
+        canvas: Canvas,
+        engine: GameEngine,
+        selectedGame: GameKind,
+        selectedDifficulty: GameDifficulty,
+    ) {
+        val previous = selectedDifficulty.offset(-1)
+        val next = selectedDifficulty.offset(1)
+        val gestures = engine.menuGestures
+        val suspended = engine.menuSuspended
+        paint.color = 0xCC0A1224.toInt()
+        canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
+
+        val fromTrail = selectedGame == GameKind.TRAIL_DASH && engine.trailCharacterSelection != null
+        val headerTitle = if (fromTrail) "STEP 2 · PICK DIFFICULTY" else "PICK DIFFICULTY"
+        ArcadeArt.drawDisplayText(canvas, headerTitle, 960f, 96f, 60f, selectedDifficulty.accentColor, outlineWidth = 7f)
+        val subtitle = if (fromTrail) {
+            "${selectedGame.title}  ·  Runner: ${engine.trailCharacterSelection!!.title}  ·  ${selectedGame.playersLabel(engine.settings.maxPlayers)}"
+        } else {
+            "${selectedGame.title}  ·  ${selectedGame.category}  ·  ${selectedGame.playersLabel(engine.settings.maxPlayers)}"
+        }
+        ArcadeArt.drawOutlinedText(canvas, subtitle, 960f, 144f, 28f, 0xFFE2E8F0.toInt(), outlineWidth = 3.5f)
+        ArcadeArt.drawGlassPill(canvas, BACK_CTRL.left, BACK_CTRL.top, BACK_CTRL.right, BACK_CTRL.bottom,
+            16f, 0xFF15243D.toInt(), accent, 2f)
+        ArcadeArt.drawOutlinedText(canvas, if (fromTrail) "‹ Runners" else "‹ Back", 132f, 105f, 32f, Color.WHITE, outlineWidth = 3f)
+
+        val cardRect = RectF()
+        GameDifficulty.entries.forEachIndexed { idx, level ->
+            difficultyCardRect(idx, cardRect)
+            val active = level == selectedDifficulty
+            val grow = if (active) 18f else 0f
+            val l = cardRect.left - grow * 0.45f
+            val t = cardRect.top - grow
+            val r = cardRect.right + grow * 0.45f
+            val b = cardRect.bottom + grow
+            val bg = if (active) ColorUtils.blendARGB(0xFF13223D.toInt(), level.accentColor, 0.30f) else 0xDE101B33.toInt()
+            val border = if (active) Color.WHITE else ColorUtils.setAlphaComponent(level.accentColor, 185)
+            ArcadeArt.drawGlassPill(canvas, l, t, r, b, 34f, bg, border, if (active) 6f else 3f)
+
+            val cx = (l + r) * 0.5f
+            val stars = idx + 1
+            ArcadeArt.drawOutlinedText(canvas, "LEVEL $stars", cx, t + 54f, 26f, level.accentColor, outlineWidth = 3.5f)
+            ArcadeArt.drawDisplayText(canvas, level.shortLabel.uppercase(), cx, t + 132f, if (active) 62f else 52f, Color.WHITE, outlineWidth = 7f)
+
+            val starGap = 54f
+            val starStart = cx - (stars - 1) * starGap * 0.5f
+            for (s in 0 until stars) {
+                ArcadeArt.drawStar(canvas, starStart + s * starGap, t + 196f, 22f, 9.5f, 0xFFFFD166.toInt(), Color.WHITE, 2f)
+            }
+
+            val paceLabel = when (level) {
+                GameDifficulty.EASY -> "Relaxed & Forgiving"
+                GameDifficulty.MEDIUM -> "Balanced Arcade"
+                GameDifficulty.HARD -> "Fast & Intense"
+            }
+            ArcadeArt.drawGlassPill(canvas, l + 36f, t + 248f, r - 36f, t + 308f, 20f, 0xCC0B1426.toInt(), level.accentColor, 2.5f)
+            ArcadeArt.drawOutlinedText(canvas, paceLabel, cx, t + 288f, 27f, Color.WHITE, outlineWidth = 3.5f)
+
+            val (detailLine, goalLine) = difficultyPreviewLines(selectedGame, level, engine.settings)
+            ArcadeArt.drawOutlinedText(canvas, detailLine, cx, t + 360f, 25f, 0xFFE2E8F0.toInt(), outlineWidth = 3.5f)
+            ArcadeArt.drawOutlinedText(canvas, goalLine, cx, t + 408f, 23f, level.accentColor, outlineWidth = 3f)
+
+            if (active) {
+                ArcadeArt.drawGlassPill(canvas, l + 56f, b - 78f, r - 56f, b - 22f, 20f, level.accentColor, Color.WHITE, 2.5f)
+                ArcadeArt.drawOutlinedText(canvas, "SELECTED", cx, b - 40f, 26f, 0xFF0B1020.toInt(), outlineColor = Color.WHITE, outlineWidth = 2f)
+            }
+        }
+
+        val instruction = when {
+            suspended -> "Settings are open on the phone"
+            gestures.playerSlot == null -> "Tap a difficulty card • Stand in the center to use gestures"
+            !gestures.armed -> "Lower your hands before choosing"
+            else -> "Hold left or right arm out to change difficulty • Raise one hand to start!"
+        }
+        ArcadeArt.drawOutlinedText(canvas, instruction, 960f, 822f, 31f, Color.WHITE, outlineWidth = 4f)
+        control(canvas, PREV_CTRL, "‹  ${previous.shortLabel}", "Hold left arm", MenuGesture.PREVIOUS, gestures, suspended)
+        control(canvas, START_CTRL, "Play ${selectedDifficulty.shortLabel}!", "Raise one hand", MenuGesture.CONFIRM, gestures, suspended)
+        control(canvas, NEXT_CTRL, "${next.shortLabel}  ›", "Hold right arm", MenuGesture.NEXT, gestures, suspended)
+    }
+
+    private fun difficultyPreviewLines(
+        kind: GameKind,
+        level: GameDifficulty,
+        baseSettings: com.activekids.settings.AppSettings,
+    ): Pair<String, String> {
+        val detail = when (kind) {
+            GameKind.BUBBLE_POP -> when (level) {
+                GameDifficulty.EASY -> "Bigger, slower bubbles"
+                GameDifficulty.MEDIUM -> "Standard bubble pace"
+                GameDifficulty.HARD -> "Smaller, faster bubbles"
+            }
+            GameKind.TRAIL_DASH -> when (level) {
+                GameDifficulty.EASY -> "Slower obstacles · Easy jumps"
+                GameDifficulty.MEDIUM -> "Classic 8-zone pace"
+                GameDifficulty.HARD -> "Fast obstacles · Higher jumps"
+            }
+            GameKind.HORSE_JUMP -> when (level) {
+                GameDifficulty.EASY -> "Forgiving jump height"
+                GameDifficulty.MEDIUM -> "Standard cross-country"
+                GameDifficulty.HARD -> "Higher jumps · Fewer hearts"
+            }
+            GameKind.FREEZE_DANCE -> when (level) {
+                GameDifficulty.EASY -> "Extra wiggle room & reaction"
+                GameDifficulty.MEDIUM -> "Standard freeze check"
+                GameDifficulty.HARD -> "Strict statue freeze"
+            }
+            GameKind.PENGUIN_PARADE -> when (level) {
+                GameDifficulty.EASY -> "Slower slide · Gentle lean"
+                GameDifficulty.MEDIUM -> "Standard ice course"
+                GameDifficulty.HARD -> "Fast slide · Sharp turns"
+            }
+            GameKind.METEOR_SHIELD -> when (level) {
+                GameDifficulty.EASY -> "Slower, bigger meteors"
+                GameDifficulty.MEDIUM -> "Standard meteor shower"
+                GameDifficulty.HARD -> "Fast, rapid meteor swarm"
+            }
+            GameKind.ZOMBIE_STREET -> when (level) {
+                GameDifficulty.EASY -> "Slower zombies · More time"
+                GameDifficulty.MEDIUM -> "Standard street waves"
+                GameDifficulty.HARD -> "Fast zombies · Tight waves"
+            }
+            GameKind.DUCK_POND -> when (level) {
+                GameDifficulty.EASY -> "Slower birds · Quick shots"
+                GameDifficulty.MEDIUM -> "Standard pond flights"
+                GameDifficulty.HARD -> "Fast birds · Precision aim"
+            }
+            GameKind.YOGA_TRAINER, GameKind.YOGA_FLOW -> when (level) {
+                GameDifficulty.EASY -> "Shorter holds · Wider tolerance"
+                GameDifficulty.MEDIUM -> "Standard guided yoga"
+                GameDifficulty.HARD -> "Longer holds · Strict form"
+            }
+            GameKind.MORNING_WORKOUT -> when (level) {
+                GameDifficulty.EASY -> "Shorter sets · Longer rest"
+                GameDifficulty.MEDIUM -> "Balanced workout intervals"
+                GameDifficulty.HARD -> "Longer sets · Quick rest"
+            }
+            GameKind.TAEKWONDO_DOJO -> when (level) {
+                GameDifficulty.EASY -> "Fewer reps · Wider tolerance"
+                GameDifficulty.MEDIUM -> "Standard dojo training"
+                GameDifficulty.HARD -> "Extra reps · Strict form"
+            }
+            else -> when (level) {
+                GameDifficulty.EASY -> "More hearts · Lower goal"
+                GameDifficulty.MEDIUM -> "Standard arcade challenge"
+                GameDifficulty.HARD -> "Fewer hearts · High goal"
+            }
+        }
+        val goal = kind.roundGoal(baseSettings.withDifficulty(kind, level))
+        val goalLine = buildList {
+            if (goal.target > 0) add("Goal: ${goal.target}")
+            goal.mistakeLimit?.let { add("$it Hearts") }
+        }.joinToString("  ·  ").ifEmpty {
+            when (level) {
+                GameDifficulty.EASY -> "Great for warming up"
+                GameDifficulty.MEDIUM -> "Recommended default"
+                GameDifficulty.HARD -> "For arcade champions"
+            }
+        }
+        return detail to goalLine
     }
 
     // ---- Magic Piano song & speed picker -------------------------------------------------------------------------
@@ -572,12 +777,12 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             suspended -> "Settings are open on the phone"
             gestures.playerSlot == null -> "Tap a song or speed above • Stand in the center for gestures"
             !gestures.armed -> "Lower your hands before choosing"
-            else -> "Reach left/right to browse songs • Raise one hand to pick difficulty"
+            else -> "Hold left or right arm out to browse songs • Raise one hand to pick difficulty"
         }
         ArcadeArt.drawOutlinedText(canvas, instruction, 960f, 822f, 31f, Color.WHITE, outlineWidth = 4f)
-        control(canvas, PREV_CTRL, "‹  ${previous.title}", "Reach left", MenuGesture.PREVIOUS, gestures, suspended)
+        control(canvas, PREV_CTRL, "‹  ${previous.title}", "Hold left arm", MenuGesture.PREVIOUS, gestures, suspended)
         control(canvas, START_CTRL, "Pick Difficulty ›", "Raise one hand", MenuGesture.CONFIRM, gestures, suspended)
-        control(canvas, NEXT_CTRL, "${next.title}  ›", "Reach right", MenuGesture.NEXT, gestures, suspended)
+        control(canvas, NEXT_CTRL, "${next.title}  ›", "Hold right arm", MenuGesture.NEXT, gestures, suspended)
     }
 
     private fun drawPianoSpeedPicker(canvas: Canvas, engine: GameEngine, selectedSong: PianoSong, selectedSpeed: PianoSpeedLevel) {
@@ -652,12 +857,12 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             suspended -> "Settings are open on the phone"
             gestures.playerSlot == null -> "Tap a difficulty level • Stand in the center to use gestures"
             !gestures.armed -> "Lower your hands before choosing"
-            else -> "Reach left/right for slower or faster • Raise one hand to start!"
+            else -> "Hold left or right arm out for slower or faster • Raise one hand to start!"
         }
         ArcadeArt.drawOutlinedText(canvas, instruction, 960f, 822f, 32f, Color.WHITE, outlineWidth = 4f)
-        control(canvas, PREV_CTRL, "‹  ${previous.shortLabel}", "Reach left", MenuGesture.PREVIOUS, gestures, suspended)
+        control(canvas, PREV_CTRL, "‹  ${previous.shortLabel}", "Hold left arm", MenuGesture.PREVIOUS, gestures, suspended)
         control(canvas, START_CTRL, "Play ${selectedSpeed.shortLabel}!", "Raise one hand", MenuGesture.CONFIRM, gestures, suspended)
-        control(canvas, NEXT_CTRL, "${next.shortLabel}  ›", "Reach right", MenuGesture.NEXT, gestures, suspended)
+        control(canvas, NEXT_CTRL, "${next.shortLabel}  ›", "Hold right arm", MenuGesture.NEXT, gestures, suspended)
     }
 
     private fun drawPianoSongCard(
@@ -822,6 +1027,17 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             out.set(l, 214f, l + w, 748f)
             return out
         }
+
+        fun difficultyCardRect(index: Int, out: RectF = RectF()): RectF {
+            val count = GameDifficulty.entries.size
+            val gap = 42f
+            val totalW = 1600f
+            val left = (GameSpace.WIDTH - totalW) * 0.5f
+            val w = (totalW - gap * (count - 1)) / count
+            val l = left + index * (w + gap)
+            out.set(l, 214f, l + w, 748f)
+            return out
+        }
     }
 }
 
@@ -862,10 +1078,18 @@ internal fun mainMenuStatusCue(
 }
 
 /** The line under the game grid: what to do next, in a kid's words. */
-internal fun gridStatusCue(playersDetected: Int, hasController: Boolean, armed: Boolean, pointing: GameKind?): MainMenuCue = when {
+internal fun gridStatusCue(
+    playersDetected: Int,
+    hasController: Boolean,
+    armed: Boolean,
+    pointing: GameKind?,
+    scrollDirection: Int = 0,
+): MainMenuCue = when {
     playersDetected <= 0 -> MainMenuCue("Step in front of the camera to choose a game", 0xFFFDE68A.toInt(), 0xFFFBBF24.toInt())
     !hasController -> MainMenuCue("Step into the middle to choose a game", 0xFFA9E5FF.toInt(), 0xFF38BDF8.toInt())
     !armed -> MainMenuCue("Put your hands down, then point at a game", 0xFFFDE68A.toInt(), 0xFFFBBF24.toInt())
+    scrollDirection < 0 -> MainMenuCue("Keep holding left arm out to scroll left", 0xFFA9E5FF.toInt(), 0xFF38BDF8.toInt())
+    scrollDirection > 0 -> MainMenuCue("Keep holding right arm out to scroll right", 0xFFA9E5FF.toInt(), 0xFF38BDF8.toInt())
     pointing != null -> MainMenuCue("Keep pointing to open ${pointing.title}", Color.WHITE, 0xFF4ADE80.toInt())
-    else -> MainMenuCue("Point at a game and hold · Swipe a hand sideways for more", Color.WHITE, 0xFF4ADE80.toInt())
+    else -> MainMenuCue("Point at a game and hold · Hold left or right arm out to scroll", Color.WHITE, 0xFF4ADE80.toInt())
 }

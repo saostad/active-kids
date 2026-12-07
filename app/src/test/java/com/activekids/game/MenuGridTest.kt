@@ -3,6 +3,7 @@ package com.activekids.game
 import com.activekids.game.motion.Arm
 import com.activekids.game.motion.MotionPose
 import com.activekids.game.motion.Point
+import com.activekids.settings.GameDifficulty
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -11,7 +12,7 @@ import org.junit.Test
 class MenuGridTest {
     private val tuning = GridTuning(
         columnFraction = 0.38f, rowFraction = 0.28f, holdMs = 1200L, neutralMs = 220L, gapMs = 450L, centerRadius = 384f,
-        swipeFraction = 0.8f, swipeMs = 500L, swipeCooldownMs = 900L,
+        scrollReachFraction = 0.74f, scrollHoldMs = 750L, scrollCooldownMs = 450L,
     )
     private val pointer = MenuGridPointer()
 
@@ -28,8 +29,8 @@ class MenuGridTest {
     /** Right hand up and in front of its shoulder: the top-middle card. */
     private val pointTopMiddle = pose(Point(900f, 760f), Point(1030f, 250f))
 
-    private fun frame(time: Long, pose: MotionPose, distance: Float = 0f, trackId: Int = 7) =
-        pointer.advance(listOf(GridCandidate(trackId, pose, distance)), time, tuning)
+    private fun frame(time: Long, pose: MotionPose, distance: Float = 0f, trackId: Int = 7, customTuning: GridTuning = tuning) =
+        pointer.advance(listOf(GridCandidate(trackId, pose, distance)), time, customTuning)
 
     private fun arm(until: Long = 300L) {
         for (t in 0L..until step 50L) assertNull(frame(t, handsDown))
@@ -151,33 +152,106 @@ class MenuGridTest {
     }
 
     @Test
-    fun aQuickSidewaysSweepScrollsOneColumnAndTheSwingBackIsIgnored() {
+    fun holdingRightOrLeftArmOutScrollsSmoothlyAndRepeatsWhileHeld() {
         arm()
-        // Right hand at shoulder height sweeps 1.2 torsos to the left in 300 ms: show the next column.
-        val xs = listOf(1340f, 1260f, 1180f, 1100f, 1020f, 980f)
+        // Hold right arm straight out (dx = +260 = 0.87 * torso) -> scrolls right (+1) after scrollHoldMs (750ms).
+        val holdRight = pose(Point(900f, 760f), Point(1280f, 410f))
         var scrolled: GridCommand? = null
-        xs.forEachIndexed { i, x -> frame(350L + i * 60L, pose(Point(900f, 760f), Point(x, 420f)))?.let { scrolled = it } }
+        var t = 350L
+        while (scrolled == null && t <= 1600L) {
+            scrolled = frame(t, holdRight)
+            if (scrolled == null) {
+                assertEquals(1, pointer.scrollDirection)
+                assertNull(pointer.cell)
+            }
+            t += 50L
+        }
         assertEquals(GridCommand.Scroll(1), scrolled)
-        // The hand swings straight back: no scroll the other way while the detector rests.
-        val back = listOf(1060f, 1140f, 1220f, 1300f, 1340f)
-        back.forEachIndexed { i, x -> assertNull(frame(700L + i * 60L, pose(Point(900f, 760f), Point(x, 420f)))) }
+        val firstScrollTime = t - 50L
+        assertTrue("First scroll should respect scrollHoldMs", firstScrollTime - 350L >= tuning.scrollHoldMs)
+
+        // During cooldown (450ms), holding right arm does not scroll immediately.
+        for (dt in 50L..400L step 50L) {
+            assertNull(frame(firstScrollTime + dt, holdRight))
+            assertEquals(0f, pointer.scrollProgress, 0.001f)
+        }
+        // Continuing to hold past cooldown + scrollHoldMs scrolls another column!
+        var secondScroll: GridCommand? = null
+        var t2 = firstScrollTime + 450L
+        while (secondScroll == null && t2 <= firstScrollTime + 1500L) {
+            secondScroll = frame(t2, holdRight)
+            t2 += 50L
+        }
+        assertEquals(GridCommand.Scroll(1), secondScroll)
+
+        // Switching immediately to holding left arm out overrides cooldown and scrolls left (-1).
+        val holdLeft = pose(Point(640f, 410f), Point(1020f, 760f))
+        var leftScroll: GridCommand? = null
+        var t3 = t2
+        while (leftScroll == null && t3 <= t2 + 1200L) {
+            leftScroll = frame(t3, holdLeft)
+            if (leftScroll == null) assertEquals(-1, pointer.scrollDirection)
+            t3 += 50L
+        }
+        assertEquals(GridCommand.Scroll(-1), leftScroll)
     }
 
     @Test
-    fun slowArmMovesAndWalkingSidewaysDoNotScroll() {
+    fun quickSwipesAndTPoseDoNotScrollAndEdgesAllowCardPointing() {
         arm()
-        // The same distance over 1.5 s only points at different cards.
-        for (i in 0..30) {
-            val command = frame(350L + i * 50L, pose(Point(900f, 760f), Point(1340f - i * 12f, 420f)))
-            assertTrue(command !is GridCommand.Scroll)
+        // Quick sideways sweep (old swipe gesture) no longer triggers a scroll.
+        val xs = listOf(1340f, 1260f, 1180f, 1100f, 1020f, 980f)
+        xs.forEachIndexed { i, x ->
+            val cmd = frame(350L + i * 60L, pose(Point(900f, 760f), Point(x, 420f)))
+            assertTrue("Quick sweep should not scroll", cmd !is GridCommand.Scroll)
         }
+
+        // Both arms out (T-pose) is ambiguous and never scrolls.
+        val tPose = pose(Point(620f, 410f), Point(1300f, 410f))
+        for (t in 800L..2000L step 50L) {
+            val cmd = frame(t, tPose)
+            assertTrue(cmd !is GridCommand.Scroll)
+            assertEquals(0, pointer.scrollDirection)
+        }
+
+        // At column 0 (canScrollLeft = false), reaching left still picks middle-left card (cell 3) instead of scrolling.
         pointer.reset()
         arm()
-        // Walking two torsos to the side with the hand held still against the body is not a swipe.
-        for (i in 0..10) {
-            val command = frame(350L + i * 50L, pose(Point(900f, 760f), Point(1240f, 420f), shift = -i * 60f))
-            assertTrue(command !is GridCommand.Scroll)
+        val atLeftEdge = tuning.copy(canScrollLeft = false)
+        val farLeft = pose(Point(640f, 405f), Point(1020f, 760f))
+        var edgeCmd: GridCommand? = null
+        for (t in 350L..1800L step 50L) {
+            frame(t, farLeft, customTuning = atLeftEdge)?.let { edgeCmd = it }
         }
+        assertEquals(GridCommand.Pick(3, 7), edgeCmd)
+    }
+
+    @Test
+    fun hysteresisAndBriefFlickerKeepScrollHoldSteady() {
+        arm()
+        val holdRight = pose(Point(900f, 760f), Point(1280f, 410f)) // dx = +0.87 torso (>= 0.74)
+        for (t in 350L..750L step 50L) assertNull(frame(t, holdRight))
+        assertEquals(1, pointer.scrollDirection)
+        val before = pointer.scrollProgress
+        assertTrue(before > 0.4f)
+
+        // Slight inward jitter (dx = +0.64 torso, inside hysteresis 0.58..0.74) keeps scrolling!
+        val slightJitter = pose(Point(900f, 760f), Point(1212f, 410f))
+        assertNull(frame(800L, slightJitter))
+        assertEquals(1, pointer.scrollDirection)
+        assertTrue(pointer.scrollProgress > before)
+
+        // Brief single-frame drop keeps scroll progress intact, then finishes cleanly.
+        val beforeDrop = pointer.scrollProgress
+        assertNull(frame(850L, handsDown))
+        assertEquals(1, pointer.scrollDirection)
+        assertEquals(beforeDrop, pointer.scrollProgress, 0.001f)
+
+        var cmd: GridCommand? = null
+        for (t in 900L..1400L step 50L) {
+            frame(t, holdRight)?.let { cmd = it; break }
+        }
+        assertEquals(GridCommand.Scroll(1), cmd)
     }
 
     @Test
@@ -185,7 +259,22 @@ class MenuGridTest {
         assertTrue(gridStatusCue(0, false, false, null).text.contains("Step in front"))
         assertTrue(gridStatusCue(1, false, false, null).text.contains("middle"))
         assertTrue(gridStatusCue(1, true, false, null).text.contains("hands down"))
-        assertTrue(gridStatusCue(1, true, true, null).text.contains("Swipe"))
+        assertTrue(gridStatusCue(1, true, true, null).text.contains("Hold left or right arm"))
+        assertTrue(gridStatusCue(1, true, true, null, scrollDirection = -1).text.contains("scroll left"))
+        assertTrue(gridStatusCue(1, true, true, null, scrollDirection = 1).text.contains("scroll right"))
         assertTrue(gridStatusCue(1, true, true, GameKind.DUCK_POND).text.contains(GameKind.DUCK_POND.title))
+    }
+
+    @Test
+    fun gameDifficultyCyclesAndScrollSettingsHaveValidDefaults() {
+        assertEquals(GameDifficulty.MEDIUM, GameDifficulty.EASY.offset(1))
+        assertEquals(GameDifficulty.HARD, GameDifficulty.EASY.offset(-1))
+        assertEquals(GameDifficulty.EASY, GameDifficulty.HARD.offset(1))
+        assertEquals(GameDifficulty.MEDIUM, GameDifficulty.HARD.offset(-1))
+
+        val defaults = com.activekids.settings.AppSettings()
+        assertTrue(defaults.menuGridScrollReachPercent > defaults.menuGridColumnPercent)
+        assertTrue(defaults.menuGridScrollHoldSeconds in 0.3f..1.5f)
+        assertTrue(defaults.menuGridScrollCooldownSeconds in 0.2f..1.2f)
     }
 }

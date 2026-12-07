@@ -96,6 +96,15 @@ enum class PianoSong(
     val secondaryColor: Int,
     val audioAssetPath: String? = null,
 ) {
+    GANGNAM_STYLE(
+        title = "Gangnam Style",
+        artist = "PSY",
+        baseBpm = 132,
+        recommendedSpeed = PianoSpeedLevel.NORMAL,
+        accentColor = 0xFF00E5FF.toInt(),
+        secondaryColor = 0xFFFFD60A.toInt(),
+        audioAssetPath = "magic_piano/gangnam_style.mp3",
+    ),
     ICONIC(
         title = "ICONIC",
         artist = "LE SSERAFIM · ILLIT · KATSEYE",

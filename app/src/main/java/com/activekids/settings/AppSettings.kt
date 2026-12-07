@@ -58,7 +58,9 @@ enum class GameDifficulty(
 ) {
     EASY("Easy", "Easy", 0xFF4ADE80.toInt(), 0.75f),
     MEDIUM("Medium", "Medium", 0xFF38BDF8.toInt(), 1.0f),
-    HARD("Hard", "Hard", 0xFFFB7185.toInt(), 1.35f),
+    HARD("Hard", "Hard", 0xFFFB7185.toInt(), 1.35f);
+
+    fun offset(delta: Int): GameDifficulty = entries[(ordinal + delta).mod(entries.size)]
 }
 
 enum class LimbInputMode(val label: String, val shortLabel: String) {
@@ -204,9 +206,9 @@ data class AppSettings(
     val menuGridHoldSeconds: Float = 1.2f,
     val menuGridColumnPercent: Float = 38f,
     val menuGridRowPercent: Float = 28f,
-    val menuSwipeDistancePercent: Float = 80f,
-    val menuSwipeSeconds: Float = 0.5f,
-    val menuSwipeCooldownSeconds: Float = 0.9f,
+    val menuGridScrollReachPercent: Float = 74f,
+    val menuGridScrollHoldSeconds: Float = 0.75f,
+    val menuGridScrollCooldownSeconds: Float = 0.45f,
     val exitPoseTolerancePercent: Float = 12f,
     val menuRaiseGraceSeconds: Float = 0.65f,
     val menuTrackingGraceSeconds: Float = 0.45f,
@@ -631,11 +633,11 @@ object SettingSpecs {
             { it.effectsVolumePercent }, { s, v -> s.copy(effectsVolumePercent = v) }),
     )
     val menuLeftReach = gameNumber(
-        "menuLeftReachPercent", "Left arm reach (back)", "How far to reach left past your shoulder to go back to all games, or to the previous Trail Dash runner, relative to torso height. Lower is more sensitive.",
+        "menuLeftReachPercent", "Left arm reach (back / previous)", "How far to hold your left arm out past your shoulder to go back or browse previous options (difficulty, songs, runners), relative to torso height. Lower is more sensitive.",
         25f..75f, 5f, " %", { it.menuLeftReachPercent }, { s, v -> s.copy(menuLeftReachPercent = v) },
     )
     val menuRightReach = gameNumber(
-        "menuRightReachPercent", "Right arm reach (next runner)", "How far to reach right past your shoulder to see the next Trail Dash runner, relative to torso height. Lower is more sensitive.",
+        "menuRightReachPercent", "Right arm reach (next)", "How far to hold your right arm out past your shoulder to browse next options (difficulty, songs, runners), relative to torso height. Lower is more sensitive.",
         25f..75f, 5f, " %", { it.menuRightReachPercent }, { s, v -> s.copy(menuRightReachPercent = v) },
     )
     val gestureMenu = listOf(
@@ -651,12 +653,12 @@ object SettingSpecs {
             { it.menuGridColumnPercent }, { s, v -> s.copy(menuGridColumnPercent = v) }),
         gameNumber("menuGridRowPercent", "Game grid row height", "How far to point up or down, relative to torso height, to pick a game in the top or bottom row. Wider takes more reach.", 14f..44f, 2f, " %",
             { it.menuGridRowPercent }, { s, v -> s.copy(menuGridRowPercent = v) }),
-        gameNumber("menuSwipeDistancePercent", "Swipe distance", "How far a hand must sweep sideways, relative to torso height, to scroll the game grid by one column.", 40f..150f, 5f, " %",
-            { it.menuSwipeDistancePercent }, { s, v -> s.copy(menuSwipeDistancePercent = v) }),
-        gameNumber("menuSwipeSeconds", "Swipe time", "The longest a sweep may take and still count as a swipe. Slower moves only point at games.", 0.2f..1.2f, 0.05f, " s",
-            { it.menuSwipeSeconds }, { s, v -> s.copy(menuSwipeSeconds = v) }),
-        gameNumber("menuSwipeCooldownSeconds", "Pause after a swipe", "How long after a swipe the hand swinging back is ignored, so it doesn't scroll back.", 0.3f..2f, 0.1f, " s",
-            { it.menuSwipeCooldownSeconds }, { s, v -> s.copy(menuSwipeCooldownSeconds = v) }),
+        gameNumber("menuGridScrollReachPercent", "Grid scroll arm reach", "How far to hold your left or right arm out sideways, relative to torso height, to scroll the game grid.", 55f..105f, 5f, " %",
+            { it.menuGridScrollReachPercent }, { s, v -> s.copy(menuGridScrollReachPercent = v) }),
+        gameNumber("menuGridScrollHoldSeconds", "Grid scroll hold time", "How long to hold your left or right arm out to scroll the game grid by one column.", 0.3f..1.5f, 0.05f, " s",
+            { it.menuGridScrollHoldSeconds }, { s, v -> s.copy(menuGridScrollHoldSeconds = v) }),
+        gameNumber("menuGridScrollCooldownSeconds", "Grid scroll repeat pause", "Pause between columns while you keep holding your arm out to scroll.", 0.2f..1.2f, 0.05f, " s",
+            { it.menuGridScrollCooldownSeconds }, { s, v -> s.copy(menuGridScrollCooldownSeconds = v) }),
         gameNumber("exitPoseTolerancePercent", "Exit pose tolerance", "How much crossed wrists can overlap or vary in height during the X gesture.", 0f..15f, 1f, " %",
             { it.exitPoseTolerancePercent }, { s, v -> s.copy(exitPoseTolerancePercent = v) }),
         gameNumber("menuHoldSeconds", "Gesture hold time", "How long to hold a menu gesture to go back, start, or replay.", 0.4f..2f, 0.1f, " s",

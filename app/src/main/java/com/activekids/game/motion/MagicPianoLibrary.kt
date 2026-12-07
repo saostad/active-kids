@@ -76,6 +76,18 @@ internal object MagicPianoLibrary {
     private const val LAP_SPEED_STEP = 0.12f
 
     fun themeFor(song: PianoSong): PianoTheme = when (song) {
+        // Electric blue & neon gold Seoul dance-floor stage for PSY — Gangnam Style!
+        PianoSong.GANGNAM_STYLE -> PianoTheme(
+            skyTop = 0xFF0B1E5B.toInt(),
+            skyBottom = 0xFF0EA5E9.toInt(),
+            cloudColor = 0x557DD3FC.toInt(),
+            tileTop = 0xFF67E8F9.toInt(),
+            tileBottom = 0xFF0284C7.toInt(),
+            tileOutline = 0xFF082F49.toInt(),
+            laneGlow = 0xFF00E5FF.toInt(),
+            sparkleColor = 0xFFFDE047.toInt(),
+            washTint = 0x071329,
+        )
         // K-pop concert neon violet & electric ice-cyan stage for ICONIC!
         PianoSong.ICONIC -> PianoTheme(
             skyTop = 0xFF2E1065.toInt(),
@@ -193,6 +205,7 @@ internal object MagicPianoLibrary {
 
     /** Returns the full repeating score (melody notes + beat offsets) for [song]. */
     fun scoreFor(song: PianoSong): List<PianoScoreStep> = when (song) {
+        PianoSong.GANGNAM_STYLE -> GANGNAM_STYLE_FALLBACK_SCORE
         PianoSong.ICONIC -> ICONIC_FALLBACK_SCORE
         PianoSong.NO_BATIDAO -> NO_BATIDAO_FALLBACK_SCORE
         PianoSong.TWINKLE_STAR -> TWINKLE_STAR_SCORE
@@ -333,6 +346,27 @@ internal object MagicPianoLibrary {
     )
 
     private fun audioChartSpecFor(song: PianoSong): AudioTrackChartSpec? = when (song) {
+        PianoSong.GANGNAM_STYLE -> AudioTrackChartSpec(
+            bpm = 132.0,
+            firstBeatTrackMs = 1_420.0,
+            trackDurationMs = 249_528.0,
+            breaks = listOf(
+                65_950.0..67_200.0,
+                147_750.0..149_000.0,
+                216_500.0..220_400.0,
+                246_500.0..249_528.0,
+            ),
+            dropSections = listOf(
+                1_400.0..8_500.0,
+                52_000.0..65_900.0,
+                68_650.0..102_000.0,
+                134_000.0..147_700.0,
+                150_450.0..185_000.0,
+                195_000.0..215_000.0,
+                220_450.0..244_000.0,
+            ),
+            majorDropHitsMs = listOf(68_693.0, 150_511.0, 220_511.0),
+        )
         PianoSong.NO_BATIDAO -> AudioTrackChartSpec(
             bpm = 130.0,
             firstBeatTrackMs = 1_423.0,
@@ -507,6 +541,12 @@ internal object MagicPianoLibrary {
     }
 
     // Fallback melodic references for full-audio songs (actual gameplay uses the MP3 audio + buildAudioTrackChart).
+    private val GANGNAM_STYLE_FALLBACK_SCORE = melody(
+        B4 to 1f, B4 to 1f, B4 to 1f, D5 to 1f,
+        E5 to 1f, D5 to 1f, B4 to 1f, A4 to 1f,
+        startLane = 0,
+    )
+
     private val ICONIC_FALLBACK_SCORE = melody(
         E4 to 1f, G4 to 1f, B4 to 1f, A4 to 1f,
         E4 to 1f, G4 to 1f, D5 to 1f, B4 to 1f,

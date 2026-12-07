@@ -16,6 +16,7 @@ import androidx.core.graphics.withSave
 import com.activekids.core.NoticeLevel
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.PoseLandmarks
+import com.activekids.settings.GameDifficulty
 import com.activekids.settings.PianoSpeedLevel
 import kotlin.math.PI
 import kotlin.math.abs
@@ -116,6 +117,27 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
                     val kind = menu.gameAtPoint(gx, gy, engine.gridFirstColumn) ?: return false
                     engine.pickGame(kind)
                 }
+            }
+            return true
+        }
+        if (engine.difficultySelection != null) {
+            val diffBox = RectF()
+            GameDifficulty.entries.forEachIndexed { idx, level ->
+                if (GameMenuOverlay.difficultyCardRect(idx, diffBox).contains(gx, gy)) {
+                    if (level == engine.difficultySelection) {
+                        engine.startGame(engine.selectedGame)
+                    } else {
+                        engine.selectDifficulty(level)
+                    }
+                    return true
+                }
+            }
+            when {
+                GameMenuOverlay.BACK_CTRL.contains(gx, gy) -> engine.cancelDifficultySelection()
+                GameMenuOverlay.PREV_CTRL.contains(gx, gy) -> engine.browseGames(-1)
+                GameMenuOverlay.NEXT_CTRL.contains(gx, gy) -> engine.browseGames(1)
+                GameMenuOverlay.START_CTRL.contains(gx, gy) -> engine.startGame(engine.selectedGame)
+                else -> return false
             }
             return true
         }
@@ -322,6 +344,7 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
         for (p in engine.players) {
             if (menuOverlay && engine.menuView == MenuView.DETAIL &&
                 engine.trailCharacterSelection == null && engine.pianoSongSelection == null &&
+                engine.difficultySelection == null &&
                 (!activeGesture || controllerSlot != p.trackId)) continue
             val color = Palette.player(p.slot)
             val isMenuController = controllerSlot == null || p.trackId == controllerSlot

@@ -142,15 +142,34 @@ private fun HomeScreen(
             ) {
                 Text("Active Kids", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 val currentSettings by app.settings.settings.collectAsStateWithLifecycle()
+                val difficulty = engine.difficultySelection
                 val character = engine.trailCharacterSelection
                 val pianoSong = engine.pianoSongSelection
-                if (character != null) {
+                if (difficulty != null) {
+                    Text("${engine.selectedGame.title} — Difficulty", style = MaterialTheme.typography.titleMedium)
+                    SettingDropdownRow(
+                        label = "Difficulty",
+                        options = GameDifficulty.entries,
+                        selectedLabel = difficulty.label,
+                        isSelected = { it == difficulty },
+                        optionLabel = { it.label },
+                        onSelect = app.engine::selectDifficulty,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { app.engine.browseGames(-1) }) { Text("Easier") }
+                        OutlinedButton(onClick = { app.engine.browseGames(1) }) { Text("Harder") }
+                    }
+                    Button(onClick = { app.engine.startGame(engine.selectedGame) }) {
+                        Text("Play ${engine.selectedGame.title} (${difficulty.shortLabel})")
+                    }
+                    TextButton(onClick = app.engine::cancelDifficultySelection) { Text("Back") }
+                } else if (character != null) {
                     Text("Trail Dash runner", style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { app.engine.browseGames(-1) }) { Text("Previous") }
                         OutlinedButton(onClick = { app.engine.browseGames(1) }) { Text("Next") }
                     }
-                    Button(onClick = { app.engine.startGame(GameKind.TRAIL_DASH) }) { Text("Race as ${character.title}") }
+                    Button(onClick = { app.engine.startGame(GameKind.TRAIL_DASH) }) { Text("Next: Pick Difficulty (${character.title})") }
                     TextButton(onClick = app.engine::cancelTrailCharacterSelection) { Text("Back to games") }
                 } else if (pianoSong != null) {
                     Text("Magic Piano — Song & Speed", style = MaterialTheme.typography.titleMedium)
