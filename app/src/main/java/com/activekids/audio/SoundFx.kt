@@ -7,6 +7,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaPlayer
+import android.media.PlaybackParams
 import android.os.Handler
 import android.os.Looper
 import com.activekids.R
@@ -90,6 +91,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         SAFARI_DOG("dog"), SAFARI_PARROT("parrot"), SAFARI_CHICKEN("chicken"),
         COASTER_THRILL, COASTER_DOUBLE, COASTER_MISS,
         TAEKWONDO_PADDLE, TAEKWONDO_BOARD_CRACK, TAEKWONDO_BLOCK, TAEKWONDO_DRUM,
+        PIANO_TAP, PIANO_MISS,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -162,6 +164,10 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
 
     private val cues = mutableMapOf<Cue, AudioTrack>()
     private val failedCues = mutableSetOf<Cue>()
+    private data class PianoVoiceKey(val midiNote: Int, val bucketMs: Int, val harmonyMidi: Int?)
+    private val pianoPcmCache = HashMap<PianoVoiceKey, ShortArray>()
+    private val pianoTracks = LinkedHashMap<PianoVoiceKey, AudioTrack>(16, 0.75f, true)
+    private var pianoFailed = false
     private var foreground = false
     private var focusRequested = false
     private var focused = false
@@ -172,6 +178,11 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     private var musicRunning = false
     private var musicFailed = false
     private var musicPausedByGuard = false
+    private var assetTrackPath: String? = null
+    private var assetTrackPlayer: MediaPlayer? = null
+    private var assetTrackRunning = false
+    private var assetTrackFailed = false
+    private var assetTrackSpeed = 1f
 
     fun configure(settings: AppSettings) {
         val newEffectsGain = if (settings.soundOn) settings.effectsVolumePercent / 100f else 0f
@@ -180,6 +191,8 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         if ((newEffectsGain > 0f && effectsGain == 0f) || (newMusicGain > 0f && musicGain == 0f)) {
             failedCues.clear()
             musicFailed = false
+            pianoFailed = false
+            assetTrackFailed = false
         }
         effectsGain = newEffectsGain
         musicGain = newMusicGain
@@ -188,6 +201,18 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                 if (gain(cue.channel) == 0f) stop(track)
                 else check(track.setVolume(gain(cue.channel)) == AudioTrack.SUCCESS) { "Could not set cue volume" }
             }
+        }
+        val pianoGain = pianoGain()
+        pianoTracks.values.forEach { track ->
+            runCatching {
+                if (pianoGain <= 0f) stop(track) else track.setVolume(pianoGain)
+            }
+        }
+        val trackVol = assetTrackGain()
+        if (trackVol <= 0f) {
+            pauseAssetTrack()
+        } else {
+            assetTrackPlayer?.let { runCatching { it.setVolume(trackVol, trackVol) } }
         }
         if (musicGain == 0f) pauseMusic() else {
             withMusic { it.setVolume(musicGain, musicGain) }
@@ -201,7 +226,9 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         foreground = active
         if (!active) {
             pauseMusic()
+            pauseAssetTrack()
             stopCues()
+            stopPianoTracks()
             abandonFocus()
         }
     }
@@ -210,10 +237,111 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     fun playMusicCue(sfx: Sfx) = playCue(Cue(sfx, Channel.MUSIC))
     fun stopMusicCues() = stopCues(Channel.MUSIC)
 
+    /** Plays a synthesized grand-piano note (with optional harmony) using a bounded LRU track pool. */
+    fun playPianoNote(midiNote: Int, durationMs: Int = 520, harmonyMidi: Int? = null) {
+        val vol = pianoGain()
+        if (vol <= 0f || pianoFailed || musicPausedByGuard || !ensureFocus()) return
+        val bucketMs = when {
+            durationMs >= 850 -> 1_050
+            durationMs >= 620 -> 720
+            else -> 480
+        }
+        val key = PianoVoiceKey(midiNote, bucketMs, harmonyMidi)
+        try {
+            val track = pianoTracks[key] ?: run {
+                while (pianoTracks.size >= MAX_PIANO_TRACKS) {
+                    val oldest = pianoTracks.entries.iterator().next()
+                    oldest.value.release()
+                    pianoTracks.remove(oldest.key)
+                }
+                val samples = pianoPcmCache.getOrPut(key) { PianoSynth.renderNote(midiNote, bucketMs, harmonyMidi) }
+                buildStaticTrack(samples, musicAttributes).also { pianoTracks[key] = it }
+            }
+            stop(track)
+            check(track.reloadStaticData() == AudioTrack.SUCCESS) { "Could not rewind piano note" }
+            check(track.setVolume(vol) == AudioTrack.SUCCESS) { "Could not set piano note volume" }
+            track.play()
+        } catch (e: RuntimeException) {
+            pianoFailed = true
+            releasePianoTracks()
+            notices.error(PIANO_ERROR, "Piano audio couldn't play. Toggle sound settings to retry.",
+                "audio", "Piano note $midiNote failed", e)
+        }
+    }
+
     fun setMusicPaused(paused: Boolean) {
         if (musicPausedByGuard == paused) return
         musicPausedByGuard = paused
-        if (paused) pauseMusic() else refreshMusic()
+        if (paused) {
+            pauseMusic()
+            pauseAssetTrack()
+            stopPianoTracks()
+        } else {
+            refreshMusic()
+        }
+    }
+
+    /**
+     * Plays an audio asset file (e.g. an MP3 song for Magic Piano) synchronized to game-clock
+     * [targetPositionMs]. Automatically pauses on engine pauses and corrects drift on resume.
+     */
+    fun syncAssetTrack(assetPath: String, targetPositionMs: Long, playbackSpeed: Float = 1f) {
+        if (assetTrackPath != assetPath) {
+            disposeAssetTrack()
+            assetTrackPath = assetPath
+            assetTrackFailed = false
+        }
+        val vol = assetTrackGain()
+        if (vol <= 0f || assetTrackFailed || musicPausedByGuard || !ensureFocus()) {
+            pauseAssetTrack()
+            return
+        }
+        try {
+            val player = assetTrackPlayer ?: MediaPlayer().also { mp ->
+                mp.setAudioAttributes(musicAttributes)
+                app.assets.openFd(assetPath).use { afd ->
+                    mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                }
+                mp.isLooping = true
+                mp.setOnErrorListener { source, what, extra ->
+                    if (source === assetTrackPlayer) {
+                        disposeAssetTrack()
+                        assetTrackFailed = true
+                        notices.error(ASSET_TRACK_ERROR, "Song audio stopped. Restart the song to retry.",
+                            "audio", "Asset track error $what/$extra")
+                    }
+                    true
+                }
+                mp.prepare()
+                assetTrackPlayer = mp
+                assetTrackSpeed = 1f
+            }
+            val desiredSpeed = playbackSpeed.coerceIn(0.6f, 1.5f)
+            if (kotlin.math.abs(desiredSpeed - assetTrackSpeed) > 0.01f) {
+                runCatching {
+                    player.playbackParams = player.playbackParams.setSpeed(desiredSpeed)
+                    assetTrackSpeed = desiredSpeed
+                }
+            }
+            val dur = player.duration.coerceAtLeast(1)
+            val wrappedTarget = (targetPositionMs.coerceAtLeast(0L) % dur.toLong()).toInt()
+            player.setVolume(vol, vol)
+            if (!assetTrackRunning) {
+                player.seekTo(wrappedTarget)
+                player.start()
+                assetTrackRunning = true
+                notices.clear(ASSET_TRACK_ERROR)
+            } else {
+                val drift = kotlin.math.abs(player.currentPosition - wrappedTarget)
+                if (drift in 180..(dur - 400).coerceAtLeast(180)) {
+                    player.seekTo(wrappedTarget)
+                }
+            }
+        } catch (e: Exception) {
+            disposeAssetTrack()
+            assetTrackFailed = true
+            notices.error(ASSET_TRACK_ERROR, "Could not play song audio.", "audio", "syncAssetTrack $assetPath failed", e)
+        }
     }
 
     fun setBackgroundPlaylist(playlist: List<Music>) {
@@ -229,9 +357,14 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     fun stopRound() {
         musicPausedByGuard = false
         setBackgroundMusic(null)
+        disposeAssetTrack()
+        assetTrackPath = null
+        assetTrackFailed = false
         cues.values.forEach(AudioTrack::release)
         cues.clear()
         failedCues.clear()
+        releasePianoTracks()
+        pianoFailed = false
     }
 
     fun release() {
@@ -317,7 +450,9 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         } else {
             focused = false
             pauseMusic()
+            pauseAssetTrack()
             stopCues()
+            stopPianoTracks()
             focusNotice("Android audio focus changed ($change)")
         }
     }
@@ -387,8 +522,12 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
 
     private fun buildCue(cue: Cue): AudioTrack {
         val samples = assetPcmPath(cue.sound)?.let(::loadAssetPcm) ?: SoundSamples.render(cue.sound)
+        return buildStaticTrack(samples, if (cue.channel == Channel.MUSIC) musicAttributes else effectsAttributes)
+    }
+
+    private fun buildStaticTrack(samples: ShortArray, attributes: AudioAttributes): AudioTrack {
         val track = AudioTrack.Builder()
-            .setAudioAttributes(if (cue.channel == Channel.MUSIC) musicAttributes else effectsAttributes)
+            .setAudioAttributes(attributes)
             .setAudioFormat(
                 AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setSampleRate(SoundSamples.SAMPLE_RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
@@ -402,6 +541,34 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
             error("AudioTrack wrote $written of ${samples.size} samples")
         }
         return track
+    }
+
+    private fun pianoGain(): Float = maxOf(effectsGain, musicGain)
+
+    private fun assetTrackGain(): Float = maxOf(musicGain, effectsGain * 0.85f)
+
+    private fun pauseAssetTrack() {
+        if (assetTrackRunning) {
+            assetTrackPlayer?.let { runCatching { if (it.isPlaying) it.pause() } }
+        }
+        assetTrackRunning = false
+    }
+
+    private fun disposeAssetTrack() {
+        val player = assetTrackPlayer
+        assetTrackPlayer = null
+        assetTrackRunning = false
+        assetTrackSpeed = 1f
+        player?.let { runCatching { it.release() } }
+    }
+
+    private fun stopPianoTracks() {
+        pianoTracks.values.forEach { track -> runCatching { stop(track) } }
+    }
+
+    private fun releasePianoTracks() {
+        pianoTracks.values.forEach { track -> runCatching { track.release() } }
+        pianoTracks.clear()
     }
 
     private fun assetPcmPath(sfx: Sfx): String? = when (sfx) {
@@ -453,6 +620,9 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     private companion object {
         const val MUSIC_ERROR = "background-music"
         const val FOCUS_NOTICE = "audio-focus"
+        const val PIANO_ERROR = "piano-audio"
+        const val ASSET_TRACK_ERROR = "asset-track-audio"
+        const val MAX_PIANO_TRACKS = 10
 
         fun attributes(contentType: Int) = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_GAME).setContentType(contentType).build()
@@ -543,6 +713,8 @@ internal object SoundSamples {
         SoundFx.Sfx.TAEKWONDO_BOARD_CRACK -> tkdBoardCrack(240)
         SoundFx.Sfx.TAEKWONDO_BLOCK -> snare(140)
         SoundFx.Sfx.TAEKWONDO_DRUM -> chirp(110.0, 58.0, 320)
+        SoundFx.Sfx.PIANO_TAP -> chirp(1480.0, 740.0, 65)
+        SoundFx.Sfx.PIANO_MISS -> chord(190, 146.83, 155.56)
     }
 
     private fun tkdBoardCrack(ms: Int): ShortArray {

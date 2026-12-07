@@ -56,6 +56,8 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             yogaSessionDuration = readEnum(KEY_YOGA_DURATION, AppSettings().yogaSessionDuration),
             workoutDuration = readEnum(KEY_WORKOUT_DURATION, AppSettings().workoutDuration),
             taekwondoBelt = readEnum(KEY_TAEKWONDO_BELT, AppSettings().taekwondoBelt),
+            pianoSong = readEnum(KEY_PIANO_SONG, AppSettings().pianoSong),
+            pianoSpeedLevel = readEnum(KEY_PIANO_SPEED_LEVEL, AppSettings().pianoSpeedLevel),
             showCameraPicture = readBool(KEY_CAMERA_PICTURE, AppSettings().showCameraPicture),
             showSkeleton = readBool(KEY_SKELETON, AppSettings().showSkeleton),
             prioritizeSmallerBodies = readBool(KEY_PRIORITIZE_SMALLER_BODIES, AppSettings().prioritizeSmallerBodies),
@@ -126,6 +128,8 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             .putString(KEY_YOGA_DURATION, s.yogaSessionDuration.name)
             .putString(KEY_WORKOUT_DURATION, s.workoutDuration.name)
             .putString(KEY_TAEKWONDO_BELT, s.taekwondoBelt.name)
+            .putString(KEY_PIANO_SONG, s.pianoSong.name)
+            .putString(KEY_PIANO_SPEED_LEVEL, s.pianoSpeedLevel.name)
             .putBoolean(KEY_CAMERA_PICTURE, s.showCameraPicture)
             .putBoolean(KEY_SKELETON, s.showSkeleton)
             .putBoolean(KEY_PRIORITIZE_SMALLER_BODIES, s.prioritizeSmallerBodies)
@@ -194,6 +198,8 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
         const val KEY_YOGA_DURATION = "yogaSessionDuration"
         const val KEY_WORKOUT_DURATION = "workoutDuration"
         const val KEY_TAEKWONDO_BELT = "taekwondoBelt"
+        const val KEY_PIANO_SONG = "pianoSong"
+        const val KEY_PIANO_SPEED_LEVEL = "pianoSpeedLevel"
         const val KEY_CAMERA_PICTURE = "showCameraPicture"
         const val KEY_SKELETON = "showSkeleton"
         const val KEY_PRIORITIZE_SMALLER_BODIES = "prioritizeSmallerBodies"

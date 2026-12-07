@@ -8,12 +8,14 @@ import android.graphics.Typeface
 import androidx.core.graphics.ColorUtils
 import com.activekids.audio.SoundFx
 import com.activekids.game.motion.HorseJumpCourse
+import com.activekids.game.motion.MagicPianoLibrary
 import com.activekids.game.motion.TrailDashGame
 import com.activekids.game.motion.PenguinParadeLogic
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
 import com.activekids.settings.GoalSetting
+import com.activekids.settings.PianoSpeedLevel
 import kotlin.math.ceil
 import kotlin.math.sin
 
@@ -167,14 +169,31 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
             }
         }
         GameKind.DUCK_POND -> opportunities(ms(tuned.duckHoldSeconds), ms(tuned.duckFlightSeconds))
+        GameKind.MAGIC_PIANO -> (MagicPianoLibrary.estimatedTilesIn(tuned.pianoSong, tuned.pianoSpeedLevel, duration) * 3).coerceAtLeast(1)
         GameKind.YOGA_TRAINER, GameKind.YOGA_FLOW, GameKind.MORNING_WORKOUT, GameKind.TAEKWONDO_DOJO -> Int.MAX_VALUE
     }
     val durationFraction = duration.toDouble() / (tuned.roundSeconds * 1000L)
-    val scaledTarget = ceil(GoalSetting.valueOf(name).target(tuned) * diff.goalMultiplier * durationFraction).toInt().coerceAtLeast(1)
+    val speedGoalScale = if (this == GameKind.MAGIC_PIANO) {
+        when (tuned.pianoSpeedLevel) {
+            PianoSpeedLevel.EASY -> 0.65f
+            PianoSpeedLevel.NORMAL -> 0.85f
+            PianoSpeedLevel.HARD -> 1.0f
+            PianoSpeedLevel.EXPERT -> 1.2f
+            PianoSpeedLevel.MASTER -> 1.4f
+        }
+    } else 1f
+    val scaledTarget = ceil(GoalSetting.valueOf(name).target(tuned) * diff.goalMultiplier * speedGoalScale * durationFraction).toInt().coerceAtLeast(1)
     return RoundGoal(
         target = minOf(scaledTarget, limit.coerceAtLeast(1)),
-        shared = this == GameKind.METEOR_SHIELD || this == GameKind.SOCCER_GOALIE,
+        shared = this == GameKind.METEOR_SHIELD || this == GameKind.SOCCER_GOALIE || this == GameKind.MAGIC_PIANO,
         mistakeLimit = when (this) {
+            GameKind.MAGIC_PIANO -> (tuned.mistakeLimit + when (tuned.pianoSpeedLevel) {
+                PianoSpeedLevel.EASY -> 4
+                PianoSpeedLevel.NORMAL -> 2
+                PianoSpeedLevel.HARD -> 0
+                PianoSpeedLevel.EXPERT -> -2
+                PianoSpeedLevel.MASTER -> -3
+            }).coerceIn(3, 15)
             GameKind.TRAIL_DASH, GameKind.HORSE_JUMP,
             GameKind.COASTER_RUSH,
             GameKind.FRUIT_NINJA, GameKind.SOCCER_GOALIE, GameKind.FLOOR_IS_LAVA, GameKind.BALLOON_VOLLEY,
@@ -200,6 +219,7 @@ private val POV_NO_PRACTICE_GAMES = setOf(
     GameKind.SOCCER_GOALIE,
     GameKind.FLOOR_IS_LAVA,
     GameKind.BALLOON_VOLLEY,
+    GameKind.MAGIC_PIANO,
 )
 
 internal class ObjectiveGame(

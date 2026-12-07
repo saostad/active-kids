@@ -16,6 +16,7 @@ import androidx.core.graphics.withSave
 import com.activekids.core.NoticeLevel
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.PoseLandmarks
+import com.activekids.settings.PianoSpeedLevel
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -124,6 +125,43 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
                 GameMenuOverlay.PREV_CTRL.contains(gx, gy) || GameMenuOverlay.PREV_CARD.contains(gx, gy) -> engine.browseGames(-1)
                 GameMenuOverlay.NEXT_CTRL.contains(gx, gy) || GameMenuOverlay.NEXT_CARD.contains(gx, gy) -> engine.browseGames(1)
                 GameMenuOverlay.START_CTRL.contains(gx, gy) || GameMenuOverlay.GAME_CARD.contains(gx, gy) -> engine.startGame(engine.selectedGame)
+                else -> return false
+            }
+            return true
+        }
+        if (engine.pianoSongSelection != null) {
+            val speedBox = RectF()
+            if (engine.pianoPickerStep == PianoPickerStep.SPEED) {
+                PianoSpeedLevel.entries.forEachIndexed { idx, level ->
+                    if (GameMenuOverlay.pianoSpeedCardRect(idx, speedBox).contains(gx, gy)) {
+                        if (level == engine.pianoSpeedSelection) {
+                            engine.startGame(engine.selectedGame)
+                        } else {
+                            engine.selectPianoSpeed(level)
+                        }
+                        return true
+                    }
+                }
+                when {
+                    GameMenuOverlay.BACK_CTRL.contains(gx, gy) -> engine.cancelPianoSelection()
+                    GameMenuOverlay.PREV_CTRL.contains(gx, gy) -> engine.browseGames(-1)
+                    GameMenuOverlay.NEXT_CTRL.contains(gx, gy) -> engine.browseGames(1)
+                    GameMenuOverlay.START_CTRL.contains(gx, gy) -> engine.startGame(engine.selectedGame)
+                    else -> return false
+                }
+                return true
+            }
+            PianoSpeedLevel.entries.forEachIndexed { idx, level ->
+                if (GameMenuOverlay.pianoSpeedRect(idx, speedBox).contains(gx, gy)) {
+                    engine.selectPianoSpeed(level)
+                    return true
+                }
+            }
+            when {
+                GameMenuOverlay.BACK_CTRL.contains(gx, gy) -> engine.cancelPianoSelection()
+                GameMenuOverlay.PREV_CTRL.contains(gx, gy) || GameMenuOverlay.PIANO_PREV_CARD.contains(gx, gy) -> engine.browseGames(-1)
+                GameMenuOverlay.NEXT_CTRL.contains(gx, gy) || GameMenuOverlay.PIANO_NEXT_CARD.contains(gx, gy) -> engine.browseGames(1)
+                GameMenuOverlay.START_CTRL.contains(gx, gy) || GameMenuOverlay.PIANO_CENTER_CARD.contains(gx, gy) -> engine.startGame(engine.selectedGame)
                 else -> return false
             }
             return true
@@ -282,7 +320,8 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
 
         // During a live round these are the same enrolled poses the game receives, with roster slot numbers.
         for (p in engine.players) {
-            if (menuOverlay && engine.menuView == MenuView.DETAIL && engine.trailCharacterSelection == null &&
+            if (menuOverlay && engine.menuView == MenuView.DETAIL &&
+                engine.trailCharacterSelection == null && engine.pianoSongSelection == null &&
                 (!activeGesture || controllerSlot != p.trackId)) continue
             val color = Palette.player(p.slot)
             val isMenuController = controllerSlot == null || p.trackId == controllerSlot

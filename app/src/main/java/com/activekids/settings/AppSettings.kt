@@ -112,6 +112,8 @@ data class AppSettings(
     val workoutWorkSeconds: Int = 35,
     val workoutRestSeconds: Int = 15,
     val taekwondoBelt: TaekwondoBelt = TaekwondoBelt.ALL_BELTS,
+    val pianoSong: PianoSong = PianoSong.NO_BATIDAO,
+    val pianoSpeedLevel: PianoSpeedLevel = PianoSpeedLevel.NORMAL,
     val taekwondoRepsPerMove: Int = 4,
     val taekwondoDemoSeconds: Int = 5,
     val runnerZoneSeconds: Int = 22,

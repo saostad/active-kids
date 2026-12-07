@@ -562,6 +562,42 @@ internal object GameMenuArt {
                     canvas.drawLine(cx - radius * 0.42f, cy + radius * 0.64f, cx + radius * 0.42f, cy + radius * 0.64f, stroke)
                 }
             }
+            GameKind.MAGIC_PIANO -> {
+                // Glossy pastel-pink piano highway with 4 lanes, white hit line & floating musical note
+                fill.color = 0x55FF6B9D
+                canvas.drawCircle(cx, cy, radius * 0.80f, fill)
+                val lanesL = cx - radius * 0.56f
+                val lanesR = cx + radius * 0.56f
+                val laneW = (lanesR - lanesL) / 4f
+                stroke.color = 0x88FFFFFF.toInt()
+                stroke.strokeWidth = 3f
+                for (i in 1..3) {
+                    val x = lanesL + i * laneW
+                    canvas.drawLine(x, cy - radius * 0.56f, x, cy + radius * 0.56f, stroke)
+                }
+                // Falling rose-pink tiles
+                val tileSpecs = arrayOf(
+                    Triple(0, -0.44f, 0xFFFF7EB3.toInt()),
+                    Triple(2, -0.14f, 0xFFE63E7A.toInt()),
+                    Triple(1, 0.16f, 0xFFFFB8D0.toInt()),
+                )
+                for ((lane, yFrac, color) in tileSpecs) {
+                    val tl = lanesL + lane * laneW + 4f
+                    val tr = tl + laneW - 8f
+                    val ty = cy + radius * yFrac + bob * 0.45f
+                    fill.color = color
+                    rect.set(tl, ty, tr, ty + radius * 0.34f)
+                    canvas.drawRoundRect(rect, 8f, 8f, fill)
+                    stroke.color = 0xFF4A0A26.toInt()
+                    stroke.strokeWidth = 3f
+                    canvas.drawRoundRect(rect, 8f, 8f, stroke)
+                }
+                // White glowing hit line + musical note badge
+                stroke.color = Color.WHITE
+                stroke.strokeWidth = 6f
+                canvas.drawLine(lanesL - 4f, cy + radius * 0.40f, lanesR + 4f, cy + radius * 0.40f, stroke)
+                ArcadeArt.drawOutlinedText(canvas, "♪", cx + radius * 0.44f, cy - radius * 0.24f - bob * 0.7f, radius * 0.48f, 0xFFFFE066.toInt(), outlineWidth = 5f)
+            }
         }
     }
 

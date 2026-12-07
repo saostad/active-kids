@@ -25,9 +25,12 @@ import com.activekids.game.motion.FruitKind
 import com.activekids.game.motion.FruitNinjaGame
 import com.activekids.game.motion.HorseJumpGame
 import com.activekids.game.motion.LavaPhase
+import com.activekids.game.motion.MagicPianoGame
+import com.activekids.game.motion.MagicPianoLogic
 import com.activekids.game.motion.MeteorShieldGame
 import com.activekids.game.motion.MorningWorkoutGame
 import com.activekids.game.motion.PenguinParadeGame
+import com.activekids.game.motion.PianoTileState
 import com.activekids.game.motion.Point
 import com.activekids.game.motion.PoseGuide
 import com.activekids.game.motion.SafariAnimal
@@ -581,6 +584,27 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 val lh = Point(baseCx + leanShift - torso * 0.75f, baseHipY - torso * 0.65f)
                 val rh = Point(baseCx + leanShift + torso * 0.75f, baseHipY - torso * 0.65f)
                 buildStandingPose(baseCx, baseHipY, torso, lh, rh, mirror, shoulderShiftX = leanShift)
+            }
+            is MagicPianoGame -> {
+                val active = game.activeTilesForSim.filter {
+                    (it.state == PianoTileState.FALLING || it.state == PianoTileState.HOLDING) &&
+                        game.simTileHeadY(it) in 260f..920f
+                }
+                val lanePool = if (totalPlayers >= 2) {
+                    if (slot == 0) active.filter { it.lane <= 1 } else active.filter { it.lane >= 2 }
+                } else {
+                    active
+                }
+                val leftTarget = lanePool.filter { it.lane <= 1 }.maxByOrNull { game.simTileHeadY(it) }
+                val rightTarget = lanePool.filter { it.lane >= 2 }.maxByOrNull { game.simTileHeadY(it) }
+                val restY = MagicPianoLogic.HIT_LINE_Y - 120f
+                val lx = leftTarget?.let { MagicPianoLogic.laneCenterX(it.lane) } ?: (baseCx - torso * 0.65f)
+                val ly = leftTarget?.let { game.simTileHeadY(it).coerceIn(360f, MagicPianoLogic.HIT_LINE_Y + 20f) } ?: restY
+                val rx = rightTarget?.let { MagicPianoLogic.laneCenterX(it.lane) } ?: (baseCx + torso * 0.65f)
+                val ry = rightTarget?.let { game.simTileHeadY(it).coerceIn(360f, MagicPianoLogic.HIT_LINE_Y + 20f) } ?: restY
+                val lh = smoothHand(slot, 0, lx, ly, 95f)
+                val rh = smoothHand(slot, 1, rx, ry, 95f)
+                buildStandingPose(baseCx, baseHipY, torso, lh, rh, mirror)
             }
             is MeteorShieldGame -> {
                 val visibleMeteors = game.pendingMeteors.filter { it.slot == slot }.map { game.meteorPoint(it) }.filter { it.y >= 0f }

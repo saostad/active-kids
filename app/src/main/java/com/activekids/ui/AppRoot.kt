@@ -58,6 +58,8 @@ import com.activekids.pose.CameraController
 import com.activekids.pose.PoseTracker
 import com.activekids.settings.GameDifficulty
 import com.activekids.settings.LimbInputMode
+import com.activekids.settings.PianoSong
+import com.activekids.settings.PianoSpeedLevel
 import com.activekids.settings.TaekwondoBelt
 import com.activekids.settings.WorkoutDuration
 import com.activekids.settings.YogaDuration
@@ -141,6 +143,7 @@ private fun HomeScreen(
                 Text("Active Kids", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 val currentSettings by app.settings.settings.collectAsStateWithLifecycle()
                 val character = engine.trailCharacterSelection
+                val pianoSong = engine.pianoSongSelection
                 if (character != null) {
                     Text("Trail Dash runner", style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -149,6 +152,30 @@ private fun HomeScreen(
                     }
                     Button(onClick = { app.engine.startGame(GameKind.TRAIL_DASH) }) { Text("Race as ${character.title}") }
                     TextButton(onClick = app.engine::cancelTrailCharacterSelection) { Text("Back to games") }
+                } else if (pianoSong != null) {
+                    Text("Magic Piano — Song & Speed", style = MaterialTheme.typography.titleMedium)
+                    SettingDropdownRow(
+                        label = "Song",
+                        options = PianoSong.entries,
+                        selectedLabel = pianoSong.title,
+                        isSelected = { it == pianoSong },
+                        optionLabel = { "${it.title} (${it.artist})" },
+                        onSelect = app.engine::selectPianoSong,
+                    )
+                    SettingDropdownRow(
+                        label = "Speed",
+                        options = PianoSpeedLevel.entries,
+                        selectedLabel = engine.pianoSpeedSelection.label,
+                        isSelected = { it == engine.pianoSpeedSelection },
+                        optionLabel = { "${it.label} (${"%.2f".format(it.speedMultiplier)}×)" },
+                        onSelect = app.engine::selectPianoSpeed,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { app.engine.browseGames(-1) }) { Text("Prev") }
+                        OutlinedButton(onClick = { app.engine.browseGames(1) }) { Text("Next") }
+                    }
+                    Button(onClick = app.engine::startPianoNow) { Text("Play ${pianoSong.title} (${engine.pianoSpeedSelection.shortLabel})") }
+                    TextButton(onClick = app.engine::cancelPianoSelection) { Text("Back") }
                 } else GameCard(
                     engine, engine.selectedGame,
                     yogaDuration = currentSettings.yogaSessionDuration,
@@ -157,6 +184,10 @@ private fun HomeScreen(
                     onWorkoutDurationChange = { dur -> app.settings.update { it.copy(workoutDuration = dur) } },
                     taekwondoBelt = currentSettings.taekwondoBelt,
                     onTaekwondoBeltChange = { belt -> app.settings.update { it.copy(taekwondoBelt = belt) } },
+                    pianoSong = currentSettings.pianoSong,
+                    onPianoSongChange = { song -> app.settings.update { it.copy(pianoSong = song) } },
+                    pianoSpeedLevel = currentSettings.pianoSpeedLevel,
+                    onPianoSpeedLevelChange = { speed -> app.settings.update { it.copy(pianoSpeedLevel = speed) } },
                     difficulty = currentSettings.difficultyFor(engine.selectedGame),
                     onDifficultyChange = { diff ->
                         app.settings.update { it.withDifficulty(engine.selectedGame, diff) }
@@ -262,6 +293,10 @@ private fun GameCard(
     onWorkoutDurationChange: (WorkoutDuration) -> Unit,
     taekwondoBelt: TaekwondoBelt,
     onTaekwondoBeltChange: (TaekwondoBelt) -> Unit,
+    pianoSong: PianoSong,
+    onPianoSongChange: (PianoSong) -> Unit,
+    pianoSpeedLevel: PianoSpeedLevel,
+    onPianoSpeedLevelChange: (PianoSpeedLevel) -> Unit,
     difficulty: GameDifficulty,
     onDifficultyChange: (GameDifficulty) -> Unit,
     limbInputMode: LimbInputMode,
@@ -373,6 +408,24 @@ private fun GameCard(
                     isSelected = { it == taekwondoBelt },
                     optionLabel = { it.label },
                     onSelect = onTaekwondoBeltChange,
+                )
+            }
+            if (selected == GameKind.MAGIC_PIANO) {
+                SettingDropdownRow(
+                    label = "Song",
+                    options = PianoSong.entries,
+                    selectedLabel = pianoSong.title,
+                    isSelected = { it == pianoSong },
+                    optionLabel = { "${it.title} (${it.artist})" },
+                    onSelect = onPianoSongChange,
+                )
+                SettingDropdownRow(
+                    label = "Speed",
+                    options = PianoSpeedLevel.entries,
+                    selectedLabel = pianoSpeedLevel.label,
+                    isSelected = { it == pianoSpeedLevel },
+                    optionLabel = { "${it.label} (${"%.2f".format(it.speedMultiplier)}×)" },
+                    onSelect = onPianoSpeedLevelChange,
                 )
             }
             if (selected == GameKind.FREEZE_DANCE) {

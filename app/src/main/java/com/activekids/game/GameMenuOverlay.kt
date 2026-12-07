@@ -23,10 +23,13 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import androidx.core.graphics.withTranslation
 import com.activekids.app
+import com.activekids.game.motion.MagicPianoLibrary
 import com.activekids.game.motion.Point
 import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.TrailDashAssets
 import com.activekids.settings.LimbInputMode
+import com.activekids.settings.PianoSong
+import com.activekids.settings.PianoSpeedLevel
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -88,6 +91,14 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         }
         engine.trailCharacterSelection?.let {
             drawCharacterPicker(canvas, engine, it)
+            return
+        }
+        engine.pianoSongSelection?.let {
+            if (engine.pianoPickerStep == PianoPickerStep.SPEED) {
+                drawPianoSpeedPicker(canvas, engine, it, engine.pianoSpeedSelection)
+            } else {
+                drawPianoPicker(canvas, engine, it, engine.pianoSpeedSelection)
+            }
             return
         }
         if (engine.gridActive) {
@@ -513,6 +524,228 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             if (selected) 58f else 42f, color, outlineWidth = 4f)
     }
 
+    // ---- Magic Piano song & speed picker -------------------------------------------------------------------------
+
+    private fun drawPianoPicker(canvas: Canvas, engine: GameEngine, selectedSong: PianoSong, selectedSpeed: PianoSpeedLevel) {
+        val previous = selectedSong.offset(-1)
+        val next = selectedSong.offset(1)
+        val gestures = engine.menuGestures
+        val suspended = engine.menuSuspended
+        paint.color = 0xCC0C0A1E.toInt()
+        canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
+
+        ArcadeArt.drawDisplayText(canvas, "STEP 1 · PICK A SONG", 960f, 102f, 60f, 0xFFFFB8D0.toInt(), outlineWidth = 7f)
+        ArcadeArt.drawGlassPill(canvas, BACK_CTRL.left, BACK_CTRL.top, BACK_CTRL.right, BACK_CTRL.bottom,
+            16f, 0xFF15243D.toInt(), accent, 2f)
+        ArcadeArt.drawOutlinedText(canvas, "‹ Back", 132f, 105f, 34f, Color.WHITE, outlineWidth = 3f)
+
+        // 5 Speed Level buttons inspired by Magic Tiles difficulty tiers
+        val speedRect = RectF()
+        PianoSpeedLevel.entries.forEachIndexed { idx, level ->
+            pianoSpeedRect(idx, speedRect)
+            val active = level == selectedSpeed
+            val bg = if (active) ColorUtils.blendARGB(0xFF161A36.toInt(), level.accentColor, 0.36f) else 0xDC141830.toInt()
+            val border = if (active) Color.WHITE else ColorUtils.setAlphaComponent(level.accentColor, 175)
+            ArcadeArt.drawGlassPill(canvas, speedRect.left, speedRect.top, speedRect.right, speedRect.bottom, 20f, bg, border, if (active) 4.5f else 2.5f)
+            ArcadeArt.drawOutlinedText(
+                canvas,
+                "${level.shortLabel.uppercase()}  ${"%.2f".format(level.speedMultiplier)}×",
+                speedRect.centerX(),
+                speedRect.top + 35f,
+                23f,
+                if (active) Color.WHITE else level.accentColor,
+                outlineWidth = 3f,
+            )
+            val starSpacing = 24f
+            val starsStart = speedRect.centerX() - (level.stars - 1) * starSpacing * 0.5f
+            for (s in 0 until level.stars) {
+                ArcadeArt.drawStar(canvas, starsStart + s * starSpacing, speedRect.bottom - 18f, 9f, 4f, 0xFFFFD166.toInt(), Color.WHITE, 1.5f)
+            }
+        }
+
+        // Song carousel cards
+        drawPianoSongCard(canvas, previous, PIANO_PREV_CARD, selected = false, speed = selectedSpeed)
+        drawPianoSongCard(canvas, selectedSong, PIANO_CENTER_CARD, selected = true, speed = selectedSpeed)
+        drawPianoSongCard(canvas, next, PIANO_NEXT_CARD, selected = false, speed = selectedSpeed)
+
+        val instruction = when {
+            suspended -> "Settings are open on the phone"
+            gestures.playerSlot == null -> "Tap a song or speed above • Stand in the center for gestures"
+            !gestures.armed -> "Lower your hands before choosing"
+            else -> "Reach left/right to browse songs • Raise one hand to pick difficulty"
+        }
+        ArcadeArt.drawOutlinedText(canvas, instruction, 960f, 822f, 31f, Color.WHITE, outlineWidth = 4f)
+        control(canvas, PREV_CTRL, "‹  ${previous.title}", "Reach left", MenuGesture.PREVIOUS, gestures, suspended)
+        control(canvas, START_CTRL, "Pick Difficulty ›", "Raise one hand", MenuGesture.CONFIRM, gestures, suspended)
+        control(canvas, NEXT_CTRL, "${next.title}  ›", "Reach right", MenuGesture.NEXT, gestures, suspended)
+    }
+
+    private fun drawPianoSpeedPicker(canvas: Canvas, engine: GameEngine, selectedSong: PianoSong, selectedSpeed: PianoSpeedLevel) {
+        val previous = selectedSpeed.offset(-1)
+        val next = selectedSpeed.offset(1)
+        val gestures = engine.menuGestures
+        val suspended = engine.menuSuspended
+        paint.color = 0xCC0C0A1E.toInt()
+        canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
+
+        ArcadeArt.drawDisplayText(canvas, "STEP 2 · PICK DIFFICULTY", 960f, 96f, 60f, selectedSpeed.accentColor, outlineWidth = 7f)
+        ArcadeArt.drawOutlinedText(canvas, "♪  ${selectedSong.title}  ·  ${selectedSong.artist}", 960f, 144f, 28f, 0xFFE2E8F0.toInt(), outlineWidth = 3.5f)
+        ArcadeArt.drawGlassPill(canvas, BACK_CTRL.left, BACK_CTRL.top, BACK_CTRL.right, BACK_CTRL.bottom,
+            16f, 0xFF15243D.toInt(), accent, 2f)
+        ArcadeArt.drawOutlinedText(canvas, "‹ Songs", 132f, 105f, 34f, Color.WHITE, outlineWidth = 3f)
+
+        // All 5 difficulty/speed cards in a clean horizontal showcase (tap any card or reach left/right!)
+        val speedRect = RectF()
+        PianoSpeedLevel.entries.forEachIndexed { idx, level ->
+            pianoSpeedCardRect(idx, speedRect)
+            val active = level == selectedSpeed
+            val grow = if (active) 16f else 0f
+            val l = speedRect.left - grow * 0.4f
+            val t = speedRect.top - grow
+            val r = speedRect.right + grow * 0.4f
+            val b = speedRect.bottom + grow
+            val bg = if (active) ColorUtils.blendARGB(0xFF161A36.toInt(), level.accentColor, 0.34f) else 0xDE13152B.toInt()
+            val border = if (active) Color.WHITE else ColorUtils.setAlphaComponent(level.accentColor, 185)
+            ArcadeArt.drawGlassPill(canvas, l, t, r, b, 30f, bg, border, if (active) 6f else 3f)
+
+            val cx = (l + r) * 0.5f
+            ArcadeArt.drawOutlinedText(canvas, "LEVEL ${level.level}", cx, t + 52f, 24f, level.accentColor, outlineWidth = 3f)
+            ArcadeArt.drawDisplayText(canvas, level.shortLabel.uppercase(), cx, t + 124f, if (active) 50f else 42f, Color.WHITE, outlineWidth = 6f)
+
+            // Stars row
+            val starGap = 40f
+            val starStart = cx - (level.stars - 1) * starGap * 0.5f
+            for (s in 0 until level.stars) {
+                ArcadeArt.drawStar(canvas, starStart + s * starGap, t + 186f, 16f, 7f, 0xFFFFD166.toInt(), Color.WHITE, 2f)
+            }
+
+            // Speed badge
+            val paceText = when (level) {
+                PianoSpeedLevel.EASY -> "Relaxed Pace"
+                PianoSpeedLevel.NORMAL -> "Brisk Rhythm"
+                PianoSpeedLevel.HARD -> "Fast + Chords"
+                PianoSpeedLevel.EXPERT -> "Speedy + Offbeats"
+                PianoSpeedLevel.MASTER -> "Turbo Challenge"
+            }
+            val speedText = if (selectedSong.audioAssetPath != null) {
+                "${"%.2f".format(level.audioSpeed)}× Audio · ${"%.1f".format(1f / level.fallSeconds)}× Fall"
+            } else {
+                "${"%.2f".format(level.speedMultiplier)}× Speed"
+            }
+            ArcadeArt.drawGlassPill(canvas, l + 18f, t + 236f, r - 18f, t + 292f, 18f, 0xCC0D1024.toInt(), level.accentColor, 2f)
+            ArcadeArt.drawOutlinedText(canvas, paceText, cx, t + 273f, 24f, Color.WHITE, outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, speedText, cx, t + 344f, 22f, 0xFFE2E8F0.toInt(), outlineWidth = 3f)
+
+            val features = buildList {
+                if (level.allowHoldTiles) add("Hold Tiles") else add("Single Tiles")
+                if (level.allowDoubleTiles) add("Double Chords")
+            }.joinToString(" · ")
+            ArcadeArt.drawOutlinedText(canvas, features, cx, t + 392f, 21f, level.accentColor, outlineWidth = 3f)
+
+            if (active) {
+                ArcadeArt.drawGlassPill(canvas, l + 28f, b - 74f, r - 28f, b - 20f, 18f, level.accentColor, Color.WHITE, 2.5f)
+                ArcadeArt.drawOutlinedText(canvas, "SELECTED", cx, b - 38f, 24f, 0xFF0B1020.toInt(), outlineColor = Color.WHITE, outlineWidth = 2f)
+            }
+        }
+
+        val instruction = when {
+            suspended -> "Settings are open on the phone"
+            gestures.playerSlot == null -> "Tap a difficulty level • Stand in the center to use gestures"
+            !gestures.armed -> "Lower your hands before choosing"
+            else -> "Reach left/right for slower or faster • Raise one hand to start!"
+        }
+        ArcadeArt.drawOutlinedText(canvas, instruction, 960f, 822f, 32f, Color.WHITE, outlineWidth = 4f)
+        control(canvas, PREV_CTRL, "‹  ${previous.shortLabel}", "Reach left", MenuGesture.PREVIOUS, gestures, suspended)
+        control(canvas, START_CTRL, "Play ${selectedSpeed.shortLabel}!", "Raise one hand", MenuGesture.CONFIRM, gestures, suspended)
+        control(canvas, NEXT_CTRL, "${next.shortLabel}  ›", "Reach right", MenuGesture.NEXT, gestures, suspended)
+    }
+
+    private fun drawPianoSongCard(
+        canvas: Canvas,
+        song: PianoSong,
+        bounds: RectF,
+        selected: Boolean,
+        speed: PianoSpeedLevel,
+    ) {
+        val theme = MagicPianoLibrary.themeFor(song)
+        val borderCol = if (selected) song.accentColor else ColorUtils.setAlphaComponent(song.accentColor, 140)
+        ArcadeArt.drawGlassPill(canvas, bounds.left, bounds.top, bounds.right, bounds.bottom, 34f,
+            if (selected) 0xF0181533.toInt() else 0xDD131228.toInt(), borderCol, if (selected) 6f else 3f)
+
+        // Mini 4-lane Magic Piano preview stage inside the top half of the card
+        val stageRect = RectF(bounds.left + 20f, bounds.top + 20f, bounds.right - 20f, bounds.bottom - (if (selected) 180f else 130f))
+        canvas.withSave {
+            clip.rewind()
+            clip.addRoundRect(stageRect, 22f, 22f, Path.Direction.CW)
+            clipPath(clip)
+            paint.shader = LinearGradient(0f, stageRect.top, 0f, stageRect.bottom, theme.skyTop, theme.skyBottom, Shader.TileMode.CLAMP)
+            drawRect(stageRect, paint)
+            paint.shader = null
+
+            // Subtle clouds
+            paint.color = theme.cloudColor
+            drawCircle(stageRect.left + stageRect.width() * 0.22f, stageRect.top + stageRect.height() * 0.34f, stageRect.height() * 0.22f, paint)
+            drawCircle(stageRect.left + stageRect.width() * 0.78f, stageRect.top + stageRect.height() * 0.52f, stageRect.height() * 0.25f, paint)
+
+            // 4 lane dividers + hit line
+            stroke.color = 0x88FFFFFF.toInt()
+            stroke.strokeWidth = 2f
+            val laneW = stageRect.width() / 4f
+            for (i in 1..3) {
+                val lx = stageRect.left + i * laneW
+                drawLine(lx, stageRect.top, lx, stageRect.bottom, stroke)
+            }
+            val hitY = stageRect.top + stageRect.height() * 0.76f
+            stroke.color = Color.WHITE
+            stroke.strokeWidth = 4f
+            drawLine(stageRect.left, hitY, stageRect.right, hitY, stroke)
+
+            // Animated falling preview tiles
+            val t = ((SystemClock.uptimeMillis() % 2400L) / 2400f) * stageRect.height() * 0.35f
+            val tileH = stageRect.height() * 0.34f
+            val lanes = intArrayOf(0, 2, 1, 3)
+            for (i in 0 until 3) {
+                val lane = lanes[(song.ordinal + i) % 4]
+                val tl = stageRect.left + lane * laneW + 8f
+                val tr = tl + laneW - 16f
+                val ty = stageRect.top + ((i * stageRect.height() * 0.32f + t) % (stageRect.height() * 0.92f)) - tileH * 0.3f
+                paint.shader = LinearGradient(0f, ty, 0f, ty + tileH, theme.tileTop, theme.tileBottom, Shader.TileMode.CLAMP)
+                card.set(tl, ty, tr, ty + tileH)
+                drawRoundRect(card, 12f, 12f, paint)
+                paint.shader = null
+                stroke.color = theme.tileOutline
+                stroke.strokeWidth = 2.5f
+                drawRoundRect(card, 12f, 12f, stroke)
+            }
+        }
+
+        if (selected) {
+            if (song.audioAssetPath != null) {
+                ArcadeArt.drawGlassPill(canvas, bounds.left + 34f, bounds.top + 32f, bounds.left + 258f, bounds.top + 74f, 18f, 0xD8290A24.toInt(), song.secondaryColor, 2.5f)
+                ArcadeArt.drawOutlinedText(canvas, "★ FULL AUDIO TRACK", bounds.left + 146f, bounds.top + 61f, 20f, song.secondaryColor, outlineWidth = 3f)
+            }
+            val songIdx = "${song.ordinal + 1} / ${PianoSong.entries.size}"
+            ArcadeArt.drawGlassPill(canvas, bounds.right - 134f, bounds.top + 32f, bounds.right - 34f, bounds.top + 74f, 18f, 0xCC11162C.toInt(), song.accentColor, 2f)
+            ArcadeArt.drawOutlinedText(canvas, songIdx, bounds.right - 84f, bounds.top + 62f, 22f, Color.WHITE, outlineWidth = 3f)
+
+            ArcadeArt.drawDisplayText(canvas, "♪  ${song.title.uppercase()}", bounds.centerX(), bounds.bottom - 112f, 52f, Color.WHITE, outlineWidth = 6f)
+            val bpmMultiplier = if (song.audioAssetPath != null) speed.audioSpeed else speed.speedMultiplier
+            val effectiveBpm = (song.baseBpm * bpmMultiplier).toInt()
+            val subtitle = "${song.artist}  •  $effectiveBpm BPM  •  ${speed.label}"
+            ArcadeArt.drawOutlinedText(canvas, subtitle, bounds.centerX(), bounds.bottom - 62f, 28f, 0xFFE2E8F0.toInt(), outlineWidth = 3.5f)
+            val modeTags = buildList {
+                add("4 Lanes")
+                if (speed.allowHoldTiles) add("Hold Tiles")
+                if (speed.allowDoubleTiles) add("Double Chords")
+                add("Best For: ${song.recommendedSpeed.shortLabel}")
+            }.joinToString("  •  ")
+            ArcadeArt.drawOutlinedText(canvas, modeTags, bounds.centerX(), bounds.bottom - 24f, 22f, song.secondaryColor, outlineWidth = 3f)
+        } else {
+            ArcadeArt.drawOutlinedText(canvas, song.title, bounds.centerX(), bounds.bottom - 68f, 30f, Color.WHITE, outlineWidth = 4f)
+            ArcadeArt.drawOutlinedText(canvas, song.artist, bounds.centerX(), bounds.bottom - 30f, 22f, 0xFFCBD5E1.toInt(), outlineWidth = 3f)
+        }
+    }
+
     // ---- Controls ------------------------------------------------------------------------------------------------
 
     private fun control(
@@ -563,6 +796,32 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         val DETAIL_PREVIEW = RectF(136f, 160f, 1036f, 666.25f)
         val DETAIL_BACK_CTRL = RectF(300f, 855f, 864f, 1002f)
         val DETAIL_START_CTRL = RectF(1056f, 855f, 1620f, 1002f)
+
+        val PIANO_PREV_CARD = RectF(38f, 256f, 342f, 740f)
+        val PIANO_CENTER_CARD = RectF(382f, 236f, 1538f, 766f)
+        val PIANO_NEXT_CARD = RectF(1578f, 256f, 1882f, 740f)
+
+        fun pianoSpeedRect(index: Int, out: RectF = RectF()): RectF {
+            val count = PianoSpeedLevel.entries.size
+            val gap = 18f
+            val totalW = 1480f
+            val left = (GameSpace.WIDTH - totalW) * 0.5f
+            val w = (totalW - gap * (count - 1)) / count
+            val l = left + index * (w + gap)
+            out.set(l, 134f, l + w, 214f)
+            return out
+        }
+
+        fun pianoSpeedCardRect(index: Int, out: RectF = RectF()): RectF {
+            val count = PianoSpeedLevel.entries.size
+            val gap = 24f
+            val totalW = 1780f
+            val left = (GameSpace.WIDTH - totalW) * 0.5f
+            val w = (totalW - gap * (count - 1)) / count
+            val l = left + index * (w + gap)
+            out.set(l, 214f, l + w, 748f)
+            return out
+        }
     }
 }
 

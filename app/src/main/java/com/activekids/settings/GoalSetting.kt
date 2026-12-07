@@ -21,7 +21,8 @@ enum class GoalSetting(val title: String, private val defaultRate: Int) {
     YOGA_TRAINER("Yoga Trainer", 6),
     YOGA_FLOW("Yoga Flow", 4),
     MORNING_WORKOUT("Morning Workout", 10),
-    TAEKWONDO_DOJO("Taekwondo Dojo", 8);
+    TAEKWONDO_DOJO("Taekwondo Dojo", 8),
+    MAGIC_PIANO("Magic Piano", 24);
 
     fun target(settings: AppSettings): Int = ceil(rate(settings) * settings.roundSeconds / 60.0).toInt()
 

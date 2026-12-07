@@ -13,6 +13,7 @@ import com.activekids.game.motion.FreezeDanceGame
 import com.activekids.game.motion.FruitNinjaGame
 import com.activekids.game.motion.HorseJumpCourse
 import com.activekids.game.motion.HorseJumpGame
+import com.activekids.game.motion.MagicPianoGame
 import com.activekids.game.motion.MeteorShieldGame
 import com.activekids.game.motion.MorningWorkoutGame
 import com.activekids.game.motion.PenguinParadeGame
@@ -29,6 +30,8 @@ import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
 import com.activekids.settings.LimbInputMode
+import com.activekids.settings.PianoSong
+import com.activekids.settings.PianoSpeedLevel
 import com.activekids.settings.SettingSpecs
 import kotlin.math.roundToInt
 
@@ -157,6 +160,10 @@ enum class GameKind(
     ZOMBIE_STREET(
         "Zombie Street", "Step sideways to move your shotgun. Point with either hand, then kick or hip bump to shoot the approaching zombies!",
         "ARCADE", 1, 0xFFA5FBDD.toInt(), 0xFFFFAC68.toInt(),
+    ),
+    MAGIC_PIANO(
+        "Magic Piano", "Pick a song and speed level! Tap the falling piano tiles across 4 lanes to play real music solo or duet.",
+        "RHYTHM", 2, 0xFFFF6B9D.toInt(), 0xFFA855F7.toInt(),
     );
 
     fun playerLimit(configuredPlayers: Int): Int = minOf(configuredPlayers, supportedPlayers)
@@ -185,7 +192,7 @@ enum class GameKind(
             TAEKWONDO_DOJO -> SoundFx.Music.DOJO_PULSE
             MORNING_WORKOUT -> SoundFx.Music.DANCE_TROPICAL
             ZOMBIE_STREET -> SoundFx.Music.MIDNIGHT_ROAD
-            FREEZE_DANCE -> null
+            FREEZE_DANCE, MAGIC_PIANO -> null
         }
 
     internal val backgroundPlaylist: List<SoundFx.Music>
@@ -197,7 +204,7 @@ enum class GameKind(
             TAEKWONDO_DOJO -> SoundFx.Music.GROOVE_PLAYLIST
             MORNING_WORKOUT -> SoundFx.Music.WORKOUT_WARMUP_PLAYLIST
             ZOMBIE_STREET -> SoundFx.Music.MIDNIGHT_PLAYLIST
-            FREEZE_DANCE -> emptyList()
+            FREEZE_DANCE, MAGIC_PIANO -> emptyList()
         }
 
     fun create(
@@ -205,6 +212,8 @@ enum class GameKind(
         trailCharacter: TrailCharacter = TrailCharacter.DASH, trailCampaign: Boolean = true,
         trailStartZone: TrailZone = TrailZone.EMERALD_COAST,
         horseFullCourse: Boolean = true, zombieStartIndoors: Boolean = false,
+        pianoSong: PianoSong = settings.pianoSong,
+        pianoSpeedLevel: PianoSpeedLevel = settings.pianoSpeedLevel,
     ): Game {
         val campaign = this == TRAIL_DASH && trailCampaign
         val horseCourse = this == HORSE_JUMP && horseFullCourse
@@ -243,6 +252,7 @@ enum class GameKind(
             METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context)
             ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = zombieStartIndoors)
             DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound, context)
+            MAGIC_PIANO -> MagicPianoGame(tuned, sound, pianoSong, pianoSpeedLevel, playableMs)
             YOGA_TRAINER, YOGA_FLOW, MORNING_WORKOUT, TAEKWONDO_DOJO -> error("Handled above")
         }
         if (this == ZOMBIE_STREET) {
@@ -301,7 +311,8 @@ fun AppSettings.effectiveFor(kind: GameKind): AppSettings {
         GameKind.COASTER_RUSH,
         GameKind.FRUIT_NINJA,
         GameKind.SOCCER_GOALIE,
-        GameKind.BALLOON_VOLLEY -> copy(
+        GameKind.BALLOON_VOLLEY,
+        GameKind.MAGIC_PIANO -> copy(
             mistakeLimit = sShift("mistakeLimit", 2f, -3f).roundToInt(),
         )
         GameKind.FLOOR_IS_LAVA -> copy(

@@ -48,7 +48,8 @@ internal class MenuPreviewAssets(private val app: ActiveKidsApp) {
                 GameKind.METEOR_SHIELD -> asset("meteor_shield/meteor.webp")
                 GameKind.TAEKWONDO_DOJO -> asset("taekwondo_dojo/real_paddle_red.webp")
                 GameKind.BUBBLE_POP, GameKind.HORSE_JUMP, GameKind.FREEZE_DANCE,
-                GameKind.MORNING_WORKOUT, GameKind.YOGA_FLOW, GameKind.YOGA_TRAINER -> asset("menu/${kind.name.lowercase()}.webp")
+                GameKind.MORNING_WORKOUT, GameKind.YOGA_FLOW, GameKind.YOGA_TRAINER,
+                GameKind.MAGIC_PIANO -> asset("menu/${kind.name.lowercase()}.webp")
             }
         } catch (e: IOException) {
             app.notices.error("menu-figure-io-${kind.name}", "Could not load the figure for ${kind.title}.",

@@ -1,0 +1,183 @@
+package com.activekids.settings
+
+/**
+ * Speed tiers for Magic Piano (inspired by Magic Tiles / Magic Level 9 difficulty levels).
+ * Controls how fast tiles scroll down the 4 lanes, note tempo/density, hold tiles, and double chords.
+ */
+enum class PianoSpeedLevel(
+    val level: Int,
+    val label: String,
+    val shortLabel: String,
+    val stars: Int,
+    val speedMultiplier: Float,
+    val audioSpeed: Float,
+    val fallSeconds: Float,
+    val hitWindowScale: Float,
+    val accentColor: Int,
+    val allowHoldTiles: Boolean,
+    val allowDoubleTiles: Boolean,
+) {
+    EASY(
+        level = 1,
+        label = "Lv 1 · Easy",
+        shortLabel = "Easy",
+        stars = 1,
+        speedMultiplier = 0.62f,
+        audioSpeed = 1.00f,
+        fallSeconds = 3.20f,
+        hitWindowScale = 1.55f,
+        accentColor = 0xFF4ADE80.toInt(),
+        allowHoldTiles = false,
+        allowDoubleTiles = false,
+    ),
+    NORMAL(
+        level = 2,
+        label = "Lv 2 · Normal",
+        shortLabel = "Normal",
+        stars = 2,
+        speedMultiplier = 0.88f,
+        audioSpeed = 1.00f,
+        fallSeconds = 2.45f,
+        hitWindowScale = 1.25f,
+        accentColor = 0xFF38BDF8.toInt(),
+        allowHoldTiles = true,
+        allowDoubleTiles = false,
+    ),
+    HARD(
+        level = 3,
+        label = "Lv 3 · Hard",
+        shortLabel = "Hard",
+        stars = 3,
+        speedMultiplier = 1.15f,
+        audioSpeed = 1.00f,
+        fallSeconds = 1.85f,
+        hitWindowScale = 1.00f,
+        accentColor = 0xFFF59E0B.toInt(),
+        allowHoldTiles = true,
+        allowDoubleTiles = true,
+    ),
+    EXPERT(
+        level = 4,
+        label = "Lv 4 · Expert",
+        shortLabel = "Expert",
+        stars = 4,
+        speedMultiplier = 1.45f,
+        audioSpeed = 1.05f,
+        fallSeconds = 1.40f,
+        hitWindowScale = 0.88f,
+        accentColor = 0xFFF43F5E.toInt(),
+        allowHoldTiles = true,
+        allowDoubleTiles = true,
+    ),
+    MASTER(
+        level = 5,
+        label = "Lv 5 · Master",
+        shortLabel = "Master",
+        stars = 5,
+        speedMultiplier = 1.75f,
+        audioSpeed = 1.12f,
+        fallSeconds = 1.10f,
+        hitWindowScale = 0.78f,
+        accentColor = 0xFFA855F7.toInt(),
+        allowHoldTiles = true,
+        allowDoubleTiles = true,
+    );
+
+    fun offset(delta: Int): PianoSpeedLevel = entries[(ordinal + delta).mod(entries.size)]
+}
+
+/** Playable song catalog for Magic Piano. Each song carries its own melody/audio track, BPM, and visual theme. */
+enum class PianoSong(
+    val title: String,
+    val artist: String,
+    val baseBpm: Int,
+    val recommendedSpeed: PianoSpeedLevel,
+    val accentColor: Int,
+    val secondaryColor: Int,
+    val audioAssetPath: String? = null,
+) {
+    ICONIC(
+        title = "ICONIC",
+        artist = "LE SSERAFIM · ILLIT · KATSEYE",
+        baseBpm = 107,
+        recommendedSpeed = PianoSpeedLevel.NORMAL,
+        accentColor = 0xFFC084FC.toInt(),
+        secondaryColor = 0xFF38BDF8.toInt(),
+        audioAssetPath = "magic_piano/iconic_hybe.mp3",
+    ),
+    NO_BATIDAO(
+        title = "No Batidão",
+        artist = "PHONKEX",
+        baseBpm = 130,
+        recommendedSpeed = PianoSpeedLevel.NORMAL,
+        accentColor = 0xFFFF2E63.toInt(),
+        secondaryColor = 0xFF22D3EE.toInt(),
+        audioAssetPath = "magic_piano/no_batidao.mp3",
+    ),
+    TWINKLE_STAR(
+        title = "Twinkle Star",
+        artist = "Classic Lullaby",
+        baseBpm = 94,
+        recommendedSpeed = PianoSpeedLevel.EASY,
+        accentColor = 0xFFFF6B9D.toInt(),
+        secondaryColor = 0xFFFFB8D0.toInt(),
+    ),
+    ODE_TO_JOY(
+        title = "Ode to Joy",
+        artist = "Beethoven",
+        baseBpm = 104,
+        recommendedSpeed = PianoSpeedLevel.EASY,
+        accentColor = 0xFF38BDF8.toInt(),
+        secondaryColor = 0xFF7DD3FC.toInt(),
+    ),
+    FUR_ELISE(
+        title = "Für Elise",
+        artist = "Beethoven",
+        baseBpm = 110,
+        recommendedSpeed = PianoSpeedLevel.NORMAL,
+        accentColor = 0xFFC084FC.toInt(),
+        secondaryColor = 0xFFF472B6.toInt(),
+    ),
+    JINGLE_BELLS(
+        title = "Jingle Bells",
+        artist = "Holiday Hit",
+        baseBpm = 118,
+        recommendedSpeed = PianoSpeedLevel.NORMAL,
+        accentColor = 0xFF60A5FA.toInt(),
+        secondaryColor = 0xFFFDE047.toInt(),
+    ),
+    CANON_IN_D(
+        title = "Canon in D",
+        artist = "Pachelbel",
+        baseBpm = 112,
+        recommendedSpeed = PianoSpeedLevel.HARD,
+        accentColor = 0xFFFB7185.toInt(),
+        secondaryColor = 0xFFFDBA74.toInt(),
+    ),
+    TURKISH_MARCH(
+        title = "Turkish March",
+        artist = "Mozart",
+        baseBpm = 128,
+        recommendedSpeed = PianoSpeedLevel.EXPERT,
+        accentColor = 0xFFE879F9.toInt(),
+        secondaryColor = 0xFF22D3EE.toInt(),
+    ),
+    HUNGARIAN_DANCE(
+        title = "Hungarian Dance",
+        artist = "Brahms",
+        baseBpm = 132,
+        recommendedSpeed = PianoSpeedLevel.EXPERT,
+        accentColor = 0xFFF59E0B.toInt(),
+        secondaryColor = 0xFFFB7185.toInt(),
+    ),
+    MOUNTAIN_KING(
+        title = "Mountain King",
+        artist = "Grieg",
+        baseBpm = 122,
+        recommendedSpeed = PianoSpeedLevel.MASTER,
+        accentColor = 0xFF818CF8.toInt(),
+        secondaryColor = 0xFF34D399.toInt(),
+    );
+
+    fun offset(delta: Int): PianoSong = entries[(ordinal + delta).mod(entries.size)]
+}
