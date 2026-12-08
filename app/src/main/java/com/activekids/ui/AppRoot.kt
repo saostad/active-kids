@@ -1,5 +1,9 @@
 package com.activekids.ui
 
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,14 +21,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,7 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,13 +66,15 @@ import com.activekids.game.difficultyFor
 import com.activekids.game.withDifficulty
 import com.activekids.pose.CameraController
 import com.activekids.pose.PoseTracker
+import com.activekids.settings.CustomPianoSong
 import com.activekids.settings.GameDifficulty
 import com.activekids.settings.LimbInputMode
-import com.activekids.settings.PianoSong
 import com.activekids.settings.PianoSpeedLevel
+import com.activekids.settings.PianoTrack
 import com.activekids.settings.TaekwondoBelt
 import com.activekids.settings.WorkoutDuration
 import com.activekids.settings.YogaDuration
+import com.activekids.settings.YouTubeImportState
 import kotlinx.coroutines.flow.StateFlow
 
 @Composable
@@ -142,9 +154,18 @@ private fun HomeScreen(
             ) {
                 Text("Active Kids", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 val currentSettings by app.settings.settings.collectAsStateWithLifecycle()
+                val customSongs by app.customPianoSongs.songs.collectAsStateWithLifecycle()
+                val ytImportState by app.youtubeImporter.state.collectAsStateWithLifecycle()
+                val allTracks = remember(customSongs) { PianoTrack.catalog(customSongs) }
+                val mainHandler = remember { Handler(Looper.getMainLooper()) }
+                val onImportYouTube: (String) -> Unit = { url ->
+                    app.youtubeImporter.importUrl(url) { track ->
+                        mainHandler.post { app.engine.openMagicPianoPicker(track) }
+                    }
+                }
                 val difficulty = engine.difficultySelection
                 val character = engine.trailCharacterSelection
-                val pianoSong = engine.pianoSongSelection
+                val pianoTrack = engine.pianoTrackSelection
                 if (difficulty != null) {
                     Text("${engine.selectedGame.title} — Difficulty", style = MaterialTheme.typography.titleMedium)
                     SettingDropdownRow(
@@ -171,15 +192,15 @@ private fun HomeScreen(
                     }
                     Button(onClick = { app.engine.startGame(GameKind.TRAIL_DASH) }) { Text("Next: Pick Difficulty (${character.title})") }
                     TextButton(onClick = app.engine::cancelTrailCharacterSelection) { Text("Back to games") }
-                } else if (pianoSong != null) {
+                } else if (pianoTrack != null) {
                     Text("Magic Piano — Song & Speed", style = MaterialTheme.typography.titleMedium)
                     SettingDropdownRow(
                         label = "Song",
-                        options = PianoSong.entries,
-                        selectedLabel = pianoSong.title,
-                        isSelected = { it == pianoSong },
-                        optionLabel = { "${it.title} (${it.artist})" },
-                        onSelect = app.engine::selectPianoSong,
+                        options = allTracks,
+                        selectedLabel = pianoTrack.title,
+                        isSelected = { it.id == pianoTrack.id },
+                        optionLabel = { (if (it.isYouTube) "▶ " else "") + "${it.title} (${it.artist})" },
+                        onSelect = app.engine::selectPianoTrack,
                     )
                     SettingDropdownRow(
                         label = "Speed",
@@ -193,35 +214,61 @@ private fun HomeScreen(
                         OutlinedButton(onClick = { app.engine.browseGames(-1) }) { Text("Prev") }
                         OutlinedButton(onClick = { app.engine.browseGames(1) }) { Text("Next") }
                     }
-                    Button(onClick = app.engine::startPianoNow) { Text("Play ${pianoSong.title} (${engine.pianoSpeedSelection.shortLabel})") }
+                    Button(onClick = app.engine::startPianoNow) {
+                        Text("Play ${pianoTrack.title} (${engine.pianoSpeedSelection.shortLabel})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    YouTubeSongImporterCard(
+                        importState = ytImportState,
+                        savedSongs = customSongs,
+                        onImportUrl = onImportYouTube,
+                        onSelectTrack = app.engine::selectPianoTrack,
+                        onDeleteSong = app.engine::deleteCustomPianoSong,
+                    )
                     TextButton(onClick = app.engine::cancelPianoSelection) { Text("Back") }
-                } else GameCard(
-                    engine, engine.selectedGame,
-                    yogaDuration = currentSettings.yogaSessionDuration,
-                    onYogaDurationChange = { dur -> app.settings.update { it.copy(yogaSessionDuration = dur) } },
-                    workoutDuration = currentSettings.workoutDuration,
-                    onWorkoutDurationChange = { dur -> app.settings.update { it.copy(workoutDuration = dur) } },
-                    taekwondoBelt = currentSettings.taekwondoBelt,
-                    onTaekwondoBeltChange = { belt -> app.settings.update { it.copy(taekwondoBelt = belt) } },
-                    pianoSong = currentSettings.pianoSong,
-                    onPianoSongChange = { song -> app.settings.update { it.copy(pianoSong = song) } },
-                    pianoSpeedLevel = currentSettings.pianoSpeedLevel,
-                    onPianoSpeedLevelChange = { speed -> app.settings.update { it.copy(pianoSpeedLevel = speed) } },
-                    difficulty = currentSettings.difficultyFor(engine.selectedGame),
-                    onDifficultyChange = { diff ->
-                        app.settings.update { it.withDifficulty(engine.selectedGame, diff) }
-                    },
-                    limbInputMode = currentSettings.limbInputMode,
-                    onLimbInputModeChange = { mode -> app.settings.update { it.copy(limbInputMode = mode) } },
-                    freezeTolerancePercent = currentSettings.freezeTolerancePercent,
-                    freezeReactionSeconds = currentSettings.freezeReactionSeconds,
-                    onFreezePresetChange = { tol, react ->
-                        app.settings.update { it.copy(freezeTolerancePercent = tol, freezeReactionSeconds = react) }
-                    },
-                    onSelect = app.engine::selectGame,
-                    onStart = app.engine::startGame, onStop = app.engine::stopGame,
-                    onRestartTrail = app.engine::restartTrailFromBeginning,
-                )
+                } else {
+                    val selectedPianoTrack = allTracks.firstOrNull { it.builtIn == currentSettings.pianoSong }
+                        ?: allTracks.first()
+                    GameCard(
+                        engine, engine.selectedGame,
+                        yogaDuration = currentSettings.yogaSessionDuration,
+                        onYogaDurationChange = { dur -> app.settings.update { it.copy(yogaSessionDuration = dur) } },
+                        workoutDuration = currentSettings.workoutDuration,
+                        onWorkoutDurationChange = { dur -> app.settings.update { it.copy(workoutDuration = dur) } },
+                        taekwondoBelt = currentSettings.taekwondoBelt,
+                        onTaekwondoBeltChange = { belt -> app.settings.update { it.copy(taekwondoBelt = belt) } },
+                        pianoTracks = allTracks,
+                        selectedPianoTrack = selectedPianoTrack,
+                        onPianoTrackChange = { track ->
+                            app.engine.selectPianoTrack(track)
+                            track.builtIn?.let { b -> app.settings.update { it.copy(pianoSong = b) } }
+                        },
+                        pianoSpeedLevel = currentSettings.pianoSpeedLevel,
+                        onPianoSpeedLevelChange = { speed -> app.settings.update { it.copy(pianoSpeedLevel = speed) } },
+                        difficulty = currentSettings.difficultyFor(engine.selectedGame),
+                        onDifficultyChange = { diff ->
+                            app.settings.update { it.withDifficulty(engine.selectedGame, diff) }
+                        },
+                        limbInputMode = currentSettings.limbInputMode,
+                        onLimbInputModeChange = { mode -> app.settings.update { it.copy(limbInputMode = mode) } },
+                        freezeTolerancePercent = currentSettings.freezeTolerancePercent,
+                        freezeReactionSeconds = currentSettings.freezeReactionSeconds,
+                        onFreezePresetChange = { tol, react ->
+                            app.settings.update { it.copy(freezeTolerancePercent = tol, freezeReactionSeconds = react) }
+                        },
+                        onSelect = app.engine::selectGame,
+                        onStart = app.engine::startGame, onStop = app.engine::stopGame,
+                        onRestartTrail = app.engine::restartTrailFromBeginning,
+                    )
+                    if (engine.selectedGame == GameKind.MAGIC_PIANO && engine.game == null) {
+                        YouTubeSongImporterCard(
+                            importState = ytImportState,
+                            savedSongs = customSongs,
+                            onImportUrl = onImportYouTube,
+                            onSelectTrack = { track -> app.engine.openMagicPianoPicker(track) },
+                            onDeleteSong = app.engine::deleteCustomPianoSong,
+                        )
+                    }
+                }
                 NoticeList(notices, onDismiss = app.notices::clear)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
@@ -254,12 +301,25 @@ private fun HomeScreen(
             AndroidView(factory = { GameView(it, app.engine) }, modifier = Modifier.fillMaxSize())
             // Preview capture (debug builds) records the bare game screen, so the chip stays out of the frame.
             if (!showPanel && !app.engine.previewCapture) {
-                Box(
-                    Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 46.dp)
-                        .background(Color(0x990D182A), RoundedCornerShape(10.dp))
-                        .clickable { panelHidden = false }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                ) { Text("Phone controls", color = Color(0xFFDCE8FA), fontSize = 11.sp) }
+                Row(
+                    Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 46.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .background(Color(0x990D182A), RoundedCornerShape(10.dp))
+                            .clickable { panelHidden = false }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) { Text("Phone controls", color = Color(0xFFDCE8FA), fontSize = 11.sp) }
+                    if (engine.game == null && (engine.pianoTrackSelection != null || engine.selectedGame == GameKind.MAGIC_PIANO)) {
+                        Box(
+                            Modifier
+                                .background(Color(0xCC7F1D3A), RoundedCornerShape(10.dp))
+                                .clickable { panelHidden = false }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) { Text("▶ Add YouTube URL", color = Color(0xFFFFE4EC), fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
             }
         }
     }
@@ -312,8 +372,9 @@ private fun GameCard(
     onWorkoutDurationChange: (WorkoutDuration) -> Unit,
     taekwondoBelt: TaekwondoBelt,
     onTaekwondoBeltChange: (TaekwondoBelt) -> Unit,
-    pianoSong: PianoSong,
-    onPianoSongChange: (PianoSong) -> Unit,
+    pianoTracks: List<PianoTrack>,
+    selectedPianoTrack: PianoTrack,
+    onPianoTrackChange: (PianoTrack) -> Unit,
     pianoSpeedLevel: PianoSpeedLevel,
     onPianoSpeedLevelChange: (PianoSpeedLevel) -> Unit,
     difficulty: GameDifficulty,
@@ -432,11 +493,11 @@ private fun GameCard(
             if (selected == GameKind.MAGIC_PIANO) {
                 SettingDropdownRow(
                     label = "Song",
-                    options = PianoSong.entries,
-                    selectedLabel = pianoSong.title,
-                    isSelected = { it == pianoSong },
-                    optionLabel = { "${it.title} (${it.artist})" },
-                    onSelect = onPianoSongChange,
+                    options = pianoTracks,
+                    selectedLabel = selectedPianoTrack.title,
+                    isSelected = { it.id == selectedPianoTrack.id },
+                    optionLabel = { (if (it.isYouTube) "▶ " else "") + "${it.title} (${it.artist})" },
+                    onSelect = onPianoTrackChange,
                 )
                 SettingDropdownRow(
                     label = "Speed",
@@ -561,6 +622,111 @@ private fun <T> SettingDropdownRow(
                             expanded = false
                         },
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun YouTubeSongImporterCard(
+    importState: YouTubeImportState,
+    savedSongs: List<CustomPianoSong>,
+    onImportUrl: (String) -> Unit,
+    onSelectTrack: (PianoTrack) -> Unit,
+    onDeleteSong: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    var urlText by rememberSaveable { mutableStateOf("") }
+    val isLoading = importState is YouTubeImportState.Loading
+
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(Modifier.padding(12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Play Any YouTube Song", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "Paste a YouTube link below or tap Share → Active Kids from the YouTube app.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedTextField(
+                value = urlText,
+                onValueChange = { urlText = it },
+                placeholder = { Text("https://youtu.be/...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                singleLine = true,
+                enabled = !isLoading,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {
+                    if (urlText.isNotBlank()) onImportUrl(urlText)
+                }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        val clipText = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+                        if (!clipText.isNullOrBlank()) {
+                            urlText = clipText.trim()
+                        }
+                    },
+                    enabled = !isLoading,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                ) { Text("Paste", maxLines = 1) }
+                Button(
+                    onClick = { onImportUrl(urlText) },
+                    enabled = !isLoading && urlText.isNotBlank(),
+                    modifier = Modifier.weight(1.4f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                ) { Text(if (isLoading) "Loading..." else "Add & Play", maxLines = 1) }
+            }
+            when (importState) {
+                is YouTubeImportState.Loading -> {
+                    Text(importState.stage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    val p = importState.progress
+                    if (p != null) {
+                        LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                is YouTubeImportState.Error -> {
+                    Text(importState.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                is YouTubeImportState.Ready -> {
+                    Text(
+                        "✓ Ready: ${importState.track.title} (${importState.track.baseBpm} BPM)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF4ADE80),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                YouTubeImportState.Idle -> Unit
+            }
+            if (savedSongs.isNotEmpty()) {
+                Text("Saved YouTube songs (${savedSongs.size})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                savedSongs.forEach { song ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { onSelectTrack(PianoTrack.fromCustom(song)) },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                "▶ ${song.title} · ${song.bpm.toInt()} BPM",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        TextButton(
+                            onClick = { onDeleteSong(song.id) },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                        ) { Text("✕", color = MaterialTheme.colorScheme.error) }
+                    }
                 }
             }
         }

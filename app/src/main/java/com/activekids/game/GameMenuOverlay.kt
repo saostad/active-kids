@@ -29,8 +29,9 @@ import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.TrailDashAssets
 import com.activekids.settings.GameDifficulty
 import com.activekids.settings.LimbInputMode
-import com.activekids.settings.PianoSong
 import com.activekids.settings.PianoSpeedLevel
+import com.activekids.settings.PianoTrack
+import com.activekids.settings.YouTubeImportState
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -98,7 +99,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             drawCharacterPicker(canvas, engine, it)
             return
         }
-        engine.pianoSongSelection?.let {
+        engine.pianoTrackSelection?.let {
             if (engine.pianoPickerStep == PianoPickerStep.SPEED) {
                 drawPianoSpeedPicker(canvas, engine, it, engine.pianoSpeedSelection)
             } else {
@@ -731,9 +732,11 @@ internal class GameMenuOverlay(private val context: Context? = null) {
 
     // ---- Magic Piano song & speed picker -------------------------------------------------------------------------
 
-    private fun drawPianoPicker(canvas: Canvas, engine: GameEngine, selectedSong: PianoSong, selectedSpeed: PianoSpeedLevel) {
-        val previous = selectedSong.offset(-1)
-        val next = selectedSong.offset(1)
+    private fun drawPianoPicker(canvas: Canvas, engine: GameEngine, selectedTrack: PianoTrack, selectedSpeed: PianoSpeedLevel) {
+        val allTracks = engine.allPianoTracks()
+        val selectedIndex = allTracks.indexOfFirst { it.id == selectedTrack.id }.coerceAtLeast(0)
+        val previous = engine.offsetPianoTrack(selectedTrack, -1)
+        val next = engine.offsetPianoTrack(selectedTrack, 1)
         val gestures = engine.menuGestures
         val suspended = engine.menuSuspended
         paint.color = 0xCC0C0A1E.toInt()
@@ -743,6 +746,24 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         ArcadeArt.drawGlassPill(canvas, BACK_CTRL.left, BACK_CTRL.top, BACK_CTRL.right, BACK_CTRL.bottom,
             16f, 0xFF15243D.toInt(), accent, 2f)
         ArcadeArt.drawOutlinedText(canvas, "‹ Back", 132f, 105f, 34f, Color.WHITE, outlineWidth = 3f)
+
+        // Show live YouTube import status pill at top-right if a song is currently loading or errored.
+        val ytState = engine.youtubeImporter?.state?.value
+        when (ytState) {
+            is YouTubeImportState.Loading -> {
+                val pct = ytState.progress?.let { " ${(it * 100).toInt()}%" }.orEmpty()
+                ArcadeArt.drawGlassPill(canvas, 1340f, 48f, 1872f, 126f, 18f, 0xE6280B1C.toInt(), 0xFFFF3B6B.toInt(), 3f)
+                ArcadeArt.drawOutlinedText(canvas, "▶ ${ytState.stage.take(30)}$pct", 1606f, 97f, 22f, Color.WHITE, outlineWidth = 3f)
+            }
+            is YouTubeImportState.Error -> {
+                ArcadeArt.drawGlassPill(canvas, 1260f, 48f, 1872f, 126f, 18f, 0xE63B0A12.toInt(), 0xFFFB7185.toInt(), 3f)
+                ArcadeArt.drawOutlinedText(canvas, "⚠ ${ytState.message.take(38)}", 1566f, 97f, 21f, 0xFFFFE4E6.toInt(), outlineWidth = 3f)
+            }
+            else -> {
+                ArcadeArt.drawGlassPill(canvas, 1456f, 48f, 1872f, 126f, 18f, 0xCC181533.toInt(), 0xFFFF5C8A.toInt(), 2.5f)
+                ArcadeArt.drawOutlinedText(canvas, "▶ Add YouTube URL on phone", 1664f, 97f, 22f, 0xFFFFC1D6.toInt(), outlineWidth = 3f)
+            }
+        }
 
         // 5 Speed Level buttons inspired by Magic Tiles difficulty tiers
         val speedRect = RectF()
@@ -769,9 +790,9 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         }
 
         // Song carousel cards
-        drawPianoSongCard(canvas, previous, PIANO_PREV_CARD, selected = false, speed = selectedSpeed)
-        drawPianoSongCard(canvas, selectedSong, PIANO_CENTER_CARD, selected = true, speed = selectedSpeed)
-        drawPianoSongCard(canvas, next, PIANO_NEXT_CARD, selected = false, speed = selectedSpeed)
+        drawPianoSongCard(canvas, previous, PIANO_PREV_CARD, selected = false, speed = selectedSpeed, trackIndex = (selectedIndex - 1).mod(allTracks.size.coerceAtLeast(1)), trackCount = allTracks.size.coerceAtLeast(1))
+        drawPianoSongCard(canvas, selectedTrack, PIANO_CENTER_CARD, selected = true, speed = selectedSpeed, trackIndex = selectedIndex, trackCount = allTracks.size.coerceAtLeast(1))
+        drawPianoSongCard(canvas, next, PIANO_NEXT_CARD, selected = false, speed = selectedSpeed, trackIndex = (selectedIndex + 1).mod(allTracks.size.coerceAtLeast(1)), trackCount = allTracks.size.coerceAtLeast(1))
 
         val instruction = when {
             suspended -> "Settings are open on the phone"
@@ -780,12 +801,14 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             else -> "Hold left or right arm out to browse songs • Raise one hand to pick difficulty"
         }
         ArcadeArt.drawOutlinedText(canvas, instruction, 960f, 822f, 31f, Color.WHITE, outlineWidth = 4f)
-        control(canvas, PREV_CTRL, "‹  ${previous.title}", "Hold left arm", MenuGesture.PREVIOUS, gestures, suspended)
+        val prevLabel = previous.title.let { if (it.length > 16) it.take(15) + "…" else it }
+        val nextLabel = next.title.let { if (it.length > 16) it.take(15) + "…" else it }
+        control(canvas, PREV_CTRL, "‹  $prevLabel", "Hold left arm", MenuGesture.PREVIOUS, gestures, suspended)
         control(canvas, START_CTRL, "Pick Difficulty ›", "Raise one hand", MenuGesture.CONFIRM, gestures, suspended)
-        control(canvas, NEXT_CTRL, "${next.title}  ›", "Hold right arm", MenuGesture.NEXT, gestures, suspended)
+        control(canvas, NEXT_CTRL, "$nextLabel  ›", "Hold right arm", MenuGesture.NEXT, gestures, suspended)
     }
 
-    private fun drawPianoSpeedPicker(canvas: Canvas, engine: GameEngine, selectedSong: PianoSong, selectedSpeed: PianoSpeedLevel) {
+    private fun drawPianoSpeedPicker(canvas: Canvas, engine: GameEngine, selectedTrack: PianoTrack, selectedSpeed: PianoSpeedLevel) {
         val previous = selectedSpeed.offset(-1)
         val next = selectedSpeed.offset(1)
         val gestures = engine.menuGestures
@@ -794,12 +817,15 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
 
         ArcadeArt.drawDisplayText(canvas, "STEP 2 · PICK DIFFICULTY", 960f, 96f, 60f, selectedSpeed.accentColor, outlineWidth = 7f)
-        ArcadeArt.drawOutlinedText(canvas, "♪  ${selectedSong.title}  ·  ${selectedSong.artist}", 960f, 144f, 28f, 0xFFE2E8F0.toInt(), outlineWidth = 3.5f)
+        val titleTrim = selectedTrack.title.let { if (it.length > 36) it.take(35) + "…" else it }
+        val artistTrim = selectedTrack.artist.let { if (it.length > 26) it.take(25) + "…" else it }
+        val badgePrefix = if (selectedTrack.isYouTube) "▶  " else "♪  "
+        ArcadeArt.drawOutlinedText(canvas, "$badgePrefix$titleTrim  ·  $artistTrim", 960f, 144f, 28f, 0xFFE2E8F0.toInt(), outlineWidth = 3.5f)
         ArcadeArt.drawGlassPill(canvas, BACK_CTRL.left, BACK_CTRL.top, BACK_CTRL.right, BACK_CTRL.bottom,
             16f, 0xFF15243D.toInt(), accent, 2f)
         ArcadeArt.drawOutlinedText(canvas, "‹ Songs", 132f, 105f, 34f, Color.WHITE, outlineWidth = 3f)
 
-        // All 5 difficulty/speed cards in a clean horizontal showcase (tap any card or reach left/right!)
+        // All 5 difficulty/speed cards in a clean horizontal showcase (tap any card or hold left/right arm!)
         val speedRect = RectF()
         PianoSpeedLevel.entries.forEachIndexed { idx, level ->
             pianoSpeedCardRect(idx, speedRect)
@@ -832,7 +858,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
                 PianoSpeedLevel.EXPERT -> "Speedy + Offbeats"
                 PianoSpeedLevel.MASTER -> "Turbo Challenge"
             }
-            val speedText = if (selectedSong.audioAssetPath != null) {
+            val speedText = if (selectedTrack.hasAudioTrack) {
                 "${"%.2f".format(level.audioSpeed)}× Audio · ${"%.1f".format(1f / level.fallSeconds)}× Fall"
             } else {
                 "${"%.2f".format(level.speedMultiplier)}× Speed"
@@ -867,13 +893,15 @@ internal class GameMenuOverlay(private val context: Context? = null) {
 
     private fun drawPianoSongCard(
         canvas: Canvas,
-        song: PianoSong,
+        track: PianoTrack,
         bounds: RectF,
         selected: Boolean,
         speed: PianoSpeedLevel,
+        trackIndex: Int,
+        trackCount: Int,
     ) {
-        val theme = MagicPianoLibrary.themeFor(song)
-        val borderCol = if (selected) song.accentColor else ColorUtils.setAlphaComponent(song.accentColor, 140)
+        val theme = MagicPianoLibrary.themeFor(track)
+        val borderCol = if (selected) track.accentColor else ColorUtils.setAlphaComponent(track.accentColor, 140)
         ArcadeArt.drawGlassPill(canvas, bounds.left, bounds.top, bounds.right, bounds.bottom, 34f,
             if (selected) 0xF0181533.toInt() else 0xDD131228.toInt(), borderCol, if (selected) 6f else 3f)
 
@@ -910,7 +938,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             val tileH = stageRect.height() * 0.34f
             val lanes = intArrayOf(0, 2, 1, 3)
             for (i in 0 until 3) {
-                val lane = lanes[(song.ordinal + i) % 4]
+                val lane = lanes[(trackIndex + i) % 4]
                 val tl = stageRect.left + lane * laneW + 8f
                 val tr = tl + laneW - 16f
                 val ty = stageRect.top + ((i * stageRect.height() * 0.32f + t) % (stageRect.height() * 0.92f)) - tileH * 0.3f
@@ -925,29 +953,37 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         }
 
         if (selected) {
-            if (song.audioAssetPath != null) {
-                ArcadeArt.drawGlassPill(canvas, bounds.left + 34f, bounds.top + 32f, bounds.left + 258f, bounds.top + 74f, 18f, 0xD8290A24.toInt(), song.secondaryColor, 2.5f)
-                ArcadeArt.drawOutlinedText(canvas, "★ FULL AUDIO TRACK", bounds.left + 146f, bounds.top + 61f, 20f, song.secondaryColor, outlineWidth = 3f)
+            if (track.isYouTube) {
+                ArcadeArt.drawGlassPill(canvas, bounds.left + 34f, bounds.top + 32f, bounds.left + 258f, bounds.top + 74f, 18f, 0xE63B0A18.toInt(), 0xFFFF3B6B.toInt(), 2.5f)
+                ArcadeArt.drawOutlinedText(canvas, "▶ YOUTUBE SONG", bounds.left + 146f, bounds.top + 61f, 20f, 0xFFFFB8C6.toInt(), outlineWidth = 3f)
+            } else if (track.audioAssetPath != null) {
+                ArcadeArt.drawGlassPill(canvas, bounds.left + 34f, bounds.top + 32f, bounds.left + 258f, bounds.top + 74f, 18f, 0xD8290A24.toInt(), track.secondaryColor, 2.5f)
+                ArcadeArt.drawOutlinedText(canvas, "★ FULL AUDIO TRACK", bounds.left + 146f, bounds.top + 61f, 20f, track.secondaryColor, outlineWidth = 3f)
             }
-            val songIdx = "${song.ordinal + 1} / ${PianoSong.entries.size}"
-            ArcadeArt.drawGlassPill(canvas, bounds.right - 134f, bounds.top + 32f, bounds.right - 34f, bounds.top + 74f, 18f, 0xCC11162C.toInt(), song.accentColor, 2f)
+            val songIdx = "${trackIndex + 1} / $trackCount"
+            ArcadeArt.drawGlassPill(canvas, bounds.right - 134f, bounds.top + 32f, bounds.right - 34f, bounds.top + 74f, 18f, 0xCC11162C.toInt(), track.accentColor, 2f)
             ArcadeArt.drawOutlinedText(canvas, songIdx, bounds.right - 84f, bounds.top + 62f, 22f, Color.WHITE, outlineWidth = 3f)
 
-            ArcadeArt.drawDisplayText(canvas, "♪  ${song.title.uppercase()}", bounds.centerX(), bounds.bottom - 112f, 52f, Color.WHITE, outlineWidth = 6f)
-            val bpmMultiplier = if (song.audioAssetPath != null) speed.audioSpeed else speed.speedMultiplier
-            val effectiveBpm = (song.baseBpm * bpmMultiplier).toInt()
-            val subtitle = "${song.artist}  •  $effectiveBpm BPM  •  ${speed.label}"
-            ArcadeArt.drawOutlinedText(canvas, subtitle, bounds.centerX(), bounds.bottom - 62f, 28f, 0xFFE2E8F0.toInt(), outlineWidth = 3.5f)
+            val displayTitle = "♪  ${track.title.uppercase()}"
+            val titleSize = fitTitle(displayTitle, bounds.width() - 64f, 52f).coerceAtLeast(28f)
+            ArcadeArt.drawDisplayText(canvas, displayTitle, bounds.centerX(), bounds.bottom - 112f, titleSize, Color.WHITE, outlineWidth = 6f)
+            val bpmMultiplier = if (track.hasAudioTrack) speed.audioSpeed else speed.speedMultiplier
+            val effectiveBpm = (track.baseBpm * bpmMultiplier).toInt()
+            val artistShort = track.artist.let { if (it.length > 26) it.take(25) + "…" else it }
+            val subtitle = "$artistShort  •  $effectiveBpm BPM  •  ${speed.label}"
+            ArcadeArt.drawOutlinedText(canvas, subtitle, bounds.centerX(), bounds.bottom - 62f, 27f, 0xFFE2E8F0.toInt(), outlineWidth = 3.5f)
             val modeTags = buildList {
                 add("4 Lanes")
                 if (speed.allowHoldTiles) add("Hold Tiles")
                 if (speed.allowDoubleTiles) add("Double Chords")
-                add("Best For: ${song.recommendedSpeed.shortLabel}")
+                if (track.isYouTube) add("Auto Beat-Synced") else add("Best For: ${track.recommendedSpeed.shortLabel}")
             }.joinToString("  •  ")
-            ArcadeArt.drawOutlinedText(canvas, modeTags, bounds.centerX(), bounds.bottom - 24f, 22f, song.secondaryColor, outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, modeTags, bounds.centerX(), bounds.bottom - 24f, 22f, track.secondaryColor, outlineWidth = 3f)
         } else {
-            ArcadeArt.drawOutlinedText(canvas, song.title, bounds.centerX(), bounds.bottom - 68f, 30f, Color.WHITE, outlineWidth = 4f)
-            ArcadeArt.drawOutlinedText(canvas, song.artist, bounds.centerX(), bounds.bottom - 30f, 22f, 0xFFCBD5E1.toInt(), outlineWidth = 3f)
+            val shortTitle = track.title.let { if (it.length > 15) it.take(14) + "…" else it }
+            val shortArtist = track.artist.let { if (it.length > 18) it.take(17) + "…" else it }
+            ArcadeArt.drawOutlinedText(canvas, shortTitle, bounds.centerX(), bounds.bottom - 68f, 28f, Color.WHITE, outlineWidth = 4f)
+            ArcadeArt.drawOutlinedText(canvas, if (track.isYouTube) "▶ $shortArtist" else shortArtist, bounds.centerX(), bounds.bottom - 30f, 21f, 0xFFCBD5E1.toInt(), outlineWidth = 3f)
         }
     }
 

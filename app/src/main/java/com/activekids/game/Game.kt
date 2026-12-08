@@ -32,6 +32,7 @@ import com.activekids.settings.GameDifficulty
 import com.activekids.settings.LimbInputMode
 import com.activekids.settings.PianoSong
 import com.activekids.settings.PianoSpeedLevel
+import com.activekids.settings.PianoTrack
 import com.activekids.settings.SettingSpecs
 import kotlin.math.roundToInt
 
@@ -214,6 +215,7 @@ enum class GameKind(
         horseFullCourse: Boolean = true, zombieStartIndoors: Boolean = false,
         pianoSong: PianoSong = settings.pianoSong,
         pianoSpeedLevel: PianoSpeedLevel = settings.pianoSpeedLevel,
+        pianoTrack: PianoTrack = PianoTrack.fromBuiltIn(pianoSong),
     ): Game {
         val campaign = this == TRAIL_DASH && trailCampaign
         val horseCourse = this == HORSE_JUMP && horseFullCourse
@@ -252,7 +254,7 @@ enum class GameKind(
             METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context)
             ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = zombieStartIndoors)
             DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound, context)
-            MAGIC_PIANO -> MagicPianoGame(tuned, sound, pianoSong, pianoSpeedLevel, playableMs)
+            MAGIC_PIANO -> MagicPianoGame(tuned, sound, pianoTrack, pianoSpeedLevel, playableMs)
             YOGA_TRAINER, YOGA_FLOW, MORNING_WORKOUT, TAEKWONDO_DOJO -> error("Handled above")
         }
         if (this == ZOMBIE_STREET) {

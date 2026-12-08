@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.SystemClock
 import android.view.Choreographer
 import com.activekids.audio.SoundFx
+import com.activekids.audio.YouTubeSongImporter
 import com.activekids.core.NoticeCenter
 import com.activekids.game.motion.MorningWorkoutGame
 import com.activekids.game.motion.TaekwondoDojoGame
@@ -19,10 +20,12 @@ import com.activekids.pose.PoseSmoother
 import com.activekids.pose.PoseTracker
 import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
+import com.activekids.settings.CustomPianoSongRepository
 import com.activekids.settings.GameDifficulty
 import com.activekids.settings.LimbInputMode
 import com.activekids.settings.PianoSong
 import com.activekids.settings.PianoSpeedLevel
+import com.activekids.settings.PianoTrack
 import com.activekids.settings.PoseBackend
 import com.activekids.settings.SettingsRepository
 import com.activekids.settings.YogaDuration
@@ -44,7 +47,7 @@ data class EngineStatus(
     val proximityPaused: Boolean = false,
     val playerPaused: Boolean = false,
     val trailCharacterSelection: TrailCharacter? = null,
-    val pianoSongSelection: PianoSong? = null,
+    val pianoTrackSelection: PianoTrack? = null,
     val pianoSpeedSelection: PianoSpeedLevel = PianoSpeedLevel.NORMAL,
     val pianoPickerStep: PianoPickerStep = PianoPickerStep.SONG,
     val difficultySelection: GameDifficulty? = null,
@@ -64,6 +67,8 @@ class GameEngine(
     val notices: NoticeCenter,
     val progress: GameProgressRepository = GameProgressRepository(),
     private val appContext: Context? = null,
+    val customPianoSongs: CustomPianoSongRepository? = null,
+    val youtubeImporter: YouTubeSongImporter? = null,
 ) : Choreographer.FrameCallback {
     private val latest = AtomicReference<PoseFrame?>(null)
     private val tracker = PlayerTracker()
@@ -99,7 +104,7 @@ class GameEngine(
         private set
     internal val gridPointer = MenuGridPointer()
     internal val gridActive get() =
-        menuPage == ArcadePage.GAMES && trailCharacterSelection == null && pianoSongSelection == null &&
+        menuPage == ArcadePage.GAMES && trailCharacterSelection == null && pianoTrackSelection == null &&
             difficultySelection == null && game == null && menuView == MenuView.GRID
     /** Debug builds only: hides the floor guides so tools/capture_menu_previews.sh records clean gameplay frames. */
     internal var previewCapture = false
@@ -109,12 +114,29 @@ class GameEngine(
     internal var trailCharacterSelection: TrailCharacter? = null
         private set
     private var lastTrailCharacter = TrailCharacter.DASH
-    internal var pianoSongSelection: PianoSong? = null
+    internal var pianoTrackSelection: PianoTrack? = null
         private set
+    private var lastPianoTrackId: String? = null
     internal var pianoSpeedSelection: PianoSpeedLevel = settingsRepo.settings.value.pianoSpeedLevel
         private set
     internal var pianoPickerStep: PianoPickerStep = PianoPickerStep.SONG
         private set
+
+    fun allPianoTracks(): List<PianoTrack> =
+        customPianoSongs?.allTracks() ?: PianoTrack.catalog(emptyList())
+
+    internal fun offsetPianoTrack(current: PianoTrack, delta: Int): PianoTrack {
+        val tracks = allPianoTracks()
+        if (tracks.isEmpty()) return current
+        val idx = tracks.indexOfFirst { it.id == current.id }.takeIf { it >= 0 } ?: 0
+        return tracks[(idx + delta).mod(tracks.size)]
+    }
+
+    private fun defaultPianoTrack(): PianoTrack {
+        val tracks = allPianoTracks()
+        lastPianoTrackId?.let { savedId -> tracks.firstOrNull { it.id == savedId }?.let { return it } }
+        return tracks.firstOrNull { it.builtIn == settings.pianoSong } ?: PianoTrack.fromBuiltIn(settings.pianoSong)
+    }
     internal var difficultySelection: GameDifficulty? = null
         private set
     internal val retryZombieBuilding get() = selectedGame == GameKind.ZOMBIE_STREET &&
@@ -198,7 +220,7 @@ class GameEngine(
             game = null
             selectedGame = kind
             trailCharacterSelection = lastTrailCharacter
-            pianoSongSelection = null
+            pianoTrackSelection = null
             difficultySelection = null
             menuGestures.reset()
             sound.stopRound()
@@ -208,14 +230,14 @@ class GameEngine(
             publishStatus(_status.value.trackingFps)
             return
         }
-        if (kind == GameKind.MAGIC_PIANO && pianoSongSelection == null) {
+        if (kind == GameKind.MAGIC_PIANO && pianoTrackSelection == null) {
             game?.release()
             menuPage = ArcadePage.GAMES
             game = null
             selectedGame = kind
             trailCharacterSelection = null
             difficultySelection = null
-            pianoSongSelection = settings.pianoSong
+            pianoTrackSelection = defaultPianoTrack()
             pianoSpeedSelection = settings.pianoSpeedLevel
             pianoPickerStep = PianoPickerStep.SONG
             menuGestures.reset()
@@ -226,7 +248,7 @@ class GameEngine(
             publishStatus(_status.value.trackingFps)
             return
         }
-        if (kind == GameKind.MAGIC_PIANO && pianoSongSelection != null && pianoPickerStep == PianoPickerStep.SONG) {
+        if (kind == GameKind.MAGIC_PIANO && pianoTrackSelection != null && pianoPickerStep == PianoPickerStep.SONG) {
             pianoPickerStep = PianoPickerStep.SPEED
             menuGestures.reset()
             touchInteraction()
@@ -241,7 +263,7 @@ class GameEngine(
             game = null
             selectedGame = kind
             if (kind != GameKind.TRAIL_DASH) trailCharacterSelection = null
-            pianoSongSelection = null
+            pianoTrackSelection = null
             difficultySelection = settings.difficultyFor(kind)
             menuGestures.reset()
             sound.stopRound()
@@ -283,7 +305,7 @@ class GameEngine(
     }
 
     internal fun cancelPianoSelection() {
-        if (pianoSongSelection != null && pianoPickerStep == PianoPickerStep.SPEED) {
+        if (pianoTrackSelection != null && pianoPickerStep == PianoPickerStep.SPEED) {
             pianoPickerStep = PianoPickerStep.SONG
             menuGestures.reset()
             touchInteraction()
@@ -291,7 +313,7 @@ class GameEngine(
             publishStatus(_status.value.trackingFps)
             return
         }
-        pianoSongSelection = null
+        pianoTrackSelection = null
         pianoPickerStep = PianoPickerStep.SONG
         menuGestures.reset()
         touchInteraction()
@@ -299,20 +321,62 @@ class GameEngine(
     }
 
     internal fun startPianoNow() {
-        if (pianoSongSelection == null) return
+        if (pianoTrackSelection == null) return
         pianoPickerStep = PianoPickerStep.SPEED
         requestStart(GameKind.MAGIC_PIANO)
     }
 
-    internal fun selectPianoSong(song: PianoSong) {
-        if (pianoSongSelection != null) {
-            pianoSongSelection = song
+    internal fun openMagicPianoPicker(track: PianoTrack? = null) {
+        game?.release()
+        game = null
+        menuPage = ArcadePage.GAMES
+        menuView = MenuView.DETAIL
+        selectedGame = GameKind.MAGIC_PIANO
+        gridFirstColumn = MenuGrid.firstColumnShowing(GameKind.MAGIC_PIANO, gridFirstColumn)
+        trailCharacterSelection = null
+        difficultySelection = null
+        val chosen = track ?: pianoTrackSelection ?: defaultPianoTrack()
+        pianoTrackSelection = chosen
+        lastPianoTrackId = chosen.id
+        pianoSpeedSelection = settings.pianoSpeedLevel
+        pianoPickerStep = PianoPickerStep.SONG
+        chosen.builtIn?.let { builtIn -> settingsRepo.update { it.copy(pianoSong = builtIn) } }
+        menuGestures.reset()
+        sound.stopRound()
+        sound.configure(settings)
+        sound.play(SoundFx.Sfx.SELECT)
+        touchInteraction()
+        publishStatus(_status.value.trackingFps)
+        views.forEach { it.invalidate() }
+    }
+
+    internal fun selectPianoTrack(track: PianoTrack) {
+        lastPianoTrackId = track.id
+        if (pianoTrackSelection != null) {
+            pianoTrackSelection = track
         }
-        settingsRepo.update { it.copy(pianoSong = song) }
+        track.builtIn?.let { builtIn ->
+            settingsRepo.update { it.copy(pianoSong = builtIn) }
+        }
         touchInteraction()
         sound.configure(settings)
         sound.play(SoundFx.Sfx.BROWSE)
         publishStatus(_status.value.trackingFps)
+        views.forEach { it.invalidate() }
+    }
+
+    internal fun selectPianoSong(song: PianoSong) = selectPianoTrack(PianoTrack.fromBuiltIn(song))
+
+    internal fun deleteCustomPianoSong(songId: String) {
+        customPianoSongs?.delete(songId)
+        val removedTrackId = "yt:$songId"
+        if (lastPianoTrackId == removedTrackId) lastPianoTrackId = null
+        if (pianoTrackSelection?.id == removedTrackId) {
+            pianoTrackSelection = defaultPianoTrack()
+        }
+        touchInteraction()
+        publishStatus(_status.value.trackingFps)
+        views.forEach { it.invalidate() }
     }
 
     internal fun selectPianoSpeed(speed: PianoSpeedLevel) {
@@ -375,8 +439,9 @@ class GameEngine(
     ) {
         game?.release()
         val character = trailCharacterSelection ?: lastTrailCharacter
-        val chosenPianoSong = pianoSongSelection ?: effectiveSettings.pianoSong
-        val chosenPianoSpeed = if (pianoSongSelection != null) pianoSpeedSelection else effectiveSettings.pianoSpeedLevel
+        val chosenPianoTrack = pianoTrackSelection ?: defaultPianoTrack()
+        val chosenPianoSong = chosenPianoTrack.builtIn ?: effectiveSettings.pianoSong
+        val chosenPianoSpeed = if (pianoTrackSelection != null) pianoSpeedSelection else effectiveSettings.pianoSpeedLevel
         val chosenDifficulty = difficultySelection
         val runSettings = when {
             kind == GameKind.MAGIC_PIANO -> effectiveSettings.copy(pianoSong = chosenPianoSong, pianoSpeedLevel = chosenPianoSpeed)
@@ -386,7 +451,7 @@ class GameEngine(
         val next = try {
             kind.create(
                 runSettings, sound, progress, appContext, character, trailCampaign, trailStartZone,
-                horseFullCourse, zombieStartIndoors, chosenPianoSong, chosenPianoSpeed,
+                horseFullCourse, zombieStartIndoors, chosenPianoSong, chosenPianoSpeed, chosenPianoTrack,
             )
         } catch (e: RuntimeException) {
             notices.error("game-start", "${kind.title} could not start. Try selecting it again.", "game", "start failed", e,
@@ -404,14 +469,15 @@ class GameEngine(
             roster.startRound(maxGameSlots, starter, currentFrame?.timestampMs ?: 0L)
         }
         if (kind == GameKind.TRAIL_DASH) lastTrailCharacter = character
-        if (kind == GameKind.MAGIC_PIANO && pianoSongSelection != null) {
+        if (kind == GameKind.MAGIC_PIANO && pianoTrackSelection != null) {
+            lastPianoTrackId = chosenPianoTrack.id
             settingsRepo.update { it.copy(pianoSong = chosenPianoSong, pianoSpeedLevel = chosenPianoSpeed) }
         }
         if (kind != GameKind.MAGIC_PIANO && chosenDifficulty != null) {
             settingsRepo.update { it.withDifficulty(kind, chosenDifficulty) }
         }
         trailCharacterSelection = null
-        pianoSongSelection = null
+        pianoTrackSelection = null
         pianoPickerStep = PianoPickerStep.SONG
         difficultySelection = null
         rosterToastMs = 0L
@@ -437,7 +503,7 @@ class GameEngine(
         gridPointer.reset()
         game?.release()
         trailCharacterSelection = null
-        pianoSongSelection = null
+        pianoTrackSelection = null
         pianoPickerStep = PianoPickerStep.SONG
         difficultySelection = null
         roundSettingsOverride = null
@@ -463,7 +529,7 @@ class GameEngine(
         menuPage = ArcadePage.GAMES
         menuView = MenuView.DETAIL
         trailCharacterSelection = null
-        pianoSongSelection = null
+        pianoTrackSelection = null
         pianoPickerStep = PianoPickerStep.SONG
         difficultySelection = null
         selectedGame = kind
@@ -483,7 +549,7 @@ class GameEngine(
     internal fun showAllGames() {
         if (game != null) stopGame()
         trailCharacterSelection = null
-        pianoSongSelection = null
+        pianoTrackSelection = null
         pianoPickerStep = PianoPickerStep.SONG
         difficultySelection = null
         menuPage = ArcadePage.GAMES
@@ -520,7 +586,7 @@ class GameEngine(
             menuSuspended -> closeSettings()
             difficultySelection != null -> cancelDifficultySelection()
             trailCharacterSelection != null -> cancelTrailCharacterSelection()
-            pianoSongSelection != null -> cancelPianoSelection()
+            pianoTrackSelection != null -> cancelPianoSelection()
             game?.roundFinished == true || menuView == MenuView.DETAIL -> showAllGames()
         }
     }
@@ -696,7 +762,7 @@ class GameEngine(
         }
         if (menuVisible) {
             if (!menuSuspended) {
-                if (trailCharacterSelection != null || pianoSongSelection != null || difficultySelection != null ||
+                if (trailCharacterSelection != null || pianoTrackSelection != null || difficultySelection != null ||
                     game?.roundFinished == true || menuView == MenuView.DETAIL) {
                     updateExitGesture(frame, freshFrame, now, s, fromMenu = true)
                 } else exitTracker.reset()
@@ -753,7 +819,7 @@ class GameEngine(
             candidates, frame.timestampMs, (settings.menuHoldSeconds * 1000).toLong(), gapMs,
             centerRadius = GameSpace.WIDTH * settings.menuCenterWidthPercent / 200f,
         ) ?: return
-        val inPicker = trailCharacterSelection != null || pianoSongSelection != null || difficultySelection != null
+        val inPicker = trailCharacterSelection != null || pianoTrackSelection != null || difficultySelection != null
         when (command) {
             MenuGesture.CONFIRM -> when (menuPage) {
                 ArcadePage.GAMES -> requestStart(selectedGame, starterTrackId = slot)
@@ -794,8 +860,8 @@ class GameEngine(
     internal fun browseGames(direction: Int) {
         val diff = difficultySelection
         val character = trailCharacterSelection
-        val pianoSong = pianoSongSelection
-        if (diff == null && character == null && pianoSong == null && gridActive) {
+        val pianoTrack = pianoTrackSelection
+        if (diff == null && character == null && pianoTrack == null && gridActive) {
             scrollGrid(direction)
             return
         }
@@ -806,15 +872,18 @@ class GameEngine(
                 settingsRepo.update { it.withDifficulty(selectedGame, nextDiff) }
             }
             character != null -> trailCharacterSelection = character.offset(direction)
-            pianoSong != null -> {
+            pianoTrack != null -> {
                 if (pianoPickerStep == PianoPickerStep.SPEED) {
                     val nextSpeed = pianoSpeedSelection.offset(direction)
                     pianoSpeedSelection = nextSpeed
                     settingsRepo.update { it.copy(pianoSpeedLevel = nextSpeed) }
                 } else {
-                    val nextSong = pianoSong.offset(direction)
-                    pianoSongSelection = nextSong
-                    settingsRepo.update { it.copy(pianoSong = nextSong) }
+                    val nextTrack = offsetPianoTrack(pianoTrack, direction)
+                    pianoTrackSelection = nextTrack
+                    lastPianoTrackId = nextTrack.id
+                    nextTrack.builtIn?.let { builtIn ->
+                        settingsRepo.update { it.copy(pianoSong = builtIn) }
+                    }
                 }
             }
             else -> {
@@ -841,7 +910,7 @@ class GameEngine(
             proximityPaused = proximity.isGamePaused,
             playerPaused = playerPaused,
             trailCharacterSelection = trailCharacterSelection,
-            pianoSongSelection = pianoSongSelection,
+            pianoTrackSelection = pianoTrackSelection,
             pianoSpeedSelection = pianoSpeedSelection,
             pianoPickerStep = pianoPickerStep,
             difficultySelection = difficultySelection,
@@ -849,7 +918,7 @@ class GameEngine(
             retryZombieBuilding = retryZombieBuilding,
             menuPage = menuPage,
             canGoBackInMenu = menuVisible && (menuView == MenuView.DETAIL || trailCharacterSelection != null ||
-                pianoSongSelection != null || difficultySelection != null),
+                pianoTrackSelection != null || difficultySelection != null),
         )
     }
 

@@ -17,15 +17,15 @@ import com.activekids.game.Palette
 import com.activekids.game.ParticleStyle
 import com.activekids.settings.AppSettings
 import com.activekids.settings.LimbInputMode
-import com.activekids.settings.PianoSong
 import com.activekids.settings.PianoSpeedLevel
+import com.activekids.settings.PianoTrack
 import kotlin.math.PI
 import kotlin.math.sin
 
 internal class MagicPianoGame(
     settings: AppSettings,
     private val sound: SoundFx,
-    private val song: PianoSong = settings.pianoSong,
+    private val track: PianoTrack = PianoTrack.fromBuiltIn(settings.pianoSong),
     private val speedLevel: PianoSpeedLevel = settings.pianoSpeedLevel,
     roundDurationMs: Long = settings.roundSeconds * 1000L,
 ) : TimedMotionGame(settings.copy(maxPlayers = minOf(settings.maxPlayers, 2)), sound, roundDurationMs) {
@@ -33,11 +33,11 @@ internal class MagicPianoGame(
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val feverPillLabel: String? = null
-    override val countdownCaption = "${song.title} · ${speedLevel.label} — Tap the falling piano tiles!"
+    override val countdownCaption = "${track.title} · ${speedLevel.label} — Tap the falling piano tiles!"
 
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
-    private val theme = MagicPianoLibrary.themeFor(song)
-    private val logic = MagicPianoLogic(song, speedLevel, playerCount, roundDurationMs)
+    private val theme = MagicPianoLibrary.themeFor(track)
+    private val logic = MagicPianoLogic(track, speedLevel, playerCount, roundDurationMs)
     private val stage = SeeThroughStage(
         opacityPercent = settings.sceneryOpacityPercent,
         tint = theme.washTint,
@@ -88,7 +88,7 @@ internal class MagicPianoGame(
     override val mistakes get() = logic.mistakes
     override val streak get() = logic.streak
     override val feverActive get() = logic.isFeverActive
-    override val statusBadge: String get() = "${song.title} · ${speedLevel.shortLabel}"
+    override val statusBadge: String get() = "${track.title} · ${speedLevel.shortLabel}"
 
     internal val activeTilesForSim: List<PianoTile> get() = logic.tiles
     internal fun simTileHeadY(tile: PianoTile): Float = logic.tileHeadY(tile)
@@ -113,9 +113,14 @@ internal class MagicPianoGame(
         handTrails.update(poses)
         if (missFlashMs > 0L) missFlashMs = (missFlashMs - dtMs).coerceAtLeast(0L)
 
-        song.audioAssetPath?.let { path ->
+        val filePath = track.audioFilePath
+        val assetPath = track.audioAssetPath
+        if (filePath != null) {
+            val trackPosMs = track.audioStartOffsetMs + (playTimeMs * speedLevel.audioSpeed).toLong()
+            sound.syncFileTrack(filePath, trackPosMs, speedLevel.audioSpeed, loopStartMs = track.audioStartOffsetMs)
+        } else if (assetPath != null) {
             val trackPosMs = (playTimeMs * speedLevel.audioSpeed).toLong()
-            sound.syncAssetTrack(path, trackPosMs, speedLevel.audioSpeed)
+            sound.syncAssetTrack(assetPath, trackPosMs, speedLevel.audioSpeed)
         }
 
         val gained = logic.advance(dtMs, poses)
@@ -135,7 +140,7 @@ internal class MagicPianoGame(
         for (ev in logic.events) {
             when (ev.type) {
                 MagicPianoEventType.TILE_HIT -> {
-                    if (song.audioAssetPath != null) {
+                    if (track.hasAudioTrack) {
                         cue(SoundFx.Sfx.PIANO_TAP)
                     } else if (latestSettings.soundOn || latestSettings.musicOn) {
                         sound.playPianoNote(ev.midiNote, ev.durationMs, ev.harmonyMidi)
@@ -418,7 +423,7 @@ internal class MagicPianoGame(
         val y = MagicPianoLogic.HIT_LINE_Y
         val left = MagicPianoLogic.BOARD_LEFT
         val right = MagicPianoLogic.BOARD_RIGHT
-        val beatMs = (60_000f / (song.baseBpm * logic.currentSpeedMultiplier)).coerceAtLeast(220f)
+        val beatMs = (60_000f / (track.baseBpm * logic.currentSpeedMultiplier)).coerceAtLeast(220f)
         val beatPulse = 0.5f + 0.5f * sin((playTimeMs % beatMs.toLong()) / beatMs * 2f * PI.toFloat())
 
         // Translucent piano key pads below the hit line
@@ -467,9 +472,11 @@ internal class MagicPianoGame(
         val lRight = 340f
         val cardTop = 128f
         val cardBottom = 312f
-        ArcadeArt.drawGlassPill(canvas, lLeft, cardTop, lRight, cardBottom, 26f, 0xD811192E.toInt(), song.accentColor, 3f)
-        ArcadeArt.drawOutlinedText(canvas, "♪ ${song.title.uppercase()}", (lLeft + lRight) / 2f, cardTop + 44f, 24f, Color.WHITE, outlineWidth = 3.5f)
-        ArcadeArt.drawOutlinedText(canvas, song.artist, (lLeft + lRight) / 2f, cardTop + 78f, 20f, 0xFFCBD5E1.toInt(), outlineWidth = 2.5f)
+        val displayTitle = track.title.uppercase().let { if (it.length > 18) it.take(17) + "…" else it }
+        val displayArtist = track.artist.let { if (it.length > 22) it.take(21) + "…" else it }
+        ArcadeArt.drawGlassPill(canvas, lLeft, cardTop, lRight, cardBottom, 26f, 0xD811192E.toInt(), track.accentColor, 3f)
+        ArcadeArt.drawOutlinedText(canvas, "♪ $displayTitle", (lLeft + lRight) / 2f, cardTop + 44f, 24f, Color.WHITE, outlineWidth = 3.5f)
+        ArcadeArt.drawOutlinedText(canvas, displayArtist, (lLeft + lRight) / 2f, cardTop + 78f, 20f, 0xFFCBD5E1.toInt(), outlineWidth = 2.5f)
 
         // Speed level pill inside left card
         ArcadeArt.drawGlassPill(canvas, lLeft + 18f, cardTop + 96f, lRight - 18f, cardTop + 144f, 18f, 0xCC1A2644.toInt(), speedLevel.accentColor, 2.5f)

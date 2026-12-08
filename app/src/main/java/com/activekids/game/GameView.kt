@@ -151,7 +151,7 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
             }
             return true
         }
-        if (engine.pianoSongSelection != null) {
+        if (engine.pianoTrackSelection != null) {
             val speedBox = RectF()
             if (engine.pianoPickerStep == PianoPickerStep.SPEED) {
                 PianoSpeedLevel.entries.forEachIndexed { idx, level ->
@@ -343,7 +343,7 @@ class GameView(context: Context, private val engine: GameEngine) : View(context)
         // During a live round these are the same enrolled poses the game receives, with roster slot numbers.
         for (p in engine.players) {
             if (menuOverlay && engine.menuView == MenuView.DETAIL &&
-                engine.trailCharacterSelection == null && engine.pianoSongSelection == null &&
+                engine.trailCharacterSelection == null && engine.pianoTrackSelection == null &&
                 engine.difficultySelection == null &&
                 (!activeGesture || controllerSlot != p.trackId)) continue
             val color = Palette.player(p.slot)

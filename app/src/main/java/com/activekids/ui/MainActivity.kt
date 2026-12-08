@@ -21,6 +21,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.activekids.BuildConfig
 import com.activekids.app
+import com.activekids.audio.YouTubeSongImporter
 import com.activekids.debug.VirtualPoseDriver
 import com.activekids.display.TvDisplayController
 import com.activekids.game.GameKind
@@ -132,8 +133,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        if (BuildConfig.DEBUG && intent != null) {
-            applyDebugIntent(intent)
+        if (intent != null) {
+            handleSharedYouTubeIntent(intent)
+            if (BuildConfig.DEBUG) applyDebugIntent(intent)
         }
 
         if (hasCameraPermission()) {
@@ -146,7 +148,24 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleSharedYouTubeIntent(intent)
         if (BuildConfig.DEBUG) applyDebugIntent(intent)
+    }
+
+    private fun handleSharedYouTubeIntent(intent: Intent) {
+        val sharedText = when {
+            intent.action == Intent.ACTION_SEND && (intent.type == null || intent.type?.startsWith("text/") == true) ->
+                intent.getStringExtra(Intent.EXTRA_TEXT)
+            BuildConfig.DEBUG && intent.hasExtra("sim_youtube_url") ->
+                intent.getStringExtra("sim_youtube_url")
+            else -> null
+        } ?: return
+        if (YouTubeSongImporter.extractVideoId(sharedText) == null) return
+        val app = app
+        app.engine.openMagicPianoPicker()
+        app.youtubeImporter.importUrl(sharedText) { track ->
+            runOnUiThread { app.engine.openMagicPianoPicker(track) }
+        }
     }
 
     private fun applyDebugIntent(intent: Intent) {

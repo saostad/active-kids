@@ -3,6 +3,7 @@ package com.activekids.game.motion
 import com.activekids.game.GameSpace
 import com.activekids.settings.PianoSong
 import com.activekids.settings.PianoSpeedLevel
+import com.activekids.settings.PianoTrack
 import kotlin.math.abs
 
 internal enum class PianoTileState { FALLING, HOLDING, HIT, MISSED }
@@ -61,12 +62,19 @@ internal class PianoTile(
  * timing grades, combo fever, lap speed-ups, and 1–2 player cooperative tapping).
  */
 internal class MagicPianoLogic(
-    val song: PianoSong,
+    val track: PianoTrack,
     val speedLevel: PianoSpeedLevel,
     val playerCount: Int,
     roundDurationMs: Long,
 ) {
-    val chart: List<ScheduledPianoTile> = MagicPianoLibrary.buildChart(song, speedLevel, roundDurationMs)
+    constructor(
+        song: PianoSong,
+        speedLevel: PianoSpeedLevel,
+        playerCount: Int,
+        roundDurationMs: Long,
+    ) : this(PianoTrack.fromBuiltIn(song), speedLevel, playerCount, roundDurationMs)
+
+    val chart: List<ScheduledPianoTile> = MagicPianoLibrary.buildChart(track, speedLevel, roundDurationMs)
     private var nextChartIdx = 0
     val tiles = ArrayList<PianoTile>(24)
     val events = ArrayList<MagicPianoEvent>(8)

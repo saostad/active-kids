@@ -1,7 +1,9 @@
 package com.activekids.game.motion
 
+import androidx.core.graphics.ColorUtils
 import com.activekids.settings.PianoSong
 import com.activekids.settings.PianoSpeedLevel
+import com.activekids.settings.PianoTrack
 
 /** Visual sky and tile theme for each Magic Piano song. */
 internal data class PianoTheme(
@@ -74,6 +76,23 @@ internal object MagicPianoLibrary {
     private const val FIRST_TILE_LEAD_MS = 1_450L
     private const val LAP_BREAK_BEATS = 2.5f
     private const val LAP_SPEED_STEP = 0.12f
+
+    fun themeFor(track: PianoTrack): PianoTheme {
+        track.builtIn?.let { return themeFor(it) }
+        val accent = track.accentColor
+        val secondary = track.secondaryColor
+        return PianoTheme(
+            skyTop = ColorUtils.blendARGB(0xFF0E122B.toInt(), accent, 0.28f),
+            skyBottom = ColorUtils.blendARGB(0xFF1D1038.toInt(), secondary, 0.34f),
+            cloudColor = ColorUtils.setAlphaComponent(accent, 0x55),
+            tileTop = ColorUtils.blendARGB(0xFFFFFFFF.toInt(), accent, 0.42f),
+            tileBottom = accent,
+            tileOutline = ColorUtils.blendARGB(0xFF090D1C.toInt(), accent, 0.25f),
+            laneGlow = accent,
+            sparkleColor = secondary,
+            washTint = 0x120A22,
+        )
+    }
 
     fun themeFor(song: PianoSong): PianoTheme = when (song) {
         // Electric blue & neon gold Seoul dance-floor stage for PSY — Gangnam Style!
@@ -223,6 +242,24 @@ internal object MagicPianoLibrary {
         val steps = scoreFor(song)
         val last = steps.lastOrNull() ?: return 16f
         return last.beatOffset + maxOf(1f, last.holdBeats) + LAP_BREAK_BEATS
+    }
+
+    fun buildChart(
+        track: PianoTrack,
+        speedLevel: PianoSpeedLevel,
+        roundDurationMs: Long,
+    ): List<ScheduledPianoTile> {
+        track.builtIn?.let { return buildChart(it, speedLevel, roundDurationMs) }
+        val custom = track.custom ?: return emptyList()
+        val spec = AudioTrackChartSpec(
+            bpm = custom.bpm.coerceIn(65.0, 190.0),
+            firstBeatTrackMs = custom.firstBeatTrackMs.coerceAtLeast(800.0),
+            trackDurationMs = custom.durationMs.toDouble().coerceAtLeast(10_000.0),
+            breaks = custom.breaks.map { it.first.toDouble()..it.last.toDouble() },
+            dropSections = custom.dropSections.map { it.first.toDouble()..it.last.toDouble() },
+            majorDropHitsMs = custom.majorDropHitsMs,
+        )
+        return buildAudioTrackChart(spec, speedLevel, roundDurationMs)
     }
 
     /**

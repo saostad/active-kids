@@ -282,13 +282,30 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     }
 
     /**
-     * Plays an audio asset file (e.g. an MP3 song for Magic Piano) synchronized to game-clock
+     * Plays an audio asset file (e.g. a bundled MP3 song for Magic Piano) synchronized to game-clock
      * [targetPositionMs]. Automatically pauses on engine pauses and corrects drift on resume.
      */
-    fun syncAssetTrack(assetPath: String, targetPositionMs: Long, playbackSpeed: Float = 1f) {
-        if (assetTrackPath != assetPath) {
+    fun syncAssetTrack(assetPath: String, targetPositionMs: Long, playbackSpeed: Float = 1f) =
+        syncExternalTrack(sourceKey = assetPath, isFile = false, targetPositionMs = targetPositionMs, playbackSpeed = playbackSpeed, loopStartMs = 0L)
+
+    /**
+     * Plays a local cached audio file (e.g. an imported YouTube song) synchronized to game-clock
+     * [targetPositionMs], optionally looping back to [loopStartMs] to skip silent music-video intros.
+     */
+    fun syncFileTrack(filePath: String, targetPositionMs: Long, playbackSpeed: Float = 1f, loopStartMs: Long = 0L) =
+        syncExternalTrack(sourceKey = filePath, isFile = true, targetPositionMs = targetPositionMs, playbackSpeed = playbackSpeed, loopStartMs = loopStartMs)
+
+    private fun syncExternalTrack(
+        sourceKey: String,
+        isFile: Boolean,
+        targetPositionMs: Long,
+        playbackSpeed: Float,
+        loopStartMs: Long,
+    ) {
+        val fullKey = if (isFile) "file:$sourceKey" else "asset:$sourceKey"
+        if (assetTrackPath != fullKey) {
             disposeAssetTrack()
-            assetTrackPath = assetPath
+            assetTrackPath = fullKey
             assetTrackFailed = false
         }
         val vol = assetTrackGain()
@@ -299,8 +316,12 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         try {
             val player = assetTrackPlayer ?: MediaPlayer().also { mp ->
                 mp.setAudioAttributes(musicAttributes)
-                app.assets.openFd(assetPath).use { afd ->
-                    mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                if (isFile) {
+                    mp.setDataSource(sourceKey)
+                } else {
+                    app.assets.openFd(sourceKey).use { afd ->
+                        mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                    }
                 }
                 mp.isLooping = true
                 mp.setOnErrorListener { source, what, extra ->
@@ -308,7 +329,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                         disposeAssetTrack()
                         assetTrackFailed = true
                         notices.error(ASSET_TRACK_ERROR, "Song audio stopped. Restart the song to retry.",
-                            "audio", "Asset track error $what/$extra")
+                            "audio", "Track error $what/$extra")
                     }
                     true
                 }
@@ -323,8 +344,14 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                     assetTrackSpeed = desiredSpeed
                 }
             }
-            val dur = player.duration.coerceAtLeast(1)
-            val wrappedTarget = (targetPositionMs.coerceAtLeast(0L) % dur.toLong()).toInt()
+            val dur = player.duration.coerceAtLeast(1).toLong()
+            val safeLoopStart = loopStartMs.coerceIn(0L, (dur - 1_000L).coerceAtLeast(0L))
+            val loopSpan = (dur - safeLoopStart).coerceAtLeast(1L)
+            val wrappedTarget = if (safeLoopStart > 0L) {
+                (safeLoopStart + ((targetPositionMs - safeLoopStart).coerceAtLeast(0L) % loopSpan)).toInt()
+            } else {
+                (targetPositionMs.coerceAtLeast(0L) % dur).toInt()
+            }
             player.setVolume(vol, vol)
             if (!assetTrackRunning) {
                 player.seekTo(wrappedTarget)
@@ -333,14 +360,14 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                 notices.clear(ASSET_TRACK_ERROR)
             } else {
                 val drift = kotlin.math.abs(player.currentPosition - wrappedTarget)
-                if (drift in 180..(dur - 400).coerceAtLeast(180)) {
+                if (drift in 180..(loopSpan.toInt() - 400).coerceAtLeast(180)) {
                     player.seekTo(wrappedTarget)
                 }
             }
         } catch (e: Exception) {
             disposeAssetTrack()
             assetTrackFailed = true
-            notices.error(ASSET_TRACK_ERROR, "Could not play song audio.", "audio", "syncAssetTrack $assetPath failed", e)
+            notices.error(ASSET_TRACK_ERROR, "Could not play song audio.", "audio", "syncExternalTrack $fullKey failed", e)
         }
     }
 
