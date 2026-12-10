@@ -1,4 +1,5 @@
 import java.net.URI
+import java.util.zip.GZIPInputStream
 
 plugins {
     id("com.android.application")
@@ -49,6 +50,56 @@ val downloadPoseModels = tasks.register("downloadPoseModels", DownloadPoseModels
     modelUrls.set(poseModels)
 }
 
+val genPlusCommit = "51348f65738b0c75f4b8b4488fbc67645e3769af"
+val genPlusDir = layout.buildDirectory.dir("generated/genesis-plus-gx")
+
+abstract class DownloadGenesisPlusGxTask : DefaultTask() {
+    @get:Input
+    abstract val commitSha: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun download() {
+        val dir = outputDir.get().asFile
+        val marker = File(dir, ".commit")
+        val sha = commitSha.get()
+        if (marker.exists() && marker.readText().trim() == sha && File(dir, "libretro/libretro.c").exists()) {
+            return
+        }
+        val url = "https://github.com/libretro/Genesis-Plus-GX/archive/$sha.tar.gz"
+        val tarball = File(dir.parentFile.apply { mkdirs() }, "genesis-plus-gx-$sha.tar.gz")
+        if (!tarball.exists() || tarball.length() == 0L) {
+            val partial = File(tarball.parentFile, "${tarball.name}.part")
+            try {
+                URI(url).toURL().openStream().use { input -> partial.outputStream().use { input.copyTo(it) } }
+            } catch (e: Exception) {
+                partial.delete()
+                throw GradleException("Could not download Genesis-Plus-GX from $url: ${e.message}", e)
+            }
+            if (!partial.renameTo(tarball)) throw GradleException("Could not move archive into $tarball")
+        }
+        dir.deleteRecursively()
+        dir.mkdirs()
+        val proc = ProcessBuilder("tar", "-xzf", tarball.absolutePath, "--strip-components=1", "-C", dir.absolutePath)
+            .redirectErrorStream(true)
+            .start()
+        val out = proc.inputStream.bufferedReader().readText()
+        if (proc.waitFor() != 0) {
+            throw GradleException("Failed to extract Genesis-Plus-GX tarball: $out")
+        }
+        marker.writeText(sha)
+        logger.lifecycle("Prepared Genesis-Plus-GX ($sha) in $dir")
+    }
+}
+
+val downloadGenesisPlusGx = tasks.register("downloadGenesisPlusGx", DownloadGenesisPlusGxTask::class.java) {
+    description = "Downloads and extracts Genesis Plus GX C sources for native Sega Genesis emulation."
+    commitSha.set(genPlusCommit)
+    outputDir.set(genPlusDir)
+}
+
 android {
     namespace = "com.activekids"
     compileSdk {
@@ -66,6 +117,17 @@ android {
         // Pixel devices (and modern phones) are arm64; emulatorBuild switches to x86_64 for local AVD testing.
         ndk {
             abiFilters += if (emulatorBuild.get()) "x86_64" else "arm64-v8a"
+        }
+        externalNativeBuild {
+            cmake {
+                arguments += "-DGENPLUS_DIR=${genPlusDir.get().asFile.absolutePath}"
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
         }
     }
 
@@ -93,6 +155,12 @@ android {
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(downloadPoseModels, DownloadPoseModelsTask::outputDir)
+    }
+}
+
+tasks.configureEach {
+    if (name.startsWith("configureCMake") || name.startsWith("buildCMake")) {
+        dependsOn(downloadGenesisPlusGx)
     }
 }
 

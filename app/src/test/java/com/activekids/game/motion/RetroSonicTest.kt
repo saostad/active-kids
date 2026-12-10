@@ -1,0 +1,173 @@
+package com.activekids.game.motion
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+class RetroSonicTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private fun makePose(
+        hipX: Float = 960f,
+        shoulderY: Float = 360f,
+        torsoHeight: Float = 220f,
+        leftHandY: Float = 540f,
+        rightHandY: Float = 540f,
+    ): MotionPose {
+        val leftShoulder = Point(hipX - 65f, shoulderY)
+        val rightShoulder = Point(hipX + 65f, shoulderY)
+        return MotionPose(
+            left = Arm(leftShoulder, Point(hipX - 95f, leftHandY)),
+            right = Arm(rightShoulder, Point(hipX + 95f, rightHandY)),
+            hipCenter = Point(hipX, shoulderY + torsoHeight),
+            torsoHeight = torsoHeight,
+        )
+    }
+
+    private fun makeFakeSegaRom(title: String = "SONIC THE HEDGEHOG 2", size: Int = 64 * 1024): ByteArray {
+        val rom = ByteArray(size)
+        "SEGA MEGA DRIVE ".toByteArray(Charsets.US_ASCII).copyInto(rom, 0x100)
+        val paddedTitle = title.padEnd(48, ' ').take(48).toByteArray(Charsets.US_ASCII)
+        paddedTitle.copyInto(rom, 0x120)
+        paddedTitle.copyInto(rom, 0x150)
+        return rom
+    }
+
+    @Test
+    fun `stepping left and right toggles dpad with hysteresis`() {
+        val controls = RetroSonicControls()
+        val neutral = controls.update(16L, makePose(hipX = 960f))
+        assertEquals(0, neutral.buttonMask)
+        assertTrue(neutral.calibrated)
+
+        val stepRight = controls.update(16L, makePose(hipX = 960f + 140f))
+        assertTrue(stepRight.movingRight)
+        assertFalse(stepRight.movingLeft)
+        assertTrue((stepRight.buttonMask and GenesisButtons.RIGHT) != 0)
+
+        // Stay inside hysteresis band -> still moving right
+        val edgeRight = controls.update(16L, makePose(hipX = 960f + 85f))
+        assertTrue(edgeRight.movingRight)
+
+        // Return to center -> stops
+        val backCenter = controls.update(16L, makePose(hipX = 960f + 30f))
+        assertFalse(backCenter.movingRight)
+        assertEquals(0, backCenter.buttonMask)
+
+        // Step left
+        val stepLeft = controls.update(16L, makePose(hipX = 960f - 140f))
+        assertTrue(stepLeft.movingLeft)
+        assertTrue((stepLeft.buttonMask and GenesisButtons.LEFT) != 0)
+    }
+
+    @Test
+    fun `jumping upward presses Genesis B button`() {
+        val controls = RetroSonicControls()
+        controls.update(16L, makePose(shoulderY = 400f))
+
+        // Jump up by 70px (> 0.24 * 220 = 52.8px)
+        val jumped = controls.update(16L, makePose(shoulderY = 330f))
+        assertTrue(jumped.jumping)
+        assertTrue((jumped.buttonMask and GenesisButtons.B) != 0)
+    }
+
+    @Test
+    fun `squatting while stationary holds DOWN and auto-pulses B for Spin Dash`() {
+        val controls = RetroSonicControls()
+        controls.update(16L, makePose(hipX = 960f, shoulderY = 360f))
+
+        // Squat down by 80px (> 0.28 * 220 = 61.6px)
+        var sawSpinDashPulse = false
+        for (i in 0 until 20) {
+            val state = controls.update(20L, makePose(hipX = 960f, shoulderY = 440f))
+            assertTrue(state.crouching)
+            assertTrue((state.buttonMask and GenesisButtons.DOWN) != 0)
+            if (state.spinDashCharging && (state.buttonMask and GenesisButtons.B) != 0) {
+                sawSpinDashPulse = true
+            }
+        }
+        assertTrue("Expected Spin Dash to pulse B while stationary crouching", sawSpinDashPulse)
+
+        // Standing back up releases DOWN to launch!
+        val launched = controls.update(20L, makePose(hipX = 960f, shoulderY = 360f))
+        assertFalse(launched.crouching)
+        assertEquals(0, launched.buttonMask and GenesisButtons.DOWN)
+    }
+
+    @Test
+    fun `squatting while running rolls without Spin Dash B pulses`() {
+        val controls = RetroSonicControls()
+        controls.update(16L, makePose(hipX = 960f, shoulderY = 360f))
+
+        for (i in 0 until 20) {
+            val state = controls.update(20L, makePose(hipX = 1120f, shoulderY = 440f))
+            assertTrue(state.movingRight)
+            assertTrue(state.crouching)
+            assertFalse(state.spinDashCharging)
+            assertEquals(0, state.buttonMask and GenesisButtons.B)
+        }
+    }
+
+    @Test
+    fun `raising either hand pulses START and null pose clears inputs`() {
+        val controls = RetroSonicControls()
+        controls.update(16L, makePose())
+
+        var sawStart = false
+        for (i in 0 until 30) {
+            val state = controls.update(25L, makePose(leftHandY = 220f, rightHandY = 540f))
+            if (state.startPulsing && (state.buttonMask and GenesisButtons.START) != 0) {
+                sawStart = true
+                break
+            }
+        }
+        assertTrue("Expected one hand raised to pulse START", sawStart)
+
+        val lost = controls.update(16L, null)
+        assertFalse(lost.movingLeft)
+        assertFalse(lost.movingRight)
+        assertFalse(lost.jumping)
+        assertFalse(lost.crouching)
+    }
+
+    @Test
+    fun `GenesisRomLibrary imports md and zip ROMs, parses title, and persists save states`() {
+        val lib = GenesisRomLibrary(tempFolder.newFolder("roms"))
+        val romBytes = makeFakeSegaRom("SONIC THE HEDGEHOG 2")
+
+        val imported = lib.importBytes("sonic2.md", romBytes).getOrThrow()
+        assertEquals("SONIC THE HEDGEHOG 2", imported.title)
+        assertEquals(1, lib.listRoms().size)
+        assertEquals(imported.id, lib.selectedRom()?.id)
+
+        val fakeState = byteArrayOf(1, 2, 3, 4, 5)
+        lib.saveState(imported.id, fakeState)
+        assertArrayEquals(fakeState, lib.loadState(imported.id))
+        assertTrue(lib.listRoms().first().hasSaveState)
+
+        // Also test importing from a ZIP archive
+        val zipOut = ByteArrayOutputStream()
+        ZipOutputStream(zipOut).use { zos ->
+            zos.putNextEntry(ZipEntry("Sonic1.bin"))
+            zos.write(makeFakeSegaRom("SONIC THE HEDGEHOG"))
+            zos.closeEntry()
+        }
+        val zipImported = lib.importBytes("sonic1.zip", zipOut.toByteArray()).getOrThrow()
+        assertEquals("SONIC THE HEDGEHOG", zipImported.title)
+        assertNotNull(lib.selectedRom())
+        assertEquals(2, lib.listRoms().size)
+
+        lib.deleteRom(imported.id)
+        assertEquals(1, lib.listRoms().size)
+    }
+}

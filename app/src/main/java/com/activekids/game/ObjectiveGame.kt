@@ -170,7 +170,7 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
         }
         GameKind.DUCK_POND -> opportunities(ms(tuned.duckHoldSeconds), ms(tuned.duckFlightSeconds))
         GameKind.MAGIC_PIANO -> (MagicPianoLibrary.estimatedTilesIn(tuned.pianoSong, tuned.pianoSpeedLevel, duration) * 3).coerceAtLeast(1)
-        GameKind.YOGA_TRAINER, GameKind.YOGA_FLOW, GameKind.MORNING_WORKOUT, GameKind.TAEKWONDO_DOJO -> Int.MAX_VALUE
+        GameKind.YOGA_TRAINER, GameKind.YOGA_FLOW, GameKind.MORNING_WORKOUT, GameKind.TAEKWONDO_DOJO, GameKind.RETRO_SONIC -> Int.MAX_VALUE
     }
     val durationFraction = duration.toDouble() / (tuned.roundSeconds * 1000L)
     val speedGoalScale = if (this == GameKind.MAGIC_PIANO) {

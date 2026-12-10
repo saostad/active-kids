@@ -1,19 +1,25 @@
 package com.activekids.ui
 
+import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,16 +52,24 @@ import com.activekids.settings.AnalysisResolution
 import com.activekids.settings.AppSettings
 import com.activekids.settings.CameraChoice
 import com.activekids.settings.GameDifficulty
+import com.activekids.settings.GamePlaySummary
 import com.activekids.settings.LimbInputMode
 import com.activekids.settings.NumberSpec
+import com.activekids.settings.PlayStatsRepository
 import com.activekids.settings.PoseBackend
 import com.activekids.settings.PoseModel
 import com.activekids.settings.Processor
 import com.activekids.settings.SettingSpecs
 import com.activekids.settings.SettingsRepository
+import com.activekids.settings.StatsPeriod
 import com.activekids.settings.TaekwondoBelt
 import com.activekids.settings.WorkoutDuration
 import com.activekids.settings.YogaDuration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private val SettingsBackground = Color(0xFF0D182A)
 private val SettingsCard = Color(0xFF20324D)
@@ -63,6 +79,7 @@ private val SettingsAccent = Color(0xFF9ED4FF)
 private val SettingsControl = Color(0xFF405A7E)
 
 private enum class SettingsCategory(val title: String, val description: String) {
+    STATISTICS("Play statistics", "Plays, total time, and average duration for all games by date range"),
     GESTURES("Hands-free game menu", "Arm reach, gesture hold time, and how to exit"),
     GAMES("Game rules", "Difficulty, round length, goals, and individual games"),
     CAMERA("Camera & tracking", "Play zone, camera, and body detection"),
@@ -70,12 +87,20 @@ private enum class SettingsCategory(val title: String, val description: String) 
 }
 
 @Composable
-fun SettingsScreen(repo: SettingsRepository, onBack: () -> Unit) {
+fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, onBack: () -> Unit) {
     val s by repo.settings.collectAsStateWithLifecycle()
+    val sessions by playStats.sessions.collectAsStateWithLifecycle()
     var category by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
+    var statsPeriod by rememberSaveable { mutableStateOf(StatsPeriod.ONE_WEEK) }
+    var customStartDay by rememberSaveable { mutableStateOf(LocalDate.now().minusDays(6).toEpochDay()) }
+    var customEndDay by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
+    var confirmClearStats by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val update: ((AppSettings) -> AppSettings) -> Unit = { error = repo.update(it) }
-    val back = { if (category == null) onBack() else category = null }
+    val back = {
+        confirmClearStats = false
+        if (category == null) onBack() else category = null
+    }
     BackHandler(onBack = back)
 
     Column(Modifier.fillMaxSize().background(SettingsBackground).padding(horizontal = 24.dp, vertical = 12.dp)) {
@@ -117,6 +142,83 @@ fun SettingsScreen(repo: SettingsRepository, onBack: () -> Unit) {
                     }
                     item {
                         OutlinedButton(onClick = { error = repo.resetToDefaults() }) { Text("Reset to defaults") }
+                    }
+                }
+                if (category == SettingsCategory.STATISTICS) {
+                    val zone = ZoneId.systemDefault()
+                    val customStart = LocalDate.ofEpochDay(customStartDay)
+                    val customEnd = LocalDate.ofEpochDay(customEndDay)
+                    val (rangeStartMs, rangeEndMs) = PlayStatsRepository.dateRangeMs(
+                        period = statsPeriod,
+                        customStart = customStart,
+                        customEnd = customEnd,
+                        zone = zone,
+                    )
+                    val summaries = PlayStatsRepository.summarize(sessions, rangeStartMs, rangeEndMs)
+                    val totalPlays = summaries.sumOf { it.playCount }
+                    val totalMs = summaries.sumOf { it.totalDurationMs }
+                    val playedGamesCount = summaries.count { it.playCount > 0 }
+                    val maxDurationMs = summaries.maxOfOrNull { it.totalDurationMs }?.coerceAtLeast(1L) ?: 1L
+
+                    item("stats_period") {
+                        StatsPeriodSelector(
+                            selected = statsPeriod,
+                            customStart = customStart,
+                            customEnd = customEnd,
+                            onPeriodChange = { statsPeriod = it },
+                            onCustomStartChange = { picked ->
+                                customStartDay = picked.toEpochDay()
+                                if (picked.isAfter(customEnd)) customEndDay = picked.toEpochDay()
+                            },
+                            onCustomEndChange = { picked ->
+                                customEndDay = picked.toEpochDay()
+                                if (picked.isBefore(customStart)) customStartDay = picked.toEpochDay()
+                            },
+                        )
+                    }
+                    item("stats_overview") {
+                        StatsOverviewCard(
+                            period = statsPeriod,
+                            rangeStartMs = rangeStartMs,
+                            rangeEndMs = rangeEndMs,
+                            totalPlays = totalPlays,
+                            totalDurationMs = totalMs,
+                            playedGames = playedGamesCount,
+                            totalGames = summaries.size,
+                            zone = zone,
+                        )
+                    }
+                    item("stats_games_header") { Section("All games (${summaries.size})") }
+                    items(summaries, key = { "stat_${it.kind.name}" }) { row ->
+                        GameStatRow(summary = row, maxDurationMs = maxDurationMs)
+                    }
+                    item("stats_clear") {
+                        SettingCard {
+                            if (!confirmClearStats) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "Reset play history",
+                                        modifier = Modifier.weight(1f),
+                                        color = SettingsHelp,
+                                    )
+                                    OutlinedButton(
+                                        onClick = { confirmClearStats = true },
+                                        enabled = sessions.isNotEmpty(),
+                                    ) { Text("Clear statistics") }
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Delete all recorded play history for every game?", fontWeight = FontWeight.SemiBold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Button(onClick = {
+                                            playStats.clearAll()
+                                            confirmClearStats = false
+                                        }) { Text("Confirm clear") }
+                                        OutlinedButton(onClick = { confirmClearStats = false }) { Text("Cancel") }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 if (category == SettingsCategory.CAMERA) {
@@ -368,6 +470,175 @@ private fun SwitchRow(label: String, checked: Boolean, help: String? = null, onC
         }
         if (help != null) {
             Text(help, color = SettingsHelp, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+private val StatsDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+
+@Composable
+private fun StatsPeriodSelector(
+    selected: StatsPeriod,
+    customStart: LocalDate,
+    customEnd: LocalDate,
+    onPeriodChange: (StatsPeriod) -> Unit,
+    onCustomStartChange: (LocalDate) -> Unit,
+    onCustomEndChange: (LocalDate) -> Unit,
+) {
+    val context = LocalContext.current
+    SettingCard {
+        Text("Time period", fontWeight = FontWeight.SemiBold)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            StatsPeriod.entries.forEach { period ->
+                FilterChip(
+                    selected = period == selected,
+                    onClick = { onPeriodChange(period) },
+                    label = { Text(period.label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = SettingsControl,
+                        labelColor = SettingsText,
+                        selectedContainerColor = SettingsAccent,
+                        selectedLabelColor = SettingsBackground,
+                    ),
+                )
+            }
+        }
+        if (selected == StatsPeriod.CUSTOM) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        DatePickerDialog(
+                            context,
+                            { _, y, m, d -> onCustomStartChange(LocalDate.of(y, m + 1, d)) },
+                            customStart.year,
+                            customStart.monthValue - 1,
+                            customStart.dayOfMonth,
+                        ).show()
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text("From: ${customStart.format(StatsDateFormatter)}") }
+                OutlinedButton(
+                    onClick = {
+                        DatePickerDialog(
+                            context,
+                            { _, y, m, d -> onCustomEndChange(LocalDate.of(y, m + 1, d)) },
+                            customEnd.year,
+                            customEnd.monthValue - 1,
+                            customEnd.dayOfMonth,
+                        ).show()
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text("To: ${customEnd.format(StatsDateFormatter)}") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatsOverviewCard(
+    period: StatsPeriod,
+    rangeStartMs: Long?,
+    rangeEndMs: Long?,
+    totalPlays: Int,
+    totalDurationMs: Long,
+    playedGames: Int,
+    totalGames: Int,
+    zone: ZoneId,
+) {
+    val rangeLabel = if (rangeStartMs == null || rangeEndMs == null) {
+        "All recorded history"
+    } else {
+        val startDate = Instant.ofEpochMilli(rangeStartMs).atZone(zone).toLocalDate()
+        val endDate = Instant.ofEpochMilli(rangeEndMs).atZone(zone).toLocalDate()
+        if (startDate == endDate) {
+            "${period.label} · ${startDate.format(StatsDateFormatter)}"
+        } else {
+            "${period.label} · ${startDate.format(StatsDateFormatter)} – ${endDate.format(StatsDateFormatter)}"
+        }
+    }
+    val avgMs = if (totalPlays > 0) totalDurationMs / totalPlays else 0L
+    SettingCard {
+        Text(rangeLabel, color = SettingsAccent, fontWeight = FontWeight.SemiBold)
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            StatMetric("Total plays", totalPlays.toString(), Modifier.weight(1f))
+            StatMetric("Total time", PlayStatsRepository.formatDuration(totalDurationMs), Modifier.weight(1f))
+            StatMetric("Average", PlayStatsRepository.formatAverage(avgMs), Modifier.weight(1f))
+            StatMetric("Games played", "$playedGames / $totalGames", Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun StatMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, color = SettingsHelp, style = MaterialTheme.typography.labelMedium)
+        Text(value, color = SettingsText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun GameStatRow(summary: GamePlaySummary, maxDurationMs: Long) {
+    val played = summary.playCount > 0
+    val barFraction = if (played) {
+        (summary.totalDurationMs.toFloat() / maxDurationMs.toFloat()).coerceIn(0.04f, 1f)
+    } else 0f
+    SettingCard {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    summary.kind.title,
+                    color = if (played) SettingsText else SettingsText.copy(alpha = 0.55f),
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    summary.kind.category,
+                    color = SettingsHelp.copy(alpha = if (played) 0.8f else 0.45f),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                val playsWord = if (summary.playCount == 1) "play" else "plays"
+                Text(
+                    "${summary.playCount} $playsWord · ${PlayStatsRepository.formatDuration(summary.totalDurationMs)}",
+                    color = if (played) SettingsAccent else SettingsHelp.copy(alpha = 0.5f),
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    if (played) PlayStatsRepository.formatAverage(summary.averageDurationMs) else "Not played in period",
+                    color = SettingsHelp.copy(alpha = if (played) 0.85f else 0.45f),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        if (played) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(SettingsControl),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(barFraction)
+                        .fillMaxHeight()
+                        .background(Color(summary.kind.accentColor)),
+                )
+            }
         }
     }
 }

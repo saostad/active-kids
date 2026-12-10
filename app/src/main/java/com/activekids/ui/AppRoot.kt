@@ -5,6 +5,8 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +65,8 @@ import com.activekids.game.EngineStatus
 import com.activekids.game.GameKind
 import com.activekids.game.GameView
 import com.activekids.game.difficultyFor
+import com.activekids.game.motion.GenesisRomInfo
+import com.activekids.game.motion.GenesisRomLibrary
 import com.activekids.game.withDifficulty
 import com.activekids.pose.CameraController
 import com.activekids.pose.PoseTracker
@@ -101,7 +105,7 @@ fun AppRoot(
                 HomeScreen(app, cameraStatus, trackerStatus, tvState, onOpenSettings = app.engine::openSettings, simStatus = simStatus, onToggleSim = onToggleSim)
                 if (menu.menuPage == ArcadePage.SETTINGS) {
                     Surface(Modifier.fillMaxSize()) {
-                        SettingsScreen(app.settings, onBack = app.engine::closeSettings)
+                        SettingsScreen(app.settings, app.playStats, onBack = app.engine::closeSettings)
                     }
                 }
             }
@@ -268,6 +272,32 @@ private fun HomeScreen(
                             onDeleteSong = app.engine::deleteCustomPianoSong,
                         )
                     }
+                    if (engine.selectedGame == GameKind.RETRO_SONIC) {
+                        SegaRomCard(
+                            playing = engine.game == GameKind.RETRO_SONIC,
+                            selectedRomId = engine.segaRomSelection?.id,
+                            romCountSignal = engine.segaRomCount,
+                            onImportSuccess = { imported ->
+                                if (engine.game == GameKind.RETRO_SONIC) {
+                                    app.engine.selectSegaRom(imported)
+                                } else {
+                                    app.engine.openSegaRomPicker(imported)
+                                }
+                            },
+                            onSelectRom = { rom ->
+                                if (engine.game == GameKind.RETRO_SONIC) {
+                                    app.engine.selectSegaRom(rom)
+                                } else {
+                                    app.engine.openSegaRomPicker(rom)
+                                }
+                            },
+                            onDeleteRom = app.engine::deleteSegaRom,
+                            onPressStart = app.engine::retroSonicPressStart,
+                            onSaveState = app.engine::retroSonicSaveState,
+                            onLoadState = app.engine::retroSonicLoadState,
+                            onResetConsole = app.engine::retroSonicReset,
+                        )
+                    }
                 }
                 NoticeList(notices, onDismiss = app.notices::clear)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -318,6 +348,21 @@ private fun HomeScreen(
                                 .clickable { panelHidden = false }
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                         ) { Text("▶ Add YouTube URL", color = Color(0xFFFFE4EC), fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                    if (engine.selectedGame == GameKind.RETRO_SONIC) {
+                        Box(
+                            Modifier
+                                .background(Color(0xCC1E3A8A), RoundedCornerShape(10.dp))
+                                .clickable { panelHidden = false }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Text(
+                                if (engine.game == GameKind.RETRO_SONIC) "🎮 START / Save" else "🎮 Import Sega ROM",
+                                color = Color(0xFFDBEAFE),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }
@@ -724,6 +769,139 @@ private fun YouTubeSongImporterCard(
                         }
                         TextButton(
                             onClick = { onDeleteSong(song.id) },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                        ) { Text("✕", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SegaRomCard(
+    playing: Boolean,
+    selectedRomId: String?,
+    romCountSignal: Int,
+    onImportSuccess: (GenesisRomInfo) -> Unit,
+    onSelectRom: (GenesisRomInfo) -> Unit,
+    onDeleteRom: (String) -> Unit,
+    onPressStart: () -> Unit,
+    onSaveState: () -> Boolean,
+    onLoadState: () -> Boolean,
+    onResetConsole: () -> Unit,
+) {
+    val context = LocalContext.current
+    val library = remember(context) { GenesisRomLibrary(context) }
+    var refreshTick by remember { mutableStateOf(0) }
+    val roms = remember(romCountSignal, selectedRomId, refreshTick) { library.listRoms() }
+    val activeSelectedId = selectedRomId ?: library.selectedRom()?.id
+    var statusMsg by remember { mutableStateOf<String?>(null) }
+    var statusError by remember { mutableStateOf(false) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        library.importFromUri(context, uri)
+            .onSuccess { imported ->
+                refreshTick++
+                statusMsg = "Imported: ${imported.title}"
+                statusError = false
+                onImportSuccess(imported)
+            }
+            .onFailure { err ->
+                statusMsg = err.message ?: "Could not import ROM"
+                statusError = true
+            }
+    }
+
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Sega Genesis ROMs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Share any .md, .bin, .gen, .smd or .zip ROM to Active Kids — or tap Import below. Step L/R to run, jump to jump, squat to Spin Dash.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (playing) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onPressStart,
+                        modifier = Modifier.weight(1.3f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    ) { Text("Press START", maxLines = 1) }
+                    OutlinedButton(
+                        onClick = onResetConsole,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    ) { Text("Reset", maxLines = 1) }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val ok = onSaveState()
+                            refreshTick++
+                            statusMsg = if (ok) "Saved state!" else "Could not save state"
+                            statusError = !ok
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    ) { Text("Save State", maxLines = 1) }
+                    OutlinedButton(
+                        onClick = {
+                            val ok = onLoadState()
+                            statusMsg = if (ok) "Loaded state!" else "No saved state yet"
+                            statusError = !ok
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    ) { Text("Load State", maxLines = 1) }
+                }
+            }
+            Button(
+                onClick = { picker.launch(arrayOf("*/*")) },
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            ) { Text("Import Sega ROM (.md / .bin / .zip)", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            statusMsg?.let { msg ->
+                Text(
+                    msg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (statusError) MaterialTheme.colorScheme.error else Color(0xFF4ADE80),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (roms.isNotEmpty()) {
+                Text("Available Sega games (${roms.size})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                roms.forEach { rom ->
+                    val isSelected = rom.id == activeSelectedId
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                statusMsg = "Selected: ${rom.title}"
+                                statusError = false
+                                onSelectRom(rom)
+                            },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            val prefix = if (isSelected) "● " else "○ "
+                            val suffix = if (rom.hasSaveState) " ★" else ""
+                            Text(
+                                "$prefix${rom.title}$suffix",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                onDeleteRom(rom.id)
+                                refreshTick++
+                            },
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                         ) { Text("✕", color = MaterialTheme.colorScheme.error) }
                     }

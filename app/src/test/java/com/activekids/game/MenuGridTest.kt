@@ -65,7 +65,8 @@ class MenuGridTest {
         val last = GameKind.entries.last()
         // From column 0 (showing 0, 1, 2), the last column wraps in 1 step left (-1) instead of 4 steps right.
         assertEquals(-1, MenuGrid.firstColumnShowing(last, 0))
-        assertEquals(last, MenuGrid.gameInCell(-1, 0))
+        val lastRowCell = (last.ordinal % MenuGrid.ROWS) * MenuGrid.VISIBLE_COLUMNS
+        assertEquals(last, MenuGrid.gameInCell(-1, lastRowCell))
         // Columns 1..3 are on screen: a game in column 3 stays put, one in column 4 scrolls right by one.
         assertEquals(1, MenuGrid.firstColumnShowing(MenuGrid.gameAt(3, 0)!!, 1))
         assertEquals(2, MenuGrid.firstColumnShowing(MenuGrid.gameAt(4, 2)!!, 1))
@@ -89,10 +90,11 @@ class MenuGridTest {
         assertEquals(MenuGrid.gameAt(1, 0), MenuGrid.gameAtPoint(0.5f, l + MenuGrid.COLUMN_PITCH * 0.7f, MenuGrid.TOP + 10f))
         assertNull(MenuGrid.gameAtPoint(0f, l - 20f, MenuGrid.TOP + 50f))
         // Negative scroll (wrapped left to the last column) hit-tests cards and gaps accurately.
-        assertEquals(GameKind.entries.last(), MenuGrid.gameAtPoint(-1f, l + 10f, MenuGrid.TOP + 10f))
+        val lastColTop = MenuGrid.gameAt(MenuGrid.columnCount() - 1, 0)!!
+        assertEquals(lastColTop, MenuGrid.gameAtPoint(-1f, l + 10f, MenuGrid.TOP + 10f))
         assertEquals(GameKind.BUBBLE_POP, MenuGrid.gameAtPoint(-1f, l + MenuGrid.COLUMN_PITCH + 10f, MenuGrid.TOP + 10f))
         assertNull(MenuGrid.gameAtPoint(-1f, l + MenuGrid.CARD_WIDTH + MenuGrid.COLUMN_GAP / 2f, MenuGrid.TOP + 50f))
-        assertEquals(GameKind.entries.last(), MenuGrid.gameAtPoint(-0.5f, l + 100f, MenuGrid.TOP + 10f))
+        assertEquals(lastColTop, MenuGrid.gameAtPoint(-0.5f, l + 100f, MenuGrid.TOP + 10f))
     }
 
     @Test

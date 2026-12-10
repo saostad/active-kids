@@ -145,6 +145,16 @@ class GameView(
             }
             return true
         }
+        if (engine.segaRomPickerOpen) {
+            when {
+                GameMenuOverlay.BACK_CTRL.contains(gx, gy) -> engine.cancelSegaRomSelection()
+                GameMenuOverlay.PREV_CTRL.contains(gx, gy) || GameMenuOverlay.PREV_CARD.contains(gx, gy) -> engine.browseGames(-1)
+                GameMenuOverlay.NEXT_CTRL.contains(gx, gy) || GameMenuOverlay.NEXT_CARD.contains(gx, gy) -> engine.browseGames(1)
+                GameMenuOverlay.START_CTRL.contains(gx, gy) || GameMenuOverlay.GAME_CARD.contains(gx, gy) -> engine.startGame(engine.selectedGame)
+                else -> return false
+            }
+            return true
+        }
         if (engine.trailCharacterSelection != null) {
             when {
                 GameMenuOverlay.BACK_CTRL.contains(gx, gy) -> engine.cancelTrailCharacterSelection()
@@ -348,7 +358,7 @@ class GameView(
         for (p in engine.players) {
             if (menuOverlay && engine.menuView == MenuView.DETAIL &&
                 engine.trailCharacterSelection == null && engine.pianoTrackSelection == null &&
-                engine.difficultySelection == null &&
+                !engine.segaRomPickerOpen && engine.difficultySelection == null &&
                 (!activeGesture || controllerSlot != p.trackId)) continue
             val color = Palette.player(p.slot)
             val isMenuController = controllerSlot == null || p.trackId == controllerSlot

@@ -598,6 +598,24 @@ internal object GameMenuArt {
                 canvas.drawLine(lanesL - 4f, cy + radius * 0.40f, lanesR + 4f, cy + radius * 0.40f, stroke)
                 ArcadeArt.drawOutlinedText(canvas, "♪", cx + radius * 0.44f, cy - radius * 0.24f - bob * 0.7f, radius * 0.48f, 0xFFFFE066.toInt(), outlineWidth = 5f)
             }
+            GameKind.RETRO_SONIC -> {
+                // Royal-blue speed burst behind a spinning golden ring + 16-bit cartridge badge
+                fill.color = 0x552563EB
+                canvas.drawCircle(cx, cy, radius * 0.84f, fill)
+                stroke.color = 0xFF38BDF8.toInt()
+                stroke.strokeWidth = 7f
+                canvas.drawLine(cx - radius * 0.78f, cy - radius * 0.22f, cx - radius * 0.28f, cy - radius * 0.22f, stroke)
+                canvas.drawLine(cx - radius * 0.86f, cy + radius * 0.04f, cx - radius * 0.34f, cy + radius * 0.04f, stroke)
+                canvas.drawLine(cx - radius * 0.72f, cy + radius * 0.30f, cx - radius * 0.26f, cy + radius * 0.30f, stroke)
+                // Golden ring
+                stroke.color = 0xFFFACC15.toInt()
+                stroke.strokeWidth = 14f
+                canvas.drawCircle(cx + radius * 0.14f, cy - bob * 0.4f, radius * 0.44f, stroke)
+                stroke.color = 0xFFFEF08A.toInt()
+                stroke.strokeWidth = 4f
+                canvas.drawCircle(cx + radius * 0.14f, cy - bob * 0.4f, radius * 0.36f, stroke)
+                ArcadeArt.drawOutlinedText(canvas, "16-BIT", cx + radius * 0.14f, cy + radius * 0.66f, radius * 0.28f, Color.WHITE, outlineWidth = 4f)
+            }
         }
     }
 

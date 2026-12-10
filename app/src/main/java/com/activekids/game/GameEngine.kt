@@ -7,7 +7,10 @@ import android.view.Choreographer
 import com.activekids.audio.SoundFx
 import com.activekids.audio.YouTubeSongImporter
 import com.activekids.core.NoticeCenter
+import com.activekids.game.motion.GenesisRomInfo
+import com.activekids.game.motion.GenesisRomLibrary
 import com.activekids.game.motion.MorningWorkoutGame
+import com.activekids.game.motion.RetroSonicGame
 import com.activekids.game.motion.TaekwondoDojoGame
 import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.TrailDashGame
@@ -26,6 +29,7 @@ import com.activekids.settings.LimbInputMode
 import com.activekids.settings.PianoSong
 import com.activekids.settings.PianoSpeedLevel
 import com.activekids.settings.PianoTrack
+import com.activekids.settings.PlayStatsRepository
 import com.activekids.settings.PoseBackend
 import com.activekids.settings.SettingsRepository
 import com.activekids.settings.YogaDuration
@@ -50,6 +54,9 @@ data class EngineStatus(
     val pianoTrackSelection: PianoTrack? = null,
     val pianoSpeedSelection: PianoSpeedLevel = PianoSpeedLevel.NORMAL,
     val pianoPickerStep: PianoPickerStep = PianoPickerStep.SONG,
+    val segaRomPickerOpen: Boolean = false,
+    val segaRomSelection: GenesisRomInfo? = null,
+    val segaRomCount: Int = 0,
     val difficultySelection: GameDifficulty? = null,
     val retryTrailZone: TrailZone? = null,
     val retryZombieBuilding: Boolean = false,
@@ -69,6 +76,7 @@ class GameEngine(
     private val appContext: Context? = null,
     val customPianoSongs: CustomPianoSongRepository? = null,
     val youtubeImporter: YouTubeSongImporter? = null,
+    val playStats: PlayStatsRepository? = null,
 ) : Choreographer.FrameCallback {
     private val latest = AtomicReference<PoseFrame?>(null)
     private val tracker = PlayerTracker()
@@ -79,6 +87,26 @@ class GameEngine(
     private var lastFrameTs = Long.MIN_VALUE
     private var lastFrameReceivedMs = 0L
     private var renderFrameCounter = 0L
+    private var activeSessionKind: GameKind? = null
+    private var activeSessionStartedAtMs = 0L
+    private var activeSessionDurationMs = 0L
+
+    private fun beginPlaySession(kind: GameKind) {
+        flushPlaySession()
+        activeSessionKind = kind
+        activeSessionStartedAtMs = System.currentTimeMillis()
+        activeSessionDurationMs = 0L
+    }
+
+    internal fun flushPlaySession() {
+        val kind = activeSessionKind ?: return
+        val duration = activeSessionDurationMs
+        val startedAt = activeSessionStartedAtMs
+        activeSessionKind = null
+        activeSessionStartedAtMs = 0L
+        activeSessionDurationMs = 0L
+        playStats?.recordSession(kind, startedAt, duration)
+    }
 
     var currentFrame: PoseFrame? = null
         private set
@@ -106,7 +134,7 @@ class GameEngine(
     internal val gridPointer = MenuGridPointer()
     internal val gridActive get() =
         menuPage == ArcadePage.GAMES && trailCharacterSelection == null && pianoTrackSelection == null &&
-            difficultySelection == null && game == null && menuView == MenuView.GRID
+            !segaRomPickerOpen && difficultySelection == null && game == null && menuView == MenuView.GRID
     /** Debug builds only: hides the floor guides so tools/capture_menu_previews.sh records clean gameplay frames. */
     internal var previewCapture = false
     internal val exitTracker = ExitGestureTracker()
@@ -122,6 +150,20 @@ class GameEngine(
         private set
     internal var pianoPickerStep: PianoPickerStep = PianoPickerStep.SONG
         private set
+    internal var segaRomPickerOpen: Boolean = false
+        private set
+    internal var segaRomSelection: GenesisRomInfo? = null
+        private set
+
+    fun allSegaRoms(): List<GenesisRomInfo> =
+        appContext?.let(::GenesisRomLibrary)?.listRoms().orEmpty()
+
+    internal fun offsetSegaRom(current: GenesisRomInfo?, delta: Int): GenesisRomInfo? {
+        val roms = allSegaRoms()
+        if (roms.isEmpty()) return null
+        val idx = current?.let { c -> roms.indexOfFirst { it.id == c.id } }?.takeIf { it >= 0 } ?: 0
+        return roms[(idx + delta).mod(roms.size)]
+    }
 
     fun allPianoTracks(): List<PianoTrack> =
         customPianoSongs?.allTracks() ?: PianoTrack.catalog(emptyList())
@@ -258,7 +300,11 @@ class GameEngine(
             publishStatus(_status.value.trackingFps)
             return
         }
-        if (kind != GameKind.MAGIC_PIANO && difficultySelection == null) {
+        if (kind == GameKind.RETRO_SONIC && !segaRomPickerOpen) {
+            openSegaRomPicker()
+            return
+        }
+        if (kind != GameKind.MAGIC_PIANO && kind != GameKind.RETRO_SONIC && difficultySelection == null) {
             game?.release()
             menuPage = ArcadePage.GAMES
             game = null
@@ -328,6 +374,7 @@ class GameEngine(
     }
 
     internal fun openMagicPianoPicker(track: PianoTrack? = null) {
+        flushPlaySession()
         game?.release()
         game = null
         menuPage = ArcadePage.GAMES
@@ -378,6 +425,61 @@ class GameEngine(
         touchInteraction()
         publishStatus(_status.value.trackingFps)
         views.forEach { it.invalidate() }
+    }
+
+    internal fun openSegaRomPicker(rom: GenesisRomInfo? = null) {
+        flushPlaySession()
+        game?.release()
+        game = null
+        menuPage = ArcadePage.GAMES
+        menuView = MenuView.DETAIL
+        selectedGame = GameKind.RETRO_SONIC
+        gridFirstColumn = MenuGrid.firstColumnShowing(GameKind.RETRO_SONIC, gridFirstColumn)
+        trailCharacterSelection = null
+        pianoTrackSelection = null
+        difficultySelection = null
+        segaRomPickerOpen = true
+        val lib = appContext?.let(::GenesisRomLibrary)
+        val chosen = rom ?: segaRomSelection?.let { cur -> lib?.listRoms()?.firstOrNull { it.id == cur.id } } ?: lib?.selectedRom()
+        segaRomSelection = chosen
+        chosen?.let { lib?.selectRom(it.id) }
+        menuGestures.reset()
+        sound.stopRound()
+        sound.configure(settings)
+        sound.play(SoundFx.Sfx.SELECT)
+        touchInteraction()
+        publishStatus(_status.value.trackingFps)
+        views.forEach { it.invalidate() }
+    }
+
+    internal fun selectSegaRom(rom: GenesisRomInfo) {
+        appContext?.let(::GenesisRomLibrary)?.selectRom(rom.id)
+        segaRomSelection = rom
+        (game as? RetroSonicGame)?.loadRom(rom)
+        touchInteraction()
+        sound.configure(settings)
+        sound.play(SoundFx.Sfx.BROWSE)
+        publishStatus(_status.value.trackingFps)
+        views.forEach { it.invalidate() }
+    }
+
+    internal fun deleteSegaRom(romId: String) {
+        val lib = appContext?.let(::GenesisRomLibrary) ?: return
+        lib.deleteRom(romId)
+        if (segaRomSelection?.id == romId) {
+            segaRomSelection = lib.selectedRom()
+        }
+        touchInteraction()
+        publishStatus(_status.value.trackingFps)
+        views.forEach { it.invalidate() }
+    }
+
+    internal fun cancelSegaRomSelection() {
+        segaRomPickerOpen = false
+        menuGestures.reset()
+        touchInteraction()
+        sound.play(SoundFx.Sfx.BROWSE)
+        publishStatus(_status.value.trackingFps)
     }
 
     internal fun selectPianoSpeed(speed: PianoSpeedLevel) {
@@ -453,6 +555,7 @@ class GameEngine(
             kind.create(
                 runSettings, sound, progress, appContext, character, trailCampaign, trailStartZone,
                 horseFullCourse, zombieStartIndoors, chosenPianoSong, chosenPianoSpeed, chosenPianoTrack,
+                segaRom = segaRomSelection,
             )
         } catch (e: RuntimeException) {
             notices.error("game-start", "${kind.title} could not start. Try selecting it again.", "game", "start failed", e,
@@ -480,6 +583,7 @@ class GameEngine(
         trailCharacterSelection = null
         pianoTrackSelection = null
         pianoPickerStep = PianoPickerStep.SONG
+        segaRomPickerOpen = false
         difficultySelection = null
         rosterToastMs = 0L
         rosterToastText = null
@@ -494,18 +598,48 @@ class GameEngine(
         menuView = MenuView.DETAIL
         gridFirstColumn = MenuGrid.firstColumnShowing(kind, gridFirstColumn)
         game = next
+        beginPlaySession(kind)
         touchInteraction()
         notices.clear("game-start")
         publishStatus(_status.value.trackingFps)
     }
 
+    fun retroSonicPressStart() {
+        (game as? RetroSonicGame)?.pressStart()
+        touchInteraction()
+    }
+
+    fun retroSonicReset() {
+        (game as? RetroSonicGame)?.resetConsole()
+        touchInteraction()
+    }
+
+    fun retroSonicSaveState(): Boolean {
+        val ok = (game as? RetroSonicGame)?.saveQuickState() == true
+        touchInteraction()
+        return ok
+    }
+
+    fun retroSonicLoadState(): Boolean {
+        val ok = (game as? RetroSonicGame)?.loadQuickState() == true
+        touchInteraction()
+        return ok
+    }
+
+    fun retroSonicLoadRom(rom: GenesisRomInfo) {
+        (game as? RetroSonicGame)?.loadRom(rom)
+        touchInteraction()
+    }
+
     fun stopGame() {
+        flushPlaySession()
         menuView = MenuView.GRID
         gridPointer.reset()
         game?.release()
         trailCharacterSelection = null
         pianoTrackSelection = null
         pianoPickerStep = PianoPickerStep.SONG
+        segaRomPickerOpen = false
         difficultySelection = null
         roundSettingsOverride = null
         game = null
@@ -532,6 +666,7 @@ class GameEngine(
         trailCharacterSelection = null
         pianoTrackSelection = null
         pianoPickerStep = PianoPickerStep.SONG
+        segaRomPickerOpen = false
         difficultySelection = null
         selectedGame = kind
         gridFirstColumn = MenuGrid.firstColumnShowing(kind, gridFirstColumn)
@@ -552,6 +687,7 @@ class GameEngine(
         trailCharacterSelection = null
         pianoTrackSelection = null
         pianoPickerStep = PianoPickerStep.SONG
+        segaRomPickerOpen = false
         difficultySelection = null
         menuPage = ArcadePage.GAMES
         menuView = MenuView.GRID
@@ -587,6 +723,7 @@ class GameEngine(
             difficultySelection != null -> cancelDifficultySelection()
             trailCharacterSelection != null -> cancelTrailCharacterSelection()
             pianoTrackSelection != null -> cancelPianoSelection()
+            segaRomPickerOpen -> cancelSegaRomSelection()
             game?.roundFinished == true || menuView == MenuView.DETAIL -> showAllGames()
         }
     }
@@ -624,6 +761,7 @@ class GameEngine(
             exitTracker.reset()
             proximityGuard.reset()
             sound.stopRound()
+            flushPlaySession()
             Choreographer.getInstance().removeFrameCallback(this)
         }
     }
@@ -745,12 +883,16 @@ class GameEngine(
         if (g != null && !prox.isGamePaused && !waitingForFirstJoin && !pausedByAbsence && !menuSuspended) {
             try {
                 if (finishedBeforeUpdate) g.animateResults(dtMs)
-                else g.update(dtMs, players, currentFrame?.let(::transformFor), s)
+                else {
+                    g.update(dtMs, players, currentFrame?.let(::transformFor), s)
+                    activeSessionDurationMs += dtMs
+                }
             } catch (e: RuntimeException) {
                 notices.error("game-crash", "${g.kind.title} hit a problem and was stopped.", "game", "update failed", e, mapOf("game" to g.kind.name))
                 stopGame()
             }
             if (!finishedBeforeUpdate && g.roundFinished) {
+                flushPlaySession()
                 roster.reset()
                 menuGestures.reset()
                 exitTracker.reset()
@@ -762,7 +904,7 @@ class GameEngine(
         }
         if (menuVisible) {
             if (!menuSuspended) {
-                if (trailCharacterSelection != null || pianoTrackSelection != null || difficultySelection != null ||
+                if (trailCharacterSelection != null || pianoTrackSelection != null || segaRomPickerOpen || difficultySelection != null ||
                     game?.roundFinished == true || menuView == MenuView.DETAIL) {
                     updateExitGesture(frame, freshFrame, now, s, fromMenu = true)
                 } else exitTracker.reset()
@@ -824,7 +966,7 @@ class GameEngine(
             candidates, frame.timestampMs, (settings.menuHoldSeconds * 1000).toLong(), gapMs,
             centerRadius = GameSpace.WIDTH * settings.menuCenterWidthPercent / 200f,
         ) ?: return
-        val inPicker = trailCharacterSelection != null || pianoTrackSelection != null || difficultySelection != null
+        val inPicker = trailCharacterSelection != null || pianoTrackSelection != null || segaRomPickerOpen || difficultySelection != null
         when (command) {
             MenuGesture.CONFIRM -> when (menuPage) {
                 ArcadePage.GAMES -> requestStart(selectedGame, starterTrackId = slot)
@@ -866,7 +1008,7 @@ class GameEngine(
         val diff = difficultySelection
         val character = trailCharacterSelection
         val pianoTrack = pianoTrackSelection
-        if (diff == null && character == null && pianoTrack == null && gridActive) {
+        if (diff == null && character == null && pianoTrack == null && !segaRomPickerOpen && gridActive) {
             scrollGrid(direction)
             return
         }
@@ -877,6 +1019,13 @@ class GameEngine(
                 settingsRepo.update { it.withDifficulty(selectedGame, nextDiff) }
             }
             character != null -> trailCharacterSelection = character.offset(direction)
+            segaRomPickerOpen -> {
+                val nextRom = offsetSegaRom(segaRomSelection, direction)
+                if (nextRom != null) {
+                    segaRomSelection = nextRom
+                    appContext?.let(::GenesisRomLibrary)?.selectRom(nextRom.id)
+                }
+            }
             pianoTrack != null -> {
                 if (pianoPickerStep == PianoPickerStep.SPEED) {
                     val nextSpeed = pianoSpeedSelection.offset(direction)
@@ -918,12 +1067,15 @@ class GameEngine(
             pianoTrackSelection = pianoTrackSelection,
             pianoSpeedSelection = pianoSpeedSelection,
             pianoPickerStep = pianoPickerStep,
+            segaRomPickerOpen = segaRomPickerOpen,
+            segaRomSelection = segaRomSelection,
+            segaRomCount = allSegaRoms().size,
             difficultySelection = difficultySelection,
             retryTrailZone = retryTrailZone,
             retryZombieBuilding = retryZombieBuilding,
             menuPage = menuPage,
             canGoBackInMenu = menuVisible && (menuView == MenuView.DETAIL || trailCharacterSelection != null ||
-                pianoTrackSelection != null || difficultySelection != null),
+                pianoTrackSelection != null || segaRomPickerOpen || difficultySelection != null),
         )
     }
 

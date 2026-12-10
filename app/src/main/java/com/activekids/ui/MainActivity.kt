@@ -22,21 +22,27 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.activekids.BuildConfig
 import com.activekids.app
 import com.activekids.audio.YouTubeSongImporter
+import com.activekids.core.Notice
+import com.activekids.core.NoticeLevel
 import com.activekids.debug.VirtualPoseDriver
 import com.activekids.display.TvDisplayController
 import com.activekids.game.GameKind
 import com.activekids.game.IdleTimeoutTracker
+import com.activekids.game.motion.GenesisRomInfo
+import com.activekids.game.motion.GenesisRomLibrary
 import com.activekids.game.withDifficulty
 import com.activekids.pose.CameraController
 import com.activekids.pose.PoseTracker
 import com.activekids.settings.GameDifficulty
 import com.activekids.settings.LimbInputMode
 import com.activekids.settings.YogaDuration
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -134,7 +140,7 @@ class MainActivity : ComponentActivity() {
         }
 
         if (intent != null) {
-            handleSharedYouTubeIntent(intent)
+            handleIncomingShareIntent(intent)
             if (BuildConfig.DEBUG) applyDebugIntent(intent)
         }
 
@@ -148,24 +154,84 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleSharedYouTubeIntent(intent)
+        handleIncomingShareIntent(intent)
         if (BuildConfig.DEBUG) applyDebugIntent(intent)
     }
 
-    private fun handleSharedYouTubeIntent(intent: Intent) {
+    private fun handleIncomingShareIntent(intent: Intent) {
         val sharedText = when {
             intent.action == Intent.ACTION_SEND && (intent.type == null || intent.type?.startsWith("text/") == true) ->
                 intent.getStringExtra(Intent.EXTRA_TEXT)
             BuildConfig.DEBUG && intent.hasExtra("sim_youtube_url") ->
                 intent.getStringExtra("sim_youtube_url")
             else -> null
-        } ?: return
-        if (YouTubeSongImporter.extractVideoId(sharedText) == null) return
-        val app = app
-        app.engine.openMagicPianoPicker()
-        app.youtubeImporter.importUrl(sharedText) { track ->
-            runOnUiThread { app.engine.openMagicPianoPicker(track) }
         }
+        if (sharedText != null && YouTubeSongImporter.extractVideoId(sharedText) != null) {
+            val app = app
+            app.engine.openMagicPianoPicker()
+            app.youtubeImporter.importUrl(sharedText) { track ->
+                runOnUiThread { app.engine.openMagicPianoPicker(track) }
+            }
+            return
+        }
+
+        val uris = extractSharedUris(intent)
+        if (uris.isEmpty()) return
+        val app = app
+        app.engine.openSegaRomPicker()
+        lifecycleScope.launch {
+            val library = GenesisRomLibrary(this@MainActivity)
+            var lastImported: GenesisRomInfo? = null
+            var importedCount = 0
+            var lastError: String? = null
+            withContext(Dispatchers.IO) {
+                for (uri in uris) {
+                    library.importFromUri(this@MainActivity, uri)
+                        .onSuccess { rom ->
+                            lastImported = rom
+                            importedCount++
+                        }
+                        .onFailure { err ->
+                            lastError = err.message ?: "Could not import ROM"
+                        }
+                }
+            }
+            if (importedCount > 0) {
+                app.notices.info(
+                    "sega-rom-import",
+                    if (importedCount == 1) "Added Sega game: ${lastImported?.title}"
+                    else "Added $importedCount Sega games!",
+                )
+                app.engine.openSegaRomPicker(lastImported)
+            } else if (lastError != null) {
+                app.notices.post(Notice("sega-rom-import", NoticeLevel.WARNING, "Could not import Sega ROM: $lastError"))
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractSharedUris(intent: Intent): List<Uri> {
+        val out = LinkedHashSet<Uri>()
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val stream: Uri? = intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                if (stream != null) out += stream
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val streams: ArrayList<Uri>? = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+                if (streams != null) out += streams
+            }
+            Intent.ACTION_VIEW -> {
+                intent.data?.let { out += it }
+            }
+        }
+        val clip = intent.clipData
+        if (clip != null) {
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i).uri?.let { out += it }
+            }
+        }
+        return out.toList()
     }
 
     private fun applyDebugIntent(intent: Intent) {

@@ -32,6 +32,7 @@ internal class MenuPreviewAssets(private val app: ActiveKidsApp) {
 
     // Reuse the games' transparent art. For animation sheets, decode only the portrait frame.
     private fun loadFigure(kind: GameKind): Bitmap? {
+        if (kind == GameKind.RETRO_SONIC) return null
         fun asset(path: String) = app.assets.open(path).use(BitmapFactory::decodeStream)
         val bitmap = try {
             when (kind) {
@@ -50,6 +51,7 @@ internal class MenuPreviewAssets(private val app: ActiveKidsApp) {
                 GameKind.BUBBLE_POP, GameKind.HORSE_JUMP, GameKind.FREEZE_DANCE,
                 GameKind.MORNING_WORKOUT, GameKind.YOGA_FLOW, GameKind.YOGA_TRAINER,
                 GameKind.MAGIC_PIANO -> asset("menu/${kind.name.lowercase()}.webp")
+                GameKind.RETRO_SONIC -> null
             }
         } catch (e: IOException) {
             app.notices.error("menu-figure-io-${kind.name}", "Could not load the figure for ${kind.title}.",
@@ -79,6 +81,7 @@ internal class MenuPreviewAssets(private val app: ActiveKidsApp) {
     }
 
     private fun decode(kind: GameKind, sampleSize: Int): Bitmap? {
+        if (kind == GameKind.RETRO_SONIC) return null
         val name = "${kind.name.lowercase()}.webp"
         val options = BitmapFactory.Options().apply {
             inSampleSize = sampleSize

@@ -10,6 +10,7 @@ import com.activekids.game.GameEngine
 import com.activekids.game.MenuPreviewAssets
 import com.activekids.game.GameProgressRepository
 import com.activekids.settings.CustomPianoSongRepository
+import com.activekids.settings.PlayStatsRepository
 import com.activekids.settings.SettingsRepository
 
 class ActiveKidsApp : Application() {
@@ -19,6 +20,8 @@ class ActiveKidsApp : Application() {
     lateinit var settings: SettingsRepository
         private set
     lateinit var progress: GameProgressRepository
+        private set
+    lateinit var playStats: PlayStatsRepository
         private set
     lateinit var customPianoSongs: CustomPianoSongRepository
         private set
@@ -35,10 +38,11 @@ class ActiveKidsApp : Application() {
         DisplayFont.load(this)
         settings = SettingsRepository(this, notices)
         progress = GameProgressRepository(this)
+        playStats = PlayStatsRepository(this)
         customPianoSongs = CustomPianoSongRepository(this)
         youtubeImporter = YouTubeSongImporter(customPianoSongs)
         sound = SoundFx(this, notices)
-        engine = GameEngine(settings, sound, notices, progress, this, customPianoSongs, youtubeImporter)
+        engine = GameEngine(settings, sound, notices, progress, this, customPianoSongs, youtubeImporter, playStats)
     }
 }
 

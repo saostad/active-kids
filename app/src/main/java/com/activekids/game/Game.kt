@@ -11,12 +11,14 @@ import com.activekids.game.motion.CoasterRushGame
 import com.activekids.game.motion.FloorIsLavaGame
 import com.activekids.game.motion.FreezeDanceGame
 import com.activekids.game.motion.FruitNinjaGame
+import com.activekids.game.motion.GenesisRomInfo
 import com.activekids.game.motion.HorseJumpCourse
 import com.activekids.game.motion.HorseJumpGame
 import com.activekids.game.motion.MagicPianoGame
 import com.activekids.game.motion.MeteorShieldGame
 import com.activekids.game.motion.MorningWorkoutGame
 import com.activekids.game.motion.PenguinParadeGame
+import com.activekids.game.motion.RetroSonicGame
 import com.activekids.game.motion.SoccerGoalieGame
 import com.activekids.game.motion.TaekwondoDojoGame
 import com.activekids.game.motion.TrailCharacter
@@ -165,6 +167,10 @@ enum class GameKind(
     MAGIC_PIANO(
         "Magic Piano", "Pick a song and speed level! Tap the falling piano tiles across 4 lanes to play real music solo or duet.",
         "RHYTHM", 2, 0xFFFF6B9D.toInt(), 0xFFA855F7.toInt(),
+    ),
+    RETRO_SONIC(
+        "Sega Genesis", "Play real Sega Genesis ROMs (Sonic & more) with your body! Share or import .md/.bin/.zip games, pick one, and run, jump & Spin Dash!",
+        "RETRO SEGA", 1, 0xFF2563EB.toInt(), 0xFFFACC15.toInt(),
     );
 
     fun playerLimit(configuredPlayers: Int): Int = minOf(configuredPlayers, supportedPlayers)
@@ -193,7 +199,7 @@ enum class GameKind(
             TAEKWONDO_DOJO -> SoundFx.Music.DOJO_PULSE
             MORNING_WORKOUT -> SoundFx.Music.DANCE_TROPICAL
             ZOMBIE_STREET -> SoundFx.Music.MIDNIGHT_ROAD
-            FREEZE_DANCE, MAGIC_PIANO -> null
+            FREEZE_DANCE, MAGIC_PIANO, RETRO_SONIC -> null
         }
 
     internal val backgroundPlaylist: List<SoundFx.Music>
@@ -205,7 +211,7 @@ enum class GameKind(
             TAEKWONDO_DOJO -> SoundFx.Music.GROOVE_PLAYLIST
             MORNING_WORKOUT -> SoundFx.Music.WORKOUT_WARMUP_PLAYLIST
             ZOMBIE_STREET -> SoundFx.Music.MIDNIGHT_PLAYLIST
-            FREEZE_DANCE, MAGIC_PIANO -> emptyList()
+            FREEZE_DANCE, MAGIC_PIANO, RETRO_SONIC -> emptyList()
         }
 
     fun create(
@@ -216,6 +222,7 @@ enum class GameKind(
         pianoSong: PianoSong = settings.pianoSong,
         pianoSpeedLevel: PianoSpeedLevel = settings.pianoSpeedLevel,
         pianoTrack: PianoTrack = PianoTrack.fromBuiltIn(pianoSong),
+        segaRom: GenesisRomInfo? = null,
     ): Game {
         val campaign = this == TRAIL_DASH && trailCampaign
         val horseCourse = this == HORSE_JUMP && horseFullCourse
@@ -239,6 +246,7 @@ enum class GameKind(
         if (this == YOGA_FLOW) return YogaFlowGame(tuned, sound, progress)
         if (this == MORNING_WORKOUT) return MorningWorkoutGame(tuned, sound, progress)
         if (this == TAEKWONDO_DOJO) return TaekwondoDojoGame(tuned, sound, progress, context)
+        if (this == RETRO_SONIC) return RetroSonicGame(context, initialRom = segaRom)
         val game = when (this) {
             BUBBLE_POP -> BubblePopGame(tuned, sound, context)
             TRAIL_DASH -> TrailDashGame(tuned, sound, context, trailCharacter, campaign, trailStartZone, playableMs)
@@ -255,7 +263,7 @@ enum class GameKind(
             ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = zombieStartIndoors)
             DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound, context)
             MAGIC_PIANO -> MagicPianoGame(tuned, sound, pianoTrack, pianoSpeedLevel, playableMs)
-            YOGA_TRAINER, YOGA_FLOW, MORNING_WORKOUT, TAEKWONDO_DOJO -> error("Handled above")
+            YOGA_TRAINER, YOGA_FLOW, MORNING_WORKOUT, TAEKWONDO_DOJO, RETRO_SONIC -> error("Handled above")
         }
         if (this == ZOMBIE_STREET) {
             val buildingSettings = limitedRound.copy(playFullRound = true)
@@ -366,6 +374,7 @@ fun AppSettings.effectiveFor(kind: GameKind): AppSettings {
             taekwondoDemoSeconds = sShift("taekwondoDemoSeconds", 2f, -2f).roundToInt(),
             poseTolerancePercent = sShift("poseTolerancePercent", 10f, -8f),
         )
+        GameKind.RETRO_SONIC -> this
     }
 }
 

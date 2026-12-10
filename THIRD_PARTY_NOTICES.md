@@ -67,3 +67,8 @@ The following CC0 recordings were trimmed, level-adjusted, and converted to mono
 - The shot uses `bang_07.ogg` by rubberduck. [25 CC0 bang / firework SFX](https://opengameart.org/content/25-cc0-bang-firework-sfx)
 - The reload, ready, and empty cues use toy shotgun recordings by JumboSizedFish. [Toy Double Barrel Shotgun Sounds](https://opengameart.org/content/toy-double-barrel-shotgun-sounds)
 - The stagger and defeat cues use the zombie clips edited by AbNormalHumanBeing from Proxy Games’ CC0 recordings. [Enemy sounds](https://opengameart.org/content/enemy-sounds)
+
+## Genesis Plus GX Sega Genesis / Mega Drive Emulator Core
+
+- **Source repository**: <https://github.com/libretro/Genesis-Plus-GX> (fetched at build time at pinned commit `51348f65738b0c75f4b8b4488fbc67645e3769af`)
+- **Usage**: Compiled as a native JNI library (`libgenesis_jni.so`) to run user-supplied Sega Genesis / Mega Drive ROMs in Retro Sonic. No copyrighted Sega ROMs are bundled with this application.

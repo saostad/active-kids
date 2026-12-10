@@ -108,6 +108,10 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             }
             return
         }
+        if (engine.segaRomPickerOpen) {
+            drawSegaRomPicker(canvas, engine)
+            return
+        }
         if (engine.gridActive) {
             drawGrid(canvas, engine)
             return
@@ -132,6 +136,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             replay -> "Play again"
             selected == GameKind.MAGIC_PIANO -> "Pick Song ›"
             selected == GameKind.TRAIL_DASH -> "Pick Runner ›"
+            selected == GameKind.RETRO_SONIC -> "Pick Sega Game ›"
             else -> "Pick Difficulty ›"
         }
         if (retryZone != null) {
@@ -165,6 +170,89 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         val offset = if (animDir == 0 || animT >= 1f) 0f else animDir * (1f - ease) * 340f
         if (animT >= 1f) animDir = 0
         return offset
+    }
+
+    private fun drawSegaRomPicker(canvas: Canvas, engine: GameEngine) {
+        val gestures = engine.menuGestures
+        val roms = engine.allSegaRoms()
+        val selected = engine.segaRomSelection ?: roms.firstOrNull()
+        val selectedIdx = selected?.let { s -> roms.indexOfFirst { it.id == s.id } }?.takeIf { it >= 0 } ?: 0
+
+        paint.color = 0xAA071124.toInt()
+        canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
+
+        ArcadeArt.drawOutlinedText(canvas, "SEGA GENESIS", 960f, 94f, 56f, 0xFF60A5FA.toInt(), outlineWidth = 6f)
+        val subtitle = if (roms.isEmpty()) {
+            "Share any .md / .bin / .zip ROM to Active Kids, or tap Import on phone"
+        } else {
+            "Game ${selectedIdx + 1} of ${roms.size} · Left/Right arm to browse · Raise hand to play"
+        }
+        ArcadeArt.drawOutlinedText(canvas, subtitle, 960f, 146f, 28f, 0xFFE2E8F0.toInt(), outlineWidth = 3.5f)
+
+        if (selected == null) {
+            ArcadeArt.drawGlassPill(canvas, GAME_CARD.left, GAME_CARD.top, GAME_CARD.right, GAME_CARD.bottom, 36f, 0xE60B1733.toInt(), 0xFF3B82F6.toInt(), 5f)
+            ArcadeArt.drawOutlinedText(canvas, "NO SEGA GAMES YET", 960f, 430f, 46f, Color.WHITE, outlineWidth = 5f)
+            ArcadeArt.drawOutlinedText(canvas, "Share a .md / .bin / .zip ROM file", 960f, 515f, 32f, 0xFFFACC15.toInt(), outlineWidth = 3.5f)
+            ArcadeArt.drawOutlinedText(canvas, "with Active Kids to add it automatically!", 960f, 565f, 32f, 0xFFCBD5E1.toInt(), outlineWidth = 3.5f)
+            ArcadeArt.drawOutlinedText(canvas, "Or open Phone Controls -> Import Sega ROM", 960f, 645f, 26f, 0xFF94A3B8.toInt(), outlineWidth = 3f)
+        } else {
+            if (roms.size > 1) {
+                val prevRom = roms[(selectedIdx - 1).mod(roms.size)]
+                val nextRom = roms[(selectedIdx + 1).mod(roms.size)]
+                ArcadeArt.drawGlassPill(canvas, PREV_CARD.left, PREV_CARD.top, PREV_CARD.right, PREV_CARD.bottom, 28f, 0xB30B1733.toInt(), 0x6660A5FA, 3f)
+                ArcadeArt.drawOutlinedText(canvas, "‹ PREVIOUS", PREV_CARD.centerX(), PREV_CARD.centerY() - 36f, 24f, 0xFF94A3B8.toInt(), outlineWidth = 3f)
+                ArcadeArt.drawOutlinedText(canvas, prevRom.title.take(18), PREV_CARD.centerX(), PREV_CARD.centerY() + 18f, 26f, 0xFFE2E8F0.toInt(), outlineWidth = 3f)
+
+                ArcadeArt.drawGlassPill(canvas, NEXT_CARD.left, NEXT_CARD.top, NEXT_CARD.right, NEXT_CARD.bottom, 28f, 0xB30B1733.toInt(), 0x6660A5FA, 3f)
+                ArcadeArt.drawOutlinedText(canvas, "NEXT ›", NEXT_CARD.centerX(), NEXT_CARD.centerY() - 36f, 24f, 0xFF94A3B8.toInt(), outlineWidth = 3f)
+                ArcadeArt.drawOutlinedText(canvas, nextRom.title.take(18), NEXT_CARD.centerX(), NEXT_CARD.centerY() + 18f, 26f, 0xFFE2E8F0.toInt(), outlineWidth = 3f)
+            }
+
+            ArcadeArt.drawGlassPill(canvas, GAME_CARD.left, GAME_CARD.top, GAME_CARD.right, GAME_CARD.bottom, 36f, 0xEA0C1B3D.toInt(), 0xFFFACC15.toInt(), 5f)
+            ArcadeArt.drawOutlinedText(canvas, "16-BIT CARTRIDGE", 960f, GAME_CARD.top + 82f, 26f, 0xFF60A5FA.toInt(), outlineWidth = 3f)
+            val titleLines = wrapTitle(selected.title, 22)
+            var ty = GAME_CARD.centerY() - (titleLines.size - 1) * 28f
+            for (line in titleLines) {
+                ArcadeArt.drawOutlinedText(canvas, line, 960f, ty, 44f, Color.WHITE, outlineWidth = 5f)
+                ty += 56f
+            }
+            val sizeKb = (selected.sizeBytes / 1024L).coerceAtLeast(1L)
+            val sizeText = if (sizeKb >= 1024L) "%.1f MB".format(selected.sizeBytes / (1024f * 1024f)) else "$sizeKb KB"
+            val meta = if (selected.hasSaveState) "$sizeText  ·  ★ Saved State Ready" else sizeText
+            ArcadeArt.drawOutlinedText(canvas, meta, 960f, GAME_CARD.bottom - 104f, 28f, 0xFFFACC15.toInt(), outlineWidth = 3.5f)
+            ArcadeArt.drawOutlinedText(canvas, "Step L/R: Run  ·  Jump: Jump  ·  Squat: Spin Dash", 960f, GAME_CARD.bottom - 52f, 24f, 0xFFCBD5E1.toInt(), outlineWidth = 3f)
+        }
+
+        val controller = engine.players.firstOrNull { it.trackId == gestures.playerSlot }?.slot
+        val cue = mainMenuStatusCue(engine.players.size, controller, gestures.armed)
+        ArcadeArt.drawOutlinedText(canvas, cue.text, 960f, 828f, 32f, cue.textColor, outlineWidth = 4f)
+
+        navButton(canvas, BACK_CTRL, "‹ Back")
+        if (roms.size > 1) {
+            control(canvas, PREV_CTRL, "‹ Prev Game", "Left arm out", MenuGesture.PREVIOUS, gestures, engine.menuSuspended)
+            control(canvas, NEXT_CTRL, "Next Game ›", "Right arm out", MenuGesture.NEXT, gestures, engine.menuSuspended)
+        }
+        val playLabel = if (selected != null) "Play Game ▶" else "Open Console"
+        control(canvas, START_CTRL, playLabel, "Raise one hand", MenuGesture.CONFIRM, gestures, engine.menuSuspended)
+    }
+
+    private fun wrapTitle(title: String, maxChars: Int): List<String> {
+        val words = title.split(" ").filter { it.isNotBlank() }
+        if (words.isEmpty()) return listOf(title)
+        val lines = mutableListOf<String>()
+        var current = StringBuilder()
+        for (w in words) {
+            if (current.isNotEmpty() && current.length + 1 + w.length > maxChars) {
+                lines += current.toString()
+                current = StringBuilder(w)
+                if (lines.size >= 2) break
+            } else {
+                if (current.isNotEmpty()) current.append(' ')
+                current.append(w)
+            }
+        }
+        if (current.isNotEmpty() && lines.size < 3) lines += current.toString()
+        return lines
     }
 
     internal fun drawSettingsNotice(canvas: Canvas, calibration: Boolean = false) {
