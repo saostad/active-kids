@@ -87,7 +87,7 @@ class GenesisRomLibrary(private val rootDir: File) {
     fun importBytes(fileName: String, rawBytes: ByteArray): Result<GenesisRomInfo> = runCatching {
         require(rawBytes.isNotEmpty()) { "Selected file is empty" }
         val (resolvedName, romBytes) = if (fileName.lowercase().endsWith(".zip")) {
-            extractRomFromZip(rawBytes) ?: error("No .md, .bin, .gen, or .smd ROM found inside ZIP")
+            extractRomFromZip(rawBytes) ?: error("No .md, .bin, .gen, .smd, .sms, or .gg ROM found inside ZIP")
         } else {
             fileName to rawBytes
         }
@@ -128,7 +128,7 @@ class GenesisRomLibrary(private val rootDir: File) {
     companion object {
         private const val MIN_ROM_BYTES = 16 * 1024
         private const val MAX_ROM_BYTES = 32 * 1024 * 1024
-        val SUPPORTED_EXTENSIONS = setOf("md", "bin", "gen", "smd", "sg")
+        val SUPPORTED_EXTENSIONS = setOf("md", "bin", "gen", "smd", "sg", "sms", "gg")
 
         fun isSupportedRomExtension(name: String): Boolean {
             val ext = name.substringAfterLast('.', "").lowercase()
@@ -185,7 +185,12 @@ class GenesisRomLibrary(private val rootDir: File) {
                 .replace('_', ' ')
                 .replace(Regex("\\s+"), " ")
                 .trim()
-                .ifEmpty { "Sega Genesis ROM" }
+                .split(' ')
+                .joinToString(" ") { word ->
+                    if (word.any { it.isUpperCase() }) word
+                    else word.replaceFirstChar { it.uppercaseChar() }
+                }
+                .ifEmpty { "Sega ROM" }
 
         private fun sha1Hex(bytes: ByteArray): String {
             val digest = MessageDigest.getInstance("SHA-1").digest(bytes)

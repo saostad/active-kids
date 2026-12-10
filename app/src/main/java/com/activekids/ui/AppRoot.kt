@@ -818,7 +818,7 @@ private fun SegaRomCard(
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Sega Genesis ROMs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                "Share any .md, .bin, .gen, .smd or .zip ROM to Active Kids — or tap Import below. Step L/R to run, jump to jump, squat to Spin Dash.",
+                "Share any .md, .bin, .gen, .smd, .sms, .gg or .zip Sega ROM to Active Kids — or tap Import below. Step L/R to run, jump to jump, squat to Spin Dash.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -861,7 +861,7 @@ private fun SegaRomCard(
                 onClick = { picker.launch(arrayOf("*/*")) },
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-            ) { Text("Import Sega ROM (.md / .bin / .zip)", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            ) { Text("Import Sega ROM (.md / .bin / .gg / .zip)", maxLines = 1, overflow = TextOverflow.Ellipsis) }
             statusMsg?.let { msg ->
                 Text(
                     msg,

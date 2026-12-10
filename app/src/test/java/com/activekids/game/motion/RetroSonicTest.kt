@@ -169,5 +169,16 @@ class RetroSonicTest {
 
         lib.deleteRom(imported.id)
         assertEquals(1, lib.listRoms().size)
+
+        // Also verify Game Gear (.gg) and Master System (.sms) ROMs inside ZIPs
+        val ggZip = ByteArrayOutputStream()
+        ZipOutputStream(ggZip).use { zos ->
+            zos.putNextEntry(ZipEntry("Sonic The Hedgehog (Japan, USA) (En).gg"))
+            zos.write(ByteArray(262_144) { (it and 0xFF).toByte() })
+            zos.closeEntry()
+        }
+        val ggImported = lib.importBytes("Sonic.zip", ggZip.toByteArray()).getOrThrow()
+        assertEquals("Sonic The Hedgehog (Japan, USA) (En)", ggImported.title)
+        assertTrue(ggImported.fileName.endsWith(".gg"))
     }
 }
