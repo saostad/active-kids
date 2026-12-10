@@ -5,8 +5,32 @@ import kotlin.math.hypot
 
 /** Frame-local shirt colors. Kept in memory for matching, with no image or face stored. */
 class TorsoAppearance private constructor(private val colors: IntArray) {
-    internal fun difference(other: TorsoAppearance): Float =
-        colors.indices.sumOf { abs(colors[it] - other.colors[it]) } / (255f * colors.size)
+    /**
+     * Compares shirt colors using chroma (hue/saturation) at full weight and uniform brightness
+     * at reduced weight so TV flashes and camera auto-exposure shifts on the same person don't
+     * break player lock, while different-colored or dark-vs-light shirts stay cleanly separated.
+     */
+    internal fun difference(other: TorsoAppearance): Float {
+        var chromaSum = 0f
+        var lumaSum = 0f
+        for (q in 0 until QUARTILES) {
+            val r1 = colors[q].toFloat()
+            val g1 = colors[QUARTILES + q].toFloat()
+            val b1 = colors[QUARTILES * 2 + q].toFloat()
+            val r2 = other.colors[q].toFloat()
+            val g2 = other.colors[QUARTILES + q].toFloat()
+            val b2 = other.colors[QUARTILES * 2 + q].toFloat()
+            val l1 = (r1 + g1 + b1) / 3f
+            val l2 = (r2 + g2 + b2) / 3f
+            lumaSum += abs(l1 - l2)
+            chromaSum += abs((r1 - l1) - (r2 - l2)) +
+                abs((g1 - l1) - (g2 - l2)) +
+                abs((b1 - l1) - (b2 - l2))
+        }
+        val chromaDiff = chromaSum / (255f * colors.size)
+        val lumaDiff = lumaSum / (255f * QUARTILES)
+        return (chromaDiff + LUMA_WEIGHT * lumaDiff).coerceIn(0f, 1f)
+    }
 
     internal fun blend(other: TorsoAppearance, weight: Float): TorsoAppearance {
         val w = weight.coerceIn(0f, 1f)
@@ -37,8 +61,8 @@ class TorsoAppearance private constructor(private val colors: IntArray) {
             val leftHip = when {
                 visibleLeftHip != null -> visibleLeftHip
                 visibleRightHip != null -> visibleRightHip.copy(
-                    x = visibleRightHip.x + leftShoulder.x - rightShoulder.x,
-                    y = visibleRightHip.y + leftShoulder.y - rightShoulder.y,
+                    x = (visibleRightHip.x + leftShoulder.x - rightShoulder.x).coerceIn(0f, 0.99f),
+                    y = (visibleRightHip.y + leftShoulder.y - rightShoulder.y).coerceIn(0f, 0.99f),
                 )
                 inferredDrop > 0.02f -> leftShoulder.copy(y = (leftShoulder.y + inferredDrop).coerceAtMost(0.99f))
                 else -> return null
@@ -46,8 +70,8 @@ class TorsoAppearance private constructor(private val colors: IntArray) {
             val rightHip = when {
                 visibleRightHip != null -> visibleRightHip
                 visibleLeftHip != null -> leftHip.copy(
-                    x = leftHip.x + rightShoulder.x - leftShoulder.x,
-                    y = leftHip.y + rightShoulder.y - leftShoulder.y,
+                    x = (leftHip.x + rightShoulder.x - leftShoulder.x).coerceIn(0f, 0.99f),
+                    y = (leftHip.y + rightShoulder.y - leftShoulder.y).coerceIn(0f, 0.99f),
                 )
                 else -> rightShoulder.copy(y = (rightShoulder.y + inferredDrop).coerceAtMost(0.99f))
             }
@@ -79,5 +103,8 @@ class TorsoAppearance private constructor(private val colors: IntArray) {
             }.toIntArray()
             return TorsoAppearance(colors)
         }
+
+        private const val QUARTILES = 3
+        private const val LUMA_WEIGHT = 0.40f
     }
 }

@@ -27,6 +27,7 @@ class PlayerTracker {
         val trackId: Int,
         val appearance: TorsoAppearance?,
         val previousCentre: CentreSample?,
+        val independentBystander: Boolean = true,
     )
 
     private data class CentreSample(val x: Float, val y: Float, val timestampMs: Long)
@@ -82,8 +83,9 @@ class PlayerTracker {
         val usable = poses.indices.filter { i ->
             poses[i].count { it.visibility > VISIBILITY_THRESHOLD && it.x.isFinite() && it.y.isFinite() } >= 2
         }
-        // Keep overlapping detections during play so a lock can reject an ambiguous match.
-        val indices = if (reserved.isEmpty()) deduplicatePoses(poses, usable, aspectRatio) else usable
+        // Always collapse near-identical duplicate detector boxes for the same person;
+        // when slots are reserved, require matching torso joints & shirt color so two real crossing people stay distinct.
+        val indices = deduplicatePoses(poses, usable, aspectRatio, appearances, strict = reserved.isNotEmpty())
         val activePoses = indices.map(poses::get)
         val colors = indices.map(appearances::getOrNull)
         val centres = activePoses.map(::centre)
@@ -112,9 +114,9 @@ class PlayerTracker {
                     (other.slot == best.slot || other.pose == best.pose) && other.score <= best.score + margin
                 }
             ) continue
-            // An already tracked bystander with an equally plausible claim makes the pose unsafe to use.
+            // An already tracked independent bystander with an equally plausible claim makes the pose unsafe to use.
             if (slots.any { (slot, other) ->
-                    slot !in reserved && other.appearance != null &&
+                    slot !in reserved && other.independentBystander && other.appearance != null &&
                         timestampMs - other.lastSeenMs <= maxOf(signalGraceMs, localRecoveryMs) &&
                         identityMatch(other, centres[best.pose], sizes[best.pose], colors[best.pose],
                             aspectRatio, timestampMs, signalGraceMs, localRecoveryMs, tolerance)?.let {
@@ -195,8 +197,21 @@ class PlayerTracker {
         }
 
         // Stage C: Track and confirm newcomers before handing out slots (blocks 1-frame ghost glitches).
+        // Avoid spawning a phantom spectator directly on top of a missing reserved player during a brief lighting/occlusion glitch.
+        val colorTolerance = tolerance * tolerance / 2f
         val eligibleNew = activePoses.indices.filter { pose ->
-            pose !in poseToSlot && pose !in protectedPoses && (eligible[pose] || (trackSpectators && colors[pose] != null))
+            if (pose in poseToSlot || pose in protectedPoses) return@filter false
+            if (!eligible[pose] && !(trackSpectators && colors[pose] != null)) return@filter false
+            val onRecentlyMissingReserved = reserved.any { (rSlot, rState) ->
+                rSlot !in usedSlots &&
+                    timestampMs > 0L && rState.lastSeenMs > 0L &&
+                    (timestampMs - rState.lastSeenMs) in 0L..signalGraceMs &&
+                    centreDistance(centres[pose], rState.x to rState.y, aspectRatio) <=
+                        maxOf(sizes[pose], rState.size) * tolerance * 1.5f &&
+                    (rState.appearance == null || colors[pose] == null ||
+                        colors[pose]!!.difference(rState.appearance) <= colorTolerance * 1.5f)
+            }
+            !onRecentlyMissingReserved
         }
         val poseToPending = HashMap<Int, PendingEntry>()
         val confirmedNew = if (timestampMs <= 0L) {
@@ -291,11 +306,24 @@ class PlayerTracker {
             } else {
                 colors[pose] ?: previous?.appearance
             }
+            val allReservedMatched = reserved.isNotEmpty() && reserved.keys.all { it in usedSlots }
+            val independentBystander = when {
+                slotId in reserved -> true
+                previous != null -> previous.independentBystander || allReservedMatched
+                else -> reserved.none { (rSlot, rState) ->
+                    rSlot !in usedSlots &&
+                        timestampMs > 0L && rState.lastSeenMs > 0L &&
+                        (timestampMs - rState.lastSeenMs) in 0L..maxOf(signalGraceMs, localRecoveryMs) &&
+                        centreDistance(c, rState.x to rState.y, aspectRatio) <=
+                            maxOf(size, rState.size) * tolerance * 1.5f
+                }
+            }
             slots[slotId] = SlotState(
                 c.first, c.second, smoothedSize, timestampMs, activePoses[pose],
                 previous?.trackId ?: nextTrackId++, appearance,
                 previous?.takeIf { it.lastSeenMs in 1L until timestampMs }
                     ?.let { CentreSample(it.x, it.y, it.lastSeenMs) },
+                independentBystander = independentBystander,
             )
         }
 
@@ -384,8 +412,6 @@ class PlayerTracker {
         val colorChange = if (state.appearance != null) {
             val measured = color?.difference(state.appearance)
             if (measured == null) {
-                // Keep tracking locally during brief occluded-torso frames; still require shirt match after a gap.
-                if (returning) return null
                 null
             } else {
                 if (measured > colorTolerance) return null
@@ -395,14 +421,20 @@ class PlayerTracker {
             null
         }
 
-        // Reconnecting after a longer gap requires a shirt match as well as a plausible position.
-        if (returning && colorChange == null) return null
         val localReach = maxOf(size, state.size) * tolerance * 1.5f
         val distance = centreDistance(state.x to state.y, centre, aspectRatio)
-        // A nearby player can crouch during a camera dropout. Require a close shirt match
-        // to use the active movement allowance once the last pose is too old for input.
+        // Reconnecting after a longer gap normally requires a shirt match; if no shirt sample is
+        // available (e.g. arms across chest or hips clipped at enrollment), allow recovery only
+        // when the player is still standing right in their own spot within localRecoveryMs.
+        val stationaryWithoutColor = colorChange == null &&
+            missingMs <= localRecoveryMs &&
+            distance <= localReach * 0.65f
+        if (returning && colorChange == null && !stationaryWithoutColor) return null
+        // A nearby player can crouch during a camera dropout. Allow active movement scale change
+        // when their position and shirt match closely within localRecoveryMs.
+        val localRecoveryColorLimit = if (distance <= localReach * 0.5f) colorTolerance else colorTolerance * 0.75f
         val localRecovery = missingMs <= localRecoveryMs && distance <= localReach &&
-            colorChange != null && colorChange <= colorTolerance / 2f
+            (stationaryWithoutColor || (colorChange != null && colorChange <= localRecoveryColorLimit))
         val maxScaleChange = if (!returning || localRecovery) {
             maxOf(tolerance / 2f, ACTIVE_MAX_SCALE_CHANGE)
         } else tolerance / 2f
@@ -688,6 +720,8 @@ class PlayerTracker {
         poses: List<List<Landmark>>,
         usable: List<Int>,
         aspectRatio: Float,
+        appearances: List<TorsoAppearance?> = emptyList(),
+        strict: Boolean = false,
     ): List<Int> {
         if (usable.size <= 1) return usable
 
@@ -700,18 +734,44 @@ class PlayerTracker {
         for (idx in order) {
             val c = centres[idx]
             val s = sizes[idx]
+            val poseIdx = usable[idx]
+            val color = appearances.getOrNull(poseIdx)
             val isDuplicate = kept.any { prevIdx ->
                 val pc = centres[prevIdx]
                 val ps = sizes[prevIdx]
                 val dist = hypot(c.first - pc.first, c.second - pc.second)
                 if (dist > DUPLICATE_DIST) return@any false
-                if (s <= MIN_COMPARABLE_SIZE && ps <= MIN_COMPARABLE_SIZE) return@any true
+                if (!strict) {
+                    if (s <= MIN_COMPARABLE_SIZE && ps <= MIN_COMPARABLE_SIZE) return@any true
+                    if (s <= MIN_COMPARABLE_SIZE || ps <= MIN_COMPARABLE_SIZE) return@any false
+                    return@any maxOf(s, ps) / minOf(s, ps) <= DUPLICATE_SIZE_RATIO
+                }
                 if (s <= MIN_COMPARABLE_SIZE || ps <= MIN_COMPARABLE_SIZE) return@any false
-                maxOf(s, ps) / minOf(s, ps) <= DUPLICATE_SIZE_RATIO
+                if (maxOf(s, ps) / minOf(s, ps) > STRICT_DUPLICATE_SIZE_RATIO) return@any false
+                val prevPoseIdx = usable[prevIdx]
+                val prevColor = appearances.getOrNull(prevPoseIdx)
+                if (color != null && prevColor != null && color.difference(prevColor) > STRICT_DUPLICATE_COLOR_DIFF) {
+                    return@any false
+                }
+                averageTorsoJointDist(poses[poseIdx], poses[prevPoseIdx]) <= STRICT_DUPLICATE_JOINT_DIST
             }
             if (!isDuplicate) kept += idx
         }
         return kept.map(usable::get)
+    }
+
+    private fun averageTorsoJointDist(a: List<Landmark>, b: List<Landmark>): Float {
+        var sum = 0f
+        var count = 0
+        for (joint in PoseLandmarks.TORSO) {
+            val la = a.getOrNull(joint)?.takeIf { it.visibility > VISIBILITY_THRESHOLD && it.x.isFinite() && it.y.isFinite() }
+            val lb = b.getOrNull(joint)?.takeIf { it.visibility > VISIBILITY_THRESHOLD && it.x.isFinite() && it.y.isFinite() }
+            if (la != null && lb != null) {
+                sum += hypot(la.x - lb.x, la.y - lb.y)
+                count++
+            }
+        }
+        return if (count >= 2) sum / count else Float.POSITIVE_INFINITY
     }
 
     private fun poseQuality(pose: List<Landmark>): Float {
@@ -789,6 +849,9 @@ class PlayerTracker {
         private const val SIZE_PENALTY_WEIGHT = 0.8f
         private const val DUPLICATE_DIST = 0.065f
         private const val DUPLICATE_SIZE_RATIO = 1.45f
+        private const val STRICT_DUPLICATE_SIZE_RATIO = 1.28f
+        private const val STRICT_DUPLICATE_JOINT_DIST = 0.045f
+        private const val STRICT_DUPLICATE_COLOR_DIFF = 0.10f
         private const val SIMILAR_SIZE_BAND_RATIO = 1.22f
         private const val COAST_MS = 320L
         private const val VACATE_RECLAIM_MS = 1200L

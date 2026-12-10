@@ -79,13 +79,17 @@ internal class TrailRunner(val slot: Int, jumpMs: Long) {
     internal var centerEnteredAtMs: Long? = null
     internal var torsoHeight = 0f
     internal var baselineY = 0f
+    internal var baselineShoulderY = 0f
     internal var prevHipY = Float.NaN
     internal var prevShoulderY = Float.NaN
+    internal var poseDtMs = 0L
     internal var crouchTroughY = Float.NaN
     internal var crouchTroughMs = -10_000L
     internal var jumpStartedAtMs = -jumpMs
     internal var wasRaised = false
     internal var jumpArmed = true
+    internal val feet = FootLiftTracker(minLiftFraction = 0.06f, confirmMs = 240L)
+    internal var lastBodyTakeoffMs = Long.MIN_VALUE
     internal var wasHandRaised = false
 
     var lane = TrailLane.CENTER
@@ -287,14 +291,14 @@ internal class TrailDashLogic(
     }
 
     fun calibrate(hipCenter: Point, height: Float) {
-        calibrate(slot = 0, hipCenter = hipCenter, height = height, shoulderX = hipCenter.x)
+        calibrate(slot = 0, hipCenter = hipCenter, height = height, shoulderX = hipCenter.x, shoulderY = hipCenter.y - height)
     }
 
     fun calibrate(slot: Int, pose: MotionPose) {
-        calibrate(slot, pose.hipCenter, pose.torsoHeight, pose.shoulderCenter.x)
+        calibrate(slot, pose.hipCenter, pose.torsoHeight, pose.shoulderCenter.x, pose.shoulderCenter.y)
     }
 
-    private fun calibrate(slot: Int, hipCenter: Point, height: Float, shoulderX: Float) {
+    private fun calibrate(slot: Int, hipCenter: Point, height: Float, shoulderX: Float, shoulderY: Float) {
         val r = getOrCreateRunner(slot)
         // Use the last pose from the countdown so players have time to stand centered,
         // or initialize immediately when uncalibrated (such as when a 2nd player joins mid-game).
@@ -310,11 +314,15 @@ internal class TrailDashLogic(
             r.originShoulderX = shoulderX
             r.torsoHeight = height
             r.baselineY = hipCenter.y
+            r.baselineShoulderY = shoulderY
             r.prevHipY = hipCenter.y
-            r.prevShoulderY = hipCenter.y - height
+            r.prevShoulderY = shoulderY
+            r.poseDtMs = 0L
             r.crouchTroughY = Float.NaN
             r.crouchTroughMs = -10_000L
             r.jumpArmed = true
+            r.feet.reset()
+            r.lastBodyTakeoffMs = Long.MIN_VALUE
         }
     }
 
@@ -430,6 +438,7 @@ internal class TrailDashLogic(
                 lean = pose.lean,
                 poseTorsoHeight = pose.torsoHeight,
                 handRaised = isAnyHandRaised(pose),
+                pose = pose,
             )
         }
 
@@ -461,6 +470,7 @@ internal class TrailDashLogic(
             lean = pose.lean,
             poseTorsoHeight = pose.torsoHeight,
             handRaised = isAnyHandRaised(pose),
+            pose = pose,
         )
         spawnWavesIfNeeded()
         resolveCoins()
@@ -514,6 +524,7 @@ internal class TrailDashLogic(
         lean: Float,
         poseTorsoHeight: Float,
         handRaised: Boolean,
+        pose: MotionPose? = null,
     ) {
         val start = checkNotNull(r.origin)
         if (r.invulnerableMs > 0L) r.invulnerableMs = (r.invulnerableMs - dtMs).coerceAtLeast(0L)
@@ -535,14 +546,29 @@ internal class TrailDashLogic(
             r.wasRaised = raised
             r.ducking = false
         } else {
-            val dtSec = (dtMs / 1000f).coerceIn(0.008f, 0.15f)
-            val hipUpVel = if (r.prevHipY.isFinite() && dtMs > 0L) (r.prevHipY - hipCenter.y) / (torso * dtSec) else 0f
-            val shoulderUpVel = if (r.prevShoulderY.isFinite() && dtMs > 0L) (r.prevShoulderY - shoulderY) / (torso * dtSec) else 0f
-            val upVel = maxOf(hipUpVel, shoulderUpVel * 0.92f)
-            r.prevHipY = hipCenter.y
-            r.prevShoulderY = shoulderY
+            r.poseDtMs += dtMs
+            val poseMoved = !r.prevHipY.isFinite() || !r.prevShoulderY.isFinite() ||
+                abs(hipCenter.y - r.prevHipY) >= 0.01f || abs(shoulderY - r.prevShoulderY) >= 0.01f
+            val hipUpVel: Float
+            val shoulderUpVel: Float
+            if (poseMoved && r.prevHipY.isFinite() && r.prevShoulderY.isFinite() && r.poseDtMs > 0L) {
+                val dtSec = (r.poseDtMs / 1000f).coerceIn(0.030f, 0.15f)
+                hipUpVel = (r.prevHipY - hipCenter.y) / (torso * dtSec)
+                shoulderUpVel = (r.prevShoulderY - shoulderY) / (torso * dtSec)
+                r.prevHipY = hipCenter.y
+                r.prevShoulderY = shoulderY
+                r.poseDtMs = 0L
+            } else {
+                hipUpVel = 0f
+                shoulderUpVel = 0f
+                if (!r.prevHipY.isFinite()) r.prevHipY = hipCenter.y
+                if (!r.prevShoulderY.isFinite()) r.prevShoulderY = shoulderY
+            }
+            // Both hips and shoulders must move upward together in a real jump.
+            val upVel = minOf(hipUpVel, shoulderUpVel)
 
             val baseY = if (r.baselineY > 0f) r.baselineY else start.y
+            val baseShoulderY = if (r.baselineShoulderY > 0f) r.baselineShoulderY else (baseY - torso)
             if (hipCenter.y > baseY + torso * 0.05f) {
                 if (!r.crouchTroughY.isFinite() || hipCenter.y > r.crouchTroughY || elapsedMs - r.crouchTroughMs > 280L) {
                     r.crouchTroughY = hipCenter.y
@@ -553,16 +579,41 @@ internal class TrailDashLogic(
             }
 
             val liftAboveBase = (baseY - hipCenter.y) / torso
+            val shoulderLift = (baseShoulderY - shoulderY) / torso
             val springFromCrouch = if (r.crouchTroughY.isFinite() && elapsedMs - r.crouchTroughMs <= 280L) {
                 (r.crouchTroughY - hipCenter.y) / torso
             } else {
                 0f
             }
 
-            val highEnough = liftAboveBase >= jumpFraction * 0.72f
-            val fastTakeoff = upVel >= 0.95f && liftAboveBase >= minOf(jumpFraction * 0.36f, 0.09f)
+            val highEnough = liftAboveBase >= jumpFraction * 0.72f && shoulderLift >= jumpFraction * 0.55f
+            val fastTakeoff = upVel >= 0.95f &&
+                liftAboveBase >= minOf(jumpFraction * 0.36f, 0.09f) &&
+                shoulderLift >= minOf(jumpFraction * 0.30f, 0.07f)
             val crouchSpringTakeoff = upVel >= 1.10f && springFromCrouch >= 0.14f && liftAboveBase >= -0.04f
-            val jumpDetected = highEnough || fastTakeoff || crouchSpringTakeoff
+            val bodyJumpDetected = highEnough || fastTakeoff || crouchSpringTakeoff
+
+            if (pose != null) {
+                r.feet.update(
+                    nowMs = elapsedMs,
+                    dtMs = dtMs,
+                    pose = pose,
+                    torso = torso,
+                    standingStill = !airborne && !r.ducking && !bodyJumpDetected && abs(upVel) < 0.40f && abs(liftAboveBase) < 0.14f,
+                )
+            }
+            if (bodyJumpDetected && r.jumpArmed && r.lastBodyTakeoffMs == Long.MIN_VALUE) {
+                r.lastBodyTakeoffMs = elapsedMs
+            }
+            val bodyRoseRecently = r.lastBodyTakeoffMs != Long.MIN_VALUE && elapsedMs - r.lastBodyTakeoffMs <= 240L
+            if (r.lastBodyTakeoffMs != Long.MIN_VALUE && !bodyRoseRecently) {
+                r.lastBodyTakeoffMs = Long.MIN_VALUE
+            }
+            val feetVisible = r.feet.feetVisible(elapsedMs)
+            val feetConfirmed = !feetVisible ||
+                r.feet.liftedRecently(elapsedMs) ||
+                (liftAboveBase >= jumpFraction * 1.15f && shoulderLift >= jumpFraction * 0.90f)
+            val jumpDetected = if (feetVisible) bodyRoseRecently && feetConfirmed else bodyJumpDetected
 
             val jProg = r.jumpProgress(elapsedMs, jumpMs)
             val canTriggerJump = !airborne || jProg >= 0.78f
@@ -571,6 +622,8 @@ internal class TrailDashLogic(
                 r.jumpArmed = false
                 r.ducking = false
                 r.crouchTroughY = Float.NaN
+                r.lastBodyTakeoffMs = Long.MIN_VALUE
+                r.feet.consumeLift()
             } else if ((liftAboveBase < jumpFraction * 0.32f && upVel <= 0.35f) || (jProg >= 0.65f && upVel < -0.25f)) {
                 r.jumpArmed = true
             }
@@ -579,11 +632,15 @@ internal class TrailDashLogic(
             val airborneAfterTrigger = r.jumpProgress(elapsedMs, jumpMs) < 1f
             r.ducking = (hipCenter.y - baseY >= torso * 0.16f) && upVel < 0.70f && !airborneAfterTrigger
 
-            if (!airborneAfterTrigger && !r.ducking && abs(upVel) < 0.40f && abs(liftAboveBase) < 0.14f) {
+            val feetPlanted = feetVisible && !r.feet.liftedRecently(elapsedMs)
+            val maxDriftAdapt = if (feetPlanted) 0.35f else 0.14f
+            if (!airborneAfterTrigger && !r.ducking && abs(upVel) < 0.40f && abs(liftAboveBase) < maxDriftAdapt) {
                 val baseAlpha = (dtMs / 1800f).coerceIn(0f, 0.05f)
                 r.baselineY = baseY + (hipCenter.y - baseY) * baseAlpha
+                r.baselineShoulderY = baseShoulderY + (shoulderY - baseShoulderY) * baseAlpha
             } else if (r.baselineY <= 0f) {
                 r.baselineY = baseY
+                r.baselineShoulderY = baseShoulderY
             }
         }
 

@@ -192,4 +192,58 @@ class RetroSonicTest {
         assertEquals("Sonic The Hedgehog (Japan, USA) (En)", ggImported.title)
         assertTrue(ggImported.fileName.endsWith(".gg"))
     }
+
+    @Test
+    fun `standing still with jitter, arm raises, or Spin Dash standup does not false jump while real hop jumps`() {
+        val controls = RetroSonicControls()
+        fun poseWithFeet(
+            hipY: Float = 580f,
+            shoulderY: Float = 360f,
+            ankleY: Float = 860f,
+            leftHandY: Float = 540f,
+        ): MotionPose {
+            val hipX = 960f
+            return MotionPose(
+                left = Arm(Point(hipX - 65f, shoulderY), Point(hipX - 95f, leftHandY)),
+                right = Arm(Point(hipX + 65f, shoulderY), Point(hipX + 95f, 540f)),
+                hipCenter = Point(hipX, hipY),
+                torsoHeight = (hipY - shoulderY).coerceAtLeast(60f),
+                leftLeg = Leg(Point(hipX - 40f, hipY), Point(hipX - 45f, hipY + 140f), Point(hipX - 50f, ankleY)),
+                rightLeg = Leg(Point(hipX + 40f, hipY), Point(hipX + 45f, hipY + 140f), Point(hipX + 50f, ankleY)),
+            )
+        }
+
+        // Calibrate standing still
+        repeat(5) {
+            assertFalse(controls.update(16L, poseWithFeet()).jumping)
+        }
+
+        // 1. Single-frame hip flicker (hip teleports up 45px while shoulders & feet stay still) -> NO jump
+        assertFalse(controls.update(16L, poseWithFeet(hipY = 535f, shoulderY = 360f, ankleY = 860f)).jumping)
+        assertFalse(controls.update(16L, poseWithFeet()).jumping)
+
+        // 2. Arm wave pulls torso landmarks up 30px while feet remain planted on floor -> NO jump
+        repeat(4) {
+            assertFalse(
+                controls.update(16L, poseWithFeet(hipY = 550f, shoulderY = 330f, ankleY = 860f, leftHandY = 220f)).jumping
+            )
+        }
+        repeat(4) {
+            assertFalse(controls.update(16L, poseWithFeet()).jumping)
+        }
+
+        // 3. Crouch for Spin Dash, then stand briskly back up with feet planted -> NO false jump!
+        repeat(10) {
+            assertTrue(controls.update(20L, poseWithFeet(hipY = 660f, shoulderY = 440f, ankleY = 860f)).crouching)
+        }
+        assertFalse(
+            "Standing up from Spin Dash crouch must not trigger a false jump",
+            controls.update(33L, poseWithFeet(hipY = 578f, shoulderY = 358f, ankleY = 860f)).jumping,
+        )
+
+        // 4. Real hop (hips, shoulders, AND ankles all lift off floor!) -> JUMPS immediately!
+        val hopped = controls.update(33L, poseWithFeet(hipY = 525f, shoulderY = 305f, ankleY = 820f))
+        assertTrue("Expected real hop with feet leaving floor to jump", hopped.jumping)
+        assertTrue((hopped.buttonMask and GenesisButtons.B) != 0)
+    }
 }

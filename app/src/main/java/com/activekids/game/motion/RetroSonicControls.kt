@@ -32,15 +32,19 @@ internal class RetroSonicControls {
     private var calibrated = false
     private var startX = GameSpace.WIDTH * 0.5f
     private var baselineY = 0f
+    private var baselineShoulderY = 0f
     private var torsoHeight = 200f
 
     private var prevHipY = Float.NaN
     private var prevShoulderY = Float.NaN
+    private var poseDtMs = 0L
     private var crouchTroughY = Float.NaN
     private var crouchTroughMs = -10_000L
 
     private var jumpStartedAtMs = -JUMP_HOLD_MS
     private var jumpArmed = true
+    private val feet = FootLiftTracker(FOOT_LIFT_FRACTION, FOOT_CONFIRM_MS)
+    private var lastBodyTakeoffMs = NO_TAKEOFF
     private var lane = TrailLane.CENTER
     private var ducking = false
 
@@ -57,13 +61,17 @@ internal class RetroSonicControls {
         calibrated = false
         startX = GameSpace.WIDTH * 0.5f
         baselineY = 0f
+        baselineShoulderY = 0f
         torsoHeight = 200f
         prevHipY = Float.NaN
         prevShoulderY = Float.NaN
+        poseDtMs = 0L
         crouchTroughY = Float.NaN
         crouchTroughMs = -10_000L
         jumpStartedAtMs = -JUMP_HOLD_MS
         jumpArmed = true
+        feet.reset()
+        lastBodyTakeoffMs = NO_TAKEOFF
         lane = TrailLane.CENTER
         ducking = false
         crouchDurationMs = 0L
@@ -100,6 +108,8 @@ internal class RetroSonicControls {
             handUpMs = 0L
             prevHipY = Float.NaN
             prevShoulderY = Float.NaN
+            poseDtMs = 0L
+            lastBodyTakeoffMs = NO_TAKEOFF
             val startActive = externalStartPulseMs > 0L || startPulseMs > 0L
             return RetroSonicInputState(
                 buttonMask = if (startActive) GenesisButtons.START else 0,
@@ -123,22 +133,41 @@ internal class RetroSonicControls {
         if (!calibrated) {
             startX = hipCenter.x
             baselineY = hipCenter.y
+            baselineShoulderY = shoulderY
             torsoHeight = poseTorso
             prevHipY = hipCenter.y
             prevShoulderY = shoulderY
+            poseDtMs = 0L
             jumpArmed = true
+            feet.reset()
+            lastBodyTakeoffMs = NO_TAKEOFF
             calibrated = true
         }
 
         val torso = torsoHeight.coerceAtLeast(1f)
-        val dtSec = (dt / 1000f).coerceIn(0.008f, 0.15f)
-        val hipUpVel = if (prevHipY.isFinite() && dt > 0L) (prevHipY - hipCenter.y) / (torso * dtSec) else 0f
-        val shoulderUpVel = if (prevShoulderY.isFinite() && dt > 0L) (prevShoulderY - shoulderY) / (torso * dtSec) else 0f
-        val upVel = maxOf(hipUpVel, shoulderUpVel * 0.92f)
-        prevHipY = hipCenter.y
-        prevShoulderY = shoulderY
+        // Accumulate dt across identical 60Hz display ticks between camera frames so velocity isn't 3x amplified.
+        poseDtMs += dt
+        val poseMoved = !prevHipY.isFinite() || !prevShoulderY.isFinite() ||
+            abs(hipCenter.y - prevHipY) >= 0.01f || abs(shoulderY - prevShoulderY) >= 0.01f
+        val hipUpVel: Float
+        val shoulderUpVel: Float
+        if (poseMoved && prevHipY.isFinite() && prevShoulderY.isFinite() && poseDtMs > 0L) {
+            val dtSec = (poseDtMs / 1000f).coerceIn(0.030f, 0.15f)
+            hipUpVel = (prevHipY - hipCenter.y) / (torso * dtSec)
+            shoulderUpVel = (prevShoulderY - shoulderY) / (torso * dtSec)
+            prevHipY = hipCenter.y
+            prevShoulderY = shoulderY
+            poseDtMs = 0L
+        } else {
+            hipUpVel = 0f
+            shoulderUpVel = 0f
+            if (!prevHipY.isFinite()) prevHipY = hipCenter.y
+            if (!prevShoulderY.isFinite()) prevShoulderY = shoulderY
+        }
+        // Require BOTH hips and shoulders to rise together (blocks arm waves & single-landmark hip flicker).
+        val upVel = minOf(hipUpVel, shoulderUpVel)
 
-        // 1. Exact TrailDashLogic jump & crouch-spring takeoff detection
+        // 1. Whole-body jump & foot-confirmed takeoff detection
         val baseY = baselineY
         if (hipCenter.y > baseY + torso * 0.05f) {
             if (!crouchTroughY.isFinite() || hipCenter.y > crouchTroughY || elapsedMs - crouchTroughMs > 280L) {
@@ -150,25 +179,54 @@ internal class RetroSonicControls {
         }
 
         val liftAboveBase = (baseY - hipCenter.y) / torso
+        val shoulderLift = (baselineShoulderY - shoulderY) / torso
         val springFromCrouch = if (crouchTroughY.isFinite() && elapsedMs - crouchTroughMs <= 280L) {
             (crouchTroughY - hipCenter.y) / torso
         } else {
             0f
         }
 
-        val highEnough = liftAboveBase >= jumpFraction * 0.72f
-        val fastTakeoff = upVel >= 0.95f && liftAboveBase >= minOf(jumpFraction * 0.36f, 0.09f)
-        val crouchSpringTakeoff = upVel >= 1.10f && springFromCrouch >= 0.14f && liftAboveBase >= -0.04f
-        val jumpDetected = highEnough || fastTakeoff || crouchSpringTakeoff
+        val highEnough = liftAboveBase >= jumpFraction * 0.78f && shoulderLift >= jumpFraction * 0.55f
+        val fastTakeoff = upVel >= 1.20f &&
+            liftAboveBase >= minOf(jumpFraction * 0.45f, 0.11f) &&
+            shoulderLift >= minOf(jumpFraction * 0.38f, 0.09f)
+        // Require rising meaningfully above standing baseline so standing up from a Spin Dash crouch doesn't jump.
+        val crouchSpringTakeoff = upVel >= 1.35f &&
+            springFromCrouch >= 0.18f &&
+            liftAboveBase >= 0.06f &&
+            shoulderLift >= 0.05f
+        val bodyJumpDetected = highEnough || fastTakeoff || crouchSpringTakeoff
 
         val jProg = (elapsedMs - jumpStartedAtMs).toFloat() / JUMP_HOLD_MS
         val airborne = jProg < 1f
+        feet.update(
+            nowMs = elapsedMs,
+            dtMs = dt,
+            pose = pose,
+            torso = torso,
+            standingStill = !airborne && !ducking && !bodyJumpDetected && abs(upVel) < 0.40f && abs(liftAboveBase) < 0.14f,
+        )
+        if (bodyJumpDetected && jumpArmed && lastBodyTakeoffMs == NO_TAKEOFF) {
+            lastBodyTakeoffMs = elapsedMs
+        }
+        val bodyRoseRecently = lastBodyTakeoffMs != NO_TAKEOFF && elapsedMs - lastBodyTakeoffMs <= FOOT_CONFIRM_MS
+        if (lastBodyTakeoffMs != NO_TAKEOFF && !bodyRoseRecently) {
+            lastBodyTakeoffMs = NO_TAKEOFF
+        }
+        val feetVisible = feet.feetVisible(elapsedMs)
+        val feetConfirmed = !feetVisible ||
+            feet.liftedRecently(elapsedMs) ||
+            (liftAboveBase >= jumpFraction * 1.15f && shoulderLift >= jumpFraction * 0.90f)
+        val jumpDetected = if (feetVisible) bodyRoseRecently && feetConfirmed else bodyJumpDetected
+
         val canTriggerJump = !airborne || jProg >= 0.78f
         if (jumpDetected && jumpArmed && canTriggerJump) {
             jumpStartedAtMs = elapsedMs
             jumpArmed = false
             ducking = false
             crouchTroughY = Float.NaN
+            lastBodyTakeoffMs = NO_TAKEOFF
+            feet.consumeLift()
         } else if ((liftAboveBase < jumpFraction * 0.32f && upVel <= 0.35f) || (jProg >= 0.65f && upVel < -0.25f)) {
             jumpArmed = true
         }
@@ -178,10 +236,13 @@ internal class RetroSonicControls {
         // 2. Exact TrailDashLogic duck detection (responsive 0.16 * torso hip drop)
         ducking = (hipCenter.y - baseY >= torso * 0.16f) && upVel < 0.70f && !airborneAfterTrigger
 
-        // Smooth standing baseline & torso adaptation when standing upright
-        if (!airborneAfterTrigger && !ducking && abs(upVel) < 0.40f && abs(liftAboveBase) < 0.14f) {
+        // Smooth standing baseline & torso adaptation when standing upright (and wider when feet are visibly planted)
+        val feetPlanted = feetVisible && !feet.liftedRecently(elapsedMs)
+        val maxDriftAdapt = if (feetPlanted) 0.35f else 0.14f
+        if (!airborneAfterTrigger && !ducking && abs(upVel) < 0.40f && abs(liftAboveBase) < maxDriftAdapt) {
             val baseAlpha = (dt / 1800f).coerceIn(0f, 0.05f)
             baselineY = baseY + (hipCenter.y - baseY) * baseAlpha
+            baselineShoulderY += (shoulderY - baselineShoulderY) * baseAlpha
             val torsoAlpha = (dt / 1500f).coerceIn(0f, 0.08f)
             torsoHeight += (poseTorso - torsoHeight) * torsoAlpha
         }
@@ -270,5 +331,8 @@ internal class RetroSonicControls {
         const val START_HOLD_MS = 1_500L
         const val START_PULSE_MS = 180L
         const val START_COOLDOWN_MS = 2_500L
+        private const val FOOT_LIFT_FRACTION = 0.06f
+        private const val FOOT_CONFIRM_MS = 240L
+        private const val NO_TAKEOFF = Long.MIN_VALUE
     }
 }

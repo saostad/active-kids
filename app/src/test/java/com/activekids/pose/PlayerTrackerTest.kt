@@ -594,4 +594,96 @@ class PlayerTrackerTest {
         assertEquals(1, tracked.size)
         assertTrue(tracked.single().canEnroll)
     }
+
+    @Test
+    fun tvBrightnessFlashDoesNotDropStationaryPlayerWhileDifferentShirtStillRejected() {
+        val tracker = PlayerTracker()
+        val p1 = poseWithTorso(0.50f, 0.50f, 0.22f)
+        val normalBlue = TorsoAppearance.sample(p1, 0.5f) { _, _ -> 0x315288 }!!
+        val flashedBlue = TorsoAppearance.sample(p1, 0.5f) { _, _ -> 0x6D8EC4 }!! // +60 uniform brightness flash
+        val yellowShirt = TorsoAppearance.sample(p1, 0.5f) { _, _ -> 0xD4AF17 }!!
+
+        val starter = tracker.assign(
+            listOf(p1), maxSlots = 3, timestampMs = 100L, appearances = listOf(normalBlue),
+        ).single()
+        val reserved = setOf(starter.trackId)
+
+        // Bright TV flash on same blue shirt stays locked
+        val duringFlash = tracker.assign(
+            listOf(p1), maxSlots = 3, timestampMs = 150L,
+            reservedTrackIds = reserved, appearances = listOf(flashedBlue), trackSpectators = true,
+        ).filterNot { it.isCoasting }
+        assertEquals(listOf(starter.trackId), duringFlash.map { it.trackId })
+
+        // Completely different shirt (yellow bystander) is still rejected
+        val differentPerson = tracker.assign(
+            listOf(p1), maxSlots = 3, timestampMs = 200L,
+            reservedTrackIds = reserved, appearances = listOf(yellowShirt), trackSpectators = true,
+        ).filterNot { it.isCoasting }
+        assertTrue(differentPerson.none { it.trackId == starter.trackId })
+    }
+
+    @Test
+    fun briefOcclusionDoesNotSpawnPhantomSpectatorThatDeadlocksPlayerOne() {
+        val tracker = PlayerTracker()
+        val p1 = poseWithTorso(0.50f, 0.50f, 0.22f)
+        val blueShirt = TorsoAppearance.sample(p1, 0.5f) { _, _ -> 0x2567CB }!!
+        val armCrossingSkin = TorsoAppearance.sample(p1, 0.5f) { _, _ -> 0xE8B49A }!!
+
+        val starter = tracker.assign(
+            listOf(p1), maxSlots = 3, timestampMs = 100L, appearances = listOf(blueShirt),
+        ).single()
+        val reserved = setOf(starter.trackId)
+
+        // Arms cross chest for 600ms (even past signalGraceMs) creating a completely different shirt sample
+        for (t in 150L..700L step 50L) {
+            tracker.assign(
+                listOf(p1), maxSlots = 3, timestampMs = t,
+                reservedTrackIds = reserved, appearances = listOf(armCrossingSkin), trackSpectators = true,
+            )
+        }
+
+        // Arms drop back down -> original blue shirt returns in the same spot -> Player 1 MUST reclaim immediately!
+        val recovered = tracker.assign(
+            listOf(p1), maxSlots = 3, timestampMs = 750L,
+            reservedTrackIds = reserved, appearances = listOf(blueShirt), trackSpectators = true,
+        ).filterNot { it.isCoasting }
+        assertEquals(listOf(starter.trackId), recovered.map { it.trackId })
+    }
+
+    @Test
+    fun duplicateYoloDetectionOfSamePlayerDoesNotCancelActiveLock() {
+        val tracker = PlayerTracker()
+        val p1 = poseWithTorso(0.50f, 0.50f, 0.22f)
+        val dup = poseWithTorso(0.51f, 0.505f, 0.225f)
+        val blueShirt = TorsoAppearance.sample(p1, 0.5f) { _, _ -> 0x2567CB }!!
+
+        val starter = tracker.assign(
+            listOf(p1), maxSlots = 3, timestampMs = 100L, appearances = listOf(blueShirt),
+        ).single()
+        val reserved = setOf(starter.trackId)
+
+        val tracked = tracker.assign(
+            listOf(p1, dup), maxSlots = 3, timestampMs = 133L,
+            reservedTrackIds = reserved, appearances = listOf(blueShirt, blueShirt), trackSpectators = true,
+        ).filterNot { it.isCoasting }
+        assertEquals(listOf(starter.trackId), tracked.map { it.trackId })
+    }
+
+    @Test
+    fun playerEnrolledWithoutShirtSampleRecoversLocallyAfterShortGap() {
+        val tracker = PlayerTracker()
+        val p1 = poseWithTorso(0.50f, 0.50f, 0.22f)
+        val starter = tracker.assign(
+            listOf(p1), maxSlots = 3, timestampMs = 100L, appearances = listOf(null),
+        ).single()
+        val reserved = setOf(starter.trackId)
+
+        // 500ms gap (> 350ms signalGraceMs) while player stays in the same spot
+        val recovered = tracker.assign(
+            listOf(poseWithTorso(0.51f, 0.50f, 0.22f)), maxSlots = 3, timestampMs = 600L,
+            reservedTrackIds = reserved, appearances = listOf(null), trackSpectators = true,
+        ).filterNot { it.isCoasting }
+        assertEquals(listOf(starter.trackId), recovered.map { it.trackId })
+    }
 }
