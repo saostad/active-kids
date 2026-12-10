@@ -306,7 +306,7 @@ class GameView(
             }
             engine.menuVisible -> {
                 menu.draw(canvas, engine)
-                if (!engine.gridActive && frame != null && transform != null && s.showSkeleton && drawSkeletonOverMenu) {
+                if (frame != null && transform != null && s.showSkeleton && drawSkeletonOverMenu) {
                     drawSkeletons(canvas, transform, menuOverlay = true)
                 }
                 if (engine.exitTracker.isOverlayVisible) drawExitOverlay(canvas, engine)
@@ -347,21 +347,22 @@ class GameView(
         val roundAlpha = s.skeletonOpacityPercent * 255 / 100
         val minVis = if (menuOverlay) minOf(s.landmarkVisibility, 0.35f) else s.landmarkVisibility
         val handVis = if (menuOverlay) minOf(s.landmarkVisibility, 0.30f) else s.landmarkVisibility
-        val controllerSlot = if (menuOverlay) engine.menuGestures.playerSlot else null
-        val activeGesture = if (menuOverlay) {
-            engine.menuGestures.active != null && engine.menuGestures.active != MenuGesture.NEUTRAL
-        } else {
-            false
+        val controllerSlot = when {
+            !menuOverlay -> null
+            engine.gridActive -> engine.gridPointer.controller
+            else -> engine.menuGestures.playerSlot
+        }
+        val activeGesture = when {
+            !menuOverlay -> false
+            engine.gridActive -> engine.gridPointer.cell != null || engine.gridPointer.scrollDirection != 0
+            else -> engine.menuGestures.active != null && engine.menuGestures.active != MenuGesture.NEUTRAL
         }
 
         // During a live round these are the same enrolled poses the game receives, with roster slot numbers.
         for (p in engine.players) {
-            if (menuOverlay && engine.menuView == MenuView.DETAIL &&
-                engine.trailCharacterSelection == null && engine.pianoTrackSelection == null &&
-                !engine.segaRomPickerOpen && engine.difficultySelection == null &&
-                (!activeGesture || controllerSlot != p.trackId)) continue
             val color = Palette.player(p.slot)
             val isMenuController = controllerSlot == null || p.trackId == controllerSlot
+            val isNamedController = menuOverlay && controllerSlot != null && p.trackId == controllerSlot
             boneAura.color = ColorUtils.setAlphaComponent(
                 color,
                 when {
@@ -469,20 +470,26 @@ class GameView(
                     },
                 )
                 canvas.drawCircle(nx, ny, 22f, joint)
-                if (!inRound && engine.players.size > 1) {
+                if (!inRound && (engine.players.size > 1 || isNamedController)) {
                     val pillY = (ny - 44f).coerceIn(132f, GameSpace.HEIGHT - 60f)
                     val tagAlpha = when {
-                        menuOverlay && isMenuController -> 185
+                        menuOverlay && isMenuController -> 215
                         menuOverlay -> 105
                         else -> 255
                     }
                     val bg = if (menuOverlay) {
-                        ColorUtils.setAlphaComponent(0xFF0D182A.toInt(), if (isMenuController) 180 else 115)
+                        ColorUtils.setAlphaComponent(0xFF0D182A.toInt(), if (isMenuController) 205 else 115)
                     } else 0xD80D182A.toInt()
-                    val border = ColorUtils.setAlphaComponent(color, tagAlpha)
-                    ArcadeArt.drawGlassPill(canvas, nx - 34f, pillY - 26f, nx + 34f, pillY + 8f, 14f, bg, border, 2f)
-                    tagText.color = ColorUtils.setAlphaComponent(color, tagAlpha)
-                    canvas.drawText("P${p.slot + 1}", nx, pillY, tagText)
+                    val label = if (isNamedController) {
+                        if (engine.players.size > 1) "P${p.slot + 1} · CONTROL" else "CONTROL"
+                    } else {
+                        "P${p.slot + 1}"
+                    }
+                    val halfW = if (isNamedController) (if (engine.players.size > 1) 104f else 76f) else 34f
+                    val border = ColorUtils.setAlphaComponent(if (isNamedController) 0xFFFACC15.toInt() else color, tagAlpha)
+                    ArcadeArt.drawGlassPill(canvas, nx - halfW, pillY - 26f, nx + halfW, pillY + 8f, 14f, bg, border, if (isNamedController) 2.5f else 2f)
+                    tagText.color = ColorUtils.setAlphaComponent(if (isNamedController) 0xFFFACC15.toInt() else color, tagAlpha)
+                    canvas.drawText(label, nx, pillY, tagText)
                 }
             }
             if (inRound) {
