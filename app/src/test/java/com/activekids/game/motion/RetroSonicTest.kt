@@ -119,19 +119,30 @@ class RetroSonicTest {
     }
 
     @Test
-    fun `raising either hand pulses START and null pose clears inputs`() {
+    fun `brief hand wave does not pause, holding one hand 1_5s pulses START, and null pose clears inputs`() {
         val controls = RetroSonicControls()
         controls.update(16L, makePose())
 
+        // Brief 500ms raise (like waving/jumping) must NOT trigger START
+        for (i in 0 until 20) {
+            val state = controls.update(25L, makePose(leftHandY = 220f, rightHandY = 540f))
+            assertFalse("Brief hand raise should not accidentally trigger START", state.startPulsing)
+            assertTrue(state.startHoldProgress > 0f && state.startHoldProgress < 1f)
+        }
+        // Lower hand -> resets hold progress
+        val lowered = controls.update(25L, makePose())
+        assertEquals(0f, lowered.startHoldProgress, 0.001f)
+
+        // Deliberate 1.5s hold triggers START
         var sawStart = false
-        for (i in 0 until 30) {
+        for (i in 0 until 70) {
             val state = controls.update(25L, makePose(leftHandY = 220f, rightHandY = 540f))
             if (state.startPulsing && (state.buttonMask and GenesisButtons.START) != 0) {
                 sawStart = true
                 break
             }
         }
-        assertTrue("Expected one hand raised to pulse START", sawStart)
+        assertTrue("Expected holding one hand 1.5s to pulse START", sawStart)
 
         val lost = controls.update(16L, null)
         assertFalse(lost.movingLeft)

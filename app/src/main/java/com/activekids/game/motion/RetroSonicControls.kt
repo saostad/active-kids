@@ -12,6 +12,7 @@ internal data class RetroSonicInputState(
     val crouching: Boolean,
     val spinDashCharging: Boolean,
     val startPulsing: Boolean,
+    val startHoldProgress: Float = 0f,
     val playerNormX: Float,
     val centerNormX: Float,
     val calibrated: Boolean,
@@ -83,6 +84,7 @@ internal class RetroSonicControls {
         pose: MotionPose?,
         stepFraction: Float = AppSettings().runnerStepPercent / 100f,
         jumpFraction: Float = AppSettings().runnerJumpPercent / 100f,
+        startHoldMs: Long = START_HOLD_MS,
     ): RetroSonicInputState {
         val dt = dtMs.coerceIn(0L, 120L)
         elapsedMs += dt
@@ -107,6 +109,7 @@ internal class RetroSonicControls {
                 crouching = false,
                 spinDashCharging = false,
                 startPulsing = startActive,
+                startHoldProgress = 0f,
                 playerNormX = (startX / GameSpace.WIDTH).coerceIn(0f, 1f),
                 centerNormX = (startX / GameSpace.WIDTH).coerceIn(0f, 1f),
                 calibrated = calibrated,
@@ -219,13 +222,14 @@ internal class RetroSonicControls {
             spinDashCycleMs = 0L
         }
 
-        // 5. Either hand raised high above shoulders (same threshold as TrailDashLogic) -> START
+        // 5. Either hand held high above shoulders for ~1.5s while standing (not jumping/ducking) -> START
+        val requiredHoldMs = startHoldMs.coerceAtLeast(1_000L)
         val handThreshold = pose.shoulderCenter.y - pose.torsoHeight * 0.32f
         val anyHandUp = (pose.left.hand != null && pose.left.hand.y < handThreshold) ||
             (pose.right.hand != null && pose.right.hand.y < handThreshold)
-        if (anyHandUp && !ducking && startCooldownMs <= 0L) {
+        if (anyHandUp && !ducking && !airborneAfterTrigger && startCooldownMs <= 0L) {
             handUpMs += dt
-            if (handUpMs >= START_HOLD_MS) {
+            if (handUpMs >= requiredHoldMs) {
                 startPulseMs = START_PULSE_MS
                 startCooldownMs = START_COOLDOWN_MS
                 handUpMs = 0L
@@ -234,6 +238,7 @@ internal class RetroSonicControls {
             handUpMs = 0L
         }
         val startPulsing = externalStartPulseMs > 0L || startPulseMs > 0L
+        val startHoldProgress = if (startPulsing) 1f else (handUpMs.toFloat() / requiredHoldMs.toFloat()).coerceIn(0f, 1f)
 
         var mask = 0
         if (movingLeft) mask = mask or GenesisButtons.LEFT
@@ -250,6 +255,7 @@ internal class RetroSonicControls {
             crouching = ducking,
             spinDashCharging = spinDashCharging,
             startPulsing = startPulsing,
+            startHoldProgress = startHoldProgress,
             playerNormX = (hipCenter.x / GameSpace.WIDTH).coerceIn(0f, 1f),
             centerNormX = (startX / GameSpace.WIDTH).coerceIn(0f, 1f),
             calibrated = calibrated,
@@ -261,8 +267,8 @@ internal class RetroSonicControls {
         const val SPINDASH_DELAY_MS = 120L
         const val SPINDASH_PERIOD_MS = 180L
         const val SPINDASH_TAP_ON_MS = 70L
-        const val START_HOLD_MS = 450L
+        const val START_HOLD_MS = 1_500L
         const val START_PULSE_MS = 180L
-        const val START_COOLDOWN_MS = 2_000L
+        const val START_COOLDOWN_MS = 2_500L
     }
 }

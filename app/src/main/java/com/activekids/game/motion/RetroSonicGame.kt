@@ -198,6 +198,7 @@ internal class RetroSonicGame(
             pose = pose,
             stepFraction = settings.runnerStepPercent / 100f,
             jumpFraction = settings.runnerJumpPercent / 100f,
+            startHoldMs = maxOf((settings.menuHoldSeconds * 1000f).toLong(), RetroSonicControls.START_HOLD_MS),
         )
         if (!romLoaded) return
 
@@ -361,7 +362,7 @@ internal class RetroSonicGame(
         textPaint.color = 0xFF94A3B8.toInt()
         textPaint.textSize = 26f
         canvas.drawText("Controls: Step Left/Right to run · Jump to jump · Squat to Spin Dash", cx, 700f, textPaint)
-        canvas.drawText("Raise one hand (or tap START on phone) to pass the title screen", cx, 748f, textPaint)
+        canvas.drawText("Hold one hand up 1.5s (or tap START on phone) to start or pause", cx, 748f, textPaint)
     }
 
     private fun drawLeftBezel(canvas: Canvas) {
@@ -385,7 +386,7 @@ internal class RetroSonicGame(
             "◀ ▶" to "Step L / R",
             "⬆" to "Jump",
             "⬇" to "Squat = Spin",
-            "✋" to "1 Hand = Start",
+            "✋" to "Hold Hand=Start",
         )
         var y = 270f
         for ((icon, label) in cues) {
@@ -433,7 +434,12 @@ internal class RetroSonicGame(
         drawPadButton(canvas, left, 460f, right, 560f, "JUMP (B)", lastInput.jumping, 0xFF4ADE80.toInt())
         val spinLabel = if (lastInput.spinDashCharging) "SPIN DASH!" else "SQUAT (▼)"
         drawPadButton(canvas, left, 580f, right, 680f, spinLabel, lastInput.crouching, 0xFFFACC15.toInt())
-        drawPadButton(canvas, left, 700f, right, 780f, "START", lastInput.startPulsing, 0xFFF472B6.toInt())
+        drawPadButton(
+            canvas, left, 700f, right, 780f,
+            if (lastInput.startHoldProgress > 0f && !lastInput.startPulsing) "HOLD START…" else "START",
+            lastInput.startPulsing, 0xFFF472B6.toInt(),
+            fillProgress = lastInput.startHoldProgress,
+        )
     }
 
     private fun drawPadButton(
@@ -445,14 +451,22 @@ internal class RetroSonicGame(
         label: String,
         active: Boolean,
         activeColor: Int,
+        fillProgress: Float = 0f,
     ) {
         tempRect.set(left, top, right, bottom)
         cardPaint.color = if (active) activeColor else 0x99111D3A.toInt()
         canvas.drawRoundRect(tempRect, 20f, 20f, cardPaint)
-        strokePaint.color = if (active) Color.WHITE else 0xFF334155.toInt()
-        strokePaint.strokeWidth = if (active) 3.5f else 2f
+        if (!active && fillProgress > 0f) {
+            val fillRight = left + (right - left) * fillProgress.coerceIn(0f, 1f)
+            tempRect.set(left, top, fillRight, bottom)
+            cardPaint.color = 0xAAEC4899.toInt()
+            canvas.drawRoundRect(tempRect, 20f, 20f, cardPaint)
+            tempRect.set(left, top, right, bottom)
+        }
+        strokePaint.color = if (active || fillProgress > 0f) Color.WHITE else 0xFF334155.toInt()
+        strokePaint.strokeWidth = if (active || fillProgress > 0f) 3.5f else 2f
         canvas.drawRoundRect(tempRect, 20f, 20f, strokePaint)
-        textPaint.color = if (active) 0xFF091229.toInt() else 0xFF94A3B8.toInt()
+        textPaint.color = if (active) 0xFF091229.toInt() else if (fillProgress > 0f) Color.WHITE else 0xFF94A3B8.toInt()
         textPaint.textSize = 23f
         canvas.drawText(label, (left + right) * 0.5f, (top + bottom) * 0.5f + 8f, textPaint)
     }
