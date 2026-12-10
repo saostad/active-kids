@@ -564,7 +564,11 @@ class GameView(
             fgColor = 0xFFFFD166.toInt(),
         )
         ArcadeArt.drawOutlinedText(canvas, "X", cx, cy - 12f, 40f, 0xFFFFD166.toInt(), outlineWidth = 4f)
-        val title = if (engine.menuVisible) "BACK TO GAMES..." else "EXITING TO GAMES..."
+        val title = when {
+            engine.menuVisible -> "BACK TO GAMES..."
+            engine.game?.kind == GameKind.RETRO_SONIC -> "BACK TO SEGA GAMES..."
+            else -> "EXITING TO GAMES..."
+        }
         ArcadeArt.drawOutlinedText(canvas, title, cx, cy + 72f, 38f, Color.WHITE, outlineWidth = 5f)
         ArcadeArt.drawOutlinedText(
             canvas,

@@ -431,6 +431,11 @@ class GameEngine(
         flushPlaySession()
         game?.release()
         game = null
+        roster.reset()
+        rosterToastMs = 0L
+        rosterToastText = null
+        proximityGuard.reset()
+        gridPointer.reset()
         menuPage = ArcadePage.GAMES
         menuView = MenuView.DETAIL
         selectedGame = GameKind.RETRO_SONIC
@@ -438,12 +443,14 @@ class GameEngine(
         trailCharacterSelection = null
         pianoTrackSelection = null
         difficultySelection = null
+        roundSettingsOverride = null
         segaRomPickerOpen = true
         val lib = appContext?.let(::GenesisRomLibrary)
         val chosen = rom ?: segaRomSelection?.let { cur -> lib?.listRoms()?.firstOrNull { it.id == cur.id } } ?: lib?.selectedRom()
         segaRomSelection = chosen
         chosen?.let { lib?.selectRom(it.id) }
         menuGestures.reset()
+        exitTracker.reset()
         sound.stopRound()
         sound.configure(settings)
         sound.play(SoundFx.Sfx.SELECT)
@@ -1107,8 +1114,17 @@ class GameEngine(
         val preferredSlot = matched.firstOrNull { it.trackId == exitTracker.playerSlot }?.trackId
             ?: matched.minByOrNull { it.slot }?.trackId
         if (exitTracker.advance(preferredSlot, frame.timestampMs, (settings.exitHoldSeconds * 1000).toLong())) {
-            sound.play(SoundFx.Sfx.SELECT)
-            if (fromMenu) goBackInMenu() else stopGame()
+            when {
+                fromMenu -> {
+                    sound.play(SoundFx.Sfx.SELECT)
+                    goBackInMenu()
+                }
+                game?.kind == GameKind.RETRO_SONIC -> openSegaRomPicker()
+                else -> {
+                    sound.play(SoundFx.Sfx.SELECT)
+                    stopGame()
+                }
+            }
         }
     }
 
