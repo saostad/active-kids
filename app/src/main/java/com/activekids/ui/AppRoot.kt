@@ -7,6 +7,8 @@ import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,7 +48,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -67,6 +72,7 @@ import com.activekids.game.GameView
 import com.activekids.game.difficultyFor
 import com.activekids.game.motion.GenesisRomInfo
 import com.activekids.game.motion.GenesisRomLibrary
+import com.activekids.game.motion.SegaCoverArt
 import com.activekids.game.withDifficulty
 import com.activekids.pose.CameraController
 import com.activekids.pose.PoseTracker
@@ -872,8 +878,15 @@ private fun SegaRomCard(
             }
             if (roms.isNotEmpty()) {
                 Text("Available Sega games (${roms.size})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                var coverTick by remember { mutableStateOf(0) }
+                val mainHandler = remember { Handler(Looper.getMainLooper()) }
                 roms.forEach { rom ->
                     val isSelected = rom.id == activeSelectedId
+                    val coverBitmap = remember(rom.id, coverTick) {
+                        SegaCoverArt.getOrLoad(context, rom) {
+                            mainHandler.post { coverTick++ }
+                        }
+                    }
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -886,16 +899,53 @@ private fun SegaRomCard(
                                 onSelectRom(rom)
                             },
                             modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            border = if (isSelected) BorderStroke(2.dp, Color(0xFFFACC15)) else null,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                         ) {
-                            val prefix = if (isSelected) "● " else "○ "
-                            val suffix = if (rom.hasSaveState) " ★" else ""
-                            Text(
-                                "$prefix${rom.title}$suffix",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (coverBitmap != null) {
+                                    Image(
+                                        bitmap = coverBitmap.asImageBitmap(),
+                                        contentDescription = rom.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .width(38.dp)
+                                            .height(52.dp)
+                                            .clip(RoundedCornerShape(6.dp)),
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(38.dp)
+                                            .height(52.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFF1E3A8A)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text("🎮", fontSize = 18.sp)
+                                    }
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    val prefix = if (isSelected) "● " else ""
+                                    val suffix = if (rom.hasSaveState) " ★" else ""
+                                    Text(
+                                        "$prefix${rom.title}$suffix",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                    Text(
+                                        SegaCoverArt.consoleLabel(rom),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
                         TextButton(
                             onClick = {

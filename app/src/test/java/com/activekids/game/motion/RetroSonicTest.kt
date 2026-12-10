@@ -246,4 +246,16 @@ class RetroSonicTest {
         assertTrue("Expected real hop with feet leaving floor to jump", hopped.jumping)
         assertTrue((hopped.buttonMask and GenesisButtons.B) != 0)
     }
+
+    @Test
+    fun `SegaCoverArt maps Sonic, Flicky, and classic Sega ROMs to bundled cover keys`() {
+        assertEquals("sonic_1_gg", SegaCoverArt.bundledAssetKey("Sonic The Hedgehog Gg", "sonic_the_hedgehog_gg_8923295c96b2.gg"))
+        assertEquals("sonic_1", SegaCoverArt.bundledAssetKey("SONIC THE HEDGEHOG", "sonic_the_hedgehog_123456789abc.md"))
+        assertEquals("sonic_2", SegaCoverArt.bundledAssetKey("SONIC THE HEDGEHOG 2", "sonic_the_hedgehog_2_fdc2caf8e450.md"))
+        assertEquals("sonic_3", SegaCoverArt.bundledAssetKey("SONIC THE HEDGEHOG 3", "sonic_the_hedgehog_3_2ff45bb056ed.md"))
+        assertEquals("flicky", SegaCoverArt.bundledAssetKey("FLICKY", "flicky_83d8bbf0a9b3.md"))
+        assertEquals("aladdin", SegaCoverArt.bundledAssetKey("ALADDIN", "aladdin.md"))
+        assertEquals("castle_of_illusion", SegaCoverArt.bundledAssetKey("CASTLE OF ILLUSION", "castle.bin"))
+        assertEquals("sonic_knuckles", SegaCoverArt.bundledAssetKey("SONIC & KNUCKLES", "s_k.md"))
+    }
 }

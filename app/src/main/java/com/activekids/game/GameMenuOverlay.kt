@@ -23,8 +23,10 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import androidx.core.graphics.withTranslation
 import com.activekids.app
+import com.activekids.game.motion.GenesisRomInfo
 import com.activekids.game.motion.MagicPianoLibrary
 import com.activekids.game.motion.Point
+import com.activekids.game.motion.SegaCoverArt
 import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.TrailDashAssets
 import com.activekids.settings.GameDifficulty
@@ -199,28 +201,43 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             if (roms.size > 1) {
                 val prevRom = roms[(selectedIdx - 1).mod(roms.size)]
                 val nextRom = roms[(selectedIdx + 1).mod(roms.size)]
-                ArcadeArt.drawGlassPill(canvas, PREV_CARD.left, PREV_CARD.top, PREV_CARD.right, PREV_CARD.bottom, 28f, 0xB30B1733.toInt(), 0x6660A5FA, 3f)
-                ArcadeArt.drawOutlinedText(canvas, "‹ PREVIOUS", PREV_CARD.centerX(), PREV_CARD.centerY() - 36f, 24f, 0xFF94A3B8.toInt(), outlineWidth = 3f)
-                ArcadeArt.drawOutlinedText(canvas, prevRom.title.take(18), PREV_CARD.centerX(), PREV_CARD.centerY() + 18f, 26f, 0xFFE2E8F0.toInt(), outlineWidth = 3f)
-
-                ArcadeArt.drawGlassPill(canvas, NEXT_CARD.left, NEXT_CARD.top, NEXT_CARD.right, NEXT_CARD.bottom, 28f, 0xB30B1733.toInt(), 0x6660A5FA, 3f)
-                ArcadeArt.drawOutlinedText(canvas, "NEXT ›", NEXT_CARD.centerX(), NEXT_CARD.centerY() - 36f, 24f, 0xFF94A3B8.toInt(), outlineWidth = 3f)
-                ArcadeArt.drawOutlinedText(canvas, nextRom.title.take(18), NEXT_CARD.centerX(), NEXT_CARD.centerY() + 18f, 26f, 0xFFE2E8F0.toInt(), outlineWidth = 3f)
+                drawSegaSideCard(canvas, prevRom, PREV_CARD, "‹ PREVIOUS")
+                drawSegaSideCard(canvas, nextRom, NEXT_CARD, "NEXT ›")
             }
 
             ArcadeArt.drawGlassPill(canvas, GAME_CARD.left, GAME_CARD.top, GAME_CARD.right, GAME_CARD.bottom, 36f, 0xEA0C1B3D.toInt(), 0xFFFACC15.toInt(), 5f)
-            ArcadeArt.drawOutlinedText(canvas, "16-BIT CARTRIDGE", 960f, GAME_CARD.top + 82f, 26f, 0xFF60A5FA.toInt(), outlineWidth = 3f)
-            val titleLines = wrapTitle(selected.title, 22)
-            var ty = GAME_CARD.centerY() - (titleLines.size - 1) * 28f
+            val coverBmp = context?.let { SegaCoverArt.getOrLoad(it, selected) }
+            // Official Sega box art on the left side of the card, game title & controls on the right.
+            imageDst.set(
+                GAME_CARD.left + 44f,
+                GAME_CARD.top + 40f,
+                GAME_CARD.left + 408f,
+                GAME_CARD.bottom - 40f,
+            )
+            drawSegaCoverArt(canvas, coverBmp, imageDst, corner = 22f, borderColor = 0xFFFACC15.toInt(), borderWidth = 4f)
+
+            val infoCenterX = (imageDst.right + GAME_CARD.right) * 0.5f
+            ArcadeArt.drawOutlinedText(
+                canvas,
+                SegaCoverArt.consoleLabel(selected),
+                infoCenterX,
+                GAME_CARD.top + 92f,
+                26f,
+                0xFF60A5FA.toInt(),
+                outlineWidth = 3f,
+            )
+            val titleLines = wrapTitle(selected.title, 17)
+            var ty = GAME_CARD.centerY() - 22f - (titleLines.size - 1) * 28f
             for (line in titleLines) {
-                ArcadeArt.drawOutlinedText(canvas, line, 960f, ty, 44f, Color.WHITE, outlineWidth = 5f)
-                ty += 56f
+                ArcadeArt.drawOutlinedText(canvas, line, infoCenterX, ty, 46f, Color.WHITE, outlineWidth = 5f)
+                ty += 58f
             }
             val sizeKb = (selected.sizeBytes / 1024L).coerceAtLeast(1L)
             val sizeText = if (sizeKb >= 1024L) "%.1f MB".format(selected.sizeBytes / (1024f * 1024f)) else "$sizeKb KB"
             val meta = if (selected.hasSaveState) "$sizeText  ·  ★ Saved State Ready" else sizeText
-            ArcadeArt.drawOutlinedText(canvas, meta, 960f, GAME_CARD.bottom - 104f, 28f, 0xFFFACC15.toInt(), outlineWidth = 3.5f)
-            ArcadeArt.drawOutlinedText(canvas, "Step L/R: Run  ·  Jump: Jump  ·  Squat: Spin Dash", 960f, GAME_CARD.bottom - 52f, 24f, 0xFFCBD5E1.toInt(), outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, meta, infoCenterX, GAME_CARD.bottom - 118f, 28f, 0xFFFACC15.toInt(), outlineWidth = 3.5f)
+            ArcadeArt.drawOutlinedText(canvas, "Step L/R: Run  ·  Jump: Jump", infoCenterX, GAME_CARD.bottom - 72f, 24f, 0xFFCBD5E1.toInt(), outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, "Squat: Spin Dash  ·  Hold Hand: Start", infoCenterX, GAME_CARD.bottom - 38f, 22f, 0xFF94A3B8.toInt(), outlineWidth = 3f)
         }
 
         val controller = engine.players.firstOrNull { it.trackId == gestures.playerSlot }?.slot
@@ -234,6 +251,59 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         }
         val playLabel = if (selected != null) "Play Game ▶" else "Open Console"
         control(canvas, START_CTRL, playLabel, "Raise one hand", MenuGesture.CONFIRM, gestures, engine.menuSuspended)
+    }
+
+    private fun drawSegaSideCard(canvas: Canvas, rom: GenesisRomInfo, cardBounds: RectF, header: String) {
+        ArcadeArt.drawGlassPill(canvas, cardBounds.left, cardBounds.top, cardBounds.right, cardBounds.bottom, 28f, 0xB80B1733.toInt(), 0x7760A5FA, 3f)
+        ArcadeArt.drawOutlinedText(canvas, header, cardBounds.centerX(), cardBounds.top + 42f, 22f, 0xFF94A3B8.toInt(), outlineWidth = 3f)
+        val thumb = context?.let { SegaCoverArt.getOrLoad(it, rom) }
+        val thumbW = 206f
+        val thumbH = 290f
+        imageDst.set(
+            cardBounds.centerX() - thumbW * 0.5f,
+            cardBounds.top + 62f,
+            cardBounds.centerX() + thumbW * 0.5f,
+            cardBounds.top + 62f + thumbH,
+        )
+        drawSegaCoverArt(canvas, thumb, imageDst, corner = 16f, borderColor = 0x8860A5FA.toInt(), borderWidth = 2.5f)
+        val label = rom.title.let { if (it.length > 17) it.take(16) + "…" else it }
+        ArcadeArt.drawOutlinedText(canvas, label, cardBounds.centerX(), cardBounds.bottom - 42f, 24f, 0xFFE2E8F0.toInt(), outlineWidth = 3f)
+    }
+
+    private fun drawSegaCoverArt(
+        canvas: Canvas,
+        image: Bitmap?,
+        dst: RectF,
+        corner: Float,
+        borderColor: Int,
+        borderWidth: Float,
+    ) {
+        canvas.withSave {
+            clip.rewind()
+            clip.addRoundRect(dst, corner, corner, Path.Direction.CW)
+            clipPath(clip)
+            if (image == null) {
+                paint.color = 0xFF13254A.toInt()
+                drawRect(dst, paint)
+                GameMenuArt.drawEmblem(this, GameKind.RETRO_SONIC, dst.centerX(), dst.centerY(), dst.width() * 0.42f, context)
+            } else {
+                val dstAspect = dst.width() / dst.height()
+                val srcAspect = image.width.toFloat() / image.height
+                if (srcAspect > dstAspect) {
+                    val w = (image.height * dstAspect).toInt()
+                    val x = (image.width - w) / 2
+                    imageSrc.set(x, 0, x + w, image.height)
+                } else {
+                    val h = (image.width / dstAspect).toInt()
+                    val y = (image.height - h) / 2
+                    imageSrc.set(0, y, image.width, y + h)
+                }
+                drawBitmap(image, imageSrc, dst, imagePaint)
+            }
+        }
+        stroke.color = borderColor
+        stroke.strokeWidth = borderWidth
+        canvas.drawRoundRect(dst, corner, corner, stroke)
     }
 
     private fun wrapTitle(title: String, maxChars: Int): List<String> {
