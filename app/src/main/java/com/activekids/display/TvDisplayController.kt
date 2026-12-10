@@ -20,7 +20,7 @@ class GamePresentation(outer: Context, display: Display, private val engine: Gam
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        setContentView(GameView(context, engine))
+        setContentView(GameView(context, engine, isTvPresentation = true))
     }
 }
 

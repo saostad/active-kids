@@ -510,29 +510,28 @@ class VirtualPoseDriver(private val engine: GameEngine) {
             }
             is BalloonVolleyGame -> {
                 val balloons = game.activeBalloonsForSim
-                val pool = if (totalPlayers >= 2) {
-                    val own = if (slot == 0) balloons.filter { it.x <= 960f } else balloons.filter { it.x >= 960f }
-                    own
-                } else {
-                    balloons
-                }
-                val target = pool.maxByOrNull { it.y }
+                val ball = balloons.firstOrNull()
+                val defendLeft = totalPlayers == 1 || slot == 0
+                val onOwnSide = ball != null && if (defendLeft) ball.x <= 990f else ball.x >= 930f
+                val target = ball?.takeIf { onOwnSide }
                 val sIdx = slot.coerceIn(0, 3)
-                val prevX = volleyBodyCx[sIdx].takeIf { it.isFinite() } ?: baseCx
+                val prevX = volleyBodyCx[sIdx].takeIf { it.isFinite() } ?: if (defendLeft) 520f else 1400f
                 val rawGoalX = when {
-                    target != null -> target.x.coerceIn(
-                        if (totalPlayers >= 2 && slot == 1) 1040f else 240f,
-                        if (totalPlayers >= 2 && slot == 0) 880f else 1680f,
+                    target != null -> (target.x + if (defendLeft) -46f else 46f).coerceIn(
+                        if (defendLeft) 180f else 1040f,
+                        if (defendLeft) 880f else 1740f,
                     )
-                    else -> baseCx
+                    else -> if (defendLeft) 520f else 1400f
                 }
-                val cx = prevX + (rawGoalX - prevX).coerceIn(-30f, 30f)
+                val cx = prevX + (rawGoalX - prevX).coerceIn(-36f, 36f)
                 volleyBodyCx[sIdx] = cx
                 val shY = baseHipY - torso
-                val lx = if (target != null && target.x <= cx) target.x else cx - torso * 0.56f
-                val ly = if (target != null && target.x <= cx) target.y else shY + torso * 0.15f
-                val rx = if (target != null && target.x > cx) target.x else cx + torso * 0.56f
-                val ry = if (target != null && target.x > cx) target.y else shY + torso * 0.15f
+                val hitX = target?.let { it.x + if (defendLeft) -28f else 28f }
+                val hitY = target?.let { it.y + 30f }
+                val lx = if (hitX != null && !defendLeft) hitX else cx - torso * 0.56f
+                val ly = if (hitY != null && !defendLeft) hitY else shY + torso * 0.15f
+                val rx = if (hitX != null && defendLeft) hitX else cx + torso * 0.56f
+                val ry = if (hitY != null && defendLeft) hitY else shY + torso * 0.15f
                 buildStandingPose(
                     cx,
                     baseHipY,

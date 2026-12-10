@@ -119,8 +119,8 @@ enum class GameKind(
         "PARTY", 3, 0xFFFB923C.toInt(), 0xFFEF4444.toInt(),
     ),
     BALLOON_VOLLEY(
-        "Balloon Volley", "Bounce floaty balloons & beach balls with hands, feet, or head — rally over the net or score hoops!",
-        "PARTY", 2, 0xFFF472B6.toInt(), 0xFF38BDF8.toInt(),
+        "Balloon Volley", "Real-physics Left vs Right volleyball! Hit or kick the single ball over the net — let it touch your floor and lose a heart!",
+        "SPORTS", 2, 0xFFF472B6.toInt(), 0xFF38BDF8.toInt(),
     ),
     ANIMAL_SAFARI(
         "Animal Safari", "Listen to each animal, copy its move and collect all 18 photo stamps!",
@@ -225,14 +225,14 @@ enum class GameKind(
                 playFullRound = true,
             )
             horseCourse -> settings.copy(
-                roundSeconds = HorseJumpCourse.DURATION_SECONDS,
+                roundSeconds = HorseJumpCourse.PLAY_DURATION_SECONDS,
                 playFullRound = true,
             )
             else -> settings
         }
         val fullDurationMs = round.roundSeconds * 1000L
         val checkpointMs = if (campaign) trailStartZone.startMs(fullDurationMs) else 0L
-        val playableMs = if (horseCourse) HorseJumpCourse.DURATION_MS else fullDurationMs - checkpointMs
+        val playableMs = if (horseCourse) HorseJumpCourse.PLAY_DURATION_MS else fullDurationMs - checkpointMs
         val limitedRound = round.copy(maxPlayers = playerLimit(round.maxPlayers))
         val tuned = limitedRound.effectiveFor(this)
         if (this == YOGA_TRAINER) return YogaTrainerGame(tuned, sound, progress)

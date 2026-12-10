@@ -5,6 +5,7 @@ import com.activekids.game.motion.DuckControls
 import com.activekids.game.motion.MotionPose
 import com.activekids.game.motion.Point
 import kotlin.math.abs
+import kotlin.math.floor
 
 /**
  * The app-store game picker: every game as a card in a three-row grid, filled column by column, with three columns on
@@ -34,27 +35,42 @@ internal object MenuGrid {
 
     fun columnCount(total: Int = GameKind.entries.size) = (total + ROWS - 1) / ROWS
 
+    fun canScroll(total: Int = GameKind.entries.size) = columnCount(total) > VISIBLE_COLUMNS
+
     fun maxFirstColumn(total: Int = GameKind.entries.size) = (columnCount(total) - VISIBLE_COLUMNS).coerceAtLeast(0)
+
+    fun wrappedColumn(column: Int, total: Int = GameKind.entries.size): Int {
+        val count = columnCount(total)
+        return if (count <= 0) 0 else column.mod(count)
+    }
 
     fun columnOf(kind: GameKind) = kind.ordinal / ROWS
 
-    /** The game in grid [column] (counted from the first game) and [row], or null past the last game. */
-    fun gameAt(column: Int, row: Int): GameKind? =
-        if (column < 0 || row !in 0 until ROWS) null else GameKind.entries.getOrNull(column * ROWS + row)
+    /** The game in grid [column] and [row], wrapping infinitely when there are more than [VISIBLE_COLUMNS] columns. */
+    fun gameAt(column: Int, row: Int): GameKind? {
+        if (row !in 0 until ROWS) return null
+        val count = columnCount()
+        if (count <= 0) return null
+        val resolved = if (canScroll()) column.mod(count) else column
+        return if (resolved !in 0 until count) null else GameKind.entries.getOrNull(resolved * ROWS + row)
+    }
 
     /** The game on screen in [cell] (0..8, row by row) when the grid starts at [firstColumn]. */
     fun gameInCell(firstColumn: Int, cell: Int): GameKind? =
         if (cell !in 0 until CELLS) null else gameAt(firstColumn + cell % VISIBLE_COLUMNS, cell / VISIBLE_COLUMNS)
 
-    /** The first column that keeps [current] where it is when [kind] is already on screen, or scrolls just enough. */
+    /**
+     * The virtual first column nearest to [current] that shows [kind] on screen, keeping [current] unchanged when
+     * [kind] is already visible and wrapping across the loop ends when that is shorter.
+     */
     fun firstColumnShowing(kind: GameKind, current: Int): Int {
-        val column = columnOf(kind)
-        val first = when {
-            column < current -> column
-            column >= current + VISIBLE_COLUMNS -> column - VISIBLE_COLUMNS + 1
-            else -> current
-        }
-        return first.coerceIn(0, maxFirstColumn())
+        if (!canScroll()) return 0
+        val count = columnCount()
+        val offset = (columnOf(kind) - current).mod(count)
+        if (offset < VISIBLE_COLUMNS) return current
+        val stepsRight = offset - (VISIBLE_COLUMNS - 1)
+        val stepsLeft = count - offset
+        return if (stepsLeft < stepsRight) current - stepsLeft else current + stepsRight
     }
 
     /** The card for on-screen column [visibleColumn] (fractional while the grid slides) and [row]. */
@@ -65,13 +81,13 @@ internal object MenuGrid {
         return out
     }
 
-    /** Hit-test the same fractional column offset the view last painted, including a swipe in progress. */
+    /** Hit-test the same fractional column offset the view last painted, including a scroll slide in progress. */
     fun gameAtPoint(scroll: Float, x: Float, y: Float): GameKind? {
         if (x < LEFT || x > GameSpace.WIDTH - LEFT || y < TOP || y > BOTTOM) return null
         val gridX = x - LEFT + scroll * COLUMN_PITCH
         val gridY = y - TOP
-        val column = (gridX / COLUMN_PITCH).toInt()
-        val row = (gridY / ROW_PITCH).toInt()
+        val column = floor(gridX / COLUMN_PITCH).toInt()
+        val row = floor(gridY / ROW_PITCH).toInt()
         if (gridX - column * COLUMN_PITCH > CARD_WIDTH || gridY - row * ROW_PITCH > CARD_HEIGHT) return null
         return gameAt(column, row)
     }

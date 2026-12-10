@@ -11,7 +11,7 @@ enum class GoalSetting(val title: String, private val defaultRate: Int) {
     FRUIT_NINJA("Fruit Punch", 12),
     SOCCER_GOALIE("Soccer Goalie", 8),
     FLOOR_IS_LAVA("Floor Is Lava", 8),
-    BALLOON_VOLLEY("Balloon Volley", 10),
+    BALLOON_VOLLEY("Balloon Volley", 5),
     ANIMAL_SAFARI("Animal Safari", 6),
     FREEZE_DANCE("Freeze Dance", 4),
     PENGUIN_PARADE("Penguin Parade", 10),

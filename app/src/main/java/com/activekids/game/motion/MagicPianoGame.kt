@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
+import com.activekids.audio.ExternalTrackSync
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
@@ -85,6 +86,24 @@ internal class MagicPianoGame(
         0xFFFFF7D6.toInt(), 0xFF38BDF8.toInt(), Shader.TileMode.CLAMP,
     )
 
+    private val displayTitle = "♪ " + track.title.uppercase().let { if (it.length > 18) it.take(17) + "…" else it }
+    private val displayArtist = track.artist.let { if (it.length > 22) it.take(21) + "…" else it }
+    private val speedLabelUpper = speedLevel.label.uppercase()
+    private val sceneryCloudColor = ColorUtils.setAlphaComponent(
+        theme.cloudColor,
+        ((Color.alpha(theme.cloudColor) * stage.sceneryAlpha) / 255).coerceIn(0, 255),
+    )
+
+    init {
+        val filePath = track.audioFilePath
+        val assetPath = track.audioAssetPath
+        if (filePath != null) {
+            sound.preloadFileTrack(filePath)
+        } else if (assetPath != null) {
+            sound.preloadAssetTrack(assetPath)
+        }
+    }
+
     override val mistakes get() = logic.mistakes
     override val streak get() = logic.streak
     override val feverActive get() = logic.isFeverActive
@@ -104,7 +123,11 @@ internal class MagicPianoGame(
             true
         } else {
             missingMs += dtMs
-            missingMs < TRACKING_GRACE_MS
+            val stillReady = missingMs < TRACKING_GRACE_MS
+            if (!stillReady && track.hasAudioTrack) {
+                sound.pauseExternalTrack()
+            }
+            stillReady
         }
     }
 
@@ -113,17 +136,22 @@ internal class MagicPianoGame(
         handTrails.update(poses)
         if (missFlashMs > 0L) missFlashMs = (missFlashMs - dtMs).coerceAtLeast(0L)
 
+        val expectedVisualTrackPosMs = track.audioStartOffsetMs + (logic.timeMs * speedLevel.audioSpeed).toLong()
         val filePath = track.audioFilePath
         val assetPath = track.audioAssetPath
-        if (filePath != null) {
-            val trackPosMs = track.audioStartOffsetMs + (playTimeMs * speedLevel.audioSpeed).toLong()
-            sound.syncFileTrack(filePath, trackPosMs, speedLevel.audioSpeed, loopStartMs = track.audioStartOffsetMs)
-        } else if (assetPath != null) {
-            val trackPosMs = (playTimeMs * speedLevel.audioSpeed).toLong()
-            sound.syncAssetTrack(assetPath, trackPosMs, speedLevel.audioSpeed)
+        val liveAudioPosMs = when {
+            filePath != null -> sound.syncFileTrack(filePath, expectedVisualTrackPosMs, speedLevel.audioSpeed, loopStartMs = track.audioStartOffsetMs)
+            assetPath != null -> sound.syncAssetTrack(assetPath, expectedVisualTrackPosMs, speedLevel.audioSpeed)
+            else -> null
         }
 
-        val gained = logic.advance(dtMs, poses)
+        val logicDtMs = ExternalTrackSync.nudgeVisualDt(
+            dtMs = dtMs,
+            visualTrackPosMs = expectedVisualTrackPosMs,
+            audioTrackPosMs = liveAudioPosMs,
+            audioSpeed = speedLevel.audioSpeed,
+        )
+        val gained = logic.advance(logicDtMs, poses)
         var anyScored = false
         for (i in 0 until playerCount) {
             if (gained[i] > 0) {
@@ -194,23 +222,32 @@ internal class MagicPianoGame(
     }
 
     private fun drawBackdrop(canvas: Canvas) {
-        stage.scenery(canvas) {
+        // Apply Settings -> Scenery opacity directly to backdrop paints instead of allocating a
+        // full-HD saveLayerAlpha offscreen GPU buffer every frame (120+ times/sec on dual display).
+        val sceneryAlpha = stage.sceneryAlpha
+        if (sceneryAlpha > 0) {
             paint.shader = skyShader
+            paint.alpha = sceneryAlpha
             canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
             paint.shader = null
+            paint.alpha = 255
 
-            // Drifting pastel clouds (matching Magic Tiles sky aesthetic)
-            paint.color = theme.cloudColor
+            // Drifting pastel clouds drawn as single seamless paths (no overlapping-circle alpha seams).
+            paint.color = sceneryCloudColor
             val drift = (playTimeMs * 0.022f) % (GameSpace.WIDTH + 520f)
             for (i in 0 until CLOUD_SPECS.size) {
                 val spec = CLOUD_SPECS[i]
                 val cx = ((spec.x + drift * spec.speed) % (GameSpace.WIDTH + 520f)) - 260f
                 val cy = spec.y
                 val r = spec.radius
-                canvas.drawCircle(cx, cy, r, paint)
-                canvas.drawCircle(cx - r * 0.78f, cy + r * 0.16f, r * 0.72f, paint)
-                canvas.drawCircle(cx + r * 0.82f, cy + r * 0.14f, r * 0.76f, paint)
-                canvas.drawCircle(cx + r * 0.25f, cy - r * 0.34f, r * 0.62f, paint)
+                path.rewind()
+                path.moveTo(cx - r * 1.45f, cy + r * 0.58f)
+                path.quadTo(cx - r * 1.55f, cy - r * 0.12f, cx - r * 0.82f, cy - r * 0.24f)
+                path.quadTo(cx - r * 0.42f, cy - r * 0.96f, cx + r * 0.24f, cy - r * 0.88f)
+                path.quadTo(cx + r * 0.86f, cy - r * 0.80f, cx + r * 0.94f, cy - r * 0.16f)
+                path.quadTo(cx + r * 1.56f, cy - r * 0.06f, cx + r * 1.48f, cy + r * 0.58f)
+                path.close()
+                canvas.drawPath(path, paint)
             }
 
             // Twinkling four-point sky sparkles
@@ -218,7 +255,8 @@ internal class MagicPianoGame(
                 val (sx, sy, phase) = SPARKLE_POINTS[i]
                 val twinkle = 0.35f + 0.65f * (0.5f + 0.5f * sin(playTimeMs * 0.0045f + phase))
                 val arm = 8f + twinkle * 11f
-                paint.color = ColorUtils.setAlphaComponent(theme.sparkleColor, (twinkle * 220f).toInt())
+                val alpha = ((twinkle * 220f * sceneryAlpha) / 255f).toInt().coerceIn(0, 255)
+                paint.color = ColorUtils.setAlphaComponent(theme.sparkleColor, alpha)
                 drawSparkleStar(canvas, sx, sy, arm)
             }
         }
@@ -472,15 +510,13 @@ internal class MagicPianoGame(
         val lRight = 340f
         val cardTop = 128f
         val cardBottom = 312f
-        val displayTitle = track.title.uppercase().let { if (it.length > 18) it.take(17) + "…" else it }
-        val displayArtist = track.artist.let { if (it.length > 22) it.take(21) + "…" else it }
         ArcadeArt.drawGlassPill(canvas, lLeft, cardTop, lRight, cardBottom, 26f, 0xD811192E.toInt(), track.accentColor, 3f)
-        ArcadeArt.drawOutlinedText(canvas, "♪ $displayTitle", (lLeft + lRight) / 2f, cardTop + 44f, 24f, Color.WHITE, outlineWidth = 3.5f)
+        ArcadeArt.drawOutlinedText(canvas, displayTitle, (lLeft + lRight) / 2f, cardTop + 44f, 24f, Color.WHITE, outlineWidth = 3.5f)
         ArcadeArt.drawOutlinedText(canvas, displayArtist, (lLeft + lRight) / 2f, cardTop + 78f, 20f, 0xFFCBD5E1.toInt(), outlineWidth = 2.5f)
 
         // Speed level pill inside left card
         ArcadeArt.drawGlassPill(canvas, lLeft + 18f, cardTop + 96f, lRight - 18f, cardTop + 144f, 18f, 0xCC1A2644.toInt(), speedLevel.accentColor, 2.5f)
-        ArcadeArt.drawOutlinedText(canvas, speedLevel.label.uppercase(), (lLeft + lRight) / 2f, cardTop + 129f, 22f, speedLevel.accentColor, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, speedLabelUpper, (lLeft + lRight) / 2f, cardTop + 129f, 22f, speedLevel.accentColor, outlineWidth = 3f)
 
         // Speed stars & Lap indicator
         val starsCx = (lLeft + lRight) / 2f

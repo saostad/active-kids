@@ -311,4 +311,33 @@ class HorseJumpLogicTest {
         assertEquals(RoundResult.TOO_MANY_MISTAKES, loseObjective.result)
         assertFalse(loseObjective.goalMet)
     }
+
+    @Test
+    fun fasterPlaybackSpeedAdvancesCourseTimelineAndKeepsJumpWindowsSynced() {
+        val speed = HorseJumpCourse.PLAYBACK_SPEED
+        assertTrue("Expected faster-than-1x ride speed", speed > 1.1f)
+        val fenceVideoMs = 12_500L
+        val expectedRealMs = (fenceVideoMs / speed).toLong()
+        val logic = HorseJumpLogic(
+            jumpFraction = 0.25f,
+            jumpMs = 620L,
+            difficulty = GameDifficulty.MEDIUM,
+            fences = listOf(HorseFence(1, "Fast Log", fenceVideoMs)),
+            playbackSpeed = speed,
+        )
+        val standing = poseAt(700f)
+        val jumped = poseAt(655f)
+        logic.calibrate(standing)
+
+        var grade: HorseJumpGrade? = null
+        for (t in 100L..(expectedRealMs + 1_000L) step 100L) {
+            val pose = if (t == expectedRealMs) jumped else standing
+            logic.advance(100L, pose)
+            logic.events.firstOrNull { it.type == HorseJumpEventType.CLEARED }?.grade?.let { grade = it }
+        }
+        assertEquals(HorseJumpGrade.PERFECT, grade)
+        assertEquals(1, logic.clearedCount)
+        assertEquals(0, logic.collisions)
+        assertTrue(logic.courseTimeMs >= fenceVideoMs)
+    }
 }

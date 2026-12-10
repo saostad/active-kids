@@ -43,6 +43,10 @@ internal data class HorseCueState(
 internal object HorseJumpCourse {
     const val DURATION_MS = 318_000L
     const val DURATION_SECONDS = 318
+    /** 1.25× turns the 24 fps helmet-camera footage into a brisk, smooth 30 fps gallop. */
+    const val PLAYBACK_SPEED = 1.25f
+    const val PLAY_DURATION_MS = 254_400L
+    const val PLAY_DURATION_SECONDS = 255
     const val VIDEO_ASSET = "horse_jump/course_meadow.mp4"
 
     /** Takeoff timestamps (ms relative to the 8.5s trimmed start of course_meadow.mp4). */
@@ -84,7 +88,10 @@ internal class HorseJumpLogic(
     val fences: List<HorseFence> = HorseJumpCourse.FENCES,
     footLiftFraction: Float = 0.10f,
     private val footConfirmMs: Long = 300L,
+    playbackSpeed: Float = 1f,
 ) {
+    private val speed = playbackSpeed.coerceAtLeast(0.25f)
+    private var courseRemainder = 0.0
     private data class TimingWindow(
         val perfectMs: Long,
         val greatMs: Long,
@@ -117,6 +124,9 @@ internal class HorseJumpLogic(
     private val _events = ArrayList<HorseJumpEvent>(4)
 
     var elapsedMs = 0L
+        private set
+    /** Position along the source course video timeline (advances at [speed] × real time). */
+    var courseTimeMs = 0L
         private set
     var collisions = 0
         private set
@@ -171,12 +181,14 @@ internal class HorseJumpLogic(
         }
     }
 
+    private fun realMsUntil(takeoffMs: Long): Long = ((takeoffMs - courseTimeMs) / speed).toLong()
+
     fun activeCueFence(leadMs: Long = 2_600L): HorseCueState? {
         if (nextFenceIndex >= fences.size) return null
         val fence = fences[nextFenceIndex]
-        val remaining = fence.takeoffMs - elapsedMs
+        val remaining = realMsUntil(fence.takeoffMs)
         if (remaining > leadMs) return null
-        val inWindow = elapsedMs in (fence.takeoffMs - timing.earlyMs)..(fence.takeoffMs + timing.lateMs)
+        val inWindow = remaining in (-timing.lateMs)..timing.earlyMs
         return HorseCueState(fence = fence, msUntilTakeoff = remaining, inJumpWindow = inWindow)
     }
 
@@ -186,6 +198,10 @@ internal class HorseJumpLogic(
         if (!calibrated) calibrate(pose)
         val clampedDt = dtMs.coerceAtLeast(0L)
         elapsedMs += clampedDt
+        val scaledCourse = clampedDt * speed.toDouble() + courseRemainder
+        val courseStep = scaledCourse.toLong()
+        courseRemainder = scaledCourse - courseStep
+        courseTimeMs += courseStep
         if (stumbleMs > 0L) stumbleMs = (stumbleMs - clampedDt).coerceAtLeast(0L)
         if (feetHintMs > 0L) feetHintMs = (feetHintMs - clampedDt).coerceAtLeast(0L)
         if (clampedDt == 0L) return 0
@@ -270,7 +286,7 @@ internal class HorseJumpLogic(
             }
         }
 
-        while (nextFenceIndex < fences.size && elapsedMs > fences[nextFenceIndex].takeoffMs + timing.lateMs) {
+        while (nextFenceIndex < fences.size && realMsUntil(fences[nextFenceIndex].takeoffMs) < -timing.lateMs) {
             val missed = fences[nextFenceIndex]
             statuses[nextFenceIndex] = HorseFenceStatus.MISSED
             missedCount++
@@ -285,11 +301,10 @@ internal class HorseJumpLogic(
         var stepPoints = 0
         if (nextFenceIndex < fences.size) {
             val fence = fences[nextFenceIndex]
-            val windowStart = fence.takeoffMs - timing.earlyMs
-            val windowEnd = fence.takeoffMs + timing.lateMs
+            val remaining = realMsUntil(fence.takeoffMs)
             val canClearWithCurrentAirborne = airborneNow && jumpStartedAtMs != lastClearedJumpStartMs
-            if (elapsedMs in windowStart..windowEnd && (didJumpThisStep || canClearWithCurrentAirborne)) {
-                val absDelta = abs(elapsedMs - fence.takeoffMs)
+            if (remaining in (-timing.lateMs)..timing.earlyMs && (didJumpThisStep || canClearWithCurrentAirborne)) {
+                val absDelta = abs(remaining)
                 val grade = when {
                     absDelta <= timing.perfectMs -> HorseJumpGrade.PERFECT
                     absDelta <= timing.greatMs -> HorseJumpGrade.GREAT

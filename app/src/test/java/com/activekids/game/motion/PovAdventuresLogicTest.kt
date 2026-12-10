@@ -59,7 +59,8 @@ class PovAdventuresLogicTest {
         )
         var t = 0L
         var clearedWhileWindow = false
-        while (t < 4_300L) {
+        var sawThrillFlash = false
+        while (t < 3_700L) {
             val cue = logic.activeCue()
             val pose = if (cue != null && cue.msUntilTarget <= 350L) handsUp else neutralPose
             logic.advance(100L, mapOf(0 to pose, 1 to pose))
@@ -67,13 +68,15 @@ class PovAdventuresLogicTest {
             if (logic.isSlotClearedForCurrentCue(0) && logic.isSlotClearedForCurrentCue(1)) {
                 clearedWhileWindow = true
             }
+            if (logic.thrillFlashMs > 0L) sawThrillFlash = true
         }
         assertTrue("Expected both slots marked cleared during cue 1 window", clearedWhileWindow)
         assertEquals(1, logic.doubleThrills)
         assertTrue(logic.perfectCues >= 1)
-        assertTrue(logic.thrillFlashMs > 0L)
+        assertTrue(sawThrillFlash)
         assertTrue("Expected thrill speed >= 48 MPH, got ${logic.speedMph}", logic.speedMph >= 48)
         assertTrue("Expected G-force >= 1.2G, got ${logic.gForceTenths}", logic.gForceTenths >= 12)
+        assertTrue("Expected faster-than-1x coaster video playback", CoasterRushGame.PLAYBACK_SPEED > 1.1f)
     }
 
 }

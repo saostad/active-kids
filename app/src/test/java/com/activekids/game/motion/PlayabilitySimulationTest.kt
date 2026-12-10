@@ -258,14 +258,26 @@ class PlayabilitySimulationTest {
             listOf(lavaScore) to lava.collisions
         }
 
-        val volley = BalloonVolleyLogic(playerCount = 1)
+        val volley = BalloonVolleyLogic(maxPlayers = 1)
         var volleyScore = 0
+        var swingReady = false
         runToGoal(GameKind.BALLOON_VOLLEY) { _, dt ->
-            val balloon = volley.balloons.maxByOrNull { it.y }
-            val pose = if (balloon != null) {
-                body.copy(right = body.right.copy(hand = Point(balloon.x, balloon.y)))
+            val ball = volley.ball
+            val leftBody = body.copy(hipCenter = Point(480f, body.hipCenter.y))
+            val pose = if (volley.phase == VolleyPhase.RALLY && ball.x < BalloonVolleyLogic.NET_X + 20f && ball.y > 460f) {
+                // Wind up just behind the ball on frame 1, then drive a brisk swing away from the bot on frame 2.
+                val botDeep = volley.bot.x > 1360f
+                val hitHand = if (!swingReady) {
+                    swingReady = true
+                    Point(ball.x - 155f, ball.y + 110f)
+                } else {
+                    swingReady = false
+                    if (botDeep) Point(ball.x - 36f, ball.y + 52f) else Point(ball.x - 58f, ball.y + 34f)
+                }
+                leftBody.copy(right = leftBody.right.copy(hand = hitHand))
             } else {
-                body
+                swingReady = false
+                leftBody.copy(right = leftBody.right.copy(hand = Point(320f, 760f)))
             }
             volleyScore += volley.advance(dt, mapOf(0 to pose))[0]
             listOf(volleyScore) to volley.collisions

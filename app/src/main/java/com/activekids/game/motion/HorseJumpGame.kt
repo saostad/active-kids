@@ -28,7 +28,7 @@ internal class HorseJumpGame(
     settings: AppSettings,
     sound: SoundFx,
     context: Context? = null,
-    roundDurationMs: Long = HorseJumpCourse.DURATION_MS,
+    roundDurationMs: Long = HorseJumpCourse.PLAY_DURATION_MS,
 ) : TimedMotionGame(settings.copy(maxPlayers = 1), sound, roundDurationMs) {
     override val kind = GameKind.HORSE_JUMP
     override val scoreSound: SoundFx.Sfx? = null
@@ -38,9 +38,12 @@ internal class HorseJumpGame(
         jumpFraction = settings.runnerJumpPercent / 100f,
         jumpMs = (settings.runnerJumpSeconds * 1000f).toLong().coerceAtLeast(350L),
         difficulty = settings.difficultyFor(GameKind.HORSE_JUMP),
-        fences = HorseJumpCourse.fencesWithin(roundDurationMs),
+        fences = HorseJumpCourse.fencesWithin(
+            (roundDurationMs * HorseJumpCourse.PLAYBACK_SPEED).toLong().coerceAtMost(HorseJumpCourse.DURATION_MS),
+        ),
         footLiftFraction = settings.horseFootLiftPercent / 100f,
         footConfirmMs = (settings.horseFootConfirmSeconds * 1000f).toLong(),
+        playbackSpeed = HorseJumpCourse.PLAYBACK_SPEED,
     )
     private val notices = (context?.applicationContext as? ActiveKidsApp)?.notices
     private var showingPracticeCourse = false
@@ -143,7 +146,7 @@ internal class HorseJumpGame(
         }
         scores[0] += gained
 
-        videoPlayer?.setTargetTimeMs(logic.elapsedMs)
+        videoPlayer?.setTargetTimeMs(logic.courseTimeMs)
 
         if (logic.rejectedTakeoffs != loggedRejections) {
             loggedRejections = logic.rejectedTakeoffs
@@ -337,6 +340,6 @@ internal class HorseJumpGame(
     private companion object {
         const val CENTER_X = GameSpace.WIDTH / 2f
         const val TRACKING_GRACE_MS = 1_500L
-        const val HOOFBEAT_INTERVAL_MS = 440L
+        const val HOOFBEAT_INTERVAL_MS = 352L
     }
 }

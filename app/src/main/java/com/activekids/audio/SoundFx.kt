@@ -7,9 +7,9 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaPlayer
-import android.media.PlaybackParams
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.activekids.R
 import com.activekids.core.NoticeCenter
 import com.activekids.settings.AppSettings
@@ -67,6 +67,54 @@ internal class MusicJukebox(private val random: Random = Random.Default) {
         val next = bag.removeFirst()
         currentTrack = next
         lastPlayed = next
+    }
+}
+
+/**
+ * Pure-Kotlin helpers for external audio tracks:
+ * - Audio plays uninterrupted as the master clock (NEVER calling seekTo for drift, which causes audible rewinds).
+ * - Visual tile timing smoothly nudges its per-frame dtMs to stay locked to the uninterrupted audio clock.
+ */
+internal object ExternalTrackSync {
+    const val POSITION_SAMPLE_INTERVAL_MS = 250L
+    const val SEEK_INFLIGHT_TIMEOUT_MS = 1_500L
+
+    fun wrapPosition(targetPositionMs: Long, durationMs: Long, loopStartMs: Long): Long {
+        val dur = durationMs.coerceAtLeast(1L)
+        val safeLoopStart = loopStartMs.coerceIn(0L, (dur - 1_000L).coerceAtLeast(0L))
+        val loopSpan = (dur - safeLoopStart).coerceAtLeast(1L)
+        return if (safeLoopStart > 0L) {
+            safeLoopStart + ((targetPositionMs - safeLoopStart).coerceAtLeast(0L) % loopSpan)
+        } else {
+            targetPositionMs.coerceAtLeast(0L) % dur
+        }
+    }
+
+    /** True only when a looped track with a silent intro wrapped back to 0:00 and needs a single jump past the intro. */
+    fun needsIntroLoopSkip(currentPosMs: Long, durationMs: Long, loopStartMs: Long): Boolean {
+        val dur = durationMs.coerceAtLeast(1L)
+        val safeLoopStart = loopStartMs.coerceIn(0L, (dur - 1_000L).coerceAtLeast(0L))
+        return safeLoopStart > 500L && currentPosMs < safeLoopStart - 300L
+    }
+
+    /**
+     * Smoothly adjusts visual [dtMs] so falling tiles stay beat-locked to the uninterrupted audio clock
+     * without ever seeking or glitching the audio stream.
+     */
+    fun nudgeVisualDt(
+        dtMs: Long,
+        visualTrackPosMs: Long,
+        audioTrackPosMs: Long?,
+        audioSpeed: Float,
+    ): Long {
+        if (dtMs <= 0L || audioTrackPosMs == null) return dtMs
+        val speed = audioSpeed.coerceIn(0.5f, 2.0f)
+        val aheadGameMs = ((audioTrackPosMs - visualTrackPosMs) / speed).toLong()
+        // Ignore tiny <25ms jitter and huge >2000ms loop-wrap jumps.
+        if (kotlin.math.abs(aheadGameMs) !in 25L..2_000L) return dtMs
+        val maxPull = (dtMs / 2L).coerceAtLeast(1L)
+        val nudge = (aheadGameMs * 0.12f).toLong().coerceIn(-maxPull, maxPull)
+        return (dtMs + nudge).coerceAtLeast(1L)
     }
 }
 
@@ -158,7 +206,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(musicAttributes)
         .setAcceptsDelayedFocusGain(true)
-        .setWillPauseWhenDucked(true)
+        .setWillPauseWhenDucked(false)
         .setOnAudioFocusChangeListener(::focusChanged, Handler(Looper.getMainLooper()))
         .build()
 
@@ -171,6 +219,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     private var foreground = false
     private var focusRequested = false
     private var focused = false
+    private var audioDucked = false
     private var effectsGain = 0f
     private var musicGain = 0f
     private val jukebox = MusicJukebox()
@@ -180,9 +229,17 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     private var musicPausedByGuard = false
     private var assetTrackPath: String? = null
     private var assetTrackPlayer: MediaPlayer? = null
+    private var assetTrackPrepared = false
+    private var assetTrackPreparing = false
     private var assetTrackRunning = false
     private var assetTrackFailed = false
     private var assetTrackSpeed = 1f
+    private var assetTrackDurationMs = 1L
+    private var assetTrackLastVol = -1f
+    private var assetTrackSeeking = false
+    private var assetTrackSeekStartedAtMs = 0L
+    private var assetTrackLastSampleMs = 0L
+    private var assetTrackObservedPosMs = -1L
 
     fun configure(settings: AppSettings) {
         val newEffectsGain = if (settings.soundOn) settings.effectsVolumePercent / 100f else 0f
@@ -211,8 +268,13 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         val trackVol = assetTrackGain()
         if (trackVol <= 0f) {
             pauseAssetTrack()
-        } else {
-            assetTrackPlayer?.let { runCatching { it.setVolume(trackVol, trackVol) } }
+        } else if (assetTrackPrepared) {
+            assetTrackPlayer?.let {
+                runCatching {
+                    it.setVolume(trackVol, trackVol)
+                    assetTrackLastVol = trackVol
+                }
+            }
         }
         if (musicGain == 0f) pauseMusic() else {
             withMusic { it.setVolume(musicGain, musicGain) }
@@ -281,19 +343,77 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         }
     }
 
+    /** Asynchronously prepares a bundled asset track during countdown so playback starts with zero stutter. */
+    fun preloadAssetTrack(assetPath: String) = ensureExternalTrackPrepared(assetPath, isFile = false)
+
+    /** Asynchronously prepares a local cached audio file (e.g. YouTube song) during countdown. */
+    fun preloadFileTrack(filePath: String) = ensureExternalTrackPrepared(filePath, isFile = true)
+
     /**
-     * Plays an audio asset file (e.g. a bundled MP3 song for Magic Piano) synchronized to game-clock
-     * [targetPositionMs]. Automatically pauses on engine pauses and corrects drift on resume.
+     * Plays an audio asset file (e.g. a bundled MP3 song for Magic Piano) uninterrupted as the master clock.
+     * Returns the live observed audio position (ms) so gameplay tiles stay synced without ever seeking audio.
      */
-    fun syncAssetTrack(assetPath: String, targetPositionMs: Long, playbackSpeed: Float = 1f) =
+    fun syncAssetTrack(assetPath: String, targetPositionMs: Long, playbackSpeed: Float = 1f): Long? =
         syncExternalTrack(sourceKey = assetPath, isFile = false, targetPositionMs = targetPositionMs, playbackSpeed = playbackSpeed, loopStartMs = 0L)
 
     /**
-     * Plays a local cached audio file (e.g. an imported YouTube song) synchronized to game-clock
-     * [targetPositionMs], optionally looping back to [loopStartMs] to skip silent music-video intros.
+     * Plays a local cached audio file (e.g. an imported YouTube song) uninterrupted as the master clock.
+     * Returns the live observed audio position (ms) relative to file start, or null before playback begins.
      */
-    fun syncFileTrack(filePath: String, targetPositionMs: Long, playbackSpeed: Float = 1f, loopStartMs: Long = 0L) =
+    fun syncFileTrack(filePath: String, targetPositionMs: Long, playbackSpeed: Float = 1f, loopStartMs: Long = 0L): Long? =
         syncExternalTrack(sourceKey = filePath, isFile = true, targetPositionMs = targetPositionMs, playbackSpeed = playbackSpeed, loopStartMs = loopStartMs)
+
+    /** Pauses the external track cleanly when gameplay temporarily holds for missing players. */
+    fun pauseExternalTrack() = pauseAssetTrack()
+
+    private fun ensureExternalTrackPrepared(sourceKey: String, isFile: Boolean) {
+        val fullKey = if (isFile) "file:$sourceKey" else "asset:$sourceKey"
+        if (assetTrackPath == fullKey && (assetTrackPrepared || assetTrackPreparing || assetTrackFailed)) return
+        disposeAssetTrack()
+        assetTrackPath = fullKey
+        assetTrackFailed = false
+        try {
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(musicAttributes)
+            if (isFile) {
+                mp.setDataSource(sourceKey)
+            } else {
+                app.assets.openFd(sourceKey).use { afd ->
+                    mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                }
+            }
+            mp.isLooping = true
+            mp.setOnPreparedListener { source ->
+                if (source !== assetTrackPlayer) return@setOnPreparedListener
+                assetTrackPreparing = false
+                assetTrackPrepared = true
+                assetTrackDurationMs = runCatching { source.duration.toLong() }.getOrDefault(1L).coerceAtLeast(1L)
+                assetTrackLastVol = -1f
+                assetTrackSpeed = 1f
+            }
+            mp.setOnSeekCompleteListener { source ->
+                if (source === assetTrackPlayer) {
+                    assetTrackSeeking = false
+                }
+            }
+            mp.setOnErrorListener { source, what, extra ->
+                if (source === assetTrackPlayer) {
+                    disposeAssetTrack()
+                    assetTrackFailed = true
+                    notices.error(ASSET_TRACK_ERROR, "Song audio stopped. Restart the song to retry.",
+                        "audio", "Track error $what/$extra")
+                }
+                true
+            }
+            assetTrackPlayer = mp
+            assetTrackPreparing = true
+            mp.prepareAsync()
+        } catch (e: Exception) {
+            disposeAssetTrack()
+            assetTrackFailed = true
+            notices.error(ASSET_TRACK_ERROR, "Could not load song audio.", "audio", "prepareAsync $fullKey failed", e)
+        }
+    }
 
     private fun syncExternalTrack(
         sourceKey: String,
@@ -301,73 +421,91 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         targetPositionMs: Long,
         playbackSpeed: Float,
         loopStartMs: Long,
-    ) {
+    ): Long? {
         val fullKey = if (isFile) "file:$sourceKey" else "asset:$sourceKey"
         if (assetTrackPath != fullKey) {
-            disposeAssetTrack()
-            assetTrackPath = fullKey
-            assetTrackFailed = false
+            ensureExternalTrackPrepared(sourceKey, isFile)
         }
         val vol = assetTrackGain()
         if (vol <= 0f || assetTrackFailed || musicPausedByGuard || !ensureFocus()) {
             pauseAssetTrack()
-            return
+            return null
         }
+        if (!assetTrackPrepared) {
+            if (!assetTrackPreparing) ensureExternalTrackPrepared(sourceKey, isFile)
+            return null
+        }
+        val player = assetTrackPlayer ?: return null
         try {
-            val player = assetTrackPlayer ?: MediaPlayer().also { mp ->
-                mp.setAudioAttributes(musicAttributes)
-                if (isFile) {
-                    mp.setDataSource(sourceKey)
-                } else {
-                    app.assets.openFd(sourceKey).use { afd ->
-                        mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                    }
-                }
-                mp.isLooping = true
-                mp.setOnErrorListener { source, what, extra ->
-                    if (source === assetTrackPlayer) {
-                        disposeAssetTrack()
-                        assetTrackFailed = true
-                        notices.error(ASSET_TRACK_ERROR, "Song audio stopped. Restart the song to retry.",
-                            "audio", "Track error $what/$extra")
-                    }
-                    true
-                }
-                mp.prepare()
-                assetTrackPlayer = mp
-                assetTrackSpeed = 1f
-            }
+            val nowMs = SystemClock.uptimeMillis()
             val desiredSpeed = playbackSpeed.coerceIn(0.6f, 1.5f)
+            val wrappedTarget = ExternalTrackSync.wrapPosition(targetPositionMs, assetTrackDurationMs, loopStartMs)
+
+            if (kotlin.math.abs(vol - assetTrackLastVol) > 0.005f) {
+                player.setVolume(vol, vol)
+                assetTrackLastVol = vol
+            }
+
+            if (!assetTrackRunning) {
+                // Only seek ONCE on initial start (if skipping intro) or resume after a genuine pause.
+                if (wrappedTarget > 250L) {
+                    assetTrackSeeking = true
+                    assetTrackSeekStartedAtMs = nowMs
+                    player.seekTo(wrappedTarget, MediaPlayer.SEEK_CLOSEST)
+                }
+                player.start()
+                if (kotlin.math.abs(desiredSpeed - assetTrackSpeed) > 0.01f) {
+                    runCatching {
+                        player.playbackParams = player.playbackParams.setSpeed(desiredSpeed)
+                        assetTrackSpeed = desiredSpeed
+                    }
+                }
+                assetTrackRunning = true
+                assetTrackLastSampleMs = nowMs
+                assetTrackObservedPosMs = wrappedTarget
+                notices.clear(ASSET_TRACK_ERROR)
+                return null
+            }
+
             if (kotlin.math.abs(desiredSpeed - assetTrackSpeed) > 0.01f) {
                 runCatching {
                     player.playbackParams = player.playbackParams.setSpeed(desiredSpeed)
                     assetTrackSpeed = desiredSpeed
                 }
             }
-            val dur = player.duration.coerceAtLeast(1).toLong()
-            val safeLoopStart = loopStartMs.coerceIn(0L, (dur - 1_000L).coerceAtLeast(0L))
-            val loopSpan = (dur - safeLoopStart).coerceAtLeast(1L)
-            val wrappedTarget = if (safeLoopStart > 0L) {
-                (safeLoopStart + ((targetPositionMs - safeLoopStart).coerceAtLeast(0L) % loopSpan)).toInt()
-            } else {
-                (targetPositionMs.coerceAtLeast(0L) % dur).toInt()
-            }
-            player.setVolume(vol, vol)
-            if (!assetTrackRunning) {
-                player.seekTo(wrappedTarget)
-                player.start()
-                assetTrackRunning = true
-                notices.clear(ASSET_TRACK_ERROR)
-            } else {
-                val drift = kotlin.math.abs(player.currentPosition - wrappedTarget)
-                if (drift in 180..(loopSpan.toInt() - 400).coerceAtLeast(180)) {
-                    player.seekTo(wrappedTarget)
+
+            // Never call seekTo() for drift while playing! Only sample MediaPlayer position at 4 Hz
+            // so the falling piano tiles gently stay locked to the uninterrupted audio clock.
+            if (assetTrackSeeking) {
+                if (nowMs - assetTrackSeekStartedAtMs < ExternalTrackSync.SEEK_INFLIGHT_TIMEOUT_MS) {
+                    return null
                 }
+                assetTrackSeeking = false
             }
+
+            if (nowMs - assetTrackLastSampleMs >= ExternalTrackSync.POSITION_SAMPLE_INTERVAL_MS) {
+                val pos = player.currentPosition.toLong()
+                assetTrackLastSampleMs = nowMs
+                assetTrackObservedPosMs = pos
+                if (ExternalTrackSync.needsIntroLoopSkip(pos, assetTrackDurationMs, loopStartMs)) {
+                    val safeLoopStart = loopStartMs.coerceIn(0L, (assetTrackDurationMs - 1_000L).coerceAtLeast(0L))
+                    assetTrackSeeking = true
+                    assetTrackSeekStartedAtMs = nowMs
+                    player.seekTo(safeLoopStart, MediaPlayer.SEEK_CLOSEST)
+                    return null
+                }
+                return pos
+            }
+
+            val basePos = assetTrackObservedPosMs
+            if (basePos < 0L) return null
+            val extrapolated = basePos + ((nowMs - assetTrackLastSampleMs) * desiredSpeed).toLong()
+            return extrapolated.coerceAtMost(assetTrackDurationMs)
         } catch (e: Exception) {
             disposeAssetTrack()
             assetTrackFailed = true
             notices.error(ASSET_TRACK_ERROR, "Could not play song audio.", "audio", "syncExternalTrack $fullKey failed", e)
+            return null
         }
     }
 
@@ -470,17 +608,29 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
 
     private fun focusChanged(change: Int) {
         if (!foreground || !focusRequested) return
-        if (change == AudioManager.AUDIOFOCUS_GAIN) {
-            focused = true
-            notices.clear(FOCUS_NOTICE)
-            refreshMusic()
-        } else {
-            focused = false
-            pauseMusic()
-            pauseAssetTrack()
-            stopCues()
-            stopPianoTracks()
-            focusNotice("Android audio focus changed ($change)")
+        when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                focused = true
+                audioDucked = false
+                notices.clear(FOCUS_NOTICE)
+                withMusic { it.setVolume(musicGain, musicGain) }
+                refreshMusic()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                // Keep playing gently ducked during notification chimes instead of cutting out the song.
+                focused = true
+                audioDucked = true
+                withMusic { it.setVolume(musicGain * 0.30f, musicGain * 0.30f) }
+            }
+            else -> {
+                focused = false
+                audioDucked = false
+                pauseMusic()
+                pauseAssetTrack()
+                stopCues()
+                stopPianoTracks()
+                focusNotice("Android audio focus changed ($change)")
+            }
         }
     }
 
@@ -572,7 +722,10 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
 
     private fun pianoGain(): Float = maxOf(effectsGain, musicGain)
 
-    private fun assetTrackGain(): Float = maxOf(musicGain, effectsGain * 0.85f)
+    private fun assetTrackGain(): Float {
+        val base = maxOf(musicGain, effectsGain * 0.85f)
+        return if (audioDucked) base * 0.30f else base
+    }
 
     private fun pauseAssetTrack() {
         if (assetTrackRunning) {
@@ -584,8 +737,16 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     private fun disposeAssetTrack() {
         val player = assetTrackPlayer
         assetTrackPlayer = null
+        assetTrackPrepared = false
+        assetTrackPreparing = false
         assetTrackRunning = false
         assetTrackSpeed = 1f
+        assetTrackDurationMs = 1L
+        assetTrackLastVol = -1f
+        assetTrackSeeking = false
+        assetTrackSeekStartedAtMs = 0L
+        assetTrackLastSampleMs = 0L
+        assetTrackObservedPosMs = -1L
         player?.let { runCatching { it.release() } }
     }
 

@@ -3,11 +3,18 @@ package com.activekids.game.motion
 import com.activekids.settings.GameDifficulty
 import kotlin.math.abs
 
-internal enum class CoasterAction(val headline: String, val icon: String, val color: Int) {
-    HANDS_UP("HANDS UP!", "🙌", 0xFFFACC15.toInt()),
-    LEAN_LEFT("LEAN LEFT!", "⬅", 0xFF38BDF8.toInt()),
-    LEAN_RIGHT("LEAN RIGHT!", "➡", 0xFFFB923C.toInt()),
-    DUCK("DUCK LOW!", "⬇", 0xFFF472B6.toInt()),
+internal enum class CoasterAction(
+    val headline: String,
+    val icon: String,
+    val color: Int,
+    val arrow: String,
+    val prompt: String,
+    val shortLabel: String,
+) {
+    HANDS_UP("HANDS UP!", "🙌", 0xFFFACC15.toInt(), "↑", "Hands up", "Hands up"),
+    LEAN_LEFT("LEAN LEFT!", "⬅", 0xFF38BDF8.toInt(), "←", "Lean left", "Left"),
+    LEAN_RIGHT("LEAN RIGHT!", "➡", 0xFFFB923C.toInt(), "→", "Lean right", "Right"),
+    DUCK("DUCK LOW!", "⬇", 0xFFF472B6.toInt(), "↓", "Duck low", "Duck"),
 }
 
 internal enum class CoasterEventType {
@@ -47,9 +54,9 @@ internal class CoasterRushLogic(
     difficulty: GameDifficulty = GameDifficulty.MEDIUM,
 ) {
     private val cueIntervalMs: Long = when (difficulty) {
-        GameDifficulty.EASY -> 5_400L
-        GameDifficulty.MEDIUM -> 4_500L
-        GameDifficulty.HARD -> 3_700L
+        GameDifficulty.EASY -> 4_500L
+        GameDifficulty.MEDIUM -> 3_700L
+        GameDifficulty.HARD -> 3_000L
     }
     private val earlyMs: Long = when (difficulty) {
         GameDifficulty.EASY -> 1_300L
@@ -69,7 +76,7 @@ internal class CoasterRushLogic(
     private val _events = mutableListOf<CoasterEvent>()
 
     private var currentCueIndex = 1
-    private var nextCueAtMs = 4_200L
+    private var nextCueAtMs = 3_600L
     private var currentCue: CoasterCue = CoasterCue(1, CoasterAction.HANDS_UP, nextCueAtMs)
     private var anyClearedCurrentCue = false
     private var cleanForHeal = 0

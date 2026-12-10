@@ -37,33 +37,49 @@ class MenuGridTest {
     }
 
     @Test
-    fun gamesFillTheGridColumnByColumnAndTheLastColumnStopsTheScroll() {
+    fun gamesFillTheGridColumnByColumnAndWrapInfinitelyInBothDirections() {
         val games = GameKind.entries
+        val cols = MenuGrid.columnCount()
+        assertTrue(MenuGrid.canScroll())
+        assertTrue(!MenuGrid.canScroll(MenuGrid.CELLS))
         assertEquals(games[0], MenuGrid.gameInCell(0, 0))
         assertEquals(games[1], MenuGrid.gameInCell(0, 3))
         assertEquals(games[2], MenuGrid.gameInCell(0, 6))
         assertEquals(games[3], MenuGrid.gameInCell(0, 1))
         assertEquals(games[MenuGrid.ROWS + 1], MenuGrid.gameInCell(1, 3))
-        assertEquals((games.size + 2) / 3 - 3, MenuGrid.maxFirstColumn())
-        // Every game appears exactly once across all scroll positions.
-        val seen = (0 until MenuGrid.columnCount()).flatMap { col -> (0 until MenuGrid.ROWS).mapNotNull { MenuGrid.gameAt(col, it) } }
+        // Scrolling left from column 0 immediately wraps to the last column!
+        assertEquals(MenuGrid.gameAt(cols - 1, 0), MenuGrid.gameInCell(-1, 0))
+        assertEquals(games[0], MenuGrid.gameInCell(-1, 1))
+        assertEquals(MenuGrid.gameAt(cols - 2, 0), MenuGrid.gameInCell(-2, 0))
+        // Scrolling right past the last column wraps back to column 0!
+        assertEquals(games[0], MenuGrid.gameInCell(cols, 0))
+        assertEquals(games[0], MenuGrid.gameInCell(cols - 1, 1))
+        // Every game appears exactly once across one full loop of columns.
+        val seen = (0 until cols).flatMap { col -> (0 until MenuGrid.ROWS).mapNotNull { MenuGrid.gameAt(col, it) } }
         assertEquals(games.toList(), seen)
         assertNull(MenuGrid.gameInCell(0, 9))
     }
 
     @Test
-    fun choosingAGameOffScreenScrollsOnlyAsFarAsNeeded() {
+    fun choosingAGameOffScreenTakesTheShortestCircularScroll() {
         val last = GameKind.entries.last()
-        assertEquals(MenuGrid.maxFirstColumn(), MenuGrid.firstColumnShowing(last, 0))
-        // Columns 1..3 are on screen: a game in column 3 stays put, one in column 4 scrolls by one.
+        // From column 0 (showing 0, 1, 2), the last column wraps in 1 step left (-1) instead of 4 steps right.
+        assertEquals(-1, MenuGrid.firstColumnShowing(last, 0))
+        assertEquals(last, MenuGrid.gameInCell(-1, 0))
+        // Columns 1..3 are on screen: a game in column 3 stays put, one in column 4 scrolls right by one.
         assertEquals(1, MenuGrid.firstColumnShowing(MenuGrid.gameAt(3, 0)!!, 1))
         assertEquals(2, MenuGrid.firstColumnShowing(MenuGrid.gameAt(4, 2)!!, 1))
         assertEquals(1, MenuGrid.firstColumnShowing(MenuGrid.gameAt(1, 1)!!, 1))
-        assertEquals(0, MenuGrid.firstColumnShowing(GameKind.entries.first(), 4))
+        // From column 4 (showing 4, 5, 6), column 0 is 1 step right (5) rather than 4 steps left.
+        assertEquals(5, MenuGrid.firstColumnShowing(GameKind.entries.first(), 4))
+        assertEquals(GameKind.entries.first(), MenuGrid.gameInCell(5, 2))
+        // Already visible across a negative wrap stays put.
+        assertEquals(-1, MenuGrid.firstColumnShowing(last, -1))
+        assertEquals(-1, MenuGrid.firstColumnShowing(GameKind.entries.first(), -1))
     }
 
     @Test
-    fun tapsLandOnTheCardUnderTheFingerAndNotInTheGaps() {
+    fun tapsLandOnTheCardUnderTheFingerAcrossPositiveAndNegativeScrolls() {
         val l = MenuGrid.LEFT
         assertEquals(GameKind.BUBBLE_POP, MenuGrid.gameAtPoint(0f, l + 10f, MenuGrid.TOP + 10f))
         val middleOfBottomRight = MenuGrid.gameAtPoint(0f, l + 2 * MenuGrid.COLUMN_PITCH + 200f, MenuGrid.TOP + 2 * MenuGrid.ROW_PITCH + 100f)
@@ -72,6 +88,11 @@ class MenuGridTest {
         // Halfway through a slide, the next column is already at this touch coordinate.
         assertEquals(MenuGrid.gameAt(1, 0), MenuGrid.gameAtPoint(0.5f, l + MenuGrid.COLUMN_PITCH * 0.7f, MenuGrid.TOP + 10f))
         assertNull(MenuGrid.gameAtPoint(0f, l - 20f, MenuGrid.TOP + 50f))
+        // Negative scroll (wrapped left to the last column) hit-tests cards and gaps accurately.
+        assertEquals(GameKind.entries.last(), MenuGrid.gameAtPoint(-1f, l + 10f, MenuGrid.TOP + 10f))
+        assertEquals(GameKind.BUBBLE_POP, MenuGrid.gameAtPoint(-1f, l + MenuGrid.COLUMN_PITCH + 10f, MenuGrid.TOP + 10f))
+        assertNull(MenuGrid.gameAtPoint(-1f, l + MenuGrid.CARD_WIDTH + MenuGrid.COLUMN_GAP / 2f, MenuGrid.TOP + 50f))
+        assertEquals(GameKind.entries.last(), MenuGrid.gameAtPoint(-0.5f, l + 100f, MenuGrid.TOP + 10f))
     }
 
     @Test

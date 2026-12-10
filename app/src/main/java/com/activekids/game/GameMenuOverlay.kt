@@ -35,6 +35,7 @@ import com.activekids.settings.YouTubeImportState
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.sin
 
@@ -200,22 +201,24 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         val pointer = engine.gridPointer
         val activeScrollDir = pointer.scrollDirection.takeIf { it != 0 && pointer.armed && pointer.controller != null } ?: 0
         val focusCell = pointer.cell?.takeIf { activeScrollDir == 0 && pointer.armed && pointer.controller != null }
+        val focusColumn = focusCell?.let { engine.gridFirstColumn + it % MenuGrid.VISIBLE_COLUMNS }
+        val focusRow = focusCell?.let { it / MenuGrid.VISIBLE_COLUMNS }
         val focused = focusCell?.let { MenuGrid.gameInCell(engine.gridFirstColumn, it) }
-        val firstDrawn = gridScroll.toInt() - 1
+        val firstDrawn = floor(gridScroll).toInt() - 1
         canvas.withSave {
             // Cards slide in and out under the side margins rather than over the arrows.
             clipRect(MenuGrid.LEFT - 30f, 0f, GameSpace.WIDTH - MenuGrid.LEFT + 30f, GameSpace.HEIGHT)
             for (column in firstDrawn..firstDrawn + MenuGrid.VISIBLE_COLUMNS + 1) {
                 for (row in 0 until MenuGrid.ROWS) {
                     val kind = MenuGrid.gameAt(column, row) ?: continue
-                    if (kind == focused) continue
+                    if (focused != null && column == focusColumn && row == focusRow) continue
                     MenuGrid.cardRect(column - gridScroll, row, card)
                     drawGridCard(this, engine, kind, card, focus = false, progress = 0f)
                 }
             }
             // The focused card draws last so its grown edge and ring sit above its neighbours.
-            if (focused != null) {
-                MenuGrid.cardRect(MenuGrid.columnOf(focused) - gridScroll, focusCell / MenuGrid.VISIBLE_COLUMNS, card)
+            if (focused != null && focusColumn != null && focusRow != null) {
+                MenuGrid.cardRect(focusColumn - gridScroll, focusRow, card)
                 drawGridCard(this, engine, focused, card, focus = true, progress = pointer.progress)
             }
         }
@@ -225,7 +228,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             val arrowBounds = if (activeScrollDir < 0) MenuGrid.LEFT_ARROW else MenuGrid.RIGHT_ARROW
             pointer.scrollHand?.let { drawAimBeam(canvas, it, arrowBounds, accent, engine.settings.mirrorView, nowMs) }
         }
-        drawGridArrows(canvas, engine.gridFirstColumn, nowMs, activeScrollDir, if (activeScrollDir != 0) pointer.scrollProgress else 0f)
+        drawGridArrows(canvas, nowMs, activeScrollDir, if (activeScrollDir != 0) pointer.scrollProgress else 0f)
         drawPageDots(canvas, engine.gridFirstColumn)
 
         val cue = gridStatusCue(engine.players.size, pointer.controller != null, pointer.armed, focused, activeScrollDir)
@@ -368,18 +371,14 @@ internal class GameMenuOverlay(private val context: Context? = null) {
 
     private fun drawGridArrows(
         canvas: Canvas,
-        firstColumn: Int,
         nowMs: Long,
         activeScrollDir: Int = 0,
         scrollProgress: Float = 0f,
     ) {
+        if (!MenuGrid.canScroll()) return
         val pulse = 0.5f + 0.5f * sin((nowMs % 1600L) / 1600f * 2f * PI.toFloat())
-        if (firstColumn > 0) {
-            drawArrow(canvas, MenuGrid.LEFT_ARROW, -1, pulse, active = activeScrollDir < 0, progress = if (activeScrollDir < 0) scrollProgress else 0f)
-        }
-        if (firstColumn < MenuGrid.maxFirstColumn()) {
-            drawArrow(canvas, MenuGrid.RIGHT_ARROW, 1, pulse, active = activeScrollDir > 0, progress = if (activeScrollDir > 0) scrollProgress else 0f)
-        }
+        drawArrow(canvas, MenuGrid.LEFT_ARROW, -1, pulse, active = activeScrollDir < 0, progress = if (activeScrollDir < 0) scrollProgress else 0f)
+        drawArrow(canvas, MenuGrid.RIGHT_ARROW, 1, pulse, active = activeScrollDir > 0, progress = if (activeScrollDir > 0) scrollProgress else 0f)
     }
 
     private fun drawArrow(
@@ -419,19 +418,28 @@ internal class GameMenuOverlay(private val context: Context? = null) {
     }
 
     private fun drawPageDots(canvas: Canvas, firstColumn: Int) {
-        val count = MenuGrid.maxFirstColumn() + 1
-        if (count <= 1) return
-        val gap = 30f
+        val count = MenuGrid.columnCount()
+        if (!MenuGrid.canScroll()) return
+        val activeStart = MenuGrid.wrappedColumn(firstColumn)
+        val gap = 32f
         val start = 960f - (count - 1) * gap / 2f
         val y = MenuGrid.BOTTOM + 30f
         for (i in 0 until count) {
             val x = start + i * gap
-            if (i == firstColumn) {
-                paint.color = accent
-                canvas.drawRoundRect(x - 15f, y - 7f, x + 15f, y + 7f, 7f, 7f, paint)
-            } else {
-                paint.color = 0x667A93B8
-                canvas.drawCircle(x, y, 6f, paint)
+            val visibleIndex = (i - activeStart).mod(count)
+            when {
+                visibleIndex == 1 -> {
+                    paint.color = accent
+                    canvas.drawRoundRect(x - 13f, y - 7f, x + 13f, y + 7f, 7f, 7f, paint)
+                }
+                visibleIndex < MenuGrid.VISIBLE_COLUMNS -> {
+                    paint.color = ColorUtils.setAlphaComponent(accent, 200)
+                    canvas.drawCircle(x, y, 7f, paint)
+                }
+                else -> {
+                    paint.color = 0x667A93B8
+                    canvas.drawCircle(x, y, 5.5f, paint)
+                }
             }
         }
     }

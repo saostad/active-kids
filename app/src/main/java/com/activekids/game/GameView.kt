@@ -26,7 +26,11 @@ import kotlin.math.sin
 
 /** Draws the camera picture, skeletons and the current game, scaled to fit any screen. */
 @SuppressLint("ViewConstructor")
-class GameView(context: Context, private val engine: GameEngine) : View(context) {
+class GameView(
+    context: Context,
+    private val engine: GameEngine,
+    internal val isTvPresentation: Boolean = false,
+) : View(context) {
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val boneAura = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE

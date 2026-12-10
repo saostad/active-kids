@@ -6,8 +6,6 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffColorFilter
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -26,6 +24,7 @@ import com.activekids.settings.LimbInputMode
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 internal class BalloonVolleyGame(
@@ -37,23 +36,21 @@ internal class BalloonVolleyGame(
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val feverPillLabel: String? = null
-    override val countdownCaption = "Tap the ball up before it touches the sand."
+    override val countdownCaption = "Hit or kick the ball over the net! Don't let it touch your sand."
 
     private val assets = BalloonVolleyAssets.load(context)
-    /** Fruit Punch-style twilight-beach wash over the camera picture, so the skeleton and balloons stand out. */
-    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x07101C, topAlpha = 0x30, bottomAlpha = 0x80, edgeAlpha = 0x90)
+    /** Fruit Punch-style see-through beach wash so the camera picture and translucent skeletons stay crisp. */
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x07101C, topAlpha = 0x36, bottomAlpha = 0x7E, edgeAlpha = 0x86)
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
     private val logic = BalloonVolleyLogic(playerCount, settings.difficultyFor(kind), settings)
 
     private var hasStartedPlay = false
-    private var hoopScores = 0
     private val lastPoses = arrayOfNulls<MotionPose>(2)
     private val limbTrails = LimbTrails(playerCount, LimbInputMode.HANDS_AND_FEET)
     private var missingMs = 0L
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val tintedBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -73,27 +70,38 @@ internal class BalloonVolleyGame(
     private val rect = RectF()
     private val spriteRect = RectF()
     private val path = Path()
-    private val tintFilters = mutableMapOf<Int, PorterDuffColorFilter>()
-    private val balloonShades = mutableMapOf<Int, Shader>()
 
-    private val sandGradient = LinearGradient(
-        0f, SAND_TOP_Y, 0f, GameSpace.HEIGHT,
-        intArrayOf(0xCCFCD34D.toInt(), 0xE6F59E0B.toInt(), 0xF0D97706.toInt()),
-        floatArrayOf(0f, 0.5f, 1f),
+    private val skyGradient = LinearGradient(
+        0f, 0f, 0f, 520f,
+        intArrayOf(0xFF0EA5E9.toInt(), 0xFF38BDF8.toInt(), 0xFFBAE6FD.toInt()),
+        floatArrayOf(0f, 0.52f, 1f),
         Shader.TileMode.CLAMP,
     )
-    private val partyMeterGradient = LinearGradient(
-        1498f, 0f, 1868f, 0f,
-        intArrayOf(0xFFF472B6.toInt(), 0xFF38BDF8.toInt(), 0xFFFACC15.toInt()),
+    private val oceanGradient = LinearGradient(
+        0f, 500f, 0f, 660f,
+        intArrayOf(0xFF0284C7.toInt(), 0xFF0EA5E9.toInt()),
         null,
+        Shader.TileMode.CLAMP,
+    )
+    private val sandGradient = LinearGradient(
+        0f, SAND_TOP_Y, 0f, GameSpace.HEIGHT,
+        intArrayOf(0xFFFDE68A.toInt(), 0xFFF59E0B.toInt(), 0xFFD97706.toInt()),
+        floatArrayOf(0f, 0.45f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+    private val ballFallbackShader = RadialGradient(
+        -22f, -24f, 88f,
+        intArrayOf(0xFFFFFFFF.toInt(), 0xFFFDE047.toInt(), 0xFFEA580C.toInt()),
+        floatArrayOf(0f, 0.55f, 1f),
         Shader.TileMode.CLAMP,
     )
 
     override val mistakes get() = logic.collisions
-    override val streak get() = logic.streak
-    override val feverActive get() = logic.isPartyFeverActive
+    override val playerMistakes get() = logic.playerMistakes
+    override val streak get() = logic.rallyCount
+    override val feverActive get() = logic.rallyCount >= 4
 
-    internal val activeBalloonsForSim: List<VolleyBalloon> get() = logic.balloons
+    internal val activeBalloonsForSim: List<VolleyBall> get() = logic.balloons
 
     override fun readyToPlay(poses: Map<Int, MotionPose>, dtMs: Long): Boolean {
         if (!hasStartedPlay) {
@@ -125,49 +133,48 @@ internal class BalloonVolleyGame(
 
         for (ev in logic.events) {
             when (ev.type) {
-                VolleyEventType.BOUNCED -> {
+                VolleyEventType.HIT -> {
                     cue(SoundFx.Sfx.BALLOON_BOUNCE)
                     val col = when (ev.hitPart) {
                         VolleyHitPart.HEAD -> 0xFFFDE047.toInt()
                         VolleyHitPart.FOOT -> 0xFF4ADE80.toInt()
-                        VolleyHitPart.HAND -> 0xFFBAE6FD.toInt()
+                        VolleyHitPart.HAND -> if (ev.side == VolleySide.LEFT) 0xFF38BDF8.toInt() else 0xFFFB923C.toInt()
                     }
-                    fx.burst(ev.x, ev.y, ParticleStyle.BUBBLE_DROP, 14, col, 280f, 12f, 400L)
-                    val prefix = when (ev.hitPart) {
-                        VolleyHitPart.HEAD -> "HEADER! "
-                        VolleyHitPart.FOOT -> "KICK SAVE! "
-                        VolleyHitPart.HAND -> ""
+                    val count = if (ev.impactSpeed > 780f) 16 else 9
+                    fx.burst(ev.x, ev.y, ParticleStyle.SPARKLE, count, col, 300f, 11f, 360L)
+                    if (ev.impactSpeed > 900f && ev.slot >= 0) {
+                        val tag = if (ev.hitPart == VolleyHitPart.FOOT) "POWER KICK!" else "SPIKE!"
+                        fx.popup(tag, ev.x, ev.y - 68f, col, 40f, 650L)
                     }
-                    fx.popup("$prefix+${ev.points}", ev.x, ev.y - 52f, if (prefix.isNotEmpty()) col else Color.WHITE, 42f, 680L)
                 }
-                VolleyEventType.COOP_RALLY -> {
-                    cue(SoundFx.Sfx.COOP_PING)
-                    fx.burst(ev.x, ev.y, ParticleStyle.SPARKLE, 20, 0xFFFACC15.toInt(), 380f, 15f, 480L)
-                    fx.popup("RALLY ×${ev.rally}! +${ev.points}", ev.x, ev.y - 60f, 0xFFFACC15.toInt(), 48f, 900L)
+                VolleyEventType.NET_HIT -> {
+                    cue(SoundFx.Sfx.TICK)
+                    fx.burst(ev.x, ev.y, ParticleStyle.SPARKLE, 7, Color.WHITE, 180f, 8f, 260L)
                 }
-                VolleyEventType.HOOP_BONUS -> {
-                    hoopScores++
-                    cue(SoundFx.Sfx.HOOP_CHIME)
-                    fx.confettiShower(GameSpace.WIDTH, 20)
-                    fx.popup("SKY HOOP! +${ev.points}", ev.x, ev.y - 56f, 0xFF4ADE80.toInt(), 50f, 950L)
+                VolleyEventType.WALL_BOUNCE -> {
+                    cue(SoundFx.Sfx.TICK)
                 }
-                VolleyEventType.PARTY_FEVER_STARTED -> {
-                    cue(SoundFx.Sfx.FEVER)
-                    fx.confettiShower(GameSpace.WIDTH, 28)
-                }
-                VolleyEventType.FLOOR_POP -> {
-                    cue(SoundFx.Sfx.POP)
-                    fx.shake(14f, 220L)
-                    fx.flash(0xFFEF4444.toInt(), 75, 190L)
-                    fx.popup("POP!", ev.x, 895f, 0xFFFCA5A5.toInt(), 52f, 900L)
+                VolleyEventType.POINT_SCORED -> {
+                    if (ev.scorerIsBot) {
+                        cue(SoundFx.Sfx.POP)
+                        fx.shake(12f, 220L)
+                        fx.flash(0xFFEF4444.toInt(), 58, 180L)
+                    } else {
+                        cue(SoundFx.Sfx.HOOP_CHIME)
+                        fx.confettiShower(GameSpace.WIDTH, 18)
+                    }
+                    fx.burst(ev.x, ev.y, ParticleStyle.BUBBLE_DROP, 14, 0xFFFCD34D.toInt(), 260f, 12f, 440L)
+                    val label = when {
+                        ev.scorerIsBot -> "CPU POINT!"
+                        logic.twoPlayerMode -> "P${ev.slot + 1} SCORES!"
+                        else -> "POINT! +1"
+                    }
+                    val bannerCol = if (ev.side == VolleySide.LEFT) LEFT_COLOR else RIGHT_COLOR
+                    fx.popup(label, CENTER_X, 270f, bannerCol, 58f, 1_150L)
                 }
                 VolleyEventType.STREAK_MILESTONE -> {
-                    cue(SoundFx.Sfx.FEVER)
-                    fx.popup("KEEPY STREAK ×${ev.streak}!", CENTER_X, 740f, 0xFFFFD166.toInt(), 46f, 1_000L)
-                }
-                VolleyEventType.HEART_RECOVERED -> {
-                    cue(SoundFx.Sfx.POWERUP)
-                    fx.popup("HIGH FLYER!", ev.x, ev.y - 75f, 0xFF4ADE80.toInt(), 44f, 1_200L)
+                    cue(SoundFx.Sfx.COOP_PING)
+                    fx.popup("RALLY ×${ev.rally}!", CENTER_X, 210f, 0xFFFACC15.toInt(), 48f, 880L)
                 }
             }
         }
@@ -175,274 +182,237 @@ internal class BalloonVolleyGame(
     }
 
     override fun drawPlay(canvas: Canvas) {
-        drawBeachAtmosphere(canvas)
-        drawCourtFeature(canvas)
-        drawBalloonsAndFx(canvas)
+        drawBeachCourt(canvas)
+        if (logic.bot.active) {
+            drawAiBeachBuddy(canvas, logic.bot)
+        }
+        drawVolleyballNet(canvas)
+        drawBallAndFx(canvas)
         drawPlayerVolleyCues(canvas)
-        drawBottomPartyMeter(canvas)
+        drawScoreboard(canvas)
+        drawServePrompt(canvas)
     }
 
-    private fun drawBeachAtmosphere(canvas: Canvas) {
-        // Sunny feathered sky exclusively across top perimeter; center camera stays crystal clear
-        stage.backdrop(canvas) {
-            assets.skyBg?.let { bg ->
-                rect.set(0f, 0f, GameSpace.WIDTH, 280f)
-                canvas.drawBitmap(bg, null, rect, bitmapPaint)
-            }
-        }
+    private fun drawBeachCourt(canvas: Canvas) {
+        stage.scenery(canvas) {
+            paint.shader = skyGradient
+            canvas.drawRect(0f, 0f, GameSpace.WIDTH, 520f, paint)
+            paint.shader = oceanGradient
+            canvas.drawRect(0f, 500f, GameSpace.WIDTH, 660f, paint)
+            paint.shader = null
 
-        // Decorative beach palm & sun neatly tucked at outer left/right edges outside playfield
-        assets.palm?.let { palm ->
-            bitmapPaint.alpha = 195
-            spriteRect.set(-18f, 800f, 134f, 1002f)
-            canvas.drawBitmap(palm, null, spriteRect, bitmapPaint)
-            canvas.withSave {
-                translate(GameSpace.WIDTH, 0f)
-                scale(-1f, 1f)
-                spriteRect.set(-18f, 775f, 128f, 965f)
-                drawBitmap(palm, null, spriteRect, bitmapPaint)
-            }
-            bitmapPaint.alpha = 255
-        }
+            // Distant sunlit sand shore behind the playable court
+            paint.color = 0xFFE6B86A.toInt()
+            canvas.drawRect(0f, 655f, GameSpace.WIDTH, SAND_TOP_Y, paint)
 
-        // Golden sand court floor along bottom edge
-        paint.shader = sandGradient
-        canvas.drawRect(0f, SAND_TOP_Y, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
-        paint.shader = null
-
-        val danger = logic.balloons.any { it.y > 750f && it.vy > 0f }
-        val lineCol = if (danger) {
-            val pulse = 0.5f + 0.5f * abs(sin(playTimeMs * 0.018f))
-            ColorUtils.blendARGB(0xFFFB7185.toInt(), 0xFFFDE047.toInt(), pulse)
-        } else {
-            0xDDFFFFFF.toInt()
-        }
-        strokePaint.color = lineCol
-        strokePaint.strokeWidth = 6f
-        canvas.drawLine(0f, FLOOR_LINE_Y, GameSpace.WIDTH, FLOOR_LINE_Y, strokePaint)
-
-        if (logic.isPartyFeverActive) {
-            val pulse = 125 + (sin(playTimeMs * 0.014f) * 65f).toInt()
-            strokePaint.color = Color.argb(pulse.coerceIn(70, 210), 250, 204, 21)
-            strokePaint.strokeWidth = 9f
-            rect.set(16f, 12f, GameSpace.WIDTH - 16f, GameSpace.HEIGHT - 12f)
-            canvas.drawRoundRect(rect, 22f, 22f, strokePaint)
-        }
-    }
-
-    private fun drawCourtFeature(canvas: Canvas) {
-        if (playerCount == 1) {
-            val hx = logic.hoopX
-            val hy = logic.hoopY
-            val r = logic.hoopRadius
-            val flash = (logic.hoopFlashMs / 460f).coerceIn(0f, 1f)
-
-            // Soft golden portal glow
-            paint.color = ColorUtils.setAlphaComponent(0xFFFACC15.toInt(), (26 + flash * 85f).toInt())
-            canvas.drawCircle(hx, hy, r, paint)
-
-            // Outer shimmer & hoop ring
-            strokePaint.color = ColorUtils.setAlphaComponent(0xFFFDE047.toInt(), (95 + flash * 140f).toInt())
-            strokePaint.strokeWidth = 16f
-            canvas.drawCircle(hx, hy, r, strokePaint)
-
-            strokePaint.color = 0xFFFACC15.toInt()
-            strokePaint.strokeWidth = 6f
-            canvas.drawCircle(hx, hy, r, strokePaint)
-
-            // Rotating sparkles around hoop perimeter
-            assets.fxSpark?.let { spark ->
-                for (i in 0 until 2) {
-                    val ang = playTimeMs * 0.0024f + i * PI.toFloat()
-                    val sx = hx + cos(ang) * r
-                    val sy = hy + sin(ang) * r
-                    tintedBitmapPaint.colorFilter = tintFilter(0xFFFEF08A.toInt())
-                    tintedBitmapPaint.alpha = 220
-                    spriteRect.set(sx - 24f, sy - 24f, sx + 24f, sy + 24f)
-                    canvas.drawBitmap(spark, null, spriteRect, tintedBitmapPaint)
-                    tintedBitmapPaint.colorFilter = null
-                    tintedBitmapPaint.alpha = 255
+            assets.palm?.let { palm ->
+                bitmapPaint.alpha = 210
+                spriteRect.set(-16f, 670f, 148f, 960f)
+                canvas.drawBitmap(palm, null, spriteRect, bitmapPaint)
+                canvas.withSave {
+                    translate(GameSpace.WIDTH, 0f)
+                    scale(-1f, 1f)
+                    spriteRect.set(-16f, 665f, 148f, 955f)
+                    drawBitmap(palm, null, spriteRect, bitmapPaint)
                 }
+                bitmapPaint.alpha = 255
             }
 
-            // The label explains the hoop until the player has scored it a few times.
-            if (hints.show("volley-hoop", hoopScores)) {
-                drawDisplayText(canvas, "+3 HOOP", hx, hy + r + 26f, 24f, 0xFFFEF08A.toInt(), outlineWidth = 4f)
-            }
-        } else {
-            // Crisp Beach Volleyball Net across center court
-            val netTop = 656f
-            val netBot = 996f
-            val postW = 14f
-            val flash = (logic.netRallyFlashMs / 380f).coerceIn(0f, 1f)
-
-            // Translucent net mesh panel
-            paint.color = 0x26FFFFFF
-            rect.set(CENTER_X - 18f, netTop + 14f, CENTER_X + 18f, netBot)
-            canvas.drawRect(rect, paint)
-
-            // Mesh lattice strands
-            strokePaint.color = 0xBBFFFFFF.toInt()
-            strokePaint.strokeWidth = 2.5f
-            var y = netTop + 26f
-            while (y < netBot) {
-                canvas.drawLine(CENTER_X - 16f, y, CENTER_X + 16f, y, strokePaint)
-                y += 28f
-            }
-            canvas.drawLine(CENTER_X - 8f, netTop + 16f, CENTER_X - 8f, netBot, strokePaint)
-            canvas.drawLine(CENTER_X + 8f, netTop + 16f, CENTER_X + 8f, netBot, strokePaint)
-
-            // Steel net post + anchor base
-            paint.color = 0xFFCBD5E1.toInt()
-            rect.set(CENTER_X - postW * 0.5f, netTop, CENTER_X + postW * 0.5f, FLOOR_LINE_Y)
-            canvas.drawRoundRect(rect, 7f, 7f, paint)
-
-            // Top net tape (glows golden on Co-op Rally!)
-            val tapeCol = ColorUtils.blendARGB(Color.WHITE, 0xFFFACC15.toInt(), flash)
-            paint.color = tapeCol
-            rect.set(CENTER_X - 24f, netTop - 6f, CENTER_X + 24f, netTop + 18f)
-            canvas.drawRoundRect(rect, 8f, 8f, paint)
-            strokePaint.color = 0xFF0F172A.toInt()
-            strokePaint.strokeWidth = 2.5f
-            canvas.drawRoundRect(rect, 8f, 8f, strokePaint)
+            paint.shader = sandGradient
+            canvas.drawRect(0f, SAND_TOP_Y, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
+            paint.shader = null
         }
+        stage.shade(canvas)
+
+        // Subtle court side color strips on the sand so Left vs Right halves are immediately obvious
+        paint.color = ColorUtils.setAlphaComponent(LEFT_COLOR, 48)
+        canvas.drawRect(BalloonVolleyLogic.LEFT_WALL, FLOOR_Y - 12f, CENTER_X - 8f, FLOOR_Y + 26f, paint)
+        paint.color = ColorUtils.setAlphaComponent(RIGHT_COLOR, 48)
+        canvas.drawRect(CENTER_X + 8f, FLOOR_Y - 12f, BalloonVolleyLogic.RIGHT_WALL, FLOOR_Y + 26f, paint)
+
+        // Crisp court floor line & side boundary markers
+        val ball = logic.ball
+        val danger = logic.phase == VolleyPhase.RALLY && ball.y > 720f && ball.vy > 0f
+        val leftLineCol = if (danger && ball.x < CENTER_X) 0xFFFB7185.toInt() else 0xEEFFFFFF.toInt()
+        val rightLineCol = if (danger && ball.x >= CENTER_X) 0xFFFB7185.toInt() else 0xEEFFFFFF.toInt()
+        strokePaint.strokeWidth = 6f
+        strokePaint.color = leftLineCol
+        canvas.drawLine(BalloonVolleyLogic.LEFT_WALL, FLOOR_Y, CENTER_X - 8f, FLOOR_Y, strokePaint)
+        strokePaint.color = rightLineCol
+        canvas.drawLine(CENTER_X + 8f, FLOOR_Y, BalloonVolleyLogic.RIGHT_WALL, FLOOR_Y, strokePaint)
+
+        // Subtle vertical court wall lines (ball bounces off these!)
+        strokePaint.color = 0x38FFFFFF
+        strokePaint.strokeWidth = 3f
+        canvas.drawLine(BalloonVolleyLogic.LEFT_WALL, BalloonVolleyLogic.CEILING_Y, BalloonVolleyLogic.LEFT_WALL, FLOOR_Y, strokePaint)
+        canvas.drawLine(BalloonVolleyLogic.RIGHT_WALL, BalloonVolleyLogic.CEILING_Y, BalloonVolleyLogic.RIGHT_WALL, FLOOR_Y, strokePaint)
+
+        // Side ownership labels right along the court sand
+        val leftLabel = if (logic.twoPlayerMode) "P${logic.leftSlot + 1} COURT" else "YOUR COURT"
+        val rightLabel = if (logic.twoPlayerMode) "P${logic.rightSlot + 1} COURT" else "CPU COURT"
+        ArcadeArt.drawOutlinedText(canvas, leftLabel, 516f, FLOOR_Y + 22f, 20f, LEFT_COLOR, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, rightLabel, 1404f, FLOOR_Y + 22f, 20f, RIGHT_COLOR, outlineWidth = 3f)
     }
 
-    private fun drawBalloonsAndFx(canvas: Canvas) {
-        // Bounce ripple shockwaves
+    private fun drawVolleyballNet(canvas: Canvas) {
+        val netTop = BalloonVolleyLogic.NET_TOP_Y
+        val netBot = FLOOR_Y
+        val halfW = BalloonVolleyLogic.NET_HALF_W
+        val shakeOffset = sin(playTimeMs * 0.065f) * logic.netShake * 10f
+        val nx = CENTER_X + shakeOffset
+
+        // Translucent net mesh body
+        paint.color = 0x33FFFFFF
+        rect.set(nx - halfW, netTop + 14f, nx + halfW, netBot)
+        canvas.drawRect(rect, paint)
+
+        // Crisp woven mesh lines
+        strokePaint.color = 0xCCFFFFFF.toInt()
+        strokePaint.strokeWidth = 2.4f
+        var y = netTop + 26f
+        while (y < netBot - 6f) {
+            canvas.drawLine(nx - halfW + 1f, y, nx + halfW - 1f, y, strokePaint)
+            y += 24f
+        }
+        canvas.drawLine(nx - 6f, netTop + 14f, nx - 6f, netBot, strokePaint)
+        canvas.drawLine(nx + 6f, netTop + 14f, nx + 6f, netBot, strokePaint)
+
+        // Steel center support pole
+        paint.color = 0xFFCBD5E1.toInt()
+        rect.set(CENTER_X - 5f, netTop + 8f, CENTER_X + 5f, netBot + 4f)
+        canvas.drawRoundRect(rect, 5f, 5f, paint)
+
+        // Rounded white top tape (matches the physical circle collider at NET_TOP_Y!)
+        val tapeCol = ColorUtils.blendARGB(Color.WHITE, 0xFFFACC15.toInt(), logic.netShake.coerceIn(0f, 1f))
+        paint.color = tapeCol
+        canvas.drawCircle(nx, netTop, halfW + 4f, paint)
+        strokePaint.color = 0xFF0F172A.toInt()
+        strokePaint.strokeWidth = 3f
+        canvas.drawCircle(nx, netTop, halfW + 4f, strokePaint)
+    }
+
+    private fun drawAiBeachBuddy(canvas: Canvas, bot: VolleyBotState) {
+        val hipY = bot.y - 235f
+        val shY = hipY - bot.torsoHeight
+        val headY = shY - bot.torsoHeight * 0.26f
+        val stride = sin(playTimeMs * 0.015f) * (bot.vx / 500f).coerceIn(-1f, 1f) * 32f
+
+        // Ground shadow under bot
+        paint.color = 0x55000000
+        rect.set(bot.x - 56f, FLOOR_Y - 12f, bot.x + 56f, FLOOR_Y + 10f)
+        canvas.drawOval(rect, paint)
+
+        // Legs
+        strokePaint.color = 0xFFFB923C.toInt()
+        strokePaint.strokeWidth = 16f
+        canvas.drawLine(bot.x - 24f, hipY, bot.x - 36f - stride, bot.y - 16f, strokePaint)
+        canvas.drawLine(bot.x + 24f, hipY, bot.x + 36f + stride, bot.y - 16f, strokePaint)
+
+        // Torso jersey
+        paint.color = 0xFFFB923C.toInt()
+        rect.set(bot.x - 42f, shY, bot.x + 42f, hipY + 12f)
+        canvas.drawRoundRect(rect, 26f, 26f, paint)
+        strokePaint.color = Color.WHITE
+        strokePaint.strokeWidth = 3f
+        canvas.drawRoundRect(rect, 26f, 26f, strokePaint)
+
+        // Arms (left arm physically reaches toward the ball at bot.reachX / bot.reachY)
+        strokePaint.color = 0xFFFED7AA.toInt()
+        strokePaint.strokeWidth = 15f
+        canvas.drawLine(bot.x - 38f, shY + 14f, bot.reachX, bot.reachY, strokePaint)
+        canvas.drawLine(bot.x + 38f, shY + 14f, bot.x + 88f, shY + 34f, strokePaint)
+
+        // Striking hand glove highlight
+        paint.color = 0xFFFFEDD5.toInt()
+        canvas.drawCircle(bot.reachX, bot.reachY, 20f, paint)
+        strokePaint.color = RIGHT_COLOR
+        strokePaint.strokeWidth = 3.5f
+        canvas.drawCircle(bot.reachX, bot.reachY, 20f, strokePaint)
+
+        // Head + sporty visor
+        paint.color = 0xFFFED7AA.toInt()
+        canvas.drawCircle(bot.x, headY, 42f, paint)
+        strokePaint.color = RIGHT_COLOR
+        strokePaint.strokeWidth = 4f
+        canvas.drawCircle(bot.x, headY, 42f, strokePaint)
+        paint.color = 0xFF0F172A.toInt()
+        canvas.drawCircle(bot.x - 14f, headY - 4f, 5f, paint)
+        canvas.drawCircle(bot.x + 6f, headY - 4f, 5f, paint)
+        // Visor facing left toward the player
+        paint.color = RIGHT_COLOR
+        rect.set(bot.x - 52f, headY - 36f, bot.x + 32f, headY - 18f)
+        canvas.drawRoundRect(rect, 9f, 9f, paint)
+
+        ArcadeArt.drawOutlinedText(canvas, "CPU", bot.x, headY - 54f, 22f, RIGHT_COLOR, outlineWidth = 3.5f)
+    }
+
+    private fun drawBallAndFx(canvas: Canvas) {
+        // Impact shockwave ripples
         for (rp in logic.ripples) {
             val prog = 1f - (rp.lifeMs.toFloat() / rp.maxLifeMs.coerceAtLeast(1L))
-            val r = 28f + 95f * prog
-            val alpha = ((1f - prog) * 220f).toInt().coerceIn(0, 225)
+            val r = 24f + 84f * prog
+            val alpha = ((1f - prog) * 215f).toInt().coerceIn(0, 220)
             strokePaint.color = ColorUtils.setAlphaComponent(rp.color, alpha)
-            strokePaint.strokeWidth = (8f * (1f - prog)).coerceAtLeast(2f)
+            strokePaint.strokeWidth = (7f * (1f - prog)).coerceAtLeast(2f)
             canvas.drawCircle(rp.x, rp.y, r, strokePaint)
         }
 
-        for (b in logic.balloons) {
-            // Dynamic floor contact shadow + low-drop red alert pulse
-            val prox = (b.y / FLOOR_LINE_Y).coerceIn(0.15f, 1f)
-            val shadowW = b.radius * (0.42f + 0.65f * prox)
-            paint.color = ColorUtils.setAlphaComponent(0xFF451A03.toInt(), (prox * 95f).toInt())
-            rect.set(b.x - shadowW, FLOOR_LINE_Y - 12f, b.x + shadowW, FLOOR_LINE_Y + 10f)
-            canvas.drawOval(rect, paint)
-            if (b.y > 750f && b.vy > 0f) {
-                strokePaint.color = 0xEEFB7185.toInt()
-                strokePaint.strokeWidth = 4.5f
-                canvas.drawOval(rect, strokePaint)
-            }
-
-            // Elastic bounce squash-and-stretch factor
-            val squashT = (b.squashMs / 200f).coerceIn(0f, 1f)
-            val stretch = sin(squashT * PI.toFloat()) * 0.22f
-            val sx = 1f + stretch
-            val sy = 1f - stretch * 0.85f
-
-            when (b.kind) {
-                VolleyBallKind.RAINBOW_PARTY -> {
-                    assets.fxSpark?.let { spark ->
-                        canvas.withSave {
-                            translate(b.x, b.y)
-                            rotate((playTimeMs * 0.06f) % 360f)
-                            tintedBitmapPaint.colorFilter = tintFilter(0xFFFACC15.toInt())
-                            tintedBitmapPaint.alpha = 185
-                            spriteRect.set(-b.radius * 1.45f, -b.radius * 1.45f, b.radius * 1.45f, b.radius * 1.45f)
-                            drawBitmap(spark, null, spriteRect, tintedBitmapPaint)
-                            tintedBitmapPaint.colorFilter = null
-                            tintedBitmapPaint.alpha = 255
-                        }
-                    }
-                    val orb = assets.confettiBall
-                    if (orb != null) {
-                        canvas.withSave {
-                            translate(b.x, b.y)
-                            scale(sx, sy)
-                            rotate(b.spinDeg)
-                            val r = b.radius * 1.12f
-                            spriteRect.set(-r, -r, r, r)
-                            drawBitmap(orb, null, spriteRect, bitmapPaint)
-                        }
-                    } else {
-                        drawGlossyBalloon(canvas, b, sx, sy)
-                    }
-                }
-                VolleyBallKind.BEACH_VOLLEY -> {
-                    val vb = assets.volleyball
-                    if (vb != null) {
-                        canvas.withSave {
-                            translate(b.x, b.y)
-                            scale(sx, sy)
-                            rotate(b.spinDeg)
-                            val r = b.radius * 1.08f
-                            spriteRect.set(-r, -r, r, r)
-                            drawBitmap(vb, null, spriteRect, bitmapPaint)
-                        }
-                    } else {
-                        drawGlossyBalloon(canvas, b, sx, sy)
-                    }
-                }
-                VolleyBallKind.BALLOON -> drawGlossyBalloon(canvas, b, sx, sy)
+        // Subtle aerodynamic motion trail when the ball is spiked or kicked fast
+        val trail = logic.trail
+        if (trail.size >= 2) {
+            for (i in 1 until trail.size) {
+                val frac = i.toFloat() / trail.size
+                paint.color = ColorUtils.setAlphaComponent(0xFFFEF08A.toInt(), (frac * 75f).toInt())
+                canvas.drawCircle(trail[i].x, trail[i].y, logic.ball.radius * (0.28f + 0.42f * frac), paint)
             }
         }
-    }
 
-    private fun drawGlossyBalloon(canvas: Canvas, b: VolleyBalloon, scaleX: Float, scaleY: Float) {
-        val r = b.radius
-        // Flowing wavy ribbon string attached below knot
-        path.reset()
-        path.moveTo(b.x, b.y + r * scaleY + 4f)
-        val sway1 = sin(b.ribbonPhase.toDouble()).toFloat() * 14f - b.vx * 0.04f
-        val sway2 = cos((b.ribbonPhase * 1.3f).toDouble()).toFloat() * 18f - b.vx * 0.07f
-        path.cubicTo(
-            b.x + sway1, b.y + r * scaleY + 24f,
-            b.x - sway1 * 0.6f, b.y + r * scaleY + 46f,
-            b.x + sway2, b.y + r * scaleY + 64f,
-        )
-        strokePaint.color = 0xEEFFFFFF.toInt()
-        strokePaint.strokeWidth = 3.5f
-        canvas.drawPath(path, strokePaint)
+        val b = logic.ball
+        // Dynamic ground shadow directly underneath the ball for real-world depth & landing cue
+        val prox = ((b.y - BalloonVolleyLogic.CEILING_Y) / (FLOOR_Y - BalloonVolleyLogic.CEILING_Y)).coerceIn(0.1f, 1f)
+        val shadowW = b.radius * (0.35f + 0.72f * prox)
+        paint.color = ColorUtils.setAlphaComponent(0xFF451A03.toInt(), (prox * 110f).toInt())
+        rect.set(b.x - shadowW, FLOOR_Y - 11f, b.x + shadowW, FLOOR_Y + 11f)
+        canvas.drawOval(rect, paint)
+
+        // Low-drop danger ring on the sand directly below the ball
+        if (logic.phase == VolleyPhase.RALLY && b.y > 710f && b.vy > 0f) {
+            val pulse = 0.5f + 0.5f * abs(sin(playTimeMs * 0.02f))
+            strokePaint.color = ColorUtils.setAlphaComponent(0xFFFB7185.toInt(), (140 + pulse * 115f).toInt())
+            strokePaint.strokeWidth = 4.5f
+            canvas.drawOval(rect, strokePaint)
+        }
+
+        // Directional elastic squash-and-stretch along the real impact normal angle
+        val squashT = (b.squashMs / 180f).coerceIn(0f, 1f)
+        val amount = sin(squashT * PI.toFloat()) * b.squash
+        val scaleAlongNormal = 1f - amount * 0.75f
+        val scalePerp = 1f + amount * 0.65f
 
         canvas.withSave {
             translate(b.x, b.y)
-            scale(scaleX, scaleY)
-
-            // Tied balloon knot triangle at bottom pole
-            path.reset()
-            path.moveTo(-9f, r * 1.02f)
-            path.lineTo(9f, r * 1.02f)
-            path.lineTo(0f, r * 0.86f)
-            path.close()
-            paint.color = ColorUtils.blendARGB(b.color, Color.BLACK, 0.25f)
-            drawPath(path, paint)
-
-            // 3D radial-shaded oval balloon body (slightly taller than wide)
-            paint.shader = balloonShades.getOrPut(b.color) {
-                RadialGradient(
-                    -r * 0.34f, -r * 0.36f, r * 1.35f,
-                    intArrayOf(
-                        ColorUtils.blendARGB(b.color, Color.WHITE, 0.55f),
-                        b.color,
-                        ColorUtils.blendARGB(b.color, Color.BLACK, 0.28f),
-                    ),
-                    floatArrayOf(0f, 0.52f, 1f),
-                    Shader.TileMode.CLAMP,
-                )
+            if (amount > 0.005f) {
+                rotate(b.squashAngleDeg)
+                scale(scaleAlongNormal, scalePerp)
+                rotate(-b.squashAngleDeg)
             }
-            rect.set(-r * 0.94f, -r * 1.05f, r * 0.94f, r * 0.95f)
-            drawOval(rect, paint)
-            paint.shader = null
+            rotate(b.spinDeg)
 
-            // Crisp translucent edge rim & glossy curved specular reflection
-            strokePaint.color = 0x55FFFFFF
-            strokePaint.strokeWidth = 3f
-            drawOval(rect, strokePaint)
-
-            paint.color = 0x88FFFFFF.toInt()
-            withSave {
-                translate(-r * 0.34f, -r * 0.42f)
-                rotate(-28f)
-                rect.set(-r * 0.14f, -r * 0.26f, r * 0.14f, r * 0.26f)
-                drawOval(rect, paint)
+            val vb = assets.volleyball
+            if (vb != null) {
+                val r = b.radius * 1.08f
+                spriteRect.set(-r, -r, r, r)
+                drawBitmap(vb, null, spriteRect, bitmapPaint)
+            } else {
+                paint.shader = ballFallbackShader
+                drawCircle(0f, 0f, b.radius, paint)
+                paint.shader = null
+                strokePaint.color = 0xAAFFFFFF.toInt()
+                strokePaint.strokeWidth = 4f
+                drawCircle(0f, 0f, b.radius - 2f, strokePaint)
+                // Seam arcs so real physics spin is always clearly visible
+                drawArc(-b.radius * 0.7f, -b.radius, b.radius * 0.7f, b.radius, -75f, 150f, false, strokePaint)
+                drawArc(-b.radius, -b.radius * 0.7f, b.radius, b.radius * 0.7f, 15f, 150f, false, strokePaint)
             }
         }
     }
@@ -451,90 +421,65 @@ internal class BalloonVolleyGame(
         limbTrails.draw(canvas)
         for (slot in 0 until playerCount) {
             val pose = lastPoses[slot] ?: continue
-            val pColor = Palette.player(slot)
-
-            // Hand & Foot volley halos
+            val sideColor = when {
+                !logic.twoPlayerMode -> LEFT_COLOR
+                slot == logic.leftSlot -> LEFT_COLOR
+                else -> RIGHT_COLOR
+            }
             for (pt in pose.limbPoints(includeFeet = true)) {
-                paint.color = ColorUtils.setAlphaComponent(pColor, 54)
+                paint.color = ColorUtils.setAlphaComponent(sideColor, 50)
                 canvas.drawCircle(pt.x, pt.y, 26f, paint)
-                strokePaint.color = ColorUtils.setAlphaComponent(pColor, 200)
+                strokePaint.color = ColorUtils.setAlphaComponent(sideColor, 200)
                 strokePaint.strokeWidth = 3.5f
                 canvas.drawCircle(pt.x, pt.y, 26f, strokePaint)
             }
-
-            // Head header ring cue
             val hx = pose.shoulderCenter.x
-            val hy = pose.shoulderCenter.y - pose.torsoHeight * 0.25f
-            strokePaint.color = ColorUtils.setAlphaComponent(0xFFFACC15.toInt(), 150)
+            val hy = pose.shoulderCenter.y - pose.torsoHeight * 0.26f
+            strokePaint.color = ColorUtils.setAlphaComponent(0xFFFACC15.toInt(), 145)
             strokePaint.strokeWidth = 3.5f
             canvas.drawCircle(hx, hy, 34f, strokePaint)
         }
     }
 
-    override fun drawTopHud(canvas: Canvas) {
-        val clock = "%d:%02d".format(secondsLeft / 60, secondsLeft % 60)
-        ArcadeArt.drawOutlinedText(canvas, clock, CENTER_X, 987f, 40f, Color.WHITE)
-        val scoreLine = participants.joinToString("    ·    ") { slot -> "P${slot + 1}  ${scores[slot]}" }
-        ArcadeArt.drawOutlinedText(canvas, scoreLine, CENTER_X, 1030f, 30f, Color.WHITE)
+    private fun drawScoreboard(canvas: Canvas) {
+        // Compact top-center competition scoreboard (leaves the entire sky open for high volleys)
+        val leftName = if (logic.twoPlayerMode) "P${logic.leftSlot + 1}" else "YOU"
+        val rightName = if (logic.twoPlayerMode) "P${logic.rightSlot + 1}" else "CPU"
+        ArcadeArt.drawGlassPill(canvas, CENTER_X - 248f, 18f, CENTER_X + 248f, 94f, 28f, 0xCC0A1526.toInt(), 0x88FFFFFF.toInt(), 2.5f)
+        drawDisplayText(canvas, leftName, CENTER_X - 165f, 68f, 28f, LEFT_COLOR, outlineWidth = 4f)
+        drawDisplayText(canvas, "${logic.leftScore}", CENTER_X - 66f, 72f, 44f, Color.WHITE, outlineWidth = 5f)
+        drawDisplayText(canvas, "–", CENTER_X, 70f, 36f, 0xFF94A3B8.toInt(), outlineWidth = 4f)
+        drawDisplayText(canvas, "${logic.rightScore}", CENTER_X + 66f, 72f, 44f, Color.WHITE, outlineWidth = 5f)
+        drawDisplayText(canvas, rightName, CENTER_X + 165f, 68f, 28f, RIGHT_COLOR, outlineWidth = 4f)
+
+        if (logic.rallyCount >= 2 && logic.phase == VolleyPhase.RALLY) {
+            ArcadeArt.drawOutlinedText(
+                canvas,
+                "RALLY ${logic.rallyCount}",
+                CENTER_X,
+                126f,
+                24f,
+                0xFFFACC15.toInt(),
+                outlineWidth = 3.5f,
+            )
+        }
     }
 
-    private fun drawBottomPartyMeter(canvas: Canvas) {
-        val fever = logic.isPartyFeverActive
-        val borderCol = if (fever) 0xFFFACC15.toInt() else 0xFFF472B6.toInt()
-        ArcadeArt.drawGlassPill(canvas, 1388f, 944f, 1892f, 1052f, 26f, 0xE2160D24.toInt(), borderCol, 3f)
-
-        val bob = if (logic.partyCharge > 0) sin(playTimeMs * 0.014f) * 3.5f else 0f
-        val popper = assets.partyPopper
-        if (popper != null) {
-            spriteRect.set(1406f, 956f + bob, 1488f, 1038f + bob)
-            canvas.drawBitmap(popper, null, spriteRect, bitmapPaint)
+    private fun drawServePrompt(canvas: Canvas) {
+        if (logic.phase != VolleyPhase.RALLY || logic.ball.lastHitSide != null) return
+        if (!hints.show("volley-serve", logic.serveCount)) return
+        val x = if (logic.nextServeSide == VolleySide.LEFT) 520f else 1400f
+        val text = if (!logic.twoPlayerMode && logic.nextServeSide == VolleySide.RIGHT) {
+            "CPU SERVE"
         } else {
-            paint.color = borderCol
-            canvas.drawCircle(1447f, 998f + bob, 26f, paint)
+            "HIT OVER THE NET!"
         }
+        ArcadeArt.drawOutlinedText(canvas, text, x, 260f, 30f, 0xFFFEF08A.toInt(), outlineWidth = 4.5f)
+    }
 
-        val label = if (fever) "PARTY FEVER!" else "PARTY METER"
-        drawDisplayText(
-            canvas,
-            label,
-            1498f,
-            986f,
-            26f,
-            if (fever) 0xFFFACC15.toInt() else Color.WHITE,
-            Paint.Align.LEFT,
-            outlineWidth = 4f,
-        )
-        ArcadeArt.drawOutlinedText(
-            canvas,
-            "${logic.volleysCount} HITS · ${logic.partyCharge}%",
-            1868f,
-            986f,
-            21f,
-            0xFFF9A8D4.toInt(),
-            Paint.Align.RIGHT,
-            outlineWidth = 3.5f,
-        )
-
-        rect.set(1498f, 1004f, 1868f, 1034f)
-        paint.color = 0xAA0C0714.toInt()
-        canvas.drawRoundRect(rect, 15f, 15f, paint)
-        val frac = (logic.partyCharge / 100f).coerceIn(0f, 1f)
-        if (frac > 0.01f) {
-            val fillRight = 1498f + (1868f - 1498f) * frac
-            rect.set(1498f, 1004f, fillRight, 1034f)
-            paint.shader = partyMeterGradient
-            canvas.drawRoundRect(rect, 15f, 15f, paint)
-            paint.shader = null
-            if (fillRight - 1498f > 20f) {
-                rect.set(1504f, 1007f, fillRight - 6f, 1016f)
-                paint.color = 0x55FFFFFF
-                canvas.drawRoundRect(rect, 6f, 6f, paint)
-            }
-        }
-        strokePaint.color = 0x88FFFFFF.toInt()
-        strokePaint.strokeWidth = 2f
-        rect.set(1498f, 1004f, 1868f, 1034f)
-        canvas.drawRoundRect(rect, 15f, 15f, strokePaint)
+    override fun drawTopHud(canvas: Canvas) {
+        val clock = "%d:%02d".format(secondsLeft / 60, secondsLeft % 60)
+        ArcadeArt.drawOutlinedText(canvas, clock, CENTER_X, 1030f, 36f, Color.WHITE, outlineWidth = 4.5f)
     }
 
     private fun drawDisplayText(
@@ -559,13 +504,12 @@ internal class BalloonVolleyGame(
         canvas.drawText(value, x, y, displayTextPaint)
     }
 
-    private fun tintFilter(color: Int): PorterDuffColorFilter =
-        tintFilters.getOrPut(color) { PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN) }
-
     private companion object {
         const val CENTER_X = GameSpace.WIDTH / 2f
-        const val SAND_TOP_Y = 992f
-        const val FLOOR_LINE_Y = 1030f
+        const val SAND_TOP_Y = 954f
+        const val FLOOR_Y = BalloonVolleyLogic.FLOOR_Y
         const val TRACKING_GRACE_MS = 1_500L
+        val LEFT_COLOR = Palette.player(0)
+        val RIGHT_COLOR = Palette.player(1)
     }
 }

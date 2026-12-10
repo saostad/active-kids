@@ -131,6 +131,33 @@ class YouTubeSongAndBeatAnalyzerTest {
     }
 
     @Test
+    fun externalTrackSyncKeepsAudioUninterruptedAndSmoothlyNudgesVisualClock() {
+        // Silent intro loop-start wrapping keeps playback inside [loopStartMs, durationMs).
+        assertEquals(3_200L, ExternalTrackSync.wrapPosition(3_200L, durationMs = 180_000L, loopStartMs = 3_000L))
+        assertEquals(3_500L, ExternalTrackSync.wrapPosition(180_500L, durationMs = 180_000L, loopStartMs = 3_000L))
+
+        // Intro-skip triggers only if a looped track with a silent intro wraps back to 0:00.
+        assertTrue(ExternalTrackSync.needsIntroLoopSkip(currentPosMs = 200L, durationMs = 180_000L, loopStartMs = 3_000L))
+        assertFalse(ExternalTrackSync.needsIntroLoopSkip(currentPosMs = 3_500L, durationMs = 180_000L, loopStartMs = 3_000L))
+        assertFalse(ExternalTrackSync.needsIntroLoopSkip(currentPosMs = 100L, durationMs = 180_000L, loopStartMs = 0L))
+
+        // Small jitter (< 25ms) or missing audio position leaves dtMs untouched.
+        assertEquals(16L, ExternalTrackSync.nudgeVisualDt(16L, 10_000L, null, 1.0f))
+        assertEquals(16L, ExternalTrackSync.nudgeVisualDt(16L, 10_000L, 10_015L, 1.0f))
+
+        // If audio is 400ms ahead (e.g. graphics dropped frames), tiles smoothly speed up slightly to catch up!
+        val catchUp = ExternalTrackSync.nudgeVisualDt(16L, 10_000L, 10_400L, 1.0f)
+        assertTrue("Expected slight positive catch-up nudge, got $catchUp", catchUp in 17L..24L)
+
+        // If audio is 400ms behind, tiles smoothly ease slightly without rewinding audio.
+        val easeBack = ExternalTrackSync.nudgeVisualDt(16L, 10_400L, 10_000L, 1.0f)
+        assertTrue("Expected slight negative ease nudge, got $easeBack", easeBack in 8L..15L)
+
+        // Huge loop-wrap jump (> 2000ms) is ignored safely.
+        assertEquals(16L, ExternalTrackSync.nudgeVisualDt(16L, 179_500L, 200L, 1.0f))
+    }
+
+    @Test
     fun liveYouTubeExtractionAndDownloadSmokeTest() {
         org.junit.Assume.assumeTrue(System.getenv("LIVE_YOUTUBE_TEST") == "true")
         val tmpDir = java.nio.file.Files.createTempDirectory("yt-smoke").toFile()

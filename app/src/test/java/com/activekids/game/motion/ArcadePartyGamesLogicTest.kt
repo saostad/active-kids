@@ -384,91 +384,122 @@ class ArcadePartyGamesLogicTest {
     }
 
     @Test
-    fun highVolleyRisesAboveTheOldCeilingAndFloatsBackToContactHeight() {
-        val logic = BalloonVolleyLogic()
-        logic.advance(16, emptyMap())
-        val target = logic.balloons.first()
-        val hand = neutralPose.copy(right = neutralPose.right.copy(hand = Point(target.x, target.y)))
-        logic.advance(16, mapOf(0 to hand))
-        val hit = logic.balloons.first { it.id == target.id }
-        assertTrue(logic.events.any { it.type == VolleyEventType.BOUNCED })
+    fun balloonVolleyHasOnePhysicalBallRespondingToContactAngleAndSwingVelocity() {
+        val logic = BalloonVolleyLogic(maxPlayers = 2, difficulty = GameDifficulty.MEDIUM)
+        val pLeft = neutralPose.copy(hipCenter = Point(480f, 690f))
+        val pRight = neutralPose.copy(hipCenter = Point(1440f, 690f))
+        logic.advance(16L, mapOf(0 to pLeft, 1 to pRight))
+        assertEquals("Exactly one ball should be in play", 1, logic.balloons.size)
+        assertTrue(logic.twoPlayerMode)
 
-        var peakY = hit.y
-        var returnMs = 0
-        for (ms in 16..5000 step 16) {
-            logic.advance(16, emptyMap())
-            val ball = logic.balloons.first { it.id == hit.id }
-            peakY = minOf(peakY, ball.y)
-            if (ball.vy > 0f && ball.y >= hit.y) {
-                returnMs = ms
+        // Advance until serve falls to comfortable hitting height, then swing UP and RIGHT from bottom-left.
+        repeat(24) { logic.advance(16L, mapOf(0 to pLeft, 1 to pRight)) }
+        val b = logic.ball
+        val preSwing = pLeft.copy(right = Arm(Point(520f, 450f), Point(b.x - 135f, b.y + 135f)))
+        logic.advance(16L, mapOf(0 to preSwing, 1 to pRight))
+        val curr = logic.ball
+        val swingHit = pLeft.copy(right = Arm(Point(520f, 450f), Point(curr.x - 40f, curr.y + 42f)))
+        logic.advance(16L, mapOf(0 to swingHit, 1 to pRight))
+
+        assertTrue(logic.events.any { it.type == VolleyEventType.HIT && it.side == VolleySide.LEFT })
+        assertTrue("Bottom-left swing should send ball RIGHT (+vx), got ${logic.ball.vx}", logic.ball.vx > 220f)
+        assertTrue("Bottom-left swing should send ball UP (-vy), got ${logic.ball.vy}", logic.ball.vy < -400f)
+
+        // Ball arcs over the center net onto the Right court under gravity and drag.
+        var crossedNet = false
+        for (i in 0 until 200) {
+            logic.advance(16L, mapOf(0 to pLeft, 1 to pRight))
+            if (logic.ball.x > BalloonVolleyLogic.NET_X + 60f) {
+                crossedNet = true
                 break
             }
         }
-        assertTrue("Balloon apex was ${peakY}px", peakY in hit.radius..155f)
-        assertTrue("Returned to hand height after ${returnMs}ms", returnMs in 3200..3600)
+        assertTrue("Expected struck ball to physically cross the net onto the right court", crossedNet)
     }
 
     @Test
-    fun balloonVolleyBouncesBalloonWithHandAndDetectsCoopRally() {
-        val logic = BalloonVolleyLogic(playerCount = 2, difficulty = GameDifficulty.MEDIUM)
-        logic.advance(33L, mapOf(0 to neutralPose, 1 to neutralPose))
-        val b0 = logic.balloons.first()
+    fun balloonVolleyNetBlocksLowFlatShotsAndFloorTouchAwardsPointAndCostsHeart() {
+        val logic = BalloonVolleyLogic(maxPlayers = 2, difficulty = GameDifficulty.MEDIUM)
+        val pLeft = neutralPose.copy(hipCenter = Point(480f, 690f))
+        val pRight = neutralPose.copy(hipCenter = Point(1440f, 690f))
+        logic.advance(16L, mapOf(0 to pLeft, 1 to pRight))
 
-        // Player 0 hits balloon ->Player 1 hits balloon after cooldown -> COOP_RALLY
-        val hitP0 = neutralPose.copy(right = Arm(Point(1060f, 450f), Point(b0.x, b0.y)))
-        val pts0 = logic.advance(33L, mapOf(0 to hitP0, 1 to neutralPose))
-        assertTrue("Expected Player 0 volley points > 0", pts0[0] > 0)
+        // Let the left serve drop untouched onto the left floor -> Right scores +1, Left loses 1 heart!
+        var scoredEvent: VolleyEvent? = null
+        var rightGained = 0
+        for (i in 0 until 220) {
+            val pts = logic.advance(16L, mapOf(0 to pLeft, 1 to pRight))
+            rightGained += pts[1]
+            logic.events.firstOrNull { it.type == VolleyEventType.POINT_SCORED }?.let {
+                scoredEvent = it
+                break
+            }
+        }
+        val ev = checkNotNull(scoredEvent)
+        assertEquals(VolleySide.RIGHT, ev.side)
+        assertEquals(1, rightGained)
+        assertEquals(1, logic.rightScore)
+        assertEquals(0, logic.leftScore)
+        assertEquals(1, logic.mistakesFor(0))
+        assertEquals(0, logic.mistakesFor(1))
 
-        // Advance past 360ms hit cooldown then have Player 1 return it
-        repeat(10) { logic.advance(45L, mapOf(0 to neutralPose, 1 to neutralPose)) }
-        val bNow = logic.balloons.first { it.id == b0.id }
-        val hitP1 = neutralPose.copy(left = Arm(Point(860f, 450f), Point(bNow.x, bNow.y)))
-        val pts1 = logic.advance(33L, mapOf(0 to neutralPose, 1 to hitP1))
-        assertTrue("Expected Player 1 rally bonus points >= 3", pts1[1] >= 3)
-        assertTrue(logic.events.any { it.type == VolleyEventType.COOP_RALLY })
-    }
-
-    @Test
-    fun balloonVolleyScoresHeadFootTrickBonusesHoopAndPartyFever() {
-        val logic = BalloonVolleyLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM)
-        logic.advance(33L, mapOf(0 to neutralPose))
-        val b0 = logic.balloons.first()
-
-        // Head trick hit awards head bonus and records VolleyHitPart.HEAD
-        val headShoulderY = b0.y + neutralPose.torsoHeight * 0.25f
-        val headPose = neutralPose.copy(
-            left = Arm(Point(b0.x - 100f, headShoulderY), Point(b0.x - 160f, 900f)),
-            right = Arm(Point(b0.x + 100f, headShoulderY), Point(b0.x + 160f, 900f)),
+        // Wait out serve pause and let serve drop below net top, then kick horizontally into the net mesh!
+        for (i in 0 until 240) {
+            logic.advance(16L, mapOf(0 to pLeft, 1 to pRight))
+            if (logic.phase == VolleyPhase.RALLY && logic.ball.y >= BalloonVolleyLogic.NET_TOP_Y + 45f) break
+        }
+        val lowBall = logic.ball
+        assertTrue("Ball should be below net top before flat kick, y=${lowBall.y}", lowBall.y >= BalloonVolleyLogic.NET_TOP_Y + 40f)
+        val preKick = pLeft.copy(
+            leftLeg = Leg(Point(450f, 690f), Point(450f, 820f), Point(lowBall.x - 165f, lowBall.y)),
         )
-        val pts = logic.advance(33L, mapOf(0 to headPose))
-        assertTrue("Expected header hit points >= 2", pts[0] >= 2)
-        assertTrue(logic.events.any { it.type == VolleyEventType.BOUNCED && it.hitPart == VolleyHitPart.HEAD })
+        logic.advance(16L, mapOf(0 to preKick, 1 to pRight))
+        val currLow = logic.ball
+        val flatKick = pLeft.copy(
+            leftLeg = Leg(Point(450f, 690f), Point(450f, 820f), Point(currLow.x - 65f, currLow.y)),
+        )
+        logic.advance(16L, mapOf(0 to flatKick, 1 to pRight))
+        assertTrue(logic.events.any { it.type == VolleyEventType.HIT && it.hitPart == VolleyHitPart.FOOT })
+
+        var hitNet = false
+        for (i in 0 until 90) {
+            logic.advance(16L, mapOf(0 to pLeft, 1 to pRight))
+            if (logic.events.any { it.type == VolleyEventType.NET_HIT }) {
+                hitNet = true
+                break
+            }
+        }
+        assertTrue("Expected low horizontal kick into the net to physically bounce off the net", hitNet)
+        assertTrue("Ball bouncing off left side of net should rebound left (vx < 0)", logic.ball.vx < 0f)
+    }
+
+    @Test
+    fun balloonVolleyPlaysSoloVsAiBotAndHandsRightCourtToPlayerTwoOnJoin() {
+        val logic = BalloonVolleyLogic(maxPlayers = 2, difficulty = GameDifficulty.MEDIUM)
+        val pLeft = neutralPose.copy(hipCenter = Point(480f, 690f))
+        logic.advance(16L, mapOf(0 to pLeft))
+        assertTrue("Solo start should activate AI opponent on right court", logic.bot.active)
+        assertTrue(!logic.twoPlayerMode)
+
+        // Header hit registers VolleyHitPart.HEAD with real upward impulse.
+        repeat(15) { logic.advance(16L, mapOf(0 to pLeft)) }
+        val b = logic.ball
+        val headShoulderY = b.y + 42f + pLeft.torsoHeight * 0.26f
+        val headerPose = pLeft.copy(
+            left = Arm(Point(b.x - 95f, headShoulderY), Point(b.x - 180f, 920f)),
+            right = Arm(Point(b.x + 95f, headShoulderY), Point(b.x + 180f, 920f)),
+        )
+        logic.advance(16L, mapOf(0 to headerPose))
+        assertTrue(logic.events.any { it.type == VolleyEventType.HIT && it.hitPart == VolleyHitPart.HEAD })
         assertTrue(logic.ripples.isNotEmpty())
 
-        // Keep bouncing active balloons until HOOP_BONUS and PARTY_FEVER_STARTED trigger
-        var feverSeen = false
-        var hoopSeen = false
-        var steps = 0
-        while ((!feverSeen || !hoopSeen) && steps * 45 < 60_000) {
-            val target = logic.balloons.maxByOrNull { it.y }
-            val pose = if (target != null && target.y >= 450f) {
-                val pushDx = ((logic.hoopX - target.x) * 0.55f).coerceIn(-220f, 220f)
-                neutralPose.copy(
-                    hipCenter = Point(target.x - pushDx, 690f),
-                    right = Arm(Point(target.x + 80f, 450f), Point(target.x, target.y)),
-                )
-            } else {
-                neutralPose
-            }
-            logic.advance(45L, mapOf(0 to pose))
-            for (ev in logic.events) {
-                if (ev.type == VolleyEventType.HOOP_BONUS) hoopSeen = true
-                if (ev.type == VolleyEventType.PARTY_FEVER_STARTED) feverSeen = true
-            }
-            steps++
-        }
-        assertTrue("Expected Party Fever activation from repeated volleys", feverSeen)
-        assertTrue("Expected solo Sky Hoop bonus", hoopSeen)
+        // The moment Player 2 joins, AI Bot retires and P2 takes over the right court.
+        val pRight = neutralPose.copy(hipCenter = Point(1440f, 690f))
+        logic.advance(16L, mapOf(0 to pLeft, 1 to pRight))
+        assertTrue(logic.twoPlayerMode)
+        assertTrue(!logic.bot.active)
+        assertEquals(0, logic.leftSlot)
+        assertEquals(1, logic.rightSlot)
     }
 
     @Test

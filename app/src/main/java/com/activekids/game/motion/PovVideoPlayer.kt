@@ -43,6 +43,7 @@ internal class PovVideoPlayer(
         if (appContext != null) {
             workerThread = Thread({ runDecoderLoop(appContext) }, "pov-video-decoder").apply {
                 isDaemon = true
+                priority = (Thread.NORM_PRIORITY + 1).coerceAtMost(Thread.MAX_PRIORITY)
                 start()
             }
         }
@@ -138,12 +139,13 @@ internal class PovVideoPlayer(
             var ringIndex = 0
             var argbScratch = IntArray(0)
             var rowY = ByteArray(0)
+            var rowY2 = ByteArray(0)
             var rowU = ByteArray(0)
             var rowV = ByteArray(0)
 
             while (!released && !outputDone) {
                 if (!inputDone) {
-                    val inIdx = codec.dequeueInputBuffer(4_000L)
+                    val inIdx = codec.dequeueInputBuffer(2_000L)
                     if (inIdx >= 0) {
                         val buf = codec.getInputBuffer(inIdx)
                         val sampleSize = if (buf != null) extractor.readSampleData(buf, 0) else -1
@@ -157,7 +159,7 @@ internal class PovVideoPlayer(
                     }
                 }
 
-                val outIdx = codec.dequeueOutputBuffer(info, 8_000L)
+                val outIdx = codec.dequeueOutputBuffer(info, 4_000L)
                 when {
                     outIdx >= 0 -> {
                         if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
@@ -168,42 +170,56 @@ internal class PovVideoPlayer(
                             lastPtsUs = ptsUs
                         }
                         val effectivePtsUs = cycleOffsetUs + ptsUs
-                        val waitUs = effectivePtsUs - targetTimeUs
-                        if (waitUs > 8_000L) {
-                            clockLock.withLock {
-                                while (!released && effectivePtsUs - targetTimeUs > 8_000L) {
-                                    clockChanged.await(25L, TimeUnit.MILLISECONDS)
-                                }
-                            }
-                        }
-                        if (!released) {
-                            val catchUpLagUs = targetTimeUs - effectivePtsUs
-                            val shouldRender = latestBitmap == null || catchUpLagUs <= CATCH_UP_SKIP_US
-                            if (shouldRender && info.size > 0) {
-                                val image = codec.getOutputImage(outIdx)
-                                if (image != null) {
-                                    try {
-                                        val w = image.cropRect.width()
-                                        val h = image.cropRect.height()
-                                        if (w > 0 && h > 0) {
-                                            if (argbScratch.size < w * h) argbScratch = IntArray(w * h)
-                                            val bmp = ensureRingBitmap(ringBitmaps, ringIndex, w, h)
-                                            ringIndex = (ringIndex + 1) % RING_SIZE
-                                            val neededY = w * 2
-                                            if (rowY.size < neededY) rowY = ByteArray(neededY)
-                                            if (rowU.size < neededY) rowU = ByteArray(neededY)
-                                            if (rowV.size < neededY) rowV = ByteArray(neededY)
-                                            yuv420ImageToArgb(image, argbScratch, rowY, rowU, rowV)
-                                            bmp.setPixels(argbScratch, 0, w, 0, 0, w, h)
-                                            latestBitmap = bmp
-                                        }
-                                    } finally {
-                                        image.close()
+                        val catchUpLagUs = targetTimeUs - effectivePtsUs
+                        val shouldRender = !released && info.size > 0 &&
+                            (latestBitmap == null || catchUpLagUs <= CATCH_UP_SKIP_US)
+
+                        // Convert into the next spare ring bitmap BEFORE waiting for the presentation
+                        // timestamp so the frame flips with zero conversion lag the instant its time arrives.
+                        var readyBitmap: Bitmap? = null
+                        if (shouldRender) {
+                            val image = codec.getOutputImage(outIdx)
+                            if (image != null) {
+                                try {
+                                    val w = image.cropRect.width()
+                                    val h = image.cropRect.height()
+                                    if (w > 0 && h > 0) {
+                                        if (argbScratch.size < w * h) argbScratch = IntArray(w * h)
+                                        val bmp = ensureRingBitmap(ringBitmaps, ringIndex, w, h)
+                                        ringIndex = (ringIndex + 1) % RING_SIZE
+                                        val neededY = w * 2
+                                        if (rowY.size < neededY) rowY = ByteArray(neededY)
+                                        if (rowY2.size < neededY) rowY2 = ByteArray(neededY)
+                                        if (rowU.size < neededY) rowU = ByteArray(neededY)
+                                        if (rowV.size < neededY) rowV = ByteArray(neededY)
+                                        yuv420ImageToArgb(image, argbScratch, rowY, rowY2, rowU, rowV)
+                                        bmp.setPixels(argbScratch, 0, w, 0, 0, w, h)
+                                        readyBitmap = bmp
                                     }
+                                } finally {
+                                    image.close()
                                 }
                             }
                         }
                         codec.releaseOutputBuffer(outIdx, false)
+
+                        if (readyBitmap != null && !released) {
+                            if (latestBitmap != null) {
+                                val waitUs = effectivePtsUs - targetTimeUs
+                                if (waitUs > WAIT_TOLERANCE_US) {
+                                    clockLock.withLock {
+                                        while (!released) {
+                                            val remUs = effectivePtsUs - targetTimeUs
+                                            if (remUs <= WAIT_TOLERANCE_US) break
+                                            clockChanged.awaitNanos(minOf(remUs, 16_000L) * 1_000L)
+                                        }
+                                    }
+                                }
+                            }
+                            if (!released) {
+                                latestBitmap = readyBitmap
+                            }
+                        }
 
                         if (outputDone && loop && !released) {
                             val cycleDuration = maxOf(containerDurationUs, lastPtsUs + DEFAULT_FRAME_US)
@@ -241,6 +257,7 @@ internal class PovVideoPlayer(
         image: Image,
         out: IntArray,
         rowY: ByteArray,
+        rowY2: ByteArray,
         rowU: ByteArray,
         rowV: ByteArray,
     ) {
@@ -273,6 +290,68 @@ internal class PovVideoPlayer(
         val neededYBytes = (width - 1) * yPixStride + 1
         val neededUBytes = (chromaW - 1) * uPixStride + 1
         val neededVBytes = (chromaW - 1) * vPixStride + 1
+
+        // Fast 2x2 path for standard planar/semi-planar YUV420 (I420 / NV12 / NV21): computes chroma once per 4 pixels.
+        if (yPixStride == 1 && (cropTop and 1) == 0 && (cropLeft and 1) == 0 && (width and 1) == 0 && (height and 1) == 0) {
+            val chromaLeft = cropLeft shr 1
+            var r = 0
+            while (r < height) {
+                val srcRow0 = cropTop + r
+                val yStart0 = srcRow0 * yRowStride + cropLeft
+                val yStart1 = yStart0 + yRowStride
+                val yLen0 = minOf(width, yCap - yStart0).coerceAtLeast(0)
+                val yLen1 = minOf(width, yCap - yStart1).coerceAtLeast(0)
+                if (yLen0 > 0) {
+                    yBuf.position(yStart0)
+                    yBuf.get(rowY, 0, minOf(yLen0, rowY.size))
+                }
+                if (yLen1 > 0) {
+                    yBuf.position(yStart1)
+                    yBuf.get(rowY2, 0, minOf(yLen1, rowY2.size))
+                }
+
+                val chromaRow = srcRow0 shr 1
+                val uStart = chromaRow * uRowStride + chromaLeft * uPixStride
+                val vStart = chromaRow * vRowStride + chromaLeft * vPixStride
+                val uLen = minOf(neededUBytes, uCap - uStart).coerceAtLeast(0)
+                val vLen = minOf(neededVBytes, vCap - vStart).coerceAtLeast(0)
+                if (uLen > 0) {
+                    uBuf.position(uStart)
+                    uBuf.get(rowU, 0, minOf(uLen, rowU.size))
+                }
+                if (vLen > 0) {
+                    vBuf.position(vStart)
+                    vBuf.get(rowV, 0, minOf(vLen, rowV.size))
+                }
+
+                val outRow0 = r * width
+                val outRow1 = outRow0 + width
+                var c = 0
+                var uIdx = 0
+                var vIdx = 0
+                while (c < width) {
+                    val uVal = if (uIdx < uLen) (rowU[uIdx].toInt() and 0xFF) else 128
+                    val vVal = if (vIdx < vLen) (rowV[vIdx].toInt() and 0xFF) else 128
+                    val d = uVal - 128
+                    val e = vVal - 128
+                    val rChroma = 409 * e + 128
+                    val gChroma = -100 * d - 208 * e + 128
+                    val bChroma = 516 * d + 128
+
+                    out[outRow0 + c] = yuvToArgb(if (c < yLen0) (rowY[c].toInt() and 0xFF) else 16, rChroma, gChroma, bChroma)
+                    val c1 = c + 1
+                    out[outRow0 + c1] = yuvToArgb(if (c1 < yLen0) (rowY[c1].toInt() and 0xFF) else 16, rChroma, gChroma, bChroma)
+                    out[outRow1 + c] = yuvToArgb(if (c < yLen1) (rowY2[c].toInt() and 0xFF) else 16, rChroma, gChroma, bChroma)
+                    out[outRow1 + c1] = yuvToArgb(if (c1 < yLen1) (rowY2[c1].toInt() and 0xFF) else 16, rChroma, gChroma, bChroma)
+
+                    c += 2
+                    uIdx += uPixStride
+                    vIdx += vPixStride
+                }
+                r += 2
+            }
+            return
+        }
 
         for (r in 0 until height) {
             val srcRow = cropTop + r
@@ -307,25 +386,29 @@ internal class PovVideoPlayer(
                 val uVal = if (uvIdx < uLen) (rowU[uvIdx].toInt() and 0xFF) else 128
                 val vVal = if (vvIdx < vLen) (rowV[vvIdx].toInt() and 0xFF) else 128
 
-                val yAdjusted = yVal - 16
                 val d = uVal - 128
                 val e = vVal - 128
-                val yTerm = if (yAdjusted > 0) 298 * yAdjusted else 0
-                val rRaw = (yTerm + 409 * e + 128) shr 8
-                val gRaw = (yTerm - 100 * d - 208 * e + 128) shr 8
-                val bRaw = (yTerm + 516 * d + 128) shr 8
-
-                val rr = if (rRaw < 0) 0 else if (rRaw > 255) 255 else rRaw
-                val gg = if (gRaw < 0) 0 else if (gRaw > 255) 255 else gRaw
-                val bb = if (bRaw < 0) 0 else if (bRaw > 255) 255 else bRaw
-                out[outRow + c] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
+                out[outRow + c] = yuvToArgb(yVal, 409 * e + 128, -100 * d - 208 * e + 128, 516 * d + 128)
             }
         }
     }
 
+    private fun yuvToArgb(yVal: Int, rChroma: Int, gChroma: Int, bChroma: Int): Int {
+        val yAdjusted = yVal - 16
+        val yTerm = if (yAdjusted > 0) 298 * yAdjusted else 0
+        val rRaw = (yTerm + rChroma) shr 8
+        val gRaw = (yTerm + gChroma) shr 8
+        val bRaw = (yTerm + bChroma) shr 8
+        val rr = if (rRaw < 0) 0 else if (rRaw > 255) 255 else rRaw
+        val gg = if (gRaw < 0) 0 else if (gRaw > 255) 255 else gRaw
+        val bb = if (bRaw < 0) 0 else if (bRaw > 255) 255 else bRaw
+        return (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
+    }
+
     private companion object {
-        const val RING_SIZE = 3
-        const val CATCH_UP_SKIP_US = 60_000L
+        const val RING_SIZE = 4
+        const val WAIT_TOLERANCE_US = 2_000L
+        const val CATCH_UP_SKIP_US = 70_000L
         const val DEFAULT_FRAME_US = 41_667L
     }
 }

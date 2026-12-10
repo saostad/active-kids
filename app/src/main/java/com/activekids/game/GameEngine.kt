@@ -78,6 +78,7 @@ class GameEngine(
     private var lastFrameNanos = 0L
     private var lastFrameTs = Long.MIN_VALUE
     private var lastFrameReceivedMs = 0L
+    private var renderFrameCounter = 0L
 
     var currentFrame: PoseFrame? = null
         private set
@@ -562,12 +563,11 @@ class GameEngine(
         publishStatus(_status.value.trackingFps)
     }
 
-    /** Moves the grid [columns] columns (+1 shows the next column); stops at either end. */
+    /** Moves the grid [columns] columns (+1 shows the next column), wrapping infinitely in both directions. */
     internal fun scrollGrid(columns: Int) {
-        val next = (gridFirstColumn + columns).coerceIn(0, MenuGrid.maxFirstColumn())
         touchInteraction()
-        if (next == gridFirstColumn) return
-        gridFirstColumn = next
+        if (columns == 0 || !MenuGrid.canScroll()) return
+        gridFirstColumn += columns
         gridPointer.clearPoint()
         sound.play(SoundFx.Sfx.BROWSE)
     }
@@ -774,7 +774,12 @@ class GameEngine(
         val activeGame = game
         sound.setMusicPaused(prox.isGamePaused || playerPaused || menuSuspended)
         sound.setBackgroundPlaylist(activeGame?.currentMusicPlaylist.orEmpty())
-        views.forEach { it.invalidate() }
+        renderFrameCounter++
+        val hasTvDisplay = views.size > 1 && views.any { it.isTvPresentation }
+        val redrawPhoneMirror = !hasTvDisplay || menuVisible || (renderFrameCounter % 3L == 0L)
+        for (v in views) {
+            if (v.isTvPresentation || redrawPhoneMirror) v.invalidate()
+        }
 
         if (statsStartMs == 0L) statsStartMs = now
         if (now - statsStartMs >= STATS_WINDOW_MS) {
@@ -847,8 +852,8 @@ class GameEngine(
             scrollReachFraction = settings.menuGridScrollReachPercent / 100f,
             scrollHoldMs = (settings.menuGridScrollHoldSeconds * 1000).toLong(),
             scrollCooldownMs = (settings.menuGridScrollCooldownSeconds * 1000).toLong(),
-            canScrollLeft = gridFirstColumn > 0,
-            canScrollRight = gridFirstColumn < MenuGrid.maxFirstColumn(),
+            canScrollLeft = MenuGrid.canScroll(),
+            canScrollRight = MenuGrid.canScroll(),
         )
         when (val command = gridPointer.advance(candidates, frame.timestampMs, tuning)) {
             is GridCommand.Pick -> MenuGrid.gameInCell(gridFirstColumn, command.cell)?.let(::pickGame)
