@@ -18,6 +18,12 @@ val poseModels = mapOf(
 )
 val unsignedRelease = providers.gradleProperty("unsignedRelease").map(String::toBoolean).orElse(false)
 val emulatorBuild = providers.gradleProperty("emulatorBuild").map(String::toBoolean).orElse(false)
+val gitCommitCount = providers.exec {
+    commandLine("git", "rev-list", "--count", "HEAD")
+    isIgnoreExitValue = true
+}.standardOutput.asText.map { (it.trim().toIntOrNull() ?: 2).coerceAtLeast(2) }.orElse(2)
+val appVersionCode = providers.gradleProperty("appVersionCode").map(String::toInt).orElse(gitCommitCount)
+val appVersionName = providers.gradleProperty("appVersionName").orElse(gitCommitCount.map { "0.1.$it" })
 
 abstract class DownloadPoseModelsTask : DefaultTask() {
     @get:Input
@@ -112,8 +118,8 @@ android {
         applicationId = "com.activekids"
         minSdk = 31
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = appVersionCode.get()
+        versionName = appVersionName.get()
         // Pixel devices (and modern phones) are arm64; emulatorBuild switches to x86_64 for local AVD testing.
         ndk {
             abiFilters += if (emulatorBuild.get()) "x86_64" else "arm64-v8a"

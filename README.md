@@ -57,8 +57,10 @@ On the phone: Settings → About phone → tap **Build number** 7× → Develope
 
 ## GitHub releases
 
-Pushing a `v*` tag runs the tests and lint, signs the release APK, and publishes it with a
-SHA-256 checksum on GitHub Releases. The workflow checks the signing certificate against the
+Every push to `main` (as well as manual `v*` tags) runs the tests and lint, signs the release APK,
+and publishes it with a SHA-256 checksum on GitHub Releases. Pushes to `main` are tagged
+automatically as `v<major>.<minor>.<commit-count>` with a matching `versionCode` so Android
+treats each build as an in-place upgrade. The workflow checks the signing certificate against the
 original sideloaded builds so it can update them in place. GitHub Actions uses the
 `APK_SIGNING_KEYSTORE_BASE64` and `APK_SIGNING_KEYSTORE_PASSWORD` repository secrets.
 
