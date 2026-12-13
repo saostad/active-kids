@@ -383,8 +383,8 @@ internal class RetroSonicGame(
         canvas.drawText(romTitle, cx, 180f, textPaint)
 
         val cues = listOf(
-            "◀ ▶" to "Step L / R",
-            "⬆" to "Jump",
+            "◀ ▶" to "Lean / Step",
+            "⬆" to "Hop / Jump",
             "⬇" to "Squat = Spin",
             "✋" to "Hold Hand=Start",
         )
@@ -423,14 +423,28 @@ internal class RetroSonicGame(
         val rel = ((lastInput.playerNormX - lastInput.centerNormX) * 4.0f).coerceIn(-1f, 1f)
         val markerX = cx + rel * ((right - left) * 0.42f)
         cardPaint.color = when {
-            lastInput.movingLeft || lastInput.movingRight -> 0xFF38BDF8.toInt()
+            (lastInput.movingLeft || lastInput.movingRight) && lastInput.moveIntensity >= 0.99f -> 0xFF38BDF8.toInt()
+            lastInput.movingLeft || lastInput.movingRight -> 0xFF7DD3FC.toInt()
             else -> 0xFF4ADE80.toInt()
         }
         canvas.drawCircle(markerX, 138f, 15f, cardPaint)
 
         // Live button indicators
-        drawPadButton(canvas, left, 220f, right, 320f, "◀ LEFT", lastInput.movingLeft, 0xFF38BDF8.toInt())
-        drawPadButton(canvas, left, 340f, right, 440f, "RIGHT ▶", lastInput.movingRight, 0xFF38BDF8.toInt())
+        val fullSpeed = lastInput.moveIntensity >= 0.99f
+        drawPadButton(
+            canvas, left, 220f, right, 320f,
+            if (lastInput.movingLeft && !fullSpeed) "◀ WALK" else "◀ LEFT",
+            lastInput.movingLeft && fullSpeed, 0xFF38BDF8.toInt(),
+            fillProgress = if (lastInput.movingLeft && !fullSpeed) lastInput.moveIntensity else 0f,
+            fillColor = 0xAA0284C7.toInt(),
+        )
+        drawPadButton(
+            canvas, left, 340f, right, 440f,
+            if (lastInput.movingRight && !fullSpeed) "WALK ▶" else "RIGHT ▶",
+            lastInput.movingRight && fullSpeed, 0xFF38BDF8.toInt(),
+            fillProgress = if (lastInput.movingRight && !fullSpeed) lastInput.moveIntensity else 0f,
+            fillColor = 0xAA0284C7.toInt(),
+        )
         drawPadButton(canvas, left, 460f, right, 560f, "JUMP (B)", lastInput.jumping, 0xFF4ADE80.toInt())
         val spinLabel = if (lastInput.spinDashCharging) "SPIN DASH!" else "SQUAT (▼)"
         drawPadButton(canvas, left, 580f, right, 680f, spinLabel, lastInput.crouching, 0xFFFACC15.toInt())
@@ -439,6 +453,7 @@ internal class RetroSonicGame(
             if (lastInput.startHoldProgress > 0f && !lastInput.startPulsing) "HOLD START…" else "START",
             lastInput.startPulsing, 0xFFF472B6.toInt(),
             fillProgress = lastInput.startHoldProgress,
+            fillColor = 0xAAEC4899.toInt(),
         )
     }
 
@@ -452,6 +467,7 @@ internal class RetroSonicGame(
         active: Boolean,
         activeColor: Int,
         fillProgress: Float = 0f,
+        fillColor: Int = 0xAAEC4899.toInt(),
     ) {
         tempRect.set(left, top, right, bottom)
         cardPaint.color = if (active) activeColor else 0x99111D3A.toInt()
@@ -459,7 +475,7 @@ internal class RetroSonicGame(
         if (!active && fillProgress > 0f) {
             val fillRight = left + (right - left) * fillProgress.coerceIn(0f, 1f)
             tempRect.set(left, top, fillRight, bottom)
-            cardPaint.color = 0xAAEC4899.toInt()
+            cardPaint.color = fillColor
             canvas.drawRoundRect(tempRect, 20f, 20f, cardPaint)
             tempRect.set(left, top, right, bottom)
         }

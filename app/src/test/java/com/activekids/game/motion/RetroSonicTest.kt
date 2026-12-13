@@ -248,6 +248,77 @@ class RetroSonicTest {
     }
 
     @Test
+    fun `short hop releases B early while sustained jump holds B for full height`() {
+        // 1. Quick short hop: rise for 2 frames then drop back to baseline
+        val shortControls = RetroSonicControls()
+        shortControls.update(16L, makePose(shoulderY = 400f))
+        var shortHoldMs = 0L
+        // Takeoff
+        val takeoff = shortControls.update(16L, makePose(shoulderY = 335f))
+        assertTrue(takeoff.jumping)
+        assertTrue((takeoff.buttonMask and GenesisButtons.B) != 0)
+        shortHoldMs += 16L
+        // Immediately drop back to standing baseline
+        for (i in 0 until 25) {
+            val s = shortControls.update(16L, makePose(shoulderY = 400f))
+            if (s.jumping) shortHoldMs += 16L
+        }
+        assertTrue("Short hop should hold B for at least MIN_JUMP_HOLD_MS, got $shortHoldMs", shortHoldMs >= RetroSonicControls.MIN_JUMP_HOLD_MS)
+        assertTrue("Short hop should release B well before full JUMP_HOLD_MS, got $shortHoldMs", shortHoldMs < RetroSonicControls.JUMP_HOLD_MS / 2)
+
+        // 2. Sustained high jump: stay elevated for 350ms -> holds B near full JUMP_HOLD_MS
+        val highControls = RetroSonicControls()
+        highControls.update(16L, makePose(shoulderY = 400f))
+        var highHoldMs = 0L
+        for (i in 0 until 30) {
+            val s = highControls.update(16L, makePose(shoulderY = 325f))
+            if (s.jumping) highHoldMs += 16L
+        }
+        assertTrue("Sustained high jump should hold B for full height, got $highHoldMs", highHoldMs >= RetroSonicControls.JUMP_HOLD_MS - 32L)
+    }
+
+    @Test
+    fun `small lean or step pulses dpad gently for precision walk and air nudges while full step holds 100 percent`() {
+        val controls = RetroSonicControls()
+        controls.update(16L, makePose(hipX = 960f, shoulderY = 400f))
+
+        // Gentle step right (+75px -> step = 0.205, between nudgeEnter 0.158 and fullRun 0.33)
+        var groundRightFrames = 0
+        val sampleFrames = 30
+        for (i in 0 until sampleFrames) {
+            val s = controls.update(16L, makePose(hipX = 960f + 75f, shoulderY = 400f))
+            assertTrue(s.movingRight)
+            assertTrue("Precision zone should have moveIntensity < 1, got ${s.moveIntensity}", s.moveIntensity in 0.15f..0.95f)
+            if ((s.buttonMask and GenesisButtons.RIGHT) != 0) groundRightFrames++
+        }
+        assertTrue(
+            "Gentle ground walk should pulse >50% (overcoming friction) and <100%, got $groundRightFrames/$sampleFrames",
+            groundRightFrames in 16..28,
+        )
+
+        // Now hop briefly while holding the same gentle step -> air duty should be noticeably lighter than ground
+        controls.update(16L, makePose(hipX = 960f + 75f, shoulderY = 335f))
+        var airRightFrames = 0
+        for (i in 0 until 20) {
+            val s = controls.update(16L, makePose(hipX = 960f + 75f, shoulderY = 400f))
+            if ((s.buttonMask and GenesisButtons.RIGHT) != 0) airRightFrames++
+        }
+        assertTrue(
+            "Gentle air nudge should pulse lightly so Sonic doesn't overshoot close targets, got $airRightFrames/20",
+            airRightFrames in 3..12,
+        )
+
+        // Full step right (+140px -> step = 0.382 >= fullRun 0.33) -> 100% solid RIGHT every frame
+        var fullRunFrames = 0
+        for (i in 0 until 20) {
+            val s = controls.update(16L, makePose(hipX = 960f + 140f, shoulderY = 400f))
+            assertEquals(1f, s.moveIntensity, 0.001f)
+            if ((s.buttonMask and GenesisButtons.RIGHT) != 0) fullRunFrames++
+        }
+        assertEquals("Full step must hold RIGHT 100% of frames", 20, fullRunFrames)
+    }
+
+    @Test
     fun `SegaCoverArt maps Sonic, Flicky, and classic Sega ROMs to bundled cover keys`() {
         assertEquals("sonic_1_gg", SegaCoverArt.bundledAssetKey("Sonic The Hedgehog Gg", "sonic_the_hedgehog_gg_8923295c96b2.gg"))
         assertEquals("sonic_1", SegaCoverArt.bundledAssetKey("SONIC THE HEDGEHOG", "sonic_the_hedgehog_123456789abc.md"))

@@ -8,6 +8,7 @@ internal data class RetroSonicInputState(
     val buttonMask: Int,
     val movingLeft: Boolean,
     val movingRight: Boolean,
+    val moveIntensity: Float = 0f,
     val jumping: Boolean,
     val crouching: Boolean,
     val spinDashCharging: Boolean,
@@ -42,10 +43,13 @@ internal class RetroSonicControls {
     private var crouchTroughMs = -10_000L
 
     private var jumpStartedAtMs = -JUMP_HOLD_MS
+    private var jumpButtonHeld = false
+    private var jumpHeldDurationMs = 0L
     private var jumpArmed = true
     private val feet = FootLiftTracker(FOOT_LIFT_FRACTION, FOOT_CONFIRM_MS)
     private var lastBodyTakeoffMs = NO_TAKEOFF
     private var lane = TrailLane.CENTER
+    private var movePulseAccum = 0f
     private var ducking = false
 
     private var crouchDurationMs = 0L
@@ -69,10 +73,13 @@ internal class RetroSonicControls {
         crouchTroughY = Float.NaN
         crouchTroughMs = -10_000L
         jumpStartedAtMs = -JUMP_HOLD_MS
+        jumpButtonHeld = false
+        jumpHeldDurationMs = 0L
         jumpArmed = true
         feet.reset()
         lastBodyTakeoffMs = NO_TAKEOFF
         lane = TrailLane.CENTER
+        movePulseAccum = 0f
         ducking = false
         crouchDurationMs = 0L
         spinDashCycleMs = 0L
@@ -102,6 +109,8 @@ internal class RetroSonicControls {
 
         if (pose == null) {
             lane = TrailLane.CENTER
+            movePulseAccum = 0f
+            jumpButtonHeld = false
             ducking = false
             crouchDurationMs = 0L
             spinDashCycleMs = 0L
@@ -115,6 +124,7 @@ internal class RetroSonicControls {
                 buttonMask = if (startActive) GenesisButtons.START else 0,
                 movingLeft = false,
                 movingRight = false,
+                moveIntensity = 0f,
                 jumping = false,
                 crouching = false,
                 spinDashCharging = false,
@@ -198,7 +208,7 @@ internal class RetroSonicControls {
         val bodyJumpDetected = highEnough || fastTakeoff || crouchSpringTakeoff
 
         val jProg = (elapsedMs - jumpStartedAtMs).toFloat() / JUMP_HOLD_MS
-        val airborne = jProg < 1f
+        val airborne = jumpButtonHeld
         feet.update(
             nowMs = elapsedMs,
             dtMs = dt,
@@ -222,6 +232,8 @@ internal class RetroSonicControls {
         val canTriggerJump = !airborne || jProg >= 0.78f
         if (jumpDetected && jumpArmed && canTriggerJump) {
             jumpStartedAtMs = elapsedMs
+            jumpButtonHeld = true
+            jumpHeldDurationMs = 0L
             jumpArmed = false
             ducking = false
             crouchTroughY = Float.NaN
@@ -231,10 +243,30 @@ internal class RetroSonicControls {
             jumpArmed = true
         }
 
-        val airborneAfterTrigger = (elapsedMs - jumpStartedAtMs) < JUMP_HOLD_MS
+        // Variable jump height: hold B for at least MIN_JUMP_HOLD_MS (crisp short hop), then keep holding
+        // up to JUMP_HOLD_MS only while the player stays elevated or rising so small hops stay short.
+        if (jumpButtonHeld) {
+            val jumpElapsed = elapsedMs - jumpStartedAtMs
+            if (jumpElapsed >= JUMP_HOLD_MS) {
+                jumpButtonHeld = false
+            } else if (jumpElapsed >= MIN_JUMP_HOLD_MS) {
+                val stillAscending = upVel > 0.12f
+                val stillElevated = liftAboveBase >= jumpFraction * 0.48f ||
+                    (feetVisible && feet.liftFraction >= FOOT_LIFT_FRACTION * 0.75f)
+                if (!stillAscending && !stillElevated) {
+                    jumpButtonHeld = false
+                }
+            }
+            if (jumpButtonHeld) {
+                jumpHeldDurationMs = jumpElapsed
+            }
+        }
+
+        val airborneAfterTrigger = jumpButtonHeld
+        val jumpDuckGuard = airborneAfterTrigger || (elapsedMs - jumpStartedAtMs) in 0L until LANDING_DUCK_GUARD_MS
 
         // 2. Exact TrailDashLogic duck detection (responsive 0.16 * torso hip drop)
-        ducking = (hipCenter.y - baseY >= torso * 0.16f) && upVel < 0.70f && !airborneAfterTrigger
+        ducking = (hipCenter.y - baseY >= torso * 0.16f) && upVel < 0.70f && !jumpDuckGuard
 
         // Smooth standing baseline & torso adaptation when standing upright (and wider when feet are visibly planted)
         val feetPlanted = feetVisible && !feet.liftedRecently(elapsedMs)
@@ -247,24 +279,84 @@ internal class RetroSonicControls {
             torsoHeight += (poseTorso - torsoHeight) * torsoAlpha
         }
 
-        // 3. Exact TrailDashLogic step + lean steering (torso-normalized with hysteresis)
+        // 3. Proportional step + lean steering:
+        //    - Small lean/step enters a precision walk / air-nudge zone (pulsed D-pad duty cycle)
+        //      so players can jump accurately onto nearby monitors and ledges.
+        //    - Full step/lean past `fullRun` holds LEFT/RIGHT 100% solid for full Sonic speed.
         val hipShift = (hipCenter.x - startX) / torsoHeight.coerceAtLeast(1f)
         val step = hipShift * 0.60f
         val tilt = pose.lean * 0.68f
         val shift = if (abs(step) >= abs(tilt)) step else tilt
-        val enter = stepFraction * 0.60f
-        val release = enter * 0.68f
+        val fullRun = stepFraction * 0.60f
+        val nudgeEnter = fullRun * NUDGE_ENTER_RATIO
+        val nudgeRelease = nudgeEnter * 0.68f
+        val prevLane = lane
         lane = when (lane) {
-            TrailLane.LEFT -> if (shift > -release) TrailLane.CENTER else TrailLane.LEFT
-            TrailLane.RIGHT -> if (shift < release) TrailLane.CENTER else TrailLane.RIGHT
+            TrailLane.LEFT -> if (shift > -nudgeRelease) TrailLane.CENTER else TrailLane.LEFT
+            TrailLane.RIGHT -> if (shift < nudgeRelease) TrailLane.CENTER else TrailLane.RIGHT
             TrailLane.CENTER -> when {
-                shift <= -enter -> TrailLane.LEFT
-                shift >= enter -> TrailLane.RIGHT
+                shift <= -nudgeEnter -> TrailLane.LEFT
+                shift >= nudgeEnter -> TrailLane.RIGHT
                 else -> TrailLane.CENTER
             }
         }
         val movingLeft = lane == TrailLane.LEFT
         val movingRight = lane == TrailLane.RIGHT
+
+        val moveIntensity = if (lane == TrailLane.CENTER) {
+            0f
+        } else {
+            val mag = abs(shift)
+            if (mag >= fullRun) {
+                1f
+            } else {
+                val frac = ((mag - nudgeRelease) / (fullRun - nudgeRelease).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+                (0.15f + frac * 0.84f).coerceIn(0.15f, 0.99f)
+            }
+        }
+
+        // Convert moveIntensity into a smooth D-pad pulse duty cycle.
+        // In the air Sonic has 2x acceleration and zero air friction, so use a gentler duty curve
+        // during a jump arc than on the ground (where ground friction equals acceleration).
+        val airWindowMs = (jumpHeldDurationMs + AIR_CONTROL_TAIL_MS).coerceIn(MIN_AIR_CONTROL_MS, MAX_AIR_CONTROL_MS)
+        val inJumpArc = airborneAfterTrigger || (elapsedMs - jumpStartedAtMs) in 0L until airWindowMs
+        val duty = when {
+            lane == TrailLane.CENTER -> 0f
+            moveIntensity >= 0.99f -> 1f
+            inJumpArc -> {
+                val t = ((moveIntensity - 0.15f) / 0.84f).coerceIn(0f, 1f)
+                AIR_MIN_DUTY + t * (AIR_MAX_NUDGE_DUTY - AIR_MIN_DUTY)
+            }
+            else -> {
+                val t = ((moveIntensity - 0.15f) / 0.84f).coerceIn(0f, 1f)
+                GROUND_MIN_DUTY + t * (GROUND_MAX_NUDGE_DUTY - GROUND_MIN_DUTY)
+            }
+        }
+
+        val dpadPulseOn = when {
+            lane == TrailLane.CENTER -> {
+                movePulseAccum = 0f
+                false
+            }
+            duty >= 0.99f -> {
+                movePulseAccum = 1f
+                true
+            }
+            else -> {
+                if (lane != prevLane) {
+                    // Instant response on the first frame entering a direction.
+                    movePulseAccum = 1f
+                } else {
+                    movePulseAccum += duty * (dt / FRAME_MS_60HZ)
+                }
+                if (movePulseAccum >= 1f) {
+                    movePulseAccum = (movePulseAccum - 1f).coerceIn(0f, 0.99f)
+                    true
+                } else {
+                    false
+                }
+            }
+        }
 
         // 4. Spin Dash auto-charge when ducking stationary; roll when ducking while moving
         if (ducking) {
@@ -302,8 +394,8 @@ internal class RetroSonicControls {
         val startHoldProgress = if (startPulsing) 1f else (handUpMs.toFloat() / requiredHoldMs.toFloat()).coerceIn(0f, 1f)
 
         var mask = 0
-        if (movingLeft) mask = mask or GenesisButtons.LEFT
-        if (movingRight) mask = mask or GenesisButtons.RIGHT
+        if (movingLeft && dpadPulseOn) mask = mask or GenesisButtons.LEFT
+        if (movingRight && dpadPulseOn) mask = mask or GenesisButtons.RIGHT
         if (ducking) mask = mask or GenesisButtons.DOWN
         if (airborneAfterTrigger || spinDashTapB) mask = mask or GenesisButtons.B
         if (startPulsing) mask = mask or GenesisButtons.START
@@ -312,6 +404,7 @@ internal class RetroSonicControls {
             buttonMask = mask,
             movingLeft = movingLeft,
             movingRight = movingRight,
+            moveIntensity = moveIntensity,
             jumping = airborneAfterTrigger,
             crouching = ducking,
             spinDashCharging = spinDashCharging,
@@ -325,12 +418,23 @@ internal class RetroSonicControls {
 
     companion object {
         const val JUMP_HOLD_MS = 380L
+        const val MIN_JUMP_HOLD_MS = 70L
         const val SPINDASH_DELAY_MS = 120L
         const val SPINDASH_PERIOD_MS = 180L
         const val SPINDASH_TAP_ON_MS = 70L
         const val START_HOLD_MS = 1_500L
         const val START_PULSE_MS = 180L
         const val START_COOLDOWN_MS = 2_500L
+        private const val LANDING_DUCK_GUARD_MS = 220L
+        private const val AIR_CONTROL_TAIL_MS = 340L
+        private const val MIN_AIR_CONTROL_MS = 420L
+        private const val MAX_AIR_CONTROL_MS = 720L
+        private const val NUDGE_ENTER_RATIO = 0.48f
+        private const val GROUND_MIN_DUTY = 0.58f
+        private const val GROUND_MAX_NUDGE_DUTY = 0.92f
+        private const val AIR_MIN_DUTY = 0.22f
+        private const val AIR_MAX_NUDGE_DUTY = 0.82f
+        private const val FRAME_MS_60HZ = 16.667f
         private const val FOOT_LIFT_FRACTION = 0.06f
         private const val FOOT_CONFIRM_MS = 240L
         private const val NO_TAKEOFF = Long.MIN_VALUE
