@@ -114,8 +114,141 @@ class RetroSonicTest {
             assertTrue(state.movingRight)
             assertTrue(state.crouching)
             assertFalse(state.spinDashCharging)
+            assertTrue("Squatting while running must press DOWN", (state.buttonMask and GenesisButtons.DOWN) != 0)
+            assertEquals("LEFT/RIGHT must be suppressed while squatting so Sonic can roll", 0, state.buttonMask and (GenesisButtons.LEFT or GenesisButtons.RIGHT))
             assertEquals(0, state.buttonMask and GenesisButtons.B)
         }
+    }
+
+    @Test
+    fun `squatting in Sonic 1 or non-Spin-Dash games holds DOWN without pulsing B`() {
+        val controls = RetroSonicControls()
+        controls.update(16L, makePose(hipX = 960f, shoulderY = 360f))
+
+        for (i in 0 until 25) {
+            val state = controls.update(20L, makePose(hipX = 960f, shoulderY = 440f), autoSpinDash = false)
+            assertTrue(state.crouching)
+            assertFalse(state.spinDashCharging)
+            assertTrue((state.buttonMask and GenesisButtons.DOWN) != 0)
+            assertEquals("Games without Spin Dash must not pulse B while squatting", 0, state.buttonMask and GenesisButtons.B)
+        }
+    }
+
+    @Test
+    fun `slow squat is not swallowed by baseline drift and stays steady with hysteresis`() {
+        val controls = RetroSonicControls()
+        fun fullPose(hipY: Float, shoulderY: Float, kneeY: Float, ankleY: Float = 860f): MotionPose {
+            val hipX = 960f
+            return MotionPose(
+                left = Arm(Point(hipX - 65f, shoulderY), Point(hipX - 95f, shoulderY + 180f)),
+                right = Arm(Point(hipX + 65f, shoulderY), Point(hipX + 95f, shoulderY + 180f)),
+                hipCenter = Point(hipX, hipY),
+                torsoHeight = (hipY - shoulderY).coerceAtLeast(60f),
+                leftLeg = Leg(Point(hipX - 40f, hipY), Point(hipX - 45f, kneeY), Point(hipX - 50f, ankleY)),
+                rightLeg = Leg(Point(hipX + 40f, hipY), Point(hipX + 45f, kneeY), Point(hipX + 50f, ankleY)),
+            )
+        }
+
+        // Calibrate standing still with feet planted
+        repeat(10) {
+            assertFalse(controls.update(20L, fullPose(hipY = 580f, shoulderY = 360f, kneeY = 740f)).crouching)
+        }
+
+        // Lower slowly over ~1.4 seconds (70 frames * 20ms) by 42px (~0.19 torso)
+        var enteredAtFrame = -1
+        for (i in 1..70) {
+            val frac = i / 70f
+            val hipY = 580f + 42f * frac
+            val shoulderY = 360f + 42f * frac
+            val kneeY = 740f - 10f * frac
+            val s = controls.update(20L, fullPose(hipY = hipY, shoulderY = shoulderY, kneeY = kneeY))
+            if (s.crouching && enteredAtFrame < 0) enteredAtFrame = i
+        }
+        assertTrue("Slow squat must trigger crouching instead of being swallowed by baseline drift", enteredAtFrame in 1..70)
+
+        // Slight upward bounce / landmark jitter near threshold (from +42px back to +24px = 0.11 torso,
+        // between exit 0.09 and enter 0.14) must stay crouched without flickering!
+        for (hipY in listOf(616f, 610f, 604f)) {
+            val held = controls.update(33L, fullPose(hipY = hipY, shoulderY = hipY - 220f, kneeY = 735f))
+            assertTrue("Hysteresis should keep crouch steady through slight landmark jitter (hipY=$hipY)", held.crouching)
+        }
+    }
+
+    @Test
+    fun `forward-leaning squat and two-knee squat register while lifting one knee does not`() {
+        val controls = RetroSonicControls()
+        fun fullPose(
+            hipX: Float = 960f,
+            hipY: Float = 580f,
+            shoulderXOffset: Float = 0f,
+            shoulderY: Float = 360f,
+            leftKneeY: Float = 750f,
+            rightKneeY: Float = 750f,
+            ankleY: Float = 880f,
+        ): MotionPose {
+            val sx = hipX + shoulderXOffset
+            return MotionPose(
+                left = Arm(Point(sx - 65f, shoulderY), Point(sx - 95f, shoulderY + 180f)),
+                right = Arm(Point(sx + 65f, shoulderY), Point(sx + 95f, shoulderY + 180f)),
+                hipCenter = Point(hipX, hipY),
+                torsoHeight = (hipY - shoulderY).coerceAtLeast(60f),
+                leftLeg = Leg(Point(hipX - 40f, hipY), Point(hipX - 45f, leftKneeY), Point(hipX - 50f, ankleY)),
+                rightLeg = Leg(Point(hipX + 40f, hipY), Point(hipX + 45f, rightKneeY), Point(hipX + 50f, ankleY)),
+            )
+        }
+
+        // Calibrate standing
+        repeat(5) {
+            assertFalse(controls.update(20L, fullPose()).crouching)
+        }
+
+        // 1. Lifting ONE knee high (marching/stepping) must NOT falsely squat
+        repeat(5) {
+            assertFalse(
+                "Lifting only one knee must not trigger squat",
+                controls.update(20L, fullPose(hipY = 595f, shoulderY = 375f, leftKneeY = 630f, rightKneeY = 750f)).crouching,
+            )
+        }
+        repeat(5) { controls.update(20L, fullPose()) }
+
+        // 2. Forward-leaning squat (hips drop only 20px = 0.09 torso, shoulders drop 52px = 0.24 torso) -> SQUATS!
+        val forwardSquat = controls.update(20L, fullPose(hipY = 600f, shoulderY = 412f))
+        assertTrue("Forward-leaning squat should trigger crouching", forwardSquat.crouching)
+        assertTrue((forwardSquat.buttonMask and GenesisButtons.DOWN) != 0)
+        repeat(5) { controls.update(20L, fullPose()) }
+
+        // 3. Perspective-foreshortened two-knee squat (hips drop 22px = 0.10 torso, both knees compress >30%) -> SQUATS!
+        val kneeSquat = controls.update(20L, fullPose(hipY = 602f, shoulderY = 382f, leftKneeY = 710f, rightKneeY = 712f))
+        assertTrue("Two-knee bent squat should trigger crouching even with modest hip pixel drop", kneeSquat.crouching)
+        assertTrue((kneeSquat.buttonMask and GenesisButtons.DOWN) != 0)
+
+        // 4. Slight sideways lean/drift while squatting in Sonic 2 still sends clean DOWN and charges Spin Dash!
+        var sawSpinDash = false
+        for (i in 0 until 20) {
+            val s = controls.update(20L, fullPose(hipX = 960f + 60f, hipY = 602f, shoulderXOffset = 55f, shoulderY = 382f, leftKneeY = 710f, rightKneeY = 712f))
+            assertTrue(s.crouching)
+            assertEquals("LEFT/RIGHT must stay suppressed while squatting", 0, s.buttonMask and (GenesisButtons.LEFT or GenesisButtons.RIGHT))
+            if (s.spinDashCharging && (s.buttonMask and GenesisButtons.B) != 0) sawSpinDash = true
+        }
+        assertTrue("Gentle off-center squat in Sonic 2 should still charge Spin Dash", sawSpinDash)
+    }
+
+    @Test
+    fun `supportsSpinDash enables auto B-rev only for Sonic titles that have Spin Dash`() {
+        fun rom(title: String, fileName: String) = GenesisRomInfo("id", title, fileName, "/tmp/$fileName", 1024L, false)
+
+        assertTrue(RetroSonicControls.supportsSpinDash(rom("SONIC THE HEDGEHOG 2", "sonic2.md")))
+        assertTrue(RetroSonicControls.supportsSpinDash(rom("SONIC THE HEDGEHOG 3", "sonic3.md")))
+        assertTrue(RetroSonicControls.supportsSpinDash(rom("SONIC & KNUCKLES", "s_k.bin")))
+        assertTrue(RetroSonicControls.supportsSpinDash(rom("Sonic Chaos", "sonic_chaos.gg")))
+        assertTrue(RetroSonicControls.supportsSpinDash(rom("Sonic 1 Spin Dash Hack", "sonic1_spindash.md")))
+
+        assertFalse(RetroSonicControls.supportsSpinDash(rom("SONIC THE HEDGEHOG", "sonic1.md")))
+        assertFalse(RetroSonicControls.supportsSpinDash(rom("Sonic The Hedgehog (USA)", "sonic1.gg")))
+        assertFalse(RetroSonicControls.supportsSpinDash(rom("Sonic The Hedgehog 2", "sonic2.gg")))
+        assertFalse(RetroSonicControls.supportsSpinDash(rom("ALADDIN", "aladdin.md")))
+        assertFalse(RetroSonicControls.supportsSpinDash(rom("FLICKY", "flicky.md")))
+        assertFalse(RetroSonicControls.supportsSpinDash(null))
     }
 
     @Test

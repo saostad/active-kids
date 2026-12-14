@@ -34,6 +34,7 @@ internal class RetroSonicControls {
     private var startX = GameSpace.WIDTH * 0.5f
     private var baselineY = 0f
     private var baselineShoulderY = 0f
+    private var baselineKneeSpan = Float.NaN
     private var torsoHeight = 200f
 
     private var prevHipY = Float.NaN
@@ -66,6 +67,7 @@ internal class RetroSonicControls {
         startX = GameSpace.WIDTH * 0.5f
         baselineY = 0f
         baselineShoulderY = 0f
+        baselineKneeSpan = Float.NaN
         torsoHeight = 200f
         prevHipY = Float.NaN
         prevShoulderY = Float.NaN
@@ -100,6 +102,7 @@ internal class RetroSonicControls {
         stepFraction: Float = AppSettings().runnerStepPercent / 100f,
         jumpFraction: Float = AppSettings().runnerJumpPercent / 100f,
         startHoldMs: Long = START_HOLD_MS,
+        autoSpinDash: Boolean = true,
     ): RetroSonicInputState {
         val dt = dtMs.coerceIn(0L, 120L)
         elapsedMs += dt
@@ -144,6 +147,7 @@ internal class RetroSonicControls {
             startX = hipCenter.x
             baselineY = hipCenter.y
             baselineShoulderY = shoulderY
+            baselineKneeSpan = Float.NaN
             torsoHeight = poseTorso
             prevHipY = hipCenter.y
             prevShoulderY = shoulderY
@@ -265,18 +269,83 @@ internal class RetroSonicControls {
         val airborneAfterTrigger = jumpButtonHeld
         val jumpDuckGuard = airborneAfterTrigger || (elapsedMs - jumpStartedAtMs) in 0L until LANDING_DUCK_GUARD_MS
 
-        // 2. Exact TrailDashLogic duck detection (responsive 0.16 * torso hip drop)
-        ducking = (hipCenter.y - baseY >= torso * 0.16f) && upVel < 0.70f && !jumpDuckGuard
+        val hipDrop = (hipCenter.y - baseY) / torso
+        val shoulderDrop = (shoulderY - baselineShoulderY) / torso
+        val leftKneeSpan = pose.leftLeg?.knee?.let { (it.y - pose.leftLeg.hip.y) / torso }
+        val rightKneeSpan = pose.rightLeg?.knee?.let { (it.y - pose.rightLeg.hip.y) / torso }
+        val bothKneesVisible = leftKneeSpan != null && rightKneeSpan != null
+        // Use maxOf (the straighter leg) so lifting one knee or stepping never triggers a squat.
+        val kneeSpan = if (leftKneeSpan != null && rightKneeSpan != null) {
+            maxOf(leftKneeSpan, rightKneeSpan)
+        } else {
+            Float.NaN
+        }
+        if (bothKneesVisible && !baselineKneeSpan.isFinite() && !airborneAfterTrigger &&
+            kneeSpan > MIN_STANDING_KNEE_SPAN && hipDrop < 0.08f && shoulderDrop < 0.08f
+        ) {
+            baselineKneeSpan = kneeSpan
+        }
+        val kneeCompression = if (bothKneesVisible && baselineKneeSpan.isFinite() && baselineKneeSpan > MIN_STANDING_KNEE_SPAN) {
+            ((baselineKneeSpan - kneeSpan) / baselineKneeSpan).coerceIn(-0.5f, 1.5f)
+        } else {
+            0f
+        }
 
-        // Smooth standing baseline & torso adaptation when standing upright (and wider when feet are visibly planted)
+        // 2. Multi-signal squat / duck detection with hysteresis:
+        //    - Hip drop catches classic upright squats.
+        //    - Shoulder drop (+ small hip drop) catches forward-leaning squats & ducks where hips push back.
+        //    - Two-knee compression catches perspective-foreshortened squats even when camera angle limits hip Y drop.
+        val wasDucking = ducking
+        val squatPosture = if (wasDucking) {
+            hipDrop >= SQUAT_HIP_EXIT ||
+                (shoulderDrop >= SQUAT_SHOULDER_COMBO_EXIT && hipDrop >= 0.03f) ||
+                (shoulderDrop >= SQUAT_SHOULDER_SOLO_EXIT && hipDrop >= 0f) ||
+                (bothKneesVisible && kneeCompression >= SQUAT_KNEE_EXIT && maxOf(hipDrop, shoulderDrop) >= 0.05f)
+        } else {
+            hipDrop >= SQUAT_HIP_ENTER ||
+                (shoulderDrop >= SQUAT_SHOULDER_COMBO_ENTER && hipDrop >= 0.06f) ||
+                (shoulderDrop >= SQUAT_SHOULDER_SOLO_ENTER && hipDrop >= 0.02f) ||
+                (bothKneesVisible && kneeCompression >= SQUAT_KNEE_ENTER && maxOf(hipDrop, shoulderDrop) >= 0.08f)
+        }
+        val maxDuckUpVel = if (wasDucking) SQUAT_EXIT_UP_VEL else SQUAT_ENTER_UP_VEL
+        ducking = squatPosture && upVel < maxDuckUpVel && !jumpDuckGuard
+
+        // Smooth standing baseline & torso adaptation when standing upright.
+        // Adapt upward freely when feet are planted (standing taller / stepping back),
+        // but freeze downward adaptation as soon as hips/shoulders lower or knees bend
+        // so slow or partial squats are never swallowed by baseline drift.
         val feetPlanted = feetVisible && !feet.liftedRecently(elapsedMs)
-        val maxDriftAdapt = if (feetPlanted) 0.35f else 0.14f
-        if (!airborneAfterTrigger && !ducking && abs(upVel) < 0.40f && abs(liftAboveBase) < maxDriftAdapt) {
-            val baseAlpha = (dt / 1800f).coerceIn(0f, 0.05f)
+        val maxUpwardDriftAdapt = if (feetPlanted) 0.35f else 0.14f
+        val kneesStraight = !bothKneesVisible || kneeCompression < 0.08f
+        val uprightLowered = hipDrop < 0.06f && shoulderDrop < 0.08f && kneesStraight
+        val steppedCloserUpright = hipDrop < 0.12f && shoulderDrop < 0.05f && kneesStraight && poseTorso >= torsoHeight * 0.96f
+        val canAdaptStanding = !airborneAfterTrigger && !ducking && abs(upVel) < 0.40f && (
+            (liftAboveBase >= 0f && liftAboveBase < maxUpwardDriftAdapt && shoulderDrop < 0.08f) ||
+                uprightLowered ||
+                steppedCloserUpright
+            )
+        if (canAdaptStanding) {
+            val baseAlpha = if (hipDrop > 0f) {
+                (dt / 4000f).coerceIn(0f, 0.025f)
+            } else {
+                (dt / 1800f).coerceIn(0f, 0.05f)
+            }
             baselineY = baseY + (hipCenter.y - baseY) * baseAlpha
             baselineShoulderY += (shoulderY - baselineShoulderY) * baseAlpha
             val torsoAlpha = (dt / 1500f).coerceIn(0f, 0.08f)
             torsoHeight += (poseTorso - torsoHeight) * torsoAlpha
+            if (bothKneesVisible && kneeSpan > MIN_STANDING_KNEE_SPAN) {
+                val kneeAlpha = if (baselineKneeSpan.isFinite() && kneeSpan > baselineKneeSpan) {
+                    (dt / 1500f).coerceIn(0f, 0.08f)
+                } else {
+                    (dt / 2400f).coerceIn(0f, 0.04f)
+                }
+                baselineKneeSpan = if (baselineKneeSpan.isFinite()) {
+                    baselineKneeSpan + (kneeSpan - baselineKneeSpan) * kneeAlpha
+                } else {
+                    kneeSpan
+                }
+            }
         }
 
         // 3. Proportional step + lean steering:
@@ -285,7 +354,8 @@ internal class RetroSonicControls {
         //    - Full step/lean past `fullRun` holds LEFT/RIGHT 100% solid for full Sonic speed.
         val hipShift = (hipCenter.x - startX) / torsoHeight.coerceAtLeast(1f)
         val step = hipShift * 0.60f
-        val tilt = pose.lean * 0.68f
+        // Ignore sideways torso lean while squatting so body wobble during a squat doesn't trigger LEFT/RIGHT.
+        val tilt = if (ducking) 0f else pose.lean * 0.68f
         val shift = if (abs(step) >= abs(tilt)) step else tilt
         val fullRun = stepFraction * 0.60f
         val nudgeEnter = fullRun * NUDGE_ENTER_RATIO
@@ -358,14 +428,18 @@ internal class RetroSonicControls {
             }
         }
 
-        // 4. Spin Dash auto-charge when ducking stationary; roll when ducking while moving
+        // 4. Spin Dash auto-charge when ducking stationary (or lightly off-center) in ROMs that support it;
+        //    roll cleanly without B pulses when running or in games without Spin Dash (e.g. Sonic 1, Aladdin).
         if (ducking) {
             crouchDurationMs += dt
         } else {
             crouchDurationMs = 0L
             spinDashCycleMs = 0L
         }
-        val spinDashCharging = ducking && !movingLeft && !movingRight && crouchDurationMs >= SPINDASH_DELAY_MS
+        val spinDashCharging = autoSpinDash &&
+            ducking &&
+            moveIntensity < SPINDASH_MAX_MOVE_INTENSITY &&
+            crouchDurationMs >= SPINDASH_DELAY_MS
         var spinDashTapB = false
         if (spinDashCharging) {
             val cyclePos = spinDashCycleMs % SPINDASH_PERIOD_MS
@@ -394,8 +468,12 @@ internal class RetroSonicControls {
         val startHoldProgress = if (startPulsing) 1f else (handUpMs.toFloat() / requiredHoldMs.toFloat()).coerceIn(0f, 1f)
 
         var mask = 0
-        if (movingLeft && dpadPulseOn) mask = mask or GenesisButtons.LEFT
-        if (movingRight && dpadPulseOn) mask = mask or GenesisButtons.RIGHT
+        // Suppress LEFT/RIGHT while squatting: Sonic 1/2/3 ignore DOWN for both rolling and crouching
+        // whenever LEFT or RIGHT is held simultaneously on the D-pad.
+        if (!ducking) {
+            if (movingLeft && dpadPulseOn) mask = mask or GenesisButtons.LEFT
+            if (movingRight && dpadPulseOn) mask = mask or GenesisButtons.RIGHT
+        }
         if (ducking) mask = mask or GenesisButtons.DOWN
         if (airborneAfterTrigger || spinDashTapB) mask = mask or GenesisButtons.B
         if (startPulsing) mask = mask or GenesisButtons.START
@@ -425,6 +503,18 @@ internal class RetroSonicControls {
         const val START_HOLD_MS = 1_500L
         const val START_PULSE_MS = 180L
         const val START_COOLDOWN_MS = 2_500L
+        private const val SQUAT_HIP_ENTER = 0.14f
+        private const val SQUAT_HIP_EXIT = 0.09f
+        private const val SQUAT_SHOULDER_COMBO_ENTER = 0.20f
+        private const val SQUAT_SHOULDER_COMBO_EXIT = 0.14f
+        private const val SQUAT_SHOULDER_SOLO_ENTER = 0.26f
+        private const val SQUAT_SHOULDER_SOLO_EXIT = 0.19f
+        private const val SQUAT_KNEE_ENTER = 0.24f
+        private const val SQUAT_KNEE_EXIT = 0.15f
+        private const val SQUAT_ENTER_UP_VEL = 0.70f
+        private const val SQUAT_EXIT_UP_VEL = 1.35f
+        private const val MIN_STANDING_KNEE_SPAN = 0.25f
+        private const val SPINDASH_MAX_MOVE_INTENSITY = 0.65f
         private const val LANDING_DUCK_GUARD_MS = 220L
         private const val AIR_CONTROL_TAIL_MS = 340L
         private const val MIN_AIR_CONTROL_MS = 420L
@@ -438,5 +528,34 @@ internal class RetroSonicControls {
         private const val FOOT_LIFT_FRACTION = 0.06f
         private const val FOOT_CONFIRM_MS = 240L
         private const val NO_TAKEOFF = Long.MIN_VALUE
+
+        /**
+         * Returns true for Sega Sonic titles that have the DOWN + B Spin Dash move.
+         * Sonic 1 (Genesis/SMS/GG), Sonic 2 (8-bit GG/SMS), and non-Sonic games do not have
+         * Spin Dash — pulsing B while holding DOWN in those games causes an unwanted jump/attack.
+         */
+        internal fun supportsSpinDash(rom: GenesisRomInfo?): Boolean {
+            if (rom == null) return false
+            val norm = "${rom.title} ${rom.fileName}"
+                .lowercase()
+                .replace(Regex("[^a-z0-9]+"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (!norm.contains("sonic") && !norm.contains("knuckles")) return false
+            if (norm.contains("spinball") || norm.contains("mean bean")) return false
+            if (norm.contains("spindash") || norm.contains("spin dash")) return true
+            val ext = rom.fileName.substringAfterLast('.', "").lowercase()
+            val is8Bit = ext == "gg" || ext == "sms" || ext == "sg" ||
+                norm.contains("game gear") || norm.endsWith(" gg") || norm.contains(" gg ") ||
+                norm.contains("master system") || norm.endsWith(" sms") || norm.contains(" sms ")
+            return when {
+                norm.contains("knuckles") -> true
+                norm.contains(" 3") || norm.contains("iii") -> true
+                norm.contains("chaos") || norm.contains("triple trouble") || norm.contains("blast") -> true
+                norm.contains("sonic cd") -> true
+                !is8Bit && (norm.contains(" 2") || norm.contains("ii")) -> true
+                else -> false
+            }
+        }
     }
 }
