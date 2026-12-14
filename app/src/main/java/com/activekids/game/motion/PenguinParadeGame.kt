@@ -12,9 +12,12 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
+import com.activekids.game.DisplayFont
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.ParticleStyle
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.PoseLandmarks
 import com.activekids.pose.TrackedPlayer
@@ -154,7 +157,11 @@ internal class PenguinParadeGame(
 ) : TimedMotionGame(settings.copy(maxPlayers = 1), sound) {
     override val kind = GameKind.PENGUIN_PARADE
     override val scoreSound = SoundFx.Sfx.COLLECT
-    override val countdownCaption = "Stand upright to set your balance"
+    override val countdownCaption
+        get() = tr(
+            "Stand upright to set your balance",
+            "صاف بایست تا تعادلت تنظیم شود.",
+        )
     private val slope = PenguinParadeLogic(
         (settings.penguinTravelSeconds * 1000).toLong(),
         settings.penguinLeanPercent / 100f,
@@ -165,7 +172,7 @@ internal class PenguinParadeGame(
     override val streak get() = slope.streak
     override val wave get() = slope.wave
     override val feverActive get() = slope.boostActive
-    override val feverPillLabel get() = if (slope.boostActive) "AURORA RUSH" else null
+    override val feverPillLabel get() = if (slope.boostActive) tr("AURORA RUSH", "شتاب شفق") else null
 
     private val assets = PenguinParadeAssets.load(context)
     /** Fruit Punch-style see-through ice chute under an arctic-night wash, so the skeleton reads over the pale ice. */
@@ -306,18 +313,18 @@ internal class PenguinParadeGame(
                 PenguinEvent.GOLDEN_FISH -> {
                     cue(SoundFx.Sfx.STAR_AWARD)
                     fx.burst(px, 860f, ParticleStyle.SPARKLE, 14, 0xFFFFD166.toInt(), 320f, 16f)
-                    fx.popup("GOLD FISH +3!", px, 735f, 0xFFFFE066.toInt(), 50f)
+                    fx.popup(tr("GOLD FISH +3!", "ماهی طلایی +۳!"), px, 735f, 0xFFFFE066.toInt(), 50f)
                 }
                 PenguinEvent.BOOST_GATE -> {
                     cue(SoundFx.Sfx.POWERUP)
                     fx.flash(0xFF2DD4BF.toInt(), 75, 200L)
                     fx.confettiShower(GameSpace.WIDTH, 20)
-                    fx.popup("AURORA BOOST +2!", px, 725f, 0xFF5EEAD4.toInt(), 54f, 950L)
+                    fx.popup(tr("AURORA BOOST +2!", "شتاب شفق +۲!"), px, 725f, 0xFF5EEAD4.toInt(), 54f, 950L)
                 }
                 PenguinEvent.SNOWBANK -> {
                     fx.shake(14f, 240L)
                     fx.burst(px, 880f, ParticleStyle.SNOW, 16, Color.WHITE, 340f, 15f)
-                    fx.popup("BRR! SNOWBANK!", px, 745f, 0xFFFCA5A5.toInt(), 46f)
+                    fx.popup(tr("BRR! SNOWBANK!", "وای! توده برف!"), px, 745f, 0xFFFCA5A5.toInt(), 46f)
                 }
             }
         }
@@ -442,7 +449,7 @@ internal class PenguinParadeGame(
         )
         ArcadeArt.drawOutlinedText(
             canvas,
-            "Lean left or right to steer toward fish!",
+            tr("Lean left or right to steer toward fish!", "به چپ یا راست خم شو تا ماهی‌ها را بگیری!"),
             cx, 211f, 34f,
             (textAlpha shl 24) or 0xFFFFFF,
             outlineColor = (textAlpha shl 24) or 0x081326,
@@ -571,7 +578,7 @@ internal class PenguinParadeGame(
             shapes.ring(canvas, 0xFF2DD4BF.toInt(), Point(x, y), radius * 0.95f * pulse, 9f + depth * 8f)
             shapes.circle(canvas, 0x445EEAD4, Point(x, y), radius * 0.82f * pulse)
         }
-        if (showLabel) ArcadeArt.drawDisplayText(canvas, "BOOST +2", x, y + radius * 0.72f + 12f, 15f + depth * 17f, 0xFF99F6E4.toInt(), outlineWidth = 3.5f)
+        if (showLabel) ArcadeArt.drawDisplayText(canvas, tr("BOOST +2", "شتاب +۲"), x, y + radius * 0.72f + 12f, 15f + depth * 17f, 0xFF99F6E4.toInt(), outlineWidth = 3.5f)
     }
 
     private fun drawFishCharacter(
@@ -851,10 +858,12 @@ internal class PenguinParadeGame(
         canvas.drawLine(cx, gaugeY - halfH + 3f, cx, gaugeY + halfH - 3f, dividerPaint)
 
         // L / R labels flanking the track
+        meterTextPaint.typeface = DisplayFont.uiBold
         meterTextPaint.textSize = 20f
         meterTextPaint.color = 0xCCE0F2FE.toInt()
-        canvas.drawText("L", cx - halfW - 22f, gaugeY + 7f, meterTextPaint)
-        canvas.drawText("R", cx + halfW + 22f, gaugeY + 7f, meterTextPaint)
+        val labelOffset = if (AppLocale.isPersian) 30f else 22f
+        canvas.drawText(AppLocale.digits(tr("L", "چپ")), cx - halfW - labelOffset, gaugeY + 7f, meterTextPaint)
+        canvas.drawText(AppLocale.digits(tr("R", "راست")), cx + halfW + labelOffset, gaugeY + 7f, meterTextPaint)
 
         // Live balance indicator puck
         val puckX = cx + slope.currentLeanInput.coerceIn(-1f, 1f) * (halfW - 22f)

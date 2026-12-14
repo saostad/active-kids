@@ -7,10 +7,13 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.core.graphics.ColorUtils
 import com.activekids.audio.SoundFx
+import com.activekids.audio.VoiceCue
 import com.activekids.game.motion.HorseJumpCourse
 import com.activekids.game.motion.MagicPianoLibrary
 import com.activekids.game.motion.TrailDashGame
 import com.activekids.game.motion.PenguinParadeLogic
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
@@ -19,11 +22,19 @@ import com.activekids.settings.PianoSpeedLevel
 import kotlin.math.ceil
 import kotlin.math.sin
 
-internal enum class RoundResult(val title: String, val reason: String) {
-    WON("Goal reached!", "You won this round!"),
-    TIME_OUT("Time's up!", "Almost there — try again to reach the goal!"),
-    TOO_MANY_MISTAKES("Out of hearts!", "You reached the mistake limit."),
-    PLAYER_LEFT("Round paused out", "A player stayed out of view too long."),
+internal enum class RoundResult(
+    private val enTitle: String,
+    private val faTitle: String,
+    private val enReason: String,
+    private val faReason: String,
+) {
+    WON("Goal reached!", "به هدف رسیدی!", "You won this round!", "این دور را بردی!"),
+    TIME_OUT("Time's up!", "وقت تمام شد!", "Almost there — try again to reach the goal!", "خیلی نزدیک بودی — دوباره تلاش کن تا به هدف برسی!"),
+    TOO_MANY_MISTAKES("Out of hearts!", "قلب‌ها تمام شد!", "You reached the mistake limit.", "همه قلب‌ها از دست رفت."),
+    PLAYER_LEFT("Round paused out", "دور متوقف شد", "A player stayed out of view too long.", "بازیکن بیش از حد از کادر دوربین خارج بود.");
+
+    val title: String get() = tr(enTitle, faTitle)
+    val reason: String get() = tr(enReason, faReason)
 }
 
 internal data class RoundGoal(
@@ -293,8 +304,10 @@ internal class ObjectiveGame(
                 if (settings.soundOn) {
                     sound.play(if ((outcomeRecord?.starsEarned ?: 1) >= 2) SoundFx.Sfx.STAR_AWARD else SoundFx.Sfx.FINISH)
                 }
-            } else if (settings.soundOn) {
-                sound.play(SoundFx.Sfx.LOSS)
+                sound.speak(VoiceCue.VICTORY, interrupt = true)
+            } else {
+                if (settings.soundOn) sound.play(SoundFx.Sfx.LOSS)
+                if (result == RoundResult.TIME_OUT) sound.speak(VoiceCue.TIMES_UP, interrupt = true)
             }
         } else {
             if (objective.goalMet && !celebratedGoal) {
@@ -302,10 +315,11 @@ internal class ObjectiveGame(
                 goalBannerMs = 2_400L
                 if (!firstPersonRideActive) celebrationFx.confettiShower(GameSpace.WIDTH, 32)
                 if (settings.soundOn) sound.play(SoundFx.Sfx.STAR_AWARD)
+                sound.speak(VoiceCue.GOAL_REACHED, minGapMs = 2_000L)
             }
             if (newlyEliminated.isNotEmpty()) {
-                val who = newlyEliminated.sorted().joinToString(" & ") { "P${it + 1}" }
-                eliminatedBannerText = "💔 $who OUT OF HEARTS!  KEEP GOING!"
+                val who = newlyEliminated.sorted().joinToString(tr(" & ", " و ")) { AppLocale.playerTag(it) }
+                eliminatedBannerText = tr("💔 $who OUT OF HEARTS!  KEEP GOING!", "💔 قلب‌های $who تمام شد!  ادامه بده!")
                 eliminatedBannerMs = 2_600L
                 if (settings.soundOn) sound.play(SoundFx.Sfx.LOSS)
             } else if (heartLost && settings.soundOn) {
@@ -319,24 +333,26 @@ internal class ObjectiveGame(
     private val progressLabel: String
         get() = when {
             objective.goalMet && objective.result == null && !goal.playFullRound && objective.winSecondsLeft > 0 ->
-                "Goal met · ${objective.winSecondsLeft}s"
+                tr("Goal met · ${objective.winSecondsLeft}s", "هدف تکمیل · ${AppLocale.num(objective.winSecondsLeft)} ث")
             objective.goalMet && objective.result == null && StarRating.compute(objective.points, goal.target, true) >= 3 ->
-                "3★ MAX!  ${objective.points}"
+                tr("3★ MAX!  ${objective.points}", "۳★ کامل!  ${AppLocale.num(objective.points)}")
             objective.goalMet && objective.result == null ->
                 "3★: ${objective.points} / $threeStarTarget"
             else ->
-                "${if (goal.shared) "Team" else "Goal"}: ${objective.points} / ${goal.target}"
+                "${if (goal.shared) tr("Team", "تیم") else tr("Goal", "هدف")}: ${objective.points} / ${goal.target}"
         }
 
     private val livesSummaryText: String?
         get() = objective.remainingMistakes?.let {
             val entries = activeHeartEntries
             when {
-                objective.practiceSecondsLeft > 0 && objective.result == null -> "Practice: ${objective.practiceSecondsLeft}s"
+                objective.practiceSecondsLeft > 0 && objective.result == null ->
+                    tr("Practice: ${objective.practiceSecondsLeft}s", "تمرین: ${AppLocale.num(objective.practiceSecondsLeft)} ث")
                 entries.size >= 2 -> entries.joinToString("  ·  ") { (slot, rem) ->
-                    if (rem == 0) "P${slot + 1}: OUT" else "P${slot + 1}: $rem♥${recoveryText(slot)}"
+                    val tag = AppLocale.playerTag(slot)
+                    if (rem == 0) tr("$tag: OUT", "$tag: حذف") else "$tag: $rem♥${recoveryText(slot)}"
                 }
-                else -> "Hearts left: $it${recoveryText(entries.singleOrNull()?.key)}"
+                else -> tr("Hearts left: $it${recoveryText(entries.singleOrNull()?.key)}", "قلب‌ها: ${AppLocale.num(it)}${recoveryText(entries.singleOrNull()?.key)}")
             }
         }
 
@@ -347,7 +363,7 @@ internal class ObjectiveGame(
 
     private fun recoveryText(slot: Int?): String {
         val remaining = objective.recoverySecondsLeft(slot)
-        return if (remaining > 0) " · Safe ${remaining}s" else ""
+        return if (remaining > 0) tr(" · Safe ${remaining}s", " · ایمن ${AppLocale.num(remaining)}ث") else ""
     }
 
     override fun summary() = current.copy(
@@ -427,7 +443,7 @@ internal class ObjectiveGame(
         )
         ArcadeArt.drawOutlinedText(
             canvas,
-            "★ GOAL REACHED! ★",
+            tr("★ GOAL REACHED! ★", "★ به هدف رسیدی! ★"),
             292f,
             146f,
             25f,
@@ -492,7 +508,11 @@ internal class ObjectiveGame(
             if (practice > 0) {
                 ArcadeArt.drawGlassPill(canvas, left, top, right, bottom, 28f, 0xD812273A.toInt(), 0xFF38BDF8.toInt(), 3f)
                 ArcadeArt.drawShield(canvas, left + 46f, (top + bottom) / 2f, 24f, 0xFF38BDF8.toInt(), Color.WHITE)
-                ArcadeArt.drawOutlinedText(canvas, "WARM-UP  ${practice}s", left + 86f, top + 64f, 36f, 0xFFBAE6FD.toInt(), Paint.Align.LEFT, outlineWidth = 4f)
+                ArcadeArt.drawOutlinedText(
+                    canvas,
+                    tr("WARM-UP  ${practice}s", "گرم‌کردن  ${AppLocale.num(practice)} ث"),
+                    left + 86f, top + 64f, 36f, 0xFFBAE6FD.toInt(), Paint.Align.LEFT, outlineWidth = 4f,
+                )
             } else if (entries.size >= 2) {
                 val limit = goal.mistakeLimit ?: remaining
                 val gap = 10f
@@ -510,13 +530,13 @@ internal class ObjectiveGame(
                     }
                     ArcadeArt.drawGlassPill(canvas, cl, top, cr, bottom, 24f, bg, border, 3f)
                     val titleCol = if (out) ColorUtils.setAlphaComponent(pColor, 140) else pColor
-                    ArcadeArt.drawOutlinedText(canvas, "P${slot + 1}", cl + 16f, top + 36f, 25f, titleCol, Paint.Align.LEFT, outlineWidth = 3f)
-                    val remLabel = if (out) "OUT" else "$rem ♥"
+                    ArcadeArt.drawOutlinedText(canvas, AppLocale.playerTag(slot), cl + 16f, top + 36f, 25f, titleCol, Paint.Align.LEFT, outlineWidth = 3f)
+                    val remLabel = if (out) tr("OUT", "حذف") else "$rem ♥"
                     val remColor = if (out) 0xFFFB7185.toInt() else Color.WHITE
                     ArcadeArt.drawOutlinedText(canvas, remLabel, cr - 16f, top + 36f, 25f, remColor, Paint.Align.RIGHT, outlineWidth = 3f)
                     val recovery = objective.recoverySecondsLeft(slot)
                     if (recovery > 0) {
-                        ArcadeArt.drawOutlinedText(canvas, "SAFE ${recovery}s", (cl + cr) / 2f, top + 72f, 24f, 0xFFBAE6FD.toInt(), outlineWidth = 3f)
+                        ArcadeArt.drawOutlinedText(canvas, tr("SAFE ${recovery}s", "ایمن ${AppLocale.num(recovery)}ث"), (cl + cr) / 2f, top + 72f, 24f, 0xFFBAE6FD.toInt(), outlineWidth = 3f)
                         return@forEachIndexed
                     }
                     val maxIcons = limit.coerceAtMost(5)
@@ -551,9 +571,9 @@ internal class ObjectiveGame(
                 }
                 val recovery = objective.recoverySecondsLeft(entries.singleOrNull()?.key)
                 val heartLabelY = if (recovery > 0) top + 39f else top + 64f
-                ArcadeArt.drawOutlinedText(canvas, "$remaining left", right - 24f, heartLabelY, 36f, Color.WHITE, Paint.Align.RIGHT, outlineWidth = 4f)
+                ArcadeArt.drawOutlinedText(canvas, tr("$remaining left", "${AppLocale.num(remaining)} قلب"), right - 24f, heartLabelY, 36f, Color.WHITE, Paint.Align.RIGHT, outlineWidth = 4f)
                 if (recovery > 0) {
-                    ArcadeArt.drawOutlinedText(canvas, "SAFE ${recovery}s", right - 24f, top + 72f, 24f, 0xFFBAE6FD.toInt(), Paint.Align.RIGHT, outlineWidth = 3f)
+                    ArcadeArt.drawOutlinedText(canvas, tr("SAFE ${recovery}s", "ایمن ${AppLocale.num(recovery)}ث"), right - 24f, top + 72f, 24f, 0xFFBAE6FD.toInt(), Paint.Align.RIGHT, outlineWidth = 3f)
                 }
             }
             return
@@ -563,7 +583,7 @@ internal class ObjectiveGame(
             val hotColor = if (current.streak >= 5) 0xFFFF9F43.toInt() else 0xFFFACC15.toInt()
             ArcadeArt.drawGlassPill(canvas, left, top, right, bottom, 28f, 0xD8291B0E.toInt(), hotColor, 3f)
             ArcadeArt.drawStar(canvas, left + 46f, (top + bottom) / 2f, 18f, 8f, hotColor, Color.WHITE, 2f)
-            ArcadeArt.drawOutlinedText(canvas, "STREAK  ×${current.streak}", left + 84f, top + 64f, 38f, hotColor, Paint.Align.LEFT, outlineWidth = 4f)
+            ArcadeArt.drawOutlinedText(canvas, tr("STREAK  ×${current.streak}", "پیاپی  ×${AppLocale.num(current.streak)}"), left + 84f, top + 64f, 38f, hotColor, Paint.Align.LEFT, outlineWidth = 4f)
         } else if (current.statusBadge != null) {
             ArcadeArt.drawGlassPill(canvas, left, top, right, bottom, 28f, 0xD8111D32.toInt(), kind.secondaryColor, 3f)
             ArcadeArt.drawOutlinedText(canvas, current.statusBadge!!, (left + right) / 2f, top + 64f, 34f, Color.WHITE, Paint.Align.CENTER, outlineWidth = 4f)
@@ -589,16 +609,16 @@ internal class ObjectiveGame(
         ArcadeArt.drawOutlinedText(canvas, kind.title.uppercase(), center, 117f, 36f, Color.WHITE, outlineWidth = 4f)
 
         // Big celebratory banner
-        val headline = if (won) "VICTORY!" else result.title.uppercase()
+        val headline = if (won) tr("VICTORY!", "پیروزی!") else result.title.uppercase()
         val headlineColor = if (won) 0xFF7BF1A8.toInt() else 0xFFFFCA80.toInt()
         val headlineSize = if (headline.length > 12) 92f else 110f
         ArcadeArt.drawOutlinedText(canvas, headline, center, 245f, headlineSize, headlineColor, outlineWidth = 9f)
         val retryZone = retryTrailZone
         val reason = when {
-            retryZone != null -> "${retryZone.title} · Retry with full hearts"
+            retryZone != null -> tr("${retryZone.title} · Retry with full hearts", "${retryZone.title} · تلاش دوباره با قلب‌های کامل")
             result == RoundResult.PLAYER_LEFT || won -> result.reason
             innerGame is com.activekids.game.motion.TimedMotionGame -> innerGame.countdownCaption
-            kind == GameKind.BUBBLE_POP -> "Pop a rainbow bubble to double your points."
+            kind == GameKind.BUBBLE_POP -> tr("Pop a rainbow bubble to double your points.", "حباب رنگین‌کمانی را بترکان تا امتیازت دو برابر شود.")
             else -> result.reason
         }
         ArcadeArt.drawOutlinedText(canvas, reason, center, 308f, 38f, 0xFFDCE8FA.toInt(), outlineWidth = 4f)
@@ -622,14 +642,17 @@ internal class ObjectiveGame(
         }
 
         // Score + Goal + New High Score Ribbon
-        val scoreLine = "${if (goal.shared) "Team Score" else "Best Score"}: ${objective.points}   •   Goal: ${goal.target}"
+        val scoreLine = tr(
+            "${if (goal.shared) "Team Score" else "Best Score"}: ${objective.points}   •   Goal: ${goal.target}",
+            "${if (goal.shared) "امتیاز تیم" else "بهترین امتیاز"}: ${AppLocale.num(objective.points)}   •   هدف: ${AppLocale.num(goal.target)}",
+        )
         ArcadeArt.drawOutlinedText(canvas, scoreLine, center, 535f, 44f, Color.WHITE, outlineWidth = 5f)
 
         if (outcomeRecord?.isNewBest == true) {
             ArcadeArt.drawGlassPill(canvas, center - 245f, 558f, center + 245f, 610f, 24f, 0xFF4B3000.toInt(), 0xFFFFD166.toInt(), 3f)
-            ArcadeArt.drawOutlinedText(canvas, "★ NEW HIGH SCORE! ★", center, 597f, 33f, 0xFFFFE066.toInt(), outlineWidth = 4f)
+            ArcadeArt.drawOutlinedText(canvas, tr("★ NEW HIGH SCORE! ★", "★ رکورد جدید! ★"), center, 597f, 33f, 0xFFFFE066.toInt(), outlineWidth = 4f)
         } else if (maxStreak >= 3) {
-            ArcadeArt.drawOutlinedText(canvas, "Best Streak: ×$maxStreak", center, 595f, 34f, 0xFF93C5FD.toInt(), outlineWidth = 4f)
+            ArcadeArt.drawOutlinedText(canvas, tr("Best Streak: ×$maxStreak", "بهترین پیاپی: ×${AppLocale.num(maxStreak)}"), center, 595f, 34f, 0xFF93C5FD.toInt(), outlineWidth = 4f)
         }
 
         // Player podium chips
@@ -652,12 +675,18 @@ internal class ObjectiveGame(
             if (isMvp) {
                 ArcadeArt.drawCrown(canvas, (l + r) / 2f, 646f, 16f, 0xFFFFD166.toInt())
             }
-            val playerTitle = if (eliminated) "Player ${slot + 1} · OUT" else "Player ${slot + 1}"
+            val playerTitle = if (eliminated) {
+                tr("Player ${slot + 1} · OUT", "${AppLocale.playerLabel(slot)} · حذف")
+            } else {
+                AppLocale.playerLabel(slot)
+            }
             val titleColor = if (eliminated) 0xFFFCA5A5.toInt() else pColor
             ArcadeArt.drawOutlinedText(canvas, playerTitle, (l + r) / 2f, 694f, if (eliminated) 24f else 30f, titleColor, outlineWidth = 3f)
             ArcadeArt.drawOutlinedText(canvas, "$score", (l + r) / 2f, 734f, 38f, Color.WHITE, outlineWidth = 4f)
         }
     }
 
-    private val returnPrompt get() = objective.returnSecondsLeft?.let { "Return to the camera in ${it}s!" }
+    private val returnPrompt get() = objective.returnSecondsLeft?.let {
+        tr("Return to the camera in ${it}s!", "تا ${AppLocale.num(it)} ثانیه دیگر جلوی دوربین برگرد!")
+    }
 }

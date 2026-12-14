@@ -1,39 +1,53 @@
 package com.activekids.game.motion
 
+import com.activekids.i18n.tr
 import com.activekids.settings.TaekwondoBelt
 import kotlin.math.abs
 
 internal enum class TaekwondoBeltTier(
-    val title: String,
-    val shortTitle: String,
+    private val enTitle: String,
+    private val faTitle: String,
+    private val enShortTitle: String,
+    private val faShortTitle: String,
     val color: Int,
     val sashColor: Int = color,
 ) {
-    WHITE("White Belt", "WHITE BELT", 0xFFF1F5F9.toInt(), 0xFFE2E8F0.toInt()),
-    YELLOW("Yellow Belt", "YELLOW BELT", 0xFFFACC15.toInt(), 0xFFEAB308.toInt()),
-    GREEN("Green Belt", "GREEN BELT", 0xFF4ADE80.toInt(), 0xFF16A34A.toInt()),
-    BLUE("Blue Belt", "BLUE BELT", 0xFF38BDF8.toInt(), 0xFF0284C7.toInt()),
-    RED("Red Belt", "RED BELT", 0xFFFB7185.toInt(), 0xFFDC2626.toInt()),
-    BLACK("Black Belt", "BLACK BELT", 0xFFF59E0B.toInt(), 0xFF111827.toInt()),
+    WHITE("White Belt", "کمربند سفید", "WHITE BELT", "کمربند سفید", 0xFFF1F5F9.toInt(), 0xFFE2E8F0.toInt()),
+    YELLOW("Yellow Belt", "کمربند زرد", "YELLOW BELT", "کمربند زرد", 0xFFFACC15.toInt(), 0xFFEAB308.toInt()),
+    GREEN("Green Belt", "کمربند سبز", "GREEN BELT", "کمربند سبز", 0xFF4ADE80.toInt(), 0xFF16A34A.toInt()),
+    BLUE("Blue Belt", "کمربند آبی", "BLUE BELT", "کمربند آبی", 0xFF38BDF8.toInt(), 0xFF0284C7.toInt()),
+    RED("Red Belt", "کمربند قرمز", "RED BELT", "کمربند قرمز", 0xFFFB7185.toInt(), 0xFFDC2626.toInt()),
+    BLACK("Black Belt", "کمربند مشکی", "BLACK BELT", "کمربند مشکی", 0xFFF59E0B.toInt(), 0xFF111827.toInt());
+
+    val title: String get() = tr(enTitle, faTitle)
+    val shortTitle: String get() = tr(enShortTitle, faShortTitle)
 }
 
 internal enum class TaekwondoStrikePower(
-    val label: String,
+    private val enLabel: String,
+    private val faLabel: String,
     val points: Int,
     val color: Int,
 ) {
-    CLEAN("CLEAN STRIKE", 100, 0xFF38BDF8.toInt()),
-    SOLID("SOLID FORM!", 150, 0xFF4ADE80.toInt()),
-    CRISP("CRISP SNAP!", 150, 0xFFFACC15.toInt()),
-    KIHAP("KIHAP POWER!", 250, 0xFFFB7185.toInt()),
+    CLEAN("CLEAN STRIKE", "ضربه دقیق", 100, 0xFF38BDF8.toInt()),
+    SOLID("SOLID FORM!", "فرم محکم!", 150, 0xFF4ADE80.toInt()),
+    CRISP("CRISP SNAP!", "ضربه سریع!", 150, 0xFFFACC15.toInt()),
+    KIHAP("KIHAP POWER!", "قدرت کی‌هاپ!", 250, 0xFFFB7185.toInt());
+
+    val label: String get() = tr(enLabel, faLabel)
 }
 
-internal enum class TaekwondoCategory(val label: String) {
-    STANCE("STANCE"),
-    BLOCK("BLOCK"),
-    STRIKE("STRIKE"),
-    KICK("KICK"),
-    COMBO("COMBO"),
+internal enum class TaekwondoCategory(
+    private val enLabel: String,
+    private val faLabel: String,
+) {
+    STANCE("STANCE", "ایستادن"),
+    BLOCK("BLOCK", "دفاع"),
+    STRIKE("STRIKE", "ضربه"),
+    KICK("KICK", "لگد"),
+    COMBO("COMBO", "ترکیبی");
+
+    val label: String get() = tr(enLabel, faLabel)
 }
 
 internal enum class TaekwondoTrackingKind {
@@ -192,143 +206,244 @@ internal object TaekwondoGuides {
 }
 
 internal enum class TaekwondoMove(
-    val title: String,
-    val koreanName: String,
+    private val enTitle: String,
+    private val faTitle: String,
+    private val enKoreanName: String,
+    private val faKoreanName: String,
     val belt: TaekwondoBeltTier,
     val category: TaekwondoCategory,
     val trackingKind: TaekwondoTrackingKind,
     val guideReady: PoseGuide,
     val guideChamber: PoseGuide,
     val guideStrike: PoseGuide,
-    val step1: String,
-    val step2: String,
-    val step3: String,
-    val cue: String,
-    val motionHint: String,
+    private val enStep1: String,
+    private val faStep1: String,
+    private val enStep2: String,
+    private val faStep2: String,
+    private val enStep3: String,
+    private val faStep3: String,
+    private val enCue: String,
+    private val faCue: String,
+    private val enMotionHint: String,
+    private val faMotionHint: String,
     val alternatesSides: Boolean,
     val targetYRatio: Float,
-    val shortTitle: String = title,
+    private val enShortTitle: String = enTitle,
+    private val faShortTitle: String = faTitle,
 ) {
     HORSE_STANCE(
-        "Horse-Riding Stance", "Juchum Seogi", TaekwondoBeltTier.WHITE, TaekwondoCategory.STANCE,
+        "Horse-Riding Stance", "ایستادن اسب‌سواری",
+        "Juchum Seogi", "جوچوم سوگی",
+        TaekwondoBeltTier.WHITE, TaekwondoCategory.STANCE,
         TaekwondoTrackingKind.HOLD_STANCE,
         TaekwondoGuides.HORSE_STANCE, TaekwondoGuides.HORSE_STANCE, TaekwondoGuides.HORSE_STANCE,
         "Step feet wide apart beyond your shoulders",
+        "پاها را بیشتر از عرض شانه‌ها باز کن",
         "Bend both knees deep and keep your back upright",
+        "هر دو زانو را عمیق خم کن و کمرت را صاف نگه دار",
         "Pull tight fists above your belt — hold steady!",
+        "مشت‌های محکم را بالای کمربند بکش و ثابت نگه دار!",
         "Feet wide, knees bent deep, fists chambered by ribs",
-        "HOLD DEEP WIDE STANCE", false, 0f, "Horse Stance",
+        "پاها باز، زانوها خم و مشت‌ها کنار پهلو",
+        "HOLD DEEP WIDE STANCE", "ایستادن باز و عمیق را نگه دار",
+        false, 0f, "Horse Stance", "ایستادن اسب‌سواری",
     ),
     FIGHTING_GUARD(
-        "Fighting Guard Stance", "Gyeorugi Seogi", TaekwondoBeltTier.WHITE, TaekwondoCategory.STANCE,
+        "Fighting Guard Stance", "گارد مبارزه",
+        "Gyeorugi Seogi", "کیوروگی سوگی",
+        TaekwondoBeltTier.WHITE, TaekwondoCategory.STANCE,
         TaekwondoTrackingKind.HOLD_STANCE,
         TaekwondoGuides.GUARD_STANCE, TaekwondoGuides.GUARD_STANCE, TaekwondoGuides.GUARD_STANCE,
         "Take an athletic shoulder-width balanced stance",
+        "پاها را به اندازه عرض شانه در حالت متعادل قرار بده",
         "Keep knees springy and weight evenly ready",
+        "زانوها را فنری و وزنت را آماده حرکت نگه دار",
         "Raise fists high by your cheekbones — eyes forward!",
+        "مشت‌ها را کنار گونه‌ها بالا بگیر و به جلو نگاه کن!",
         "Springy knees, elbows tucked, fists guarding your chin",
-        "HOLD FIGHTING GUARD", false, 0f, "Fighting Guard",
+        "زانوها فنری، آرنج‌ها جمع و مشت‌ها جلوی چانه",
+        "HOLD FIGHTING GUARD", "گارد مبارزه را نگه دار",
+        false, 0f, "Fighting Guard", "گارد مبارزه",
     ),
     MIDDLE_PUNCH(
-        "Middle Body Punch", "Momtong Jireugi", TaekwondoBeltTier.WHITE, TaekwondoCategory.STRIKE,
+        "Middle Body Punch", "مشت میانی",
+        "Momtong Jireugi", "مومتونگ جیرگی",
+        TaekwondoBeltTier.WHITE, TaekwondoCategory.STRIKE,
         TaekwondoTrackingKind.ALT_PUNCH,
         TaekwondoGuides.HORSE_STANCE, TaekwondoGuides.HORSE_STANCE, TaekwondoGuides.PUNCH_LEFT,
         "Start in Horse Stance with both fists pulled to ribs",
+        "در ایستادن اسب‌سواری با مشت‌های کنار پهلو شروع کن",
         "Snap one fist straight out toward the floating pad",
+        "یک مشت را صاف و سریع به سمت میت ضربه بزن",
         "Pull it straight back to ribs while punching opposite side",
+        "هم‌زمان با کشیدن مشت به پهلو، با دست دیگر ضربه بزن",
         "Extend each punch straight out from chamber, then pull back",
-        "PUNCH LEFT ↔ RIGHT", true, -0.95f, "Middle Punch",
+        "هر مشت را صاف از کنار پهلو بزن و سریع برگردان",
+        "PUNCH LEFT ↔ RIGHT", "مشت چپ ↔ راست",
+        true, -0.95f, "Middle Punch", "مشت میانی",
     ),
     LOW_BLOCK(
-        "Low Block", "Arae Makgi", TaekwondoBeltTier.WHITE, TaekwondoCategory.BLOCK,
+        "Low Block", "دفاع پایین",
+        "Arae Makgi", "آره ماکی",
+        TaekwondoBeltTier.WHITE, TaekwondoCategory.BLOCK,
         TaekwondoTrackingKind.ALT_LOW_BLOCK,
         TaekwondoGuides.GUARD_STANCE, TaekwondoGuides.LOW_BLOCK_CHAMBER_LEFT, TaekwondoGuides.LOW_BLOCK_LEFT,
         "Load the blocking fist high across your opposite shoulder",
+        "مشت مدافع را روی شانه مخالف آماده کن",
         "Pull your other fist sharply back to your ribs",
+        "مشت دیگر را سریع به کنار پهلوت بکش",
         "Sweep the blocking forearm straight down past your thigh",
+        "ساعد مدافع را محکم رو به پایین از کنار ران رد کن",
         "Load high across shoulder, then sweep strong block down",
-        "BLOCK LOW LEFT ↔ RIGHT", true, 0.10f, "Low Block",
+        "دست را روی شانه آماده کن و محکم به پایین دفاع کن",
+        "BLOCK LOW LEFT ↔ RIGHT", "دفاع پایین چپ ↔ راست",
+        true, 0.10f, "Low Block", "دفاع پایین",
     ),
     HIGH_BLOCK(
-        "High Rising Block", "Olgul Makgi", TaekwondoBeltTier.YELLOW, TaekwondoCategory.BLOCK,
+        "High Rising Block", "دفاع بالا",
+        "Olgul Makgi", "اولگول ماکی",
+        TaekwondoBeltTier.YELLOW, TaekwondoCategory.BLOCK,
         TaekwondoTrackingKind.ALT_HIGH_BLOCK,
         TaekwondoGuides.GUARD_STANCE, TaekwondoGuides.HIGH_BLOCK_CHAMBER_LEFT, TaekwondoGuides.HIGH_BLOCK_LEFT,
         "Cross your blocking arm low in front of your belt",
+        "دست مدافع را پایین و جلوی کمربند قرار بده",
         "Drive the forearm straight up across your face",
+        "ساعد را محکم و مستقیم از جلوی صورت بالا ببر",
         "Stop angled above your forehead — pull other fist to ribs",
+        "با زاویه بالای پیشانی نگه دار و مشت دیگر را به پهلو بکش",
         "Sweep upward from waist and angle forearm above forehead",
-        "BLOCK HIGH LEFT ↔ RIGHT", true, -1.35f, "High Block",
+        "از کمر به بالا حرکت کن و ساعد را بالای پیشانی نگه دار",
+        "BLOCK HIGH LEFT ↔ RIGHT", "دفاع بالا چپ ↔ راست",
+        true, -1.35f, "High Block", "دفاع بالا",
     ),
     FRONT_SNAP_KICK(
-        "Front Snap Kick", "Ap Chagi", TaekwondoBeltTier.YELLOW, TaekwondoCategory.KICK,
+        "Front Snap Kick", "لگد جلو",
+        "Ap Chagi", "آپ چاگی",
+        TaekwondoBeltTier.YELLOW, TaekwondoCategory.KICK,
         TaekwondoTrackingKind.FRONT_KICK,
         TaekwondoGuides.GUARD_STANCE, TaekwondoGuides.FRONT_CHAMBER_LEFT, TaekwondoGuides.FRONT_KICK_LEFT,
         "Guard up high and shift weight onto one standing leg",
+        "گارد را بالا نگه دار و وزنت را روی پای تکیه‌گاه بگذار",
         "Chamber your kicking knee high toward your chest",
+        "زانوی پای ضربه‌زن را بالا تا نزدیک سینه جمع کن",
         "Snap your foot upward to the pad and re-chamber clean",
+        "پا را شلاقی به سمت میت بزن و دوباره تمیز جمع کن",
         "Lift knee high first, snap foot upward, re-chamber",
-        "FRONT KICK LEFT ↔ RIGHT", true, -0.25f, "Front Snap Kick",
+        "اول زانو را بالا بیاور، سریع لگد بزن و برگردان",
+        "FRONT KICK LEFT ↔ RIGHT", "لگد جلو چپ ↔ راست",
+        true, -0.25f, "Front Snap Kick", "لگد جلو",
     ),
     SIDE_KICK(
-        "Side Kick", "Yeop Chagi", TaekwondoBeltTier.GREEN, TaekwondoCategory.KICK,
+        "Side Kick", "لگد پهلو",
+        "Yeop Chagi", "یوپ چاگی",
+        TaekwondoBeltTier.GREEN, TaekwondoCategory.KICK,
         TaekwondoTrackingKind.SIDE_KICK,
         TaekwondoGuides.GUARD_STANCE, TaekwondoGuides.SIDE_CHAMBER_LEFT, TaekwondoGuides.SIDE_KICK_LEFT,
         "Turn sideways in guard and bend your kicking knee high",
+        "در حالت گارد به پهلو بچرخ و زانوی ضربه‌زن را بالا بیاور",
         "Align hip & shoulder sideways as you chamber the knee",
+        "هنگام جمع کردن زانو، لگن و شانه را به پهلو هم‌راستا کن",
         "Drive your heel straight out into the floating target pad",
+        "پاشنه پا را صاف و قدرتمند به میت هدف بکوب",
         "Chamber knee high sideways, then thrust heel horizontally",
-        "SIDE KICK LEFT ↔ RIGHT", true, -0.25f, "Side Kick",
+        "زانو را از پهلو بالا جمع کن و پاشنه را افقی پرتاب کن",
+        "SIDE KICK LEFT ↔ RIGHT", "لگد پهلو چپ ↔ راست",
+        true, -0.25f, "Side Kick", "لگد پهلو",
     ),
     KNIFE_HAND_STRIKE(
-        "Knife-Hand Strike", "Sonnal Makgi", TaekwondoBeltTier.GREEN, TaekwondoCategory.BLOCK,
+        "Knife-Hand Strike", "ضربه تیغه دست",
+        "Sonnal Makgi", "سونال ماکی",
+        TaekwondoBeltTier.GREEN, TaekwondoCategory.BLOCK,
         TaekwondoTrackingKind.ALT_KNIFE_HAND,
         TaekwondoGuides.GUARD_STANCE, TaekwondoGuides.KNIFE_HAND_CHAMBER_LEFT, TaekwondoGuides.KNIFE_HAND_LEFT,
         "Chamber open blade hand by ear, helper hand out",
+        "تیغه دست باز را کنار گوش آماده کن و دست دیگر جلو",
         "Step and rotate hips toward the target side",
+        "قدم بردار و لگن را به سمت هدف بچرخان",
         "Whip knife-hand wide while pulling helper hand to chest",
+        "تیغه دست را سریع به پهلو بزن و دست کمکی را به سینه بکش",
         "Chamber by shoulder/ear and whip open hand to the side",
-        "KNIFE HAND LEFT ↔ RIGHT", true, -0.98f, "Knife-Hand",
+        "دست باز را کنار گوش آماده کن و سریع به پهلو بزن",
+        "KNIFE HAND LEFT ↔ RIGHT", "تیغه دست چپ ↔ راست",
+        true, -0.98f, "Knife-Hand", "تیغه دست",
     ),
     ROUNDHOUSE_KICK(
-        "Roundhouse Kick", "Dollyo Chagi", TaekwondoBeltTier.BLUE, TaekwondoCategory.KICK,
+        "Roundhouse Kick", "لگد چرخشی",
+        "Dollyo Chagi", "دولیو چاگی",
+        TaekwondoBeltTier.BLUE, TaekwondoCategory.KICK,
         TaekwondoTrackingKind.ROUNDHOUSE_KICK,
         TaekwondoGuides.GUARD_STANCE, TaekwondoGuides.ROUNDHOUSE_CHAMBER_LEFT, TaekwondoGuides.ROUNDHOUSE_KICK_LEFT,
         "Keep hands guarding high and pivot on standing foot",
+        "گارد دست‌ها را بالا نگه دار و روی پای تکیه‌گاه بچرخ",
         "Fold knee horizontally parallel to the floor",
+        "زانو را افقی و موازی زمین جمع کن",
         "Whip foot across above waist height to snap the target",
+        "روی پا را شلاقی بالاتر از کمر به هدف بکوب",
         "Pivot standing foot, fold knee sideways, whip leg high",
-        "ROUNDHOUSE LEFT ↔ RIGHT", true, -0.35f, "Roundhouse Kick",
+        "روی پای تکیه‌گاه بچرخ، زانو را افقی جمع کن و شلاقی بزن",
+        "ROUNDHOUSE LEFT ↔ RIGHT", "لگد چرخشی چپ ↔ راست",
+        true, -0.35f, "Roundhouse Kick", "لگد چرخشی",
     ),
     AXE_KICK(
-        "Axe Kick", "Naeryeo Chagi", TaekwondoBeltTier.BLUE, TaekwondoCategory.KICK,
+        "Axe Kick", "لگد تبری",
+        "Naeryeo Chagi", "نریو چاگی",
+        TaekwondoBeltTier.BLUE, TaekwondoCategory.KICK,
         TaekwondoTrackingKind.AXE_KICK,
         TaekwondoGuides.GUARD_STANCE, TaekwondoGuides.AXE_HIGH_LEFT, TaekwondoGuides.AXE_CHOP_LEFT,
         "Start in balanced Fighting Guard facing the pad",
+        "در گارد مبارزه متعادل روبه‌روی میت بایست",
         "Swing a tall straight leg up near head height",
+        "پا را صاف و بلند تا نزدیک ارتفاع سر بالا ببر",
         "Chop the heel decisively downward back to the floor",
+        "پاشنه را محکم و قاطع از بالا به پایین فرود بیاور",
         "Lift straight leg sky high, then chop heel down cleanly",
-        "HIGH LIFT ↓ AXE CHOP", true, -0.55f, "Axe Kick",
+        "پای صاف را خیلی بالا ببر و پاشنه را محکم پایین بزن",
+        "HIGH LIFT ↓ AXE CHOP", "بالا ببر ↓ ضربه تبری",
+        true, -0.55f, "Axe Kick", "لگد تبری",
     ),
     CRESCENT_KICK(
-        "Crescent Kick", "Bandal Chagi", TaekwondoBeltTier.RED, TaekwondoCategory.KICK,
+        "Crescent Kick", "لگد هلالی",
+        "Bandal Chagi", "باندال چاگی",
+        TaekwondoBeltTier.RED, TaekwondoCategory.KICK,
         TaekwondoTrackingKind.CRESCENT_KICK,
         TaekwondoGuides.GUARD_STANCE, TaekwondoGuides.CRESCENT_OUT_LEFT, TaekwondoGuides.CRESCENT_SWEEP_LEFT,
         "Start in Fighting Guard with fists high by chin",
+        "در گارد مبارزه با مشت‌های کنار چانه شروع کن",
         "Swing leg outward cleanly around chest height",
+        "پا را باز و روان تا حدود ارتفاع سینه بالا بیاور",
         "Sweep an arc across center like drawing a rainbow",
+        "پا را مثل یک رنگین‌کمان از جلوی مرکز بدن بچرخان",
         "Lift leg outward and sweep a high arc across your centerline",
-        "SWEEP RAINBOW ARC", true, -0.35f, "Crescent Kick",
+        "پا را به بیرون بالا ببر و با قوس بلند از وسط عبور بده",
+        "SWEEP RAINBOW ARC", "قوس رنگین‌کمانی بزن",
+        true, -0.35f, "Crescent Kick", "لگد هلالی",
     ),
     DOUBLE_STRIKE_COMBO(
-        "Punch + Side Kick Combo", "Gyeorugi Combo", TaekwondoBeltTier.BLACK, TaekwondoCategory.COMBO,
+        "Punch + Side Kick Combo", "ترکیب مشت و لگد پهلو",
+        "Gyeorugi Combo", "ترکیب کیوروگی",
+        TaekwondoBeltTier.BLACK, TaekwondoCategory.COMBO,
         TaekwondoTrackingKind.PUNCH_KICK_COMBO,
         TaekwondoGuides.GUARD_STANCE, TaekwondoGuides.PUNCH_LEFT, TaekwondoGuides.SIDE_KICK_LEFT,
         "Begin in Fighting Guard facing the pad",
+        "در گارد مبارزه روبه‌روی میت آماده شو",
         "Step in with a fast Middle Punch first",
+        "اول با یک مشت میانی سریع ضربه بزن",
         "Follow immediately with a crisp Side Kick to finish!",
+        "بلافاصله با یک لگد پهلوی سریع ضربه را تمام کن!",
         "Step 1: crisp punch out  →  Step 2: follow with Side Kick!",
-        "1. PUNCH  →  2. SIDE KICK", true, -0.35f, "Punch + Side Kick",
-    ),
+        "گام ۱: مشت سریع بزن  ←  گام ۲: بلافاصله لگد پهلو!",
+        "1. PUNCH  →  2. SIDE KICK", "۱. مشت  ←  ۲. لگد پهلو",
+        true, -0.35f, "Punch + Side Kick", "مشت + لگد پهلو",
+    );
+
+    val title: String get() = tr(enTitle, faTitle)
+    val koreanName: String get() = tr(enKoreanName, faKoreanName)
+    val step1: String get() = tr(enStep1, faStep1)
+    val step2: String get() = tr(enStep2, faStep2)
+    val step3: String get() = tr(enStep3, faStep3)
+    val cue: String get() = tr(enCue, faCue)
+    val motionHint: String get() = tr(enMotionHint, faMotionHint)
+    val shortTitle: String get() = tr(enShortTitle, faShortTitle)
 }
 
 internal data class TaekwondoTrackUpdate(
@@ -409,7 +524,7 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
                 repScored = false,
                 stanceAligned = false,
                 struckSide = 0,
-                cue = "Step into full camera view so we can see hands & feet",
+                cue = tr("Step into full camera view so we can see hands & feet", "کامل وارد کادر دوربین شو تا دست‌ها و پاها دیده شوند"),
                 comboStage = comboStage,
                 nextSideHint = preferredSide,
             )
@@ -437,10 +552,18 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
             val status = move.guideStrike.evaluateLimbs(pose, stanceTol)
             val aligned = status.allMatched || status.matchedCount >= 4
             val cue = when {
-                status.allMatched -> "All green! Strong Taekwondo stance!"
-                aligned -> "Great form! Hold steady!"
-                !status.leftLeg || !status.rightLeg -> if (move == TaekwondoMove.HORSE_STANCE) "Bend both knees wider & deeper" else "Step into a balanced athletic stance"
-                !status.leftArm || !status.rightArm -> if (move == TaekwondoMove.HORSE_STANCE) "Pull both fists tight by your ribs" else "Raise both fists up to guard your chin"
+                status.allMatched -> tr("All green! Strong Taekwondo stance!", "همه سبز شد! ایستادن تکواندوی عالی!")
+                aligned -> tr("Great form! Hold steady!", "فرم عالیه! محکم نگه دار!")
+                !status.leftLeg || !status.rightLeg -> if (move == TaekwondoMove.HORSE_STANCE) {
+                    tr("Bend both knees wider & deeper", "هر دو زانو را بازتر و عمیق‌تر خم کن")
+                } else {
+                    tr("Step into a balanced athletic stance", "در یک ایستادن ورزشی و متعادل قرار بگیر")
+                }
+                !status.leftArm || !status.rightArm -> if (move == TaekwondoMove.HORSE_STANCE) {
+                    tr("Pull both fists tight by your ribs", "هر دو مشت را محکم کنار پهلو بکش")
+                } else {
+                    tr("Raise both fists up to guard your chin", "هر دو مشت را برای گارد تا چانه بالا بیاور")
+                }
                 else -> move.cue
             }
             return TaekwondoTrackUpdate(
@@ -461,7 +584,7 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
         when (move.trackingKind) {
             TaekwondoTrackingKind.ALT_PUNCH -> {
                 if (lh == null || rh == null) {
-                    missingHint = "Keep both hands visible"
+                    missingHint = tr("Keep both hands visible", "هر دو دست را داخل کادر نگه دار")
                 } else {
                     val leftOut = (pose.left.shoulder.x - lh.x) / torso
                     val rightOut = (rh.x - pose.right.shoulder.x) / torso
@@ -478,7 +601,7 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
 
             TaekwondoTrackingKind.ALT_LOW_BLOCK -> {
                 if (lh == null || rh == null) {
-                    missingHint = "Keep both arms visible"
+                    missingHint = tr("Keep both arms visible", "هر دو بازو را داخل کادر نگه دار")
                 } else {
                     val leftLow = (lh.y - scY) / torso >= 0.68f && (hipCenter.x - lh.x) / torso >= 0.40f
                     val rightLow = (rh.y - scY) / torso >= 0.68f && (rh.x - hipCenter.x) / torso >= 0.40f
@@ -495,7 +618,7 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
 
             TaekwondoTrackingKind.ALT_HIGH_BLOCK -> {
                 if (lh == null || rh == null) {
-                    missingHint = "Keep both arms visible"
+                    missingHint = tr("Keep both arms visible", "هر دو بازو را داخل کادر نگه دار")
                 } else {
                     val leftHigh = (scY - lh.y) / torso >= 0.28f && (lh.y - scY) / torso <= 0.1f && (rh.y - scY) / torso >= 0.25f
                     val rightHigh = (scY - rh.y) / torso >= 0.28f && (rh.y - scY) / torso <= 0.1f && (lh.y - scY) / torso >= 0.25f
@@ -510,7 +633,7 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
 
             TaekwondoTrackingKind.ALT_KNIFE_HAND -> {
                 if (lh == null || rh == null) {
-                    missingHint = "Keep both hands visible"
+                    missingHint = tr("Keep both hands visible", "هر دو دست را داخل کادر نگه دار")
                 } else {
                     val leftOut = (pose.left.shoulder.x - lh.x) / torso
                     val rightOut = (rh.x - pose.right.shoulder.x) / torso
@@ -527,7 +650,7 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
 
             TaekwondoTrackingKind.FRONT_KICK -> {
                 if (ll == null || rl == null || lf == null || rf == null) {
-                    missingHint = "Step back slightly so legs are visible"
+                    missingHint = tr("Step back slightly so legs are visible", "کمی عقب برو تا پاها کامل دیده شوند")
                 } else {
                     val diff = (rf.y - lf.y) / torso
                     val leftHigh = (ll.knee?.let { (ll.hip.y - it.y) / torso >= 0.02f } ?: false) || (ll.hip.y - lf.y) / torso >= 0.15f || diff >= 0.34f
@@ -545,7 +668,7 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
 
             TaekwondoTrackingKind.SIDE_KICK -> {
                 if (ll == null || rl == null || lf == null || rf == null) {
-                    missingHint = "Step back slightly so feet are visible"
+                    missingHint = tr("Step back slightly so feet are visible", "کمی عقب برو تا کف پاها دیده شوند")
                 } else {
                     val leftOut = (ll.hip.x - lf.x) / torso
                     val rightOut = (rf.x - rl.hip.x) / torso
@@ -562,7 +685,7 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
 
             TaekwondoTrackingKind.ROUNDHOUSE_KICK -> {
                 if (ll == null || rl == null || lf == null || rf == null) {
-                    missingHint = "Step back slightly so legs are visible"
+                    missingHint = tr("Step back slightly so legs are visible", "کمی عقب برو تا پاها کامل دیده شوند")
                 } else {
                     val leftOut = (ll.hip.x - lf.x) / torso
                     val rightOut = (rf.x - rl.hip.x) / torso
@@ -580,7 +703,7 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
 
             TaekwondoTrackingKind.AXE_KICK -> {
                 if (ll == null || rl == null || lf == null || rf == null) {
-                    missingHint = "Step back slightly so legs are visible"
+                    missingHint = tr("Step back slightly so legs are visible", "کمی عقب برو تا پاها کامل دیده شوند")
                 } else {
                     val diff = (rf.y - lf.y) / torso
                     val leftPeak = diff >= 0.52f || (ll.hip.y - lf.y) / torso >= 0.10f
@@ -600,7 +723,7 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
 
             TaekwondoTrackingKind.CRESCENT_KICK -> {
                 if (ll == null || rl == null || lf == null || rf == null) {
-                    missingHint = "Step back slightly so legs are visible"
+                    missingHint = tr("Step back slightly so legs are visible", "کمی عقب برو تا پاها کامل دیده شوند")
                 } else {
                     val diff = (rf.y - lf.y) / torso
                     val leftSweep = (lf.y - ll.hip.y) / torso <= 0.25f && (lf.x - hipCenter.x) / torso >= -0.05f && diff >= 0.30f
@@ -616,7 +739,7 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
 
             TaekwondoTrackingKind.PUNCH_KICK_COMBO -> {
                 if (lh == null || rh == null || ll == null || rl == null || lf == null || rf == null) {
-                    missingHint = "Keep both hands & feet in frame"
+                    missingHint = tr("Keep both hands & feet in frame", "دست‌ها و پاها را داخل کادر نگه دار")
                 } else {
                     val leftPunch = (pose.left.shoulder.x - lh.x) / torso >= 0.54f
                     val rightPunch = (rh.x - pose.right.shoulder.x) / torso >= 0.54f
@@ -695,18 +818,20 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
         }
 
         val cue = when {
-            scored && move.trackingKind == TaekwondoTrackingKind.PUNCH_KICK_COMBO -> "KIHAP! Clean punch + kick combo!"
+            scored && move.trackingKind == TaekwondoTrackingKind.PUNCH_KICK_COMBO -> tr("KIHAP! Clean punch + kick combo!", "کی‌هاپ! ترکیب مشت و لگد فوق‌العاده!")
             scored && power == TaekwondoStrikePower.KIHAP -> {
-                val nextLabel = if (preferredSide < 0) "left" else "right"
-                "KIHAP POWER! Now $nextLabel side!"
+                val nextEn = if (preferredSide < 0) "left" else "right"
+                val nextFa = if (preferredSide < 0) "چپ" else "راست"
+                tr("KIHAP POWER! Now $nextEn side!", "قدرت کی‌هاپ! حالا سمت $nextFa!")
             }
             scored -> {
-                val nextLabel = if (preferredSide < 0) "left" else "right"
-                "TAEKWON! Now strike with $nextLabel side!"
+                val nextEn = if (preferredSide < 0) "left" else "right"
+                val nextFa = if (preferredSide < 0) "چپ" else "راست"
+                tr("TAEKWON! Now strike with $nextEn side!", "تکوان! حالا با سمت $nextFa ضربه بزن!")
             }
-            move.trackingKind == TaekwondoTrackingKind.AXE_KICK && axePrimedSide != 0 -> "Good height — now chop straight down!"
-            move.trackingKind == TaekwondoTrackingKind.PUNCH_KICK_COMBO && comboStage == 1 -> "Punch landed — now drive your Side Kick!"
-            chamberReady -> "Great chamber — SNAP the kick now!"
+            move.trackingKind == TaekwondoTrackingKind.AXE_KICK && axePrimedSide != 0 -> tr("Good height — now chop straight down!", "ارتفاع عالی — حالا محکم به پایین بزن!")
+            move.trackingKind == TaekwondoTrackingKind.PUNCH_KICK_COMBO && comboStage == 1 -> tr("Punch landed — now drive your Side Kick!", "مشت عالی خورد — حالا لگد پهلو بزن!")
+            chamberReady -> tr("Great chamber — SNAP the kick now!", "آماده‌سازی عالی — حالا شلاقی لگد بزن!")
             else -> move.cue
         }
 

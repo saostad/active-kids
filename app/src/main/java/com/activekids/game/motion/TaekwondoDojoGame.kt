@@ -9,7 +9,9 @@ import android.os.SystemClock
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import com.activekids.audio.SoundFx
+import com.activekids.audio.VoiceCue
 import com.activekids.game.ArcadeArt
+import com.activekids.game.DisplayFont
 import com.activekids.game.Game
 import com.activekids.game.HintBudget
 import com.activekids.game.GameEffects
@@ -20,6 +22,8 @@ import com.activekids.game.GameSummary
 import com.activekids.game.Palette
 import com.activekids.game.ParticleStyle
 import com.activekids.game.RoundOutcomeRecord
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.PoseLandmarks
 import com.activekids.pose.TrackedPlayer
@@ -234,7 +238,7 @@ internal class TaekwondoDojoLogic(
                 moveReps[0] = repsPerMove
                 if (totalStrikes[0] == 0) totalStrikes[0] = masteredMoves * repsPerMove
                 if (powerScore[0] == 0) powerScore[0] = totalStrikes[0] * 140
-                lastUpdates[0] = TaekwondoTrackUpdate(false, true, 1, "TAEKWON! Technique mastered!")
+                lastUpdates[0] = TaekwondoTrackUpdate(false, true, 1, tr("TAEKWON! Technique mastered!", "تکوان! تکنیک عالی انجام شد!"))
             }
 
             TaekwondoStage.BOARD_BREAK -> {
@@ -681,14 +685,16 @@ internal class TaekwondoDojoGame(
             if (countdownRemainingMs > 0L) {
                 countdownRemainingMs = (countdownRemainingMs - dtMs).coerceAtLeast(0L)
                 val sec = ceil(countdownRemainingMs / 1000.0).toInt()
-                if (sec > 0 && sec != lastCountdownTick && settings.soundOn) {
-                    sound?.play(SoundFx.Sfx.TICK)
+                if (sec > 0 && sec != lastCountdownTick) {
+                    if (settings.soundOn) sound?.play(SoundFx.Sfx.TICK)
+                    VoiceCue.forCountdown(sec)?.let { sound?.speak(it, interrupt = true) }
                     lastCountdownTick = sec
                 }
                 if (countdownRemainingMs > 0L) return
             }
             hasStarted = true
             if (settings.soundOn) sound?.play(SoundFx.Sfx.TAEKWONDO_DRUM)
+            sound?.speak(VoiceCue.TKD_WATCH, interrupt = true)
         }
 
         if (hitStopMs > 0L) {
@@ -723,7 +729,8 @@ internal class TaekwondoDojoGame(
             when (ev) {
                 TaekwondoEvent.ENTER_PRACTICE -> {
                     if (settings.soundOn) sound?.play(SoundFx.Sfx.GO)
-                    fx.popup("SIJAK! YOUR TURN!", GameSpace.WIDTH / 2f, 182f, 0xFFFACC15.toInt(), 40f, 900L)
+                    sound?.speak(VoiceCue.TKD_YOUR_TURN, interrupt = true)
+                    fx.popup(tr("SIJAK! YOUR TURN!", "شیجاک! نوبت توست!"), GameSpace.WIDTH / 2f, 182f, 0xFFFACC15.toInt(), 40f, 900L)
                 }
 
                 is TaekwondoEvent.REP_SCORED -> {
@@ -752,11 +759,11 @@ internal class TaekwondoDojoGame(
                     }
                     val (burstX, burstY) = targetCoords(poses[ev.slot], ev.slot, ev.side, move)
                     val label = when {
-                        ev.moveReps >= logic.repsPerMove -> "MASTERED!"
-                        ev.power == TaekwondoStrikePower.KIHAP -> "KIHAP! +${ev.power.points}"
-                        ev.power == TaekwondoStrikePower.SOLID -> "SOLID! +${ev.power.points}"
-                        ev.power == TaekwondoStrikePower.CRISP -> "CRISP! +${ev.power.points}"
-                        else -> "TAEKWON! +${ev.power.points}"
+                        ev.moveReps >= logic.repsPerMove -> tr("MASTERED!", "تسلط کامل!")
+                        ev.power == TaekwondoStrikePower.KIHAP -> tr("KIHAP! +${ev.power.points}", "کی‌هاپ! +${ev.power.points}")
+                        ev.power == TaekwondoStrikePower.SOLID -> tr("SOLID! +${ev.power.points}", "محکم! +${ev.power.points}")
+                        ev.power == TaekwondoStrikePower.CRISP -> tr("CRISP! +${ev.power.points}", "سریع! +${ev.power.points}")
+                        else -> tr("TAEKWON! +${ev.power.points}", "تکوان! +${ev.power.points}")
                     }
                     fx.popup(label, burstX, (burstY - 72f).coerceAtLeast(165f), ev.power.color, 34f, 760L)
                     fx.burst(burstX, burstY, ParticleStyle.SPARKLE, if (ev.power == TaekwondoStrikePower.KIHAP) 20 else 12, ev.power.color, 290f, 13f, 680L)
@@ -764,6 +771,7 @@ internal class TaekwondoDojoGame(
 
                 is TaekwondoEvent.MOVE_MASTERED -> {
                     if (settings.soundOn) sound?.play(SoundFx.Sfx.UNLOCK)
+                    sound?.speak(VoiceCue.TKD_AWESOME, interrupt = true)
                     fx.burst(GameSpace.WIDTH / 2f, 260f, ParticleStyle.SPARKLE, 24, 0xFF4ADE80.toInt(), 360f, 15f, 950L)
                 }
 
@@ -773,15 +781,17 @@ internal class TaekwondoDojoGame(
 
                 is TaekwondoEvent.ENTER_BOARD_BREAK -> {
                     if (settings.soundOn) sound?.play(SoundFx.Sfx.TAEKWONDO_DRUM)
-                    fx.popup("GYEOKPA! BREAK THE BOARD!", GameSpace.WIDTH / 2f, 182f, 0xFFFDE047.toInt(), 40f, 1200L)
+                    sound?.speak(VoiceCue.TKD_BOARD, interrupt = true)
+                    fx.popup(tr("GYEOKPA! BREAK THE BOARD!", "کیوکپا! تخته را بشکن!"), GameSpace.WIDTH / 2f, 182f, 0xFFFDE047.toInt(), 40f, 1200L)
                 }
 
                 is TaekwondoEvent.BOARD_BROKEN -> {
                     if (settings.soundOn) sound?.play(SoundFx.Sfx.TAEKWONDO_BOARD_CRACK)
+                    sound?.speak(VoiceCue.TKD_AWESOME, interrupt = true)
                     hitStopMs = 75L
                     val (bx, by) = targetCoords(poses[ev.slot], ev.slot, ev.side, logic.boardBreakMove)
                     spawnSplinters(bx, by, ev.side)
-                    fx.popup("BOARD SHATTERED! KIHAP!", bx, (by - 95f).coerceAtLeast(180f), 0xFFFACC15.toInt(), 42f, 1200L)
+                    fx.popup(tr("BOARD SHATTERED! KIHAP!", "تخته خرد شد! کی‌هاپ!"), bx, (by - 95f).coerceAtLeast(180f), 0xFFFACC15.toInt(), 42f, 1200L)
                     fx.burst(bx, by, ParticleStyle.SPARKLE, 28, 0xFFFDE047.toInt(), 420f, 16f, 1100L)
                 }
 
@@ -799,6 +809,7 @@ internal class TaekwondoDojoGame(
                     )
                     fx.confettiShower(GameSpace.WIDTH, 64)
                     if (settings.soundOn) sound?.play(SoundFx.Sfx.STAR_AWARD)
+                    sound?.speak(VoiceCue.TKD_COMPLETE, interrupt = true)
                 }
             }
         }
@@ -807,11 +818,11 @@ internal class TaekwondoDojoGame(
     override fun summary(): GameSummary {
         val phaseLabel = when {
             !hasStarted && countdownRemainingMs == countdownTotalMs -> "Waiting for player"
-            !hasStarted -> "Bow & Get Ready"
-            logic.isComplete -> "${logic.earnedBeltTier().title} Complete"
-            logic.stage == TaekwondoStage.BOARD_BREAK -> "Finale: Pine Board Break"
-            logic.stage == TaekwondoStage.DEMO -> "Watch Demo: ${logic.currentMove.title}"
-            else -> "Taekwondo Practice"
+            !hasStarted -> tr("Bow & Get Ready", "ادای احترام و آمادگی")
+            logic.isComplete -> tr("${logic.earnedBeltTier().title} Complete", "${logic.earnedBeltTier().title} کامل شد")
+            logic.stage == TaekwondoStage.BOARD_BREAK -> tr("Finale: Pine Board Break", "فینال: شکستن تخته چوبی")
+            logic.stage == TaekwondoStage.DEMO -> tr("Watch Demo: ${logic.currentMove.title}", "نمایش مربی: ${logic.currentMove.title}")
+            else -> tr("Taekwondo Practice", "تمرین تکواندو")
         }
         return GameSummary(
             phase = phaseLabel,
@@ -915,15 +926,21 @@ internal class TaekwondoDojoGame(
         }
         ArcadeArt.drawGlassPill(canvas, 320f, 64f, 1600f, 294f, 34f, 0xE4121626.toInt(), kind.accentColor, 4f)
         drawTaegeukEmblem(canvas, 412f, 146f, 34f)
-        ArcadeArt.drawOutlinedText(canvas, "TAEKWONDO DOJO", GameSpace.WIDTH / 2f + 12f, 166f, 66f, Color.WHITE, outlineWidth = 7f)
+        ArcadeArt.drawOutlinedText(canvas, tr("TAEKWONDO DOJO", "دوجوی تکواندو"), GameSpace.WIDTH / 2f + 12f, 166f, 66f, Color.WHITE, outlineWidth = 7f)
         ArcadeArt.drawOutlinedText(
             canvas,
-            "Stances  •  Reactive Blocks  •  Kicking Paddles  •  Pine Board Breaking",
+            tr(
+                "Stances  •  Reactive Blocks  •  Kicking Paddles  •  Pine Board Breaking",
+                "ایستادن‌ها  •  دفاع‌های واکنشی  •  میت ضربه  •  شکستن تخته چوبی",
+            ),
             GameSpace.WIDTH / 2f, 224f, 26f, 0xFFFDE68A.toInt(), outlineWidth = 4f,
         )
         ArcadeArt.drawOutlinedText(
             canvas,
-            "CHARYEOT · GYEONGNYE!  Step into full view with hands & feet ready!",
+            tr(
+                "CHARYEOT · GYEONGNYE!  Step into full view with hands & feet ready!",
+                "چاریوت · کیونگ‌نه!  کامل وارد کادر شو تا دست‌ها و پاها آماده باشند!",
+            ),
             GameSpace.WIDTH / 2f, 268f, 26f, 0xFFBAE6FD.toInt(), outlineWidth = 4f,
         )
     }
@@ -934,14 +951,14 @@ internal class TaekwondoDojoGame(
         val cx = GameSpace.WIDTH / 2f
         val cy = 485f
         ArcadeArt.drawGlassPill(canvas, 540f, 52f, 1380f, 146f, 32f, 0xDE13182A.toInt(), kind.accentColor, 3.5f)
-        ArcadeArt.drawOutlinedText(canvas, "CHARYEOT · GYEONGNYE!  BOW TO BEGIN", cx, 114f, 36f, Color.WHITE, outlineWidth = 5f)
+        ArcadeArt.drawOutlinedText(canvas, tr("CHARYEOT · GYEONGNYE!  BOW TO BEGIN", "چاریوت · کیونگ‌نه!  ادای احترام برای شروع"), cx, 114f, 36f, Color.WHITE, outlineWidth = 5f)
 
         paint.style = Paint.Style.FILL
         paint.color = 0xAA0F172A.toInt()
         canvas.drawCircle(cx, cy, 146f, paint)
         ArcadeArt.drawArcRing(canvas, cx, cy, 148f, 18f, frac, 0x4436527A, kind.accentColor)
         ArcadeArt.drawOutlinedText(canvas, num.toString(), cx, cy + 56f, 175f, 0xFFFDE68A.toInt(), outlineWidth = 10f)
-        ArcadeArt.drawOutlinedText(canvas, "JOONBI... SIJAK!", cx, 710f, 40f, 0xFFBAE6FD.toInt(), outlineWidth = 5f)
+        ArcadeArt.drawOutlinedText(canvas, tr("JOONBI... SIJAK!", "جونبی... شیجاک!"), cx, 710f, 40f, 0xFFBAE6FD.toInt(), outlineWidth = 5f)
     }
 
     private fun drawTopHud(canvas: Canvas, move: TaekwondoMove) {
@@ -955,17 +972,31 @@ internal class TaekwondoDojoGame(
         }
         ArcadeArt.drawGlassPill(canvas, 24f, 14f, 496f, 94f, 26f, 0xDE131B2E.toInt(), beltColor, 3f)
         val leftLabel = if (logic.stage == TaekwondoStage.BOARD_BREAK) {
-            "FINALE  •  BOARD BREAK"
+            tr("FINALE  •  BOARD BREAK", "فینال  •  شکستن تخته")
         } else {
-            "MOVE ${logic.moveIndex + 1} / ${logic.totalMoves}  •  ${move.category.label}"
+            tr(
+                "MOVE ${logic.moveIndex + 1} / ${logic.totalMoves}  •  ${move.category.label}",
+                "حرکت ${logic.moveIndex + 1} از ${logic.totalMoves}  •  ${move.category.label}",
+            )
         }
         ArcadeArt.drawOutlinedText(canvas, leftLabel, 48f, 49f, 22f, Color.WHITE, Paint.Align.LEFT, outlineWidth = 4f)
         shapes.bar(canvas, 46f, 64f, 426f, prog.coerceIn(0f, 1f), beltColor)
 
         ArcadeArt.drawGlassPill(canvas, 520f, 14f, 1400f, 94f, 26f, 0xDE131B2E.toInt(), beltColor, 3.5f)
         drawTaegeukEmblem(canvas, 566f, 54f, 22f)
-        val beltTitle = if (logic.stage == TaekwondoStage.BOARD_BREAK) "GYEOKPA  •  FINAL TEST" else "${move.belt.shortTitle}  •  ${move.koreanName.uppercase()}"
-        val mainTitle = if (logic.stage == TaekwondoStage.BOARD_BREAK) "PINE BOARD BREAK (${move.title})" else move.title
+        val beltTitle = if (logic.stage == TaekwondoStage.BOARD_BREAK) {
+            tr("GYEOKPA  •  FINAL TEST", "کیوکپا  •  آزمون نهایی")
+        } else {
+            tr(
+                "${move.belt.shortTitle}  •  ${move.koreanName.uppercase()}",
+                "${move.belt.shortTitle}  •  ${move.koreanName}",
+            )
+        }
+        val mainTitle = if (logic.stage == TaekwondoStage.BOARD_BREAK) {
+            tr("PINE BOARD BREAK (${move.title})", "شکستن تخته (${move.title})")
+        } else {
+            move.title
+        }
         ArcadeArt.drawOutlinedText(canvas, beltTitle, cx + 16f, 45f, 21f, beltColor, outlineWidth = 3f)
         ArcadeArt.drawOutlinedText(canvas, mainTitle, cx + 16f, 81f, 28f, Color.WHITE, outlineWidth = 4f)
 
@@ -976,12 +1007,12 @@ internal class TaekwondoDojoGame(
         ArcadeArt.drawGlassPill(canvas, 1424f, 14f, 1896f, 94f, 26f, 0xDE131B2E.toInt(), 0xFFFACC15.toInt(), 3f)
         ArcadeArt.drawOutlinedText(
             canvas,
-            "$totalAll $strikeNoun  •  $totalPts PTS",
+            tr("$totalAll $strikeNoun  •  $totalPts PTS", "$totalAll ضربه  •  $totalPts امتیاز"),
             1660f, 52f, 24f, 0xFFFDE68A.toInt(), outlineWidth = 4f,
         )
         ArcadeArt.drawOutlinedText(
             canvas,
-            "${logic.masteredMoves} / ${logic.totalMoves} MASTERED",
+            tr("${logic.masteredMoves} / ${logic.totalMoves} MASTERED", "${logic.masteredMoves} از ${logic.totalMoves} مسلط"),
             1660f, 82f, 20f, 0xFFBAE6FD.toInt(), outlineWidth = 3f,
         )
     }
@@ -1042,7 +1073,7 @@ internal class TaekwondoDojoGame(
         ArcadeArt.drawGlassPill(canvas, left, top, right, bottom, 30f, 0xDE10192D.toInt(), gold, 3.5f)
 
         ArcadeArt.drawGlassPill(canvas, cx - 148f, top + 14f, cx + 148f, top + 52f, 16f, 0xFF282012.toInt(), gold, 2f)
-        ArcadeArt.drawOutlinedText(canvas, "WATCH COACH  •  ${logic.stageSecondsLeft}s", cx, top + 40f, 20f, gold, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, tr("WATCH COACH  •  ${logic.stageSecondsLeft}s", "تماشای مربی  •  ${logic.stageSecondsLeft} ث"), cx, top + 40f, 20f, gold, outlineWidth = 3f)
 
         val gx = cx
         val gy = top + 148f
@@ -1056,14 +1087,16 @@ internal class TaekwondoDojoGame(
         activeGuide.draw(canvas, shapes, gx, gy, 42f, Color.WHITE, null, logic.sessionElapsedMs / 210f)
 
         val stepLabel = when (logic.demoStepIndex) {
-            0 -> "1. READY STANCE"
-            1 -> "2. CHAMBER"
-            else -> "3. SNAP STRIKE!"
+            0 -> tr("1. READY STANCE", "۱. حالت آماده")
+            1 -> tr("2. CHAMBER", "۲. آماده‌سازی")
+            else -> tr("3. SNAP STRIKE!", "۳. ضربه سریع!")
         }
         ArcadeArt.drawOutlinedText(canvas, stepLabel, cx, top + 252f, 20f, 0xFFFDE047.toInt(), outlineWidth = 3f)
 
         val steps = listOf(move.step1, move.step2, move.step3)
         val activeStep = logic.demoStepIndex
+        val stepAlign = if (AppLocale.isPersian) Paint.Align.RIGHT else Paint.Align.LEFT
+        val stepX = if (AppLocale.isPersian) right - 30f else left + 30f
         steps.forEachIndexed { idx, text ->
             val rTop = top + 268f + idx * 72f
             val rBottom = rTop + 64f
@@ -1072,10 +1105,10 @@ internal class TaekwondoDojoGame(
             val border = if (isActive) gold else 0x555E7394
             ArcadeArt.drawGlassPill(canvas, left + 16f, rTop, right - 16f, rBottom, 14f, bg, border, if (isActive) 3f else 1.5f)
             val col = if (isActive) 0xFFFDE047.toInt() else 0xFFD9E6F7.toInt()
-            drawWrappedText(canvas, "${idx + 1}. $text", left + 30f, rTop + 26f, right - left - 60f, 18.5f, col, lineHeight = 22f, maxLines = 2)
+            drawWrappedText(canvas, "${idx + 1}. $text", stepX, rTop + 26f, right - left - 60f, 18.5f, col, lineHeight = 22f, maxLines = 2, align = stepAlign)
         }
 
-        ArcadeArt.drawOutlinedText(canvas, "Shadow along on the mat!", cx, bottom - 16f, 19f, 0xFF7BF1A8.toInt(), outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, tr("Shadow along on the mat!", "همراه مربی تمرین کن!"), cx, bottom - 16f, 19f, 0xFF7BF1A8.toInt(), outlineWidth = 3f)
     }
 
     /** Compact upper-left corner coach card cleared below "Phone controls" with full 3-line cue wrapping. */
@@ -1088,7 +1121,7 @@ internal class TaekwondoDojoGame(
         val borderColor = if (logic.stage == TaekwondoStage.BOARD_BREAK) 0xFFFACC15.toInt() else move.belt.color
         ArcadeArt.drawGlassPill(canvas, left, top, right, bottom, 28f, 0xDA10192D.toInt(), borderColor, 3f)
 
-        ArcadeArt.drawOutlinedText(canvas, "COACH FORM", cx, top + 30f, 20f, borderColor, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, tr("COACH FORM", "فرم مربی"), cx, top + 30f, 20f, borderColor, outlineWidth = 3f)
 
         val gx = cx
         val gy = top + 114f
@@ -1107,9 +1140,9 @@ internal class TaekwondoDojoGame(
         activeGuide.draw(canvas, shapes, gx, gy, 36f, Color.WHITE, stanceStatus, logic.sessionElapsedMs / 210f)
 
         val rawCue = when {
-            logic.stage == TaekwondoStage.MOVE_MASTERED -> "TAEKWON! Strong Taekwondo form!"
-            logic.stage == TaekwondoStage.BOARD_BREAK && !logic.boardBroken -> "Snap ${move.shortTitle} straight through board!"
-            logic.stage == TaekwondoStage.BOARD_BREAK -> "GYEOKPA! Clean board shatter!"
+            logic.stage == TaekwondoStage.MOVE_MASTERED -> tr("TAEKWON! Strong Taekwondo form!", "تکوان! فرم تکواندوی عالی!")
+            logic.stage == TaekwondoStage.BOARD_BREAK && !logic.boardBroken -> tr("Snap ${move.shortTitle} straight through board!", "${move.shortTitle} را مستقیم به وسط تخته بکوب!")
+            logic.stage == TaekwondoStage.BOARD_BREAK -> tr("GYEOKPA! Clean board shatter!", "کیوکپا! تخته عالی شکست!")
             firstUpdate != null -> firstUpdate.cue
             else -> move.motionHint
         }
@@ -1122,7 +1155,8 @@ internal class TaekwondoDojoGame(
         }
         drawWrappedText(canvas, rawCue, cx, top + 214f, right - left - 30f, 18.5f, cueCol, lineHeight = 23f, maxLines = 3, align = Paint.Align.CENTER)
 
-        val footer = logic.nextMove?.let { "NEXT: ${it.shortTitle}" } ?: "FINAL: PINE BOARD BREAK"
+        val footer = logic.nextMove?.let { tr("NEXT: ${it.shortTitle}", "بعدی: ${it.shortTitle}") }
+            ?: tr("FINAL: PINE BOARD BREAK", "فینال: شکستن تخته")
         ArcadeArt.drawGlassPill(canvas, left + 16f, bottom - 52f, right - 16f, bottom - 14f, 14f, 0xCC172338.toInt(), 0x557EA6D8, 1.5f)
         ArcadeArt.drawOutlinedText(canvas, footer, cx, bottom - 26f, 18f, 0xFF93C5FD.toInt(), outlineWidth = 3f)
     }
@@ -1147,15 +1181,15 @@ internal class TaekwondoDojoGame(
             TaekwondoStage.BOARD_BREAK -> {
                 val frac = if (logic.boardBroken) 1f else 0.15f + 0.12f * sin(logic.sessionElapsedMs / 240f)
                 ArcadeArt.drawArcRing(canvas, rx, ry, 68f, 14f, frac.coerceIn(0f, 1f), 0x55293A56, if (logic.boardBroken) 0xFF4ADE80.toInt() else 0xFFFACC15.toInt())
-                val centerTxt = if (logic.boardBroken) "✓" else "${logic.stageSecondsLeft}s"
+                val centerTxt = if (logic.boardBroken) "✓" else tr("${logic.stageSecondsLeft}s", "${logic.stageSecondsLeft} ث")
                 ArcadeArt.drawOutlinedText(canvas, centerTxt, rx, ry + 10f, 40f, Color.WHITE, outlineWidth = 4f)
-                ArcadeArt.drawOutlinedText(canvas, if (logic.boardBroken) "BROKEN" else "BOARD", rx, ry + 37f, 15.5f, 0xFFFDE68A.toInt(), outlineWidth = 3f)
+                ArcadeArt.drawOutlinedText(canvas, if (logic.boardBroken) tr("BROKEN", "شکست!") else tr("BOARD", "تخته"), rx, ry + 37f, 15.5f, 0xFFFDE68A.toInt(), outlineWidth = 3f)
             }
 
             TaekwondoStage.MOVE_MASTERED -> {
                 ArcadeArt.drawArcRing(canvas, rx, ry, 68f, 14f, 1f, 0x55293A56, 0xFF4ADE80.toInt())
                 ArcadeArt.drawOutlinedText(canvas, "✓", rx, ry + 12f, 52f, 0xFF4ADE80.toInt(), outlineWidth = 4f)
-                ArcadeArt.drawOutlinedText(canvas, "DONE!", rx, ry + 39f, 16f, 0xFF4ADE80.toInt(), outlineWidth = 3f)
+                ArcadeArt.drawOutlinedText(canvas, tr("DONE!", "عالی!"), rx, ry + 39f, 16f, 0xFF4ADE80.toInt(), outlineWidth = 3f)
             }
 
             else -> {
@@ -1164,12 +1198,16 @@ internal class TaekwondoDojoGame(
                 } else {
                     logic.bestMoveReps().toFloat() / logic.repsPerMove.coerceAtLeast(1)
                 }
-                val centerTxt = if (isStance) "${(progress * 100f).toInt()}%" else "${logic.bestMoveReps()}/${logic.repsPerMove}"
+                val centerTxt = if (isStance) {
+                    tr("${(progress * 100f).toInt()}%", "${(progress * 100f).toInt()}٪")
+                } else {
+                    "${logic.bestMoveReps()}/${logic.repsPerMove}"
+                }
                 val subTxt = when (move.category) {
-                    TaekwondoCategory.STANCE -> "HOLD"
-                    TaekwondoCategory.KICK -> "KICKS"
-                    TaekwondoCategory.BLOCK -> "BLOCKS"
-                    else -> "STRIKES"
+                    TaekwondoCategory.STANCE -> tr("HOLD", "نگه دار")
+                    TaekwondoCategory.KICK -> tr("KICKS", "لگد")
+                    TaekwondoCategory.BLOCK -> tr("BLOCKS", "دفاع")
+                    else -> tr("STRIKES", "ضربه")
                 }
                 ArcadeArt.drawArcRing(canvas, rx, ry, 68f, 14f, progress.coerceIn(0f, 1f), 0x55293A56, borderColor)
                 ArcadeArt.drawOutlinedText(canvas, centerTxt, rx, ry + 8f, 36f, Color.WHITE, outlineWidth = 4f)
@@ -1182,7 +1220,7 @@ internal class TaekwondoDojoGame(
             ArcadeArt.drawOutlinedText(canvas, logic.lastPower.label, cx, 336f, 19f, logic.lastPower.color, outlineWidth = 3f)
         } else if (logic.stage == TaekwondoStage.BOARD_BREAK) {
             ArcadeArt.drawGlassPill(canvas, left + 18f, 304f, right - 18f, 352f, 16f, 0xCC1F2937.toInt(), 0xFFFACC15.toInt(), 2f)
-            ArcadeArt.drawOutlinedText(canvas, "GYEOKPA • 1 HIT", cx, 336f, 19f, 0xFFFDE68A.toInt(), outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, tr("GYEOKPA • 1 HIT", "کیوکپا • ۱ ضربه"), cx, 336f, 19f, 0xFFFDE68A.toInt(), outlineWidth = 3f)
         } else if (isStance) {
             shapes.bar(canvas, left + 26f, 322f, right - left - 52f, logic.bestStanceRatio(), 0xFF4ADE80.toInt())
         } else {
@@ -1210,12 +1248,13 @@ internal class TaekwondoDojoGame(
             val bottom = top + 52f
             if (bottom > 905f) return@forEachIndexed
             val pColor = Palette.player(slot)
+            val tag = AppLocale.playerTag(slot)
             val label = if (isStance && logic.stage == TaekwondoStage.PRACTICE) {
-                "P${slot + 1}  ${(logic.stanceRatio(slot) * 100f).toInt()}%"
+                tr("$tag  ${(logic.stanceRatio(slot) * 100f).toInt()}%", "$tag  ${(logic.stanceRatio(slot) * 100f).toInt()}٪")
             } else if (logic.stage == TaekwondoStage.BOARD_BREAK) {
-                "P${slot + 1}  ${logic.totalStrikes[slot]} ★"
+                "$tag  ${logic.totalStrikes[slot]} ★"
             } else {
-                "P${slot + 1}  ${logic.moveReps[slot]} / ${logic.repsPerMove}"
+                "$tag  ${logic.moveReps[slot]} / ${logic.repsPerMove}"
             }
             ArcadeArt.drawGlassPill(canvas, left + 8f, top, right - 8f, bottom, 18f, 0xDC101829.toInt(), pColor, 2.5f)
             ArcadeArt.drawOutlinedText(canvas, label, cx, top + 34f, 24f, pColor, outlineWidth = 3.5f)
@@ -1282,7 +1321,7 @@ internal class TaekwondoDojoGame(
                 val labelY = (p.shoulderCenter.y - p.torsoHeight * 0.68f).coerceIn(160f, 330f)
                 ArcadeArt.drawOutlinedText(
                     canvas,
-                    if (aligned) "SOLID STANCE!" else "MATCH STANCE GHOST",
+                    if (aligned) tr("SOLID STANCE!", "ایستادن عالی!") else tr("MATCH STANCE GHOST", "مطابق راهنما بایست"),
                     p.hipCenter.x,
                     labelY,
                     24f,
@@ -1348,11 +1387,11 @@ internal class TaekwondoDojoGame(
             }
 
             val prompt = when {
-                flash -> "CLEAN SNAP!"
-                move.trackingKind == TaekwondoTrackingKind.PUNCH_KICK_COMBO && update?.comboStage == 1 -> "2. SIDE KICK!"
-                move.trackingKind == TaekwondoTrackingKind.PUNCH_KICK_COMBO -> "1. PUNCH PAD!"
-                displaySide < 0 -> if (move.category == TaekwondoCategory.KICK) "LEFT KICK!" else "LEFT STRIKE!"
-                else -> if (move.category == TaekwondoCategory.KICK) "RIGHT KICK!" else "RIGHT STRIKE!"
+                flash -> tr("CLEAN SNAP!", "ضربه عالی!")
+                move.trackingKind == TaekwondoTrackingKind.PUNCH_KICK_COMBO && update?.comboStage == 1 -> tr("2. SIDE KICK!", "۲. لگد پهلو!")
+                move.trackingKind == TaekwondoTrackingKind.PUNCH_KICK_COMBO -> tr("1. PUNCH PAD!", "۱. مشت به میت!")
+                displaySide < 0 -> if (move.category == TaekwondoCategory.KICK) tr("LEFT KICK!", "لگد چپ!") else tr("LEFT STRIKE!", "ضربه چپ!")
+                else -> if (move.category == TaekwondoCategory.KICK) tr("RIGHT KICK!", "لگد راست!") else tr("RIGHT STRIKE!", "ضربه راست!")
             }
             val promptY = (ty - paddleSize * 0.56f - 14f).coerceAtLeast(164f)
             ArcadeArt.drawOutlinedText(canvas, prompt, tx, promptY, 22f, 0xFFFDE68A.toInt(), outlineWidth = 4f)
@@ -1380,19 +1419,19 @@ internal class TaekwondoDojoGame(
                 TaekwondoTrackingKind.ALT_HIGH_BLOCK -> Quad(
                     destX + displaySide * 130f,
                     (destY - 210f).coerceAtLeast(162f),
-                    "BLOCK UP ↑",
+                    tr("BLOCK UP ↑", "دفاع بالا ↑"),
                     if (displaySide < 0) 32f else -32f,
                 )
                 TaekwondoTrackingKind.ALT_LOW_BLOCK -> Quad(
                     destX + displaySide * 190f,
                     (destY - 110f).coerceAtLeast(240f),
-                    "SWEEP LOW ↓",
+                    tr("SWEEP LOW ↓", "دفاع پایین ↓"),
                     if (displaySide < 0) -25f else 25f,
                 )
                 else -> Quad(
                     destX + displaySide * 220f,
                     destY,
-                    if (displaySide < 0) "PARRY ←" else "PARRY →",
+                    if (displaySide < 0) tr("PARRY ←", "دفاع ←") else tr("PARRY →", "دفاع →"),
                     if (displaySide < 0) 6f else -6f,
                 )
             }
@@ -1422,7 +1461,7 @@ internal class TaekwondoDojoGame(
                 canvas.drawLine(bx - 60f, by - 40f, bx + 60f, by + 40f, strokePaint)
             }
 
-            val label = if (parrying) "DEFLECTED!" else arrowText
+            val label = if (parrying) tr("DEFLECTED!", "دفاع شد!") else arrowText
             ArcadeArt.drawOutlinedText(canvas, label, destX, (destY - 78f).coerceAtLeast(166f), 23f, if (parrying) 0xFF4ADE80.toInt() else 0xFFFDE047.toInt(), outlineWidth = 4f)
         }
     }
@@ -1438,9 +1477,12 @@ internal class TaekwondoDojoGame(
 
         ArcadeArt.drawGlassPill(canvas, 500f, 158f, 1420f, 214f, 22f, 0xDF1B1626.toInt(), 0xFFFACC15.toInt(), 3f)
         val bannerTxt = if (logic.boardBroken) {
-            "GYEOKPA! BOARD SHATTERED — TAEKWON!"
+            tr("GYEOKPA! BOARD SHATTERED — TAEKWON!", "کیوکپا! تخته خرد شد — تکوان!")
         } else {
-            "FINAL BREAK TEST! SNAP A POWERFUL ${move.title.uppercase()}!"
+            tr(
+                "FINAL BREAK TEST! SNAP A POWERFUL ${move.title.uppercase()}!",
+                "آزمون نهایی! یک ${move.title} پرقدرت بزن!",
+            )
         }
         ArcadeArt.drawOutlinedText(
             canvas,
@@ -1472,7 +1514,9 @@ internal class TaekwondoDojoGame(
                 paint.color = 0xFFE6C288.toInt()
                 canvas.drawRoundRect(tx - 115f, ty - 85f, tx + 115f, ty + 85f, 10f, 10f, paint)
             }
-            if (hints.show("dojo-board", logic.moveIndex)) ArcadeArt.drawOutlinedText(canvas, "STRIKE BULLSEYE!", tx, (ty - boardW * 0.60f - 14f).coerceAtLeast(242f), 22f, 0xFFFDE68A.toInt(), outlineWidth = 4f)
+            if (hints.show("dojo-board", logic.moveIndex)) {
+                ArcadeArt.drawOutlinedText(canvas, tr("STRIKE BULLSEYE!", "به مرکز تخته بزن!"), tx, (ty - boardW * 0.60f - 14f).coerceAtLeast(242f), 22f, 0xFFFDE68A.toInt(), outlineWidth = 4f)
+            }
         } else {
             val t = (logic.boardShatterElapsedMs / 950f).coerceIn(0f, 1.4f)
             val sep = 26f + t * 145f
@@ -1561,9 +1605,17 @@ internal class TaekwondoDojoGame(
         val cx = GameSpace.WIDTH / 2f
         val ok = 0xFF4ADE80.toInt()
         ArcadeArt.drawGlassPill(canvas, 450f, 160f, 1470f, 336f, 32f, 0xE610231F.toInt(), ok, 4f)
-        ArcadeArt.drawOutlinedText(canvas, "TAEKWON!  ★  ${move.title.uppercase()} MASTERED!", cx, 232f, 36f, ok, outlineWidth = 5f)
-        val nextText = logic.nextMove?.let { nxt -> "UP NEXT: ${nxt.title} (${nxt.koreanName} · ${nxt.belt.shortTitle})" }
-            ?: "UP NEXT: GYEOKPA — PINE BOARD BREAK FINALE!"
+        ArcadeArt.drawOutlinedText(
+            canvas,
+            tr("TAEKWON!  ★  ${move.title.uppercase()} MASTERED!", "تکوان!  ★  ${move.title} با موفقیت انجام شد!"),
+            cx, 232f, 36f, ok, outlineWidth = 5f,
+        )
+        val nextText = logic.nextMove?.let { nxt ->
+            tr(
+                "UP NEXT: ${nxt.title} (${nxt.koreanName} · ${nxt.belt.shortTitle})",
+                "حرکت بعدی: ${nxt.title} (${nxt.koreanName} · ${nxt.belt.shortTitle})",
+            )
+        } ?: tr("UP NEXT: GYEOKPA — PINE BOARD BREAK FINALE!", "مرحله بعدی: کیوکپا — فینال شکستن تخته چوبی!")
         ArcadeArt.drawOutlinedText(canvas, nextText, cx, 294f, 25f, 0xFFFDE68A.toInt(), outlineWidth = 4f)
     }
 
@@ -1585,8 +1637,8 @@ internal class TaekwondoDojoGame(
 
         ArcadeArt.drawGlassPill(canvas, 330f, 40f, 1590f, 772f, 44f, 0xEA10172A.toInt(), belt.color, 5f)
         ArcadeArt.drawGlassPill(canvas, center - 335f, 68f, center + 335f, 124f, 24f, 0xFF251A2A.toInt(), belt.color, 3f)
-        ArcadeArt.drawOutlinedText(canvas, "TAEKWONDO DOJO  •  BELT PROMOTION CEREMONY", center, 107f, 24f, Color.WHITE, outlineWidth = 4f)
-        ArcadeArt.drawOutlinedText(canvas, "${belt.title.uppercase()} EARNED!", center, 212f, 80f, belt.color, outlineWidth = 8f)
+        ArcadeArt.drawOutlinedText(canvas, tr("TAEKWONDO DOJO  •  BELT PROMOTION CEREMONY", "دوجوی تکواندو  •  مراسم اهدای کمربند"), center, 107f, 24f, Color.WHITE, outlineWidth = 4f)
+        ArcadeArt.drawOutlinedText(canvas, tr("${belt.title.uppercase()} EARNED!", "${belt.title} کسب شد!"), center, 212f, 80f, belt.color, outlineWidth = 8f)
 
         // Graphic tied martial-arts belt sash bar with high-contrast outlined knot
         paint.style = Paint.Style.FILL
@@ -1612,7 +1664,10 @@ internal class TaekwondoDojoGame(
         val strikeLabel = if (totalAll == 1) "Strike" else "Strikes"
         ArcadeArt.drawOutlinedText(
             canvas,
-            "${logic.masteredMoves} / ${logic.totalMoves} Techniques Mastered  •  $totalAll $strikeLabel  •  $totalPts Pts",
+            tr(
+                "${logic.masteredMoves} / ${logic.totalMoves} Techniques Mastered  •  $totalAll $strikeLabel  •  $totalPts Pts",
+                "${logic.masteredMoves} از ${logic.totalMoves} تکنیک موفق  •  $totalAll ضربه  •  $totalPts امتیاز",
+            ),
             center, 318f, 30f, 0xFFDCE8FA.toInt(), outlineWidth = 4f,
         )
 
@@ -1637,7 +1692,7 @@ internal class TaekwondoDojoGame(
         }
         ArcadeArt.drawOutlinedText(
             canvas,
-            "Gamsahamnida! True Taekwondo spirit & discipline!",
+            tr("Gamsahamnida! True Taekwondo spirit & discipline!", "گامساهامنیدا! روحیه و انضباط واقعی تکواندو!"),
             center, 546f, 30f, 0xFFFDE68A.toInt(), outlineWidth = 4f,
         )
 
@@ -1653,9 +1708,9 @@ internal class TaekwondoDojoGame(
             val slotStrikes = logic.totalStrikes[slot]
             val slotWord = if (slotStrikes == 1) "strike" else "strikes"
             ArcadeArt.drawGlassPill(canvas, l, 608f, r, 748f, 24f, 0xEE152940.toInt(), pColor, 3f)
-            ArcadeArt.drawOutlinedText(canvas, "Player ${slot + 1}", (l + r) / 2f, 650f, 26f, pColor, outlineWidth = 3f)
-            ArcadeArt.drawOutlinedText(canvas, "$slotStrikes $slotWord", (l + r) / 2f, 692f, 25f, Color.WHITE, outlineWidth = 4f)
-            ArcadeArt.drawOutlinedText(canvas, "${logic.powerScore[slot]} pts", (l + r) / 2f, 728f, 21f, 0xFFFDE68A.toInt(), outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, AppLocale.playerLabel(slot), (l + r) / 2f, 650f, 26f, pColor, outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, tr("$slotStrikes $slotWord", "$slotStrikes ضربه"), (l + r) / 2f, 692f, 25f, Color.WHITE, outlineWidth = 4f)
+            ArcadeArt.drawOutlinedText(canvas, tr("${logic.powerScore[slot]} pts", "${logic.powerScore[slot]} امتیاز"), (l + r) / 2f, 728f, 21f, 0xFFFDE68A.toInt(), outlineWidth = 3f)
         }
     }
 
@@ -1672,8 +1727,10 @@ internal class TaekwondoDojoGame(
         maxLines: Int = 3,
         align: Paint.Align = Paint.Align.LEFT,
     ) {
+        paint.typeface = DisplayFont.resolve(null)
         paint.textSize = textSize
-        val words = text.split(' ')
+        val rendered = AppLocale.digits(text)
+        val words = rendered.split(' ')
         val lines = mutableListOf<String>()
         var current = ""
         for (w in words) {

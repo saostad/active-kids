@@ -154,7 +154,7 @@ android {
         compose = true
         buildConfig = true
     }
-    androidResources { noCompress += listOf("task", "tflite", "mp4", "mp3") }
+    androidResources { noCompress += listOf("task", "tflite", "mp4", "mp3", "ogg") }
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 

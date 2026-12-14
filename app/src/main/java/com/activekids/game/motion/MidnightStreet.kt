@@ -89,8 +89,14 @@ internal class MidnightStreet(resources: Resources, private val speed: Float, pr
         canvas.drawRect(left + 9f, top + 10f, right - 9f, floor, paint)
         paint.color = 0xFF798373.toInt()
         canvas.drawRect(left + 16f, floor - 76f, right - 16f, floor - 67f, paint)
-        com.activekids.game.ArcadeArt.drawOutlinedText(canvas, "EXIT", (left + right) / 2f, top - 15f,
-            31f, 0xFF8BE9AD.toInt())
+        com.activekids.game.ArcadeArt.drawOutlinedText(
+            canvas,
+            com.activekids.i18n.tr("EXIT", "خروج"),
+            (left + right) / 2f,
+            top - 15f,
+            31f,
+            0xFF8BE9AD.toInt(),
+        )
     }
 
     private fun floorQuad(canvas: Canvas, left: Float, right: Float, near: Float, far: Float, h: Float, color: Int) {

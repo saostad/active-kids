@@ -1,13 +1,17 @@
 package com.activekids.settings
 
+import com.activekids.i18n.tr
+
 /**
  * Speed tiers for Magic Piano (inspired by Magic Tiles / Magic Level 9 difficulty levels).
  * Controls how fast tiles scroll down the 4 lanes, note tempo/density, hold tiles, and double chords.
  */
 enum class PianoSpeedLevel(
     val level: Int,
-    val label: String,
-    val shortLabel: String,
+    private val enLabel: String,
+    private val faLabel: String,
+    private val enShortLabel: String,
+    private val faShortLabel: String,
     val stars: Int,
     val speedMultiplier: Float,
     val audioSpeed: Float,
@@ -19,8 +23,10 @@ enum class PianoSpeedLevel(
 ) {
     EASY(
         level = 1,
-        label = "Lv 1 · Easy",
-        shortLabel = "Easy",
+        enLabel = "Lv 1 · Easy",
+        faLabel = "سطح ۱ · آسان",
+        enShortLabel = "Easy",
+        faShortLabel = "آسان",
         stars = 1,
         speedMultiplier = 0.62f,
         audioSpeed = 1.00f,
@@ -32,8 +38,10 @@ enum class PianoSpeedLevel(
     ),
     NORMAL(
         level = 2,
-        label = "Lv 2 · Normal",
-        shortLabel = "Normal",
+        enLabel = "Lv 2 · Normal",
+        faLabel = "سطح ۲ · عادی",
+        enShortLabel = "Normal",
+        faShortLabel = "عادی",
         stars = 2,
         speedMultiplier = 0.88f,
         audioSpeed = 1.00f,
@@ -45,8 +53,10 @@ enum class PianoSpeedLevel(
     ),
     HARD(
         level = 3,
-        label = "Lv 3 · Hard",
-        shortLabel = "Hard",
+        enLabel = "Lv 3 · Hard",
+        faLabel = "سطح ۳ · سخت",
+        enShortLabel = "Hard",
+        faShortLabel = "سخت",
         stars = 3,
         speedMultiplier = 1.15f,
         audioSpeed = 1.00f,
@@ -58,8 +68,10 @@ enum class PianoSpeedLevel(
     ),
     EXPERT(
         level = 4,
-        label = "Lv 4 · Expert",
-        shortLabel = "Expert",
+        enLabel = "Lv 4 · Expert",
+        faLabel = "سطح ۴ · حرفه‌ای",
+        enShortLabel = "Expert",
+        faShortLabel = "حرفه‌ای",
         stars = 4,
         speedMultiplier = 1.45f,
         audioSpeed = 1.05f,
@@ -71,8 +83,10 @@ enum class PianoSpeedLevel(
     ),
     MASTER(
         level = 5,
-        label = "Lv 5 · Master",
-        shortLabel = "Master",
+        enLabel = "Lv 5 · Master",
+        faLabel = "سطح ۵ · استاد",
+        enShortLabel = "Master",
+        faShortLabel = "استاد",
         stars = 5,
         speedMultiplier = 1.75f,
         audioSpeed = 1.12f,
@@ -83,13 +97,17 @@ enum class PianoSpeedLevel(
         allowDoubleTiles = true,
     );
 
+    val label: String get() = tr(enLabel, faLabel)
+    val shortLabel: String get() = tr(enShortLabel, faShortLabel)
+
     fun offset(delta: Int): PianoSpeedLevel = entries[(ordinal + delta).mod(entries.size)]
 }
 
 /** Playable song catalog for Magic Piano. Each song carries its own melody/audio track, BPM, and visual theme. */
 enum class PianoSong(
     val title: String,
-    val artist: String,
+    private val enArtist: String,
+    private val faArtist: String,
     val baseBpm: Int,
     val recommendedSpeed: PianoSpeedLevel,
     val accentColor: Int,
@@ -98,7 +116,8 @@ enum class PianoSong(
 ) {
     GANGNAM_STYLE(
         title = "Gangnam Style",
-        artist = "PSY",
+        enArtist = "PSY",
+        faArtist = "سای (PSY)",
         baseBpm = 132,
         recommendedSpeed = PianoSpeedLevel.NORMAL,
         accentColor = 0xFF00E5FF.toInt(),
@@ -107,7 +126,8 @@ enum class PianoSong(
     ),
     ICONIC(
         title = "ICONIC",
-        artist = "LE SSERAFIM · ILLIT · KATSEYE",
+        enArtist = "LE SSERAFIM · ILLIT · KATSEYE",
+        faArtist = "LE SSERAFIM · ILLIT · KATSEYE",
         baseBpm = 107,
         recommendedSpeed = PianoSpeedLevel.NORMAL,
         accentColor = 0xFFC084FC.toInt(),
@@ -116,7 +136,8 @@ enum class PianoSong(
     ),
     NO_BATIDAO(
         title = "No Batidão",
-        artist = "PHONKEX",
+        enArtist = "PHONKEX",
+        faArtist = "PHONKEX",
         baseBpm = 130,
         recommendedSpeed = PianoSpeedLevel.NORMAL,
         accentColor = 0xFFFF2E63.toInt(),
@@ -125,7 +146,8 @@ enum class PianoSong(
     ),
     TWINKLE_STAR(
         title = "Twinkle Star",
-        artist = "Classic Lullaby",
+        enArtist = "Classic Lullaby",
+        faArtist = "لالایی کلاسیک",
         baseBpm = 94,
         recommendedSpeed = PianoSpeedLevel.EASY,
         accentColor = 0xFFFF6B9D.toInt(),
@@ -133,7 +155,8 @@ enum class PianoSong(
     ),
     ODE_TO_JOY(
         title = "Ode to Joy",
-        artist = "Beethoven",
+        enArtist = "Beethoven",
+        faArtist = "بتهوون",
         baseBpm = 104,
         recommendedSpeed = PianoSpeedLevel.EASY,
         accentColor = 0xFF38BDF8.toInt(),
@@ -141,7 +164,8 @@ enum class PianoSong(
     ),
     FUR_ELISE(
         title = "Für Elise",
-        artist = "Beethoven",
+        enArtist = "Beethoven",
+        faArtist = "بتهوون",
         baseBpm = 110,
         recommendedSpeed = PianoSpeedLevel.NORMAL,
         accentColor = 0xFFC084FC.toInt(),
@@ -149,7 +173,8 @@ enum class PianoSong(
     ),
     JINGLE_BELLS(
         title = "Jingle Bells",
-        artist = "Holiday Hit",
+        enArtist = "Holiday Hit",
+        faArtist = "آهنگ شاد زمستانی",
         baseBpm = 118,
         recommendedSpeed = PianoSpeedLevel.NORMAL,
         accentColor = 0xFF60A5FA.toInt(),
@@ -157,7 +182,8 @@ enum class PianoSong(
     ),
     CANON_IN_D(
         title = "Canon in D",
-        artist = "Pachelbel",
+        enArtist = "Pachelbel",
+        faArtist = "پاخلبِل",
         baseBpm = 112,
         recommendedSpeed = PianoSpeedLevel.HARD,
         accentColor = 0xFFFB7185.toInt(),
@@ -165,7 +191,8 @@ enum class PianoSong(
     ),
     TURKISH_MARCH(
         title = "Turkish March",
-        artist = "Mozart",
+        enArtist = "Mozart",
+        faArtist = "موتزارت",
         baseBpm = 128,
         recommendedSpeed = PianoSpeedLevel.EXPERT,
         accentColor = 0xFFE879F9.toInt(),
@@ -173,7 +200,8 @@ enum class PianoSong(
     ),
     HUNGARIAN_DANCE(
         title = "Hungarian Dance",
-        artist = "Brahms",
+        enArtist = "Brahms",
+        faArtist = "برامس",
         baseBpm = 132,
         recommendedSpeed = PianoSpeedLevel.EXPERT,
         accentColor = 0xFFF59E0B.toInt(),
@@ -181,12 +209,15 @@ enum class PianoSong(
     ),
     MOUNTAIN_KING(
         title = "Mountain King",
-        artist = "Grieg",
+        enArtist = "Grieg",
+        faArtist = "گریگ",
         baseBpm = 122,
         recommendedSpeed = PianoSpeedLevel.MASTER,
         accentColor = 0xFF818CF8.toInt(),
         secondaryColor = 0xFF34D399.toInt(),
     );
+
+    val artist: String get() = tr(enArtist, faArtist)
 
     fun offset(delta: Int): PianoSong = entries[(ordinal + delta).mod(entries.size)]
 }

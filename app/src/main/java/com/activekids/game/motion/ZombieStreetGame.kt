@@ -18,12 +18,15 @@ import androidx.core.graphics.withScale
 import com.activekids.R
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
+import com.activekids.game.DisplayFont
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.HeartRecoveryGame
 import com.activekids.game.Palette
 import com.activekids.game.difficultyFor
 import com.activekids.game.ParticleStyle
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
 import com.activekids.pose.FrameTransform
@@ -94,11 +97,15 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     TimedMotionGame(settings, sound), HeartRecoveryGame {
     override val kind = GameKind.ZOMBIE_STREET
     private val manualReload = settings.zombieManualReload
-    private val reloadHint = if (manualReload) "Hop to reload" else "Reloads automatically when empty"
-    override val countdownCaption = if (indoors) "Level 2 • Clear the hall and defend the exit"
-        else "Level 1 • Point to aim. Kick to fire. $reloadHint."
-    override val waitingTitle = "Tracking paused"
-    override val waitingCaption = "Face the camera with one hand and both feet in view"
+    private val reloadHint: String
+        get() = if (manualReload) tr("Hop to reload", "بپر تا پر شود")
+        else tr("Reloads automatically when empty", "وقتی خالی شود خودکار پر می‌شود")
+    override val countdownCaption: String
+        get() = if (indoors) tr("Level 2 • Clear the hall and defend the exit", "مرحله ۲ • سالن را پاک کن و از خروجی دفاع کن")
+        else tr("Level 1 • Point to aim. Kick to fire. $reloadHint.", "مرحله ۱ • با دست نشانه بگیر. با لگد شلیک کن. $reloadHint.")
+    override val waitingTitle: String get() = tr("Tracking paused", "ردیابی متوقف شد")
+    override val waitingCaption: String
+        get() = tr("Face the camera with one hand and both feet in view", "رو به دوربین بایست؛ یک دست و هر دو پا در کادر باشند")
     override val scoreSound = null
     private val easy = settings.difficultyFor(kind) == GameDifficulty.EASY
     private val ammo = StreetAmmo(settings, emergency = easy)
@@ -242,17 +249,17 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         aim = StreetAim.from(stanceX, controls.horizontalReach, fullReach, aim.side, lockMargin)
         if (street.claimSupply(stanceX)) {
             ammo.supply(crateShells)
-            fx.popup("+%d shells".format(crateShells), stanceX, 665f, mint, 55f, 850L)
+            fx.popup(tr("+%d shells".format(crateShells), "+${AppLocale.num(crateShells)} تیر"), stanceX, 665f, mint, 55f, 850L)
             cue(SoundFx.Sfx.COLLECT)
         }
         when (street.claimBonus(stanceX)) {
             StreetBonus.HEART -> {
-                fx.popup("+1 HEART", stanceX, 640f, heartPink, 62f, 1000L)
+                fx.popup(tr("+1 HEART", "+۱ قلب"), stanceX, 640f, heartPink, 62f, 1000L)
                 fx.burst(stanceX, 720f, ParticleStyle.SPARKLE, 18, heartPink)
                 cue(SoundFx.Sfx.POWERUP)
             }
             StreetBonus.SHIELD -> {
-                fx.popup("SHIELD UP!", stanceX, 640f, shieldBlue, 62f, 1000L)
+                fx.popup(tr("SHIELD UP!", "سپر فعال شد!"), stanceX, 640f, shieldBlue, 62f, 1000L)
                 fx.burst(stanceX, 720f, ParticleStyle.RING, 1, shieldBlue, speed = 0f, size = 130f, lifeMs = 520L)
                 cue(SoundFx.Sfx.SHIELD)
             }
@@ -262,7 +269,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             StreetAmmo.Event.STARTED -> cue(SoundFx.Sfx.STREET_RELOAD)
             StreetAmmo.Event.READY -> cue(SoundFx.Sfx.STREET_READY)
             StreetAmmo.Event.EMERGENCY -> {
-                fx.popup("Emergency shells", 960f, 665f, mint, 55f, 1100L)
+                fx.popup(tr("Emergency shells", "تیر اضطراری!"), 960f, 665f, mint, 55f, 1100L)
                 cue(SoundFx.Sfx.POWERUP)
             }
             null -> Unit
@@ -276,7 +283,8 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
                 fallen += walker
             }
             bootStrike = BootStrike(checkNotNull(foot), stanceX, contact, street.now)
-            val message = if (defeated) "Kick takedown +1" else "Kick · ${walker.kickDamage}/$kicksToDefeat"
+            val message = if (defeated) tr("Kick takedown +1", "ضربه لگد +۱")
+            else tr("Kick · ${walker.kickDamage}/$kicksToDefeat", "لگد · ${AppLocale.num(walker.kickDamage)}/${AppLocale.num(kicksToDefeat)}")
             val impactColor = if (defeated) mint else 0xFFFFDCAA.toInt()
             fx.burst(contact.x, contact.y, ParticleStyle.EMBER, 12, impactColor,
                 speed = 290f, size = 9f, lifeMs = kickRecoilMs)
@@ -303,10 +311,10 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
                     scores[0]++
                     pulse.target?.let { fallen += it }
                     fx.burst(pulse.x, pulse.y, ParticleStyle.SPARKLE, 18, mint)
-                    "Down +1" to SoundFx.Sfx.STREET_DEFEAT
+                    tr("Down +1", "افتاد +۱") to SoundFx.Sfx.STREET_DEFEAT
                 }
-                StreetHit.STAGGER -> "Staggered" to SoundFx.Sfx.STREET_STAGGER
-                StreetHit.MISS -> "Miss" to SoundFx.Sfx.WHOOSH
+                StreetHit.STAGGER -> tr("Staggered", "گیج شد!") to SoundFx.Sfx.STREET_STAGGER
+                StreetHit.MISS -> tr("Miss", "خطا") to SoundFx.Sfx.WHOOSH
             }
             fx.popup(message, pulse.x, pulse.y - 35f, mint, 52f, 650L)
             cue(sound)
@@ -321,7 +329,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             val x = walker.x(walker.arrives)
             lastContact = walker
             lastContactDamaged = false
-            fx.popup("BLOCKED!", x, 520f, shieldBlue, 68f, 850L)
+            fx.popup(tr("BLOCKED!", "دفاع شد!"), x, 520f, shieldBlue, 68f, 850L)
             fx.burst(x, 600f, ParticleStyle.SPARKLE, 20, shieldBlue)
             fx.shake(shake / 3f, kickRecoveryMs)
             cue(SoundFx.Sfx.SHIELD)
@@ -413,28 +421,76 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         }
         drawFootRings(canvas, now)
         drawHandTrail(canvas, target != null || closeTarget != null)
-        val (title, detail) = when {
-            closeTarget != null && !kickDetector.ready -> "CLOSE RANGE" to "Set both feet down"
-            closeTarget != null -> "CLOSE RANGE" to "Kick to stagger"
-            ammo.reloading -> "RELOADING" to "Shells loading"
-            now - emptyAt < 650L -> "EMPTY" to reloadHint
-            ammo.dry -> "OUT OF SHELLS" to "Step to the next ammo crate"
-            ammo.loaded == 0 -> "RELOAD" to reloadHint
-            street.supplyBreak && street.walkers.isEmpty() -> "SUPPLY BREAK" to when {
-                manualReload && ammo.needsReload -> reloadHint
-                street.bonus == StreetBonus.HEART -> "Grab the heart to heal"
-                street.bonus == StreetBonus.SHIELD -> "Grab the shield to block hits"
-                else -> "Next wave coming"
-            }
-            aimed == null && ammo.needsReload && manualReload -> "RELOAD" to reloadHint
-            aimed == null -> "AIM" to "Point left, center, or right"
-            !kickDetector.ready -> "FEET DOWN" to "Set both feet down to fire again"
-            target != null -> "LOCKED" to "Kick to fire"
-            else -> "WATCH OUT" to if (indoors) "Watch the doorways" else "Watch the alleys"
+        val (title, detail, isEmptyWarn) = when {
+            closeTarget != null && !kickDetector.ready -> Triple(
+                tr("CLOSE RANGE", "فاصله نزدیک"),
+                tr("Set both feet down", "هر دو پا را روی زمین بگذار"),
+                false,
+            )
+            closeTarget != null -> Triple(
+                tr("CLOSE RANGE", "فاصله نزدیک"),
+                tr("Kick to stagger", "لگد بزن تا عقب برود"),
+                false,
+            )
+            ammo.reloading -> Triple(
+                tr("RELOADING", "خشاب‌گذاری"),
+                tr("Shells loading", "تیرها در حال پر شدن"),
+                false,
+            )
+            now - emptyAt < 650L -> Triple(
+                tr("EMPTY", "خالی!"),
+                reloadHint,
+                true,
+            )
+            ammo.dry -> Triple(
+                tr("OUT OF SHELLS", "تیر تمام شد"),
+                tr("Step to the next ammo crate", "برو سمت جعبه مهمات بعدی"),
+                true,
+            )
+            ammo.loaded == 0 -> Triple(
+                tr("RELOAD", "پر کن!"),
+                reloadHint,
+                false,
+            )
+            street.supplyBreak && street.walkers.isEmpty() -> Triple(
+                tr("SUPPLY BREAK", "وقت تدارکات"),
+                when {
+                    manualReload && ammo.needsReload -> reloadHint
+                    street.bonus == StreetBonus.HEART -> tr("Grab the heart to heal", "قلب را بردار تا جان بگیری")
+                    street.bonus == StreetBonus.SHIELD -> tr("Grab the shield to block hits", "سپر را بردار تا ضربه‌ها را دفع کند")
+                    else -> tr("Next wave coming", "موج بعدی در راه است")
+                },
+                false,
+            )
+            aimed == null && ammo.needsReload && manualReload -> Triple(
+                tr("RELOAD", "پر کن!"),
+                reloadHint,
+                false,
+            )
+            aimed == null -> Triple(
+                tr("AIM", "نشانه‌گیری"),
+                tr("Point left, center, or right", "به چپ، وسط یا راست اشاره کن"),
+                false,
+            )
+            !kickDetector.ready -> Triple(
+                tr("FEET DOWN", "پاها روی زمین"),
+                tr("Set both feet down to fire again", "برای شلیک دوباره هر دو پا را زمین بگذار"),
+                false,
+            )
+            target != null -> Triple(
+                tr("LOCKED", "قفل شد!"),
+                tr("Kick to fire", "لگد بزن تا شلیک شود"),
+                false,
+            )
+            else -> Triple(
+                tr("WATCH OUT", "حواست باشد"),
+                if (indoors) tr("Watch the doorways", "مراقب درها باش") else tr("Watch the alleys", "مراقب کوچه‌ها باش"),
+                false,
+            )
         }
         val titleColor = when {
             target != null || closeTarget != null -> mint
-            title == "EMPTY" || title == "OUT OF SHELLS" -> warn
+            isEmptyWarn -> warn
             else -> Color.WHITE
         }
         drawShieldField(canvas)
@@ -496,9 +552,10 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             // after which a heavy just shows its remaining hits once it has been damaged.
             val badge = when {
                 warning -> "!"
-                walker.enemy == StreetEnemy.HEAVY && hints.show("zombie-heavy", walker.id) -> "HEAVY %d/%d".format(walker.health, walker.enemy.hits)
+                walker.enemy == StreetEnemy.HEAVY && hints.show("zombie-heavy", walker.id) ->
+                    tr("HEAVY %d/%d".format(walker.health, walker.enemy.hits), "سنگین ${AppLocale.num(walker.health)}/${AppLocale.num(walker.enemy.hits)}")
                 walker.enemy == StreetEnemy.HEAVY -> "%d/%d".format(walker.health, walker.enemy.hits).takeIf { walker.health < walker.enemy.hits }
-                else -> "RUNNER".takeIf { hints.show("zombie-runner", walker.id) }
+                else -> tr("RUNNER", "دونده").takeIf { hints.show("zombie-runner", walker.id) }
             }
             if (badge != null) {
                 display(canvas, badge, x, (y - h).coerceAtLeast(205f) - 14f,
@@ -540,15 +597,15 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             paint.color = Color.WHITE
             canvas.drawBitmap(crate, null, bounds, paint)
             display(canvas, "+%d".format(crateShells), x + 92f, 830f + bob, 46f, mint, Paint.Align.LEFT)
-            if (hints.show("zombie-crate", street.breaks)) display(canvas, if (side < 0) "‹ STEP LEFT" else "STEP RIGHT ›", x, 772f, 36f, Color.WHITE)
+            if (hints.show("zombie-crate", street.breaks)) display(canvas, if (side < 0) tr("‹ STEP LEFT", "‹ برو چپ") else tr("STEP RIGHT ›", "برو راست ›"), x, 772f, 36f, Color.WHITE)
             return
         }
         paint.color = 0xCC153B32.toInt()
         canvas.drawRoundRect(x - 92f, 827f, x + 92f, 944f, 15f, 15f, paint)
         paint.color = mint
         canvas.drawRect(x - 92f, 848f, x + 92f, 854f, paint)
-        ArcadeArt.drawOutlinedText(canvas, "AMMO +%d".format(crateShells), x, 910f, 30f, mint)
-        if (hints.show("zombie-crate", street.breaks)) ArcadeArt.drawOutlinedText(canvas, if (side < 0) "STEP LEFT" else "STEP RIGHT", x, 811f, 29f, Color.WHITE)
+        ArcadeArt.drawOutlinedText(canvas, tr("AMMO +%d".format(crateShells), "تیر +${AppLocale.num(crateShells)}"), x, 910f, 30f, mint)
+        if (hints.show("zombie-crate", street.breaks)) ArcadeArt.drawOutlinedText(canvas, if (side < 0) tr("STEP LEFT", "برو چپ") else tr("STEP RIGHT", "برو راست"), x, 811f, 29f, Color.WHITE)
     }
 
     /** The waiting heart or shield, bobbing on the floor of the alley opposite the ammo crate. */
@@ -569,10 +626,10 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         } else {
             paint.color = color
             canvas.drawCircle(x, 872f + bob, 62f, paint)
-            display(canvas, if (kind == StreetBonus.HEART) "♥" else "S", x, 898f + bob, 70f, Color.WHITE)
+            display(canvas, if (kind == StreetBonus.HEART) "♥" else tr("S", "س"), x, 898f + bob, 70f, Color.WHITE)
         }
         if (!hints.show("zombie-bonus-$kind", street.breaks)) return
-        val label = if (kind == StreetBonus.HEART) "+1 HEART" else "SHIELD"
+        val label = if (kind == StreetBonus.HEART) tr("+1 HEART", "+۱ قلب") else tr("SHIELD", "سپر")
         display(canvas, label, x, 788f + bob, 38f, color)
     }
 
@@ -595,7 +652,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             paint.color = Color.WHITE
             canvas.drawBitmap(icon, null, bounds, paint)
         }
-        display(canvas, "SHIELD ×$hits", 200f, 873f, 36f, shieldBlue)
+        display(canvas, tr("SHIELD ×$hits", "سپر ×${AppLocale.num(hits)}"), 200f, 873f, 36f, shieldBlue)
     }
 
     private fun drawCombatHud(canvas: Canvas) {
@@ -616,31 +673,33 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
                 canvas.drawRoundRect(x + 10f, 940f, x + 37f, 1005f, 7f, 7f, paint)
             }
         }
-        val ammoLabel = if (ammo.reloading) "LOADING" else "+%d SPARE".format(ammo.spare)
+        val ammoLabel = if (ammo.reloading) tr("LOADING", "پر می‌شود") else tr("+%d SPARE".format(ammo.spare), "+${AppLocale.num(ammo.spare)} یدک")
         display(canvas, ammoLabel, 330f, 968f, 44f, Color.WHITE)
-        display(canvas, "WAVE ${street.wave}", 330f, 1024f, 34f, mint)
+        display(canvas, tr("WAVE ${street.wave}", "موج ${AppLocale.num(street.wave)}"), 330f, 1024f, 34f, mint)
         val danger = street.walkers.minByOrNull { it.arrives }
         if (danger != null && danger.arrives - street.now <= warningMs) {
             val x = StreetAim.CENTER + danger.side * 660f
             val warning = when (danger.side) {
-                -1 -> "‹ ATTACK"
-                1 -> "ATTACK ›"
-                else -> "ATTACK AHEAD"
+                -1 -> tr("‹ ATTACK", "‹ حمله")
+                1 -> tr("ATTACK ›", "حمله ›")
+                else -> tr("ATTACK AHEAD", "حمله از روبه‌رو")
             }
             display(canvas, warning, x, 275f, 56f, warn)
             if (danger.side != 0) drawEdgeChevrons(canvas, danger.side)
         }
-        if (street.holdout) display(canvas, "EXIT HOLDOUT", 960f, 212f, 48f, kind.secondaryColor)
+        if (street.holdout) display(canvas, tr("EXIT HOLDOUT", "دفاع از خروجی"), 960f, 212f, 48f, kind.secondaryColor)
     }
 
     private fun drawStatusCard(canvas: Canvas, title: String, detail: String, titleColor: Int) {
         ArcadeArt.drawGlassPill(canvas, 1360f, 900f, 1880f, 1050f, 26f, 0xDC141C24.toInt(),
             if (titleColor == Color.WHITE) 0x99B5FFF1.toInt() else titleColor, 3f)
         display(canvas, title, 1620f, 976f, 54f, titleColor)
+        val detailLocalized = AppLocale.digits(detail)
+        detailText.typeface = DisplayFont.resolve(display = false)
         detailText.textSize = 30f
-        detailText.textSize = 30f * minOf(1f, 470f / detailText.measureText(detail).coerceAtLeast(1f))
+        detailText.textSize = 30f * minOf(1f, 470f / detailText.measureText(detailLocalized).coerceAtLeast(1f))
         detailText.color = 0xFFE2E8F0.toInt()
-        canvas.drawText(detail, 1620f, 1024f, detailText)
+        canvas.drawText(detailLocalized, 1620f, 1024f, detailText)
     }
 
     /** Darkens the street toward the bottom and edges so walkers, HUD and skeleton stand out. */
@@ -725,15 +784,19 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
 
     private fun display(canvas: Canvas, value: String, x: Float, y: Float, size: Float, color: Int,
                         align: Paint.Align = Paint.Align.CENTER) {
+        val text = AppLocale.digits(value)
+        val face = DisplayFont.resolve(displayFont, display = true)
+        displayOutline.typeface = face
         displayOutline.textSize = size
         displayOutline.textAlign = align
         displayOutline.color = 0xFF0A1220.toInt()
         displayOutline.strokeWidth = size * .14f
-        canvas.drawText(value, x, y, displayOutline)
+        canvas.drawText(text, x, y, displayOutline)
+        displayFill.typeface = face
         displayFill.textSize = size
         displayFill.textAlign = align
         displayFill.color = color
-        canvas.drawText(value, x, y, displayFill)
+        canvas.drawText(text, x, y, displayFill)
     }
 
     private companion object {

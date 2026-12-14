@@ -1,6 +1,7 @@
 package com.activekids.game.motion
 
 import com.activekids.game.GameSpace
+import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
 import kotlin.math.abs
@@ -12,22 +13,25 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 internal enum class FruitKind(
-    val label: String,
+    private val enLabel: String,
+    private val faLabel: String,
     val points: Int,
     val radius: Float,
     val outerColor: Int,
     val innerColor: Int,
 ) {
-    WATERMELON("Watermelon", 1, 76f, 0xFF16A34A.toInt(), 0xFFEF4444.toInt()),
-    ORANGE("Tangerine", 1, 62f, 0xFFEA580C.toInt(), 0xFFFB923C.toInt()),
-    APPLE("Red Apple", 1, 60f, 0xFFDC2626.toInt(), 0xFFFCA5A5.toInt()),
-    STRAWBERRY("Strawberry", 1, 58f, 0xFFE11D48.toInt(), 0xFFFB7185.toInt()),
-    KIWI("Kiwi", 1, 58f, 0xFF65A30D.toInt(), 0xFFA3E635.toInt()),
-    MANGO("Mango", 2, 64f, 0xFFD97706.toInt(), 0xFFFBBF24.toInt()),
-    PINEAPPLE("Pineapple", 2, 72f, 0xFFCA8A04.toInt(), 0xFFFDE047.toInt()),
-    FREEZE_BANANA("Freeze Banana", 2, 68f, 0xFF0EA5E9.toInt(), 0xFF7DD3FC.toInt()),
-    PINATA("Candy Piñata", 4, 78f, 0xFFEC4899.toInt(), 0xFF22D3EE.toInt()),
-    BOMB("Bomb", 0, 62f, 0xFF1E293B.toInt(), 0xFFEF4444.toInt()),
+    WATERMELON("Watermelon", "هندوانه", 1, 76f, 0xFF16A34A.toInt(), 0xFFEF4444.toInt()),
+    ORANGE("Tangerine", "نارنگی", 1, 62f, 0xFFEA580C.toInt(), 0xFFFB923C.toInt()),
+    APPLE("Red Apple", "سیب قرمز", 1, 60f, 0xFFDC2626.toInt(), 0xFFFCA5A5.toInt()),
+    STRAWBERRY("Strawberry", "توت‌فرنگی", 1, 58f, 0xFFE11D48.toInt(), 0xFFFB7185.toInt()),
+    KIWI("Kiwi", "کیوی", 1, 58f, 0xFF65A30D.toInt(), 0xFFA3E635.toInt()),
+    MANGO("Mango", "انبه", 2, 64f, 0xFFD97706.toInt(), 0xFFFBBF24.toInt()),
+    PINEAPPLE("Pineapple", "آناناس", 2, 72f, 0xFFCA8A04.toInt(), 0xFFFDE047.toInt()),
+    FREEZE_BANANA("Freeze Banana", "موز یخی", 2, 68f, 0xFF0EA5E9.toInt(), 0xFF7DD3FC.toInt()),
+    PINATA("Candy Piñata", "پینیاتای آبنباتی", 4, 78f, 0xFFEC4899.toInt(), 0xFF22D3EE.toInt()),
+    BOMB("Bomb", "بمب", 0, 62f, 0xFF1E293B.toInt(), 0xFFEF4444.toInt());
+
+    val label: String get() = tr(enLabel, faLabel)
 }
 
 internal enum class FruitEventType {

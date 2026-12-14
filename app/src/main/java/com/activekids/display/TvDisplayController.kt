@@ -12,6 +12,7 @@ import android.view.WindowManager
 import com.activekids.core.NoticeCenter
 import com.activekids.game.GameEngine
 import com.activekids.game.GameView
+import com.activekids.i18n.tr
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -73,7 +74,17 @@ class TvDisplayController(
             _state.value = TvState(true, display.name, "${mode.physicalWidth}×${mode.physicalHeight}")
         } catch (e: WindowManager.InvalidDisplayException) {
             _state.value = TvState()
-            notices.error(KEY, "A TV was detected but the game couldn't be shown on it. Unplug and replug the HDMI adapter.", "display", "Presentation.show failed", e, mapOf("display" to display.name))
+            notices.error(
+                KEY,
+                tr(
+                    "A TV was detected but the game couldn't be shown on it. Unplug and replug the HDMI adapter.",
+                    "تلویزیون شناسایی شد اما نمایش بازی روی آن ممکن نشد. مبدل HDMI را جدا کرده و دوباره وصل کنید.",
+                ),
+                "display",
+                "Presentation.show failed",
+                e,
+                mapOf("display" to display.name),
+            )
         }
     }
 

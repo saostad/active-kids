@@ -1,12 +1,20 @@
 package com.activekids.game.motion
 
+import com.activekids.i18n.tr
 import com.activekids.settings.GameDifficulty
 import kotlin.math.abs
 
-internal enum class HorseJumpGrade(val label: String, val points: Int, val color: Int) {
-    PERFECT("PERFECT!", 3, 0xFFFACC15.toInt()),
-    GREAT("GREAT!", 2, 0xFF4ADE80.toInt()),
-    GOOD("NICE JUMP!", 1, 0xFF38BDF8.toInt()),
+internal enum class HorseJumpGrade(
+    private val enLabel: String,
+    private val faLabel: String,
+    val points: Int,
+    val color: Int,
+) {
+    PERFECT("PERFECT!", "عالی!", 3, 0xFFFACC15.toInt()),
+    GREAT("GREAT!", "آفرین!", 2, 0xFF4ADE80.toInt()),
+    GOOD("NICE JUMP!", "پرش خوب!", 1, 0xFF38BDF8.toInt());
+
+    val label: String get() = tr(enLabel, faLabel)
 }
 
 internal enum class HorseFenceStatus { UPCOMING, CLEARED, PERFECT, MISSED }
@@ -20,11 +28,14 @@ internal enum class HorseJumpEventType {
 
 internal data class HorseFence(
     val number: Int,
-    val label: String,
+    private val enLabel: String,
     val takeoffMs: Long,
     val isWater: Boolean = false,
     val isCombo: Boolean = false,
-)
+    private val faLabel: String = enLabel,
+) {
+    val label: String get() = tr(enLabel, faLabel)
+}
 
 internal data class HorseJumpEvent(
     val type: HorseJumpEventType,
@@ -51,30 +62,30 @@ internal object HorseJumpCourse {
 
     /** Takeoff timestamps (ms relative to the 8.5s trimmed start of course_meadow.mp4). */
     val FENCES: List<HorseFence> = listOf(
-        HorseFence(1, "Lakeside Log", 12_500L),
-        HorseFence(2, "Flower Box", 25_900L),
-        HorseFence(3, "Timber Oxer", 45_900L),
-        HorseFence(4, "Meadow Rail", 56_200L),
-        HorseFence(5, "Tall Brush Hedge", 60_100L),
-        HorseFence(6, "Hilltop Hedge", 72_100L),
-        HorseFence(7, "Roll-Top Fence", 97_800L),
-        HorseFence(8, "Double Fence A", 113_400L, isCombo = true),
-        HorseFence(9, "Double Brush B", 117_100L, isCombo = true),
-        HorseFence(10, "Red-White Wall", 146_600L),
-        HorseFence(11, "Woodland Log A", 172_600L, isCombo = true),
-        HorseFence(12, "Ditch Log B", 174_800L, isCombo = true),
-        HorseFence(13, "Crest Brush C", 181_200L, isCombo = true),
-        HorseFence(14, "Forest Gate A", 221_000L, isCombo = true),
-        HorseFence(15, "Forest Rail B", 222_800L, isCombo = true),
-        HorseFence(16, "Narrow Timber Box", 227_500L),
-        HorseFence(17, "Red Meadow Fence", 243_100L),
-        HorseFence(18, "Water Cabin A", 259_600L, isCombo = true),
-        HorseFence(19, "WATER SPLASH!", 261_800L, isWater = true, isCombo = true),
-        HorseFence(20, "Water Exit House", 269_500L),
-        HorseFence(21, "Hill Brush Box", 281_100L),
-        HorseFence(22, "Red Bank A", 291_100L, isCombo = true),
-        HorseFence(23, "Bank Rail B", 293_000L, isCombo = true),
-        HorseFence(24, "Grand Finish Table!", 312_900L),
+        HorseFence(1, "Lakeside Log", 12_500L, faLabel = "کنده کنار دریاچه"),
+        HorseFence(2, "Flower Box", 25_900L, faLabel = "جعبه گل"),
+        HorseFence(3, "Timber Oxer", 45_900L, faLabel = "مانع چوبی دوتایی"),
+        HorseFence(4, "Meadow Rail", 56_200L, faLabel = "نرده چمنزار"),
+        HorseFence(5, "Tall Brush Hedge", 60_100L, faLabel = "پرچین بلند"),
+        HorseFence(6, "Hilltop Hedge", 72_100L, faLabel = "پرچین بالای تپه"),
+        HorseFence(7, "Roll-Top Fence", 97_800L, faLabel = "مانع هلالی"),
+        HorseFence(8, "Double Fence A", 113_400L, isCombo = true, faLabel = "مانع دوتایی الف"),
+        HorseFence(9, "Double Brush B", 117_100L, isCombo = true, faLabel = "پرچین دوتایی ب"),
+        HorseFence(10, "Red-White Wall", 146_600L, faLabel = "دیوار قرمز و سفید"),
+        HorseFence(11, "Woodland Log A", 172_600L, isCombo = true, faLabel = "کنده جنگلی الف"),
+        HorseFence(12, "Ditch Log B", 174_800L, isCombo = true, faLabel = "کنده گودال ب"),
+        HorseFence(13, "Crest Brush C", 181_200L, isCombo = true, faLabel = "پرچین قله ج"),
+        HorseFence(14, "Forest Gate A", 221_000L, isCombo = true, faLabel = "دروازه جنگل الف"),
+        HorseFence(15, "Forest Rail B", 222_800L, isCombo = true, faLabel = "نرده جنگل ب"),
+        HorseFence(16, "Narrow Timber Box", 227_500L, faLabel = "جعبه چوبی باریک"),
+        HorseFence(17, "Red Meadow Fence", 243_100L, faLabel = "مانع قرمز چمنزار"),
+        HorseFence(18, "Water Cabin A", 259_600L, isCombo = true, faLabel = "کلبه آب الف"),
+        HorseFence(19, "WATER SPLASH!", 261_800L, isWater = true, isCombo = true, faLabel = "پرش توی آب!"),
+        HorseFence(20, "Water Exit House", 269_500L, faLabel = "کلبه خروجی آب"),
+        HorseFence(21, "Hill Brush Box", 281_100L, faLabel = "جعبه پرچین تپه"),
+        HorseFence(22, "Red Bank A", 291_100L, isCombo = true, faLabel = "پشته قرمز الف"),
+        HorseFence(23, "Bank Rail B", 293_000L, isCombo = true, faLabel = "نرده پشته ب"),
+        HorseFence(24, "Grand Finish Table!", 312_900L, faLabel = "مانع بزرگ پایان!"),
     )
 
     fun fencesWithin(durationMs: Long): List<HorseFence> =

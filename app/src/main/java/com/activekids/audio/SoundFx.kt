@@ -12,6 +12,8 @@ import android.os.Looper
 import android.os.SystemClock
 import com.activekids.R
 import com.activekids.core.NoticeCenter
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -203,6 +205,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     private val manager = app.getSystemService(AudioManager::class.java)
     private val musicAttributes = attributes(AudioAttributes.CONTENT_TYPE_MUSIC)
     private val effectsAttributes = attributes(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+    private val voiceAttributes = attributes(AudioAttributes.CONTENT_TYPE_SPEECH)
     private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(musicAttributes)
         .setAcceptsDelayedFocusGain(true)
@@ -222,6 +225,10 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     private var audioDucked = false
     private var effectsGain = 0f
     private var musicGain = 0f
+    private var voiceGain = 0f
+    private var voicePlayer: MediaPlayer? = null
+    private var voiceSpeaking = false
+    private var lastVoiceAtMs = 0L
     private val jukebox = MusicJukebox()
     private var musicPlayer: MediaPlayer? = null
     private var musicRunning = false
@@ -244,7 +251,8 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     fun configure(settings: AppSettings) {
         val newEffectsGain = if (settings.soundOn) settings.effectsVolumePercent / 100f else 0f
         val newMusicGain = if (settings.musicOn) settings.musicVolumePercent / 100f else 0f
-        if (newEffectsGain == effectsGain && newMusicGain == musicGain) return
+        val newVoiceGain = if (settings.voiceCoachOn) settings.voiceVolumePercent / 100f else 0f
+        if (newEffectsGain == effectsGain && newMusicGain == musicGain && newVoiceGain == voiceGain) return
         if ((newEffectsGain > 0f && effectsGain == 0f) || (newMusicGain > 0f && musicGain == 0f)) {
             failedCues.clear()
             musicFailed = false
@@ -253,6 +261,12 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         }
         effectsGain = newEffectsGain
         musicGain = newMusicGain
+        voiceGain = newVoiceGain
+        if (voiceGain <= 0f) {
+            stopVoice()
+        } else if (voiceSpeaking) {
+            voicePlayer?.let { runCatching { it.setVolume(voiceGain, voiceGain) } }
+        }
         cues.keys.toList().forEach { cue ->
             useCue(cue) { track ->
                 if (gain(cue.channel) == 0f) stop(track)
@@ -277,10 +291,10 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
             }
         }
         if (musicGain == 0f) pauseMusic() else {
-            withMusic { it.setVolume(musicGain, musicGain) }
+            applyMusicVolume()
             refreshMusic()
         }
-        if (musicGain == 0f && effectsGain == 0f) abandonFocus()
+        if (musicGain == 0f && effectsGain == 0f && voiceGain == 0f) abandonFocus()
     }
 
     fun setForeground(active: Boolean) {
@@ -291,6 +305,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
             pauseAssetTrack()
             stopCues()
             stopPianoTracks()
+            stopVoice()
             abandonFocus()
         }
     }
@@ -298,6 +313,75 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     fun play(sfx: Sfx) = playCue(Cue(sfx, Channel.EFFECT))
     fun playMusicCue(sfx: Sfx) = playCue(Cue(sfx, Channel.MUSIC))
     fun stopMusicCues() = stopCues(Channel.MUSIC)
+
+    /**
+     * Plays a bilingual (English / Persian) neural voice cue from bundled assets.
+     * Gently ducks background music while speaking and skips overlapping cues unless [interrupt] is true.
+     */
+    fun speak(
+        cue: VoiceCue,
+        interrupt: Boolean = false,
+        minGapMs: Long = 0L,
+        allowDuringPause: Boolean = false,
+    ) {
+        if (voiceGain <= 0f || !foreground) return
+        if (musicPausedByGuard && !allowDuringPause) return
+        if (!ensureFocus()) return
+        val now = SystemClock.uptimeMillis()
+        if (!interrupt && voiceSpeaking) return
+        if (!interrupt && minGapMs > 0L && now - lastVoiceAtMs < minGapMs) return
+        stopVoice()
+        val path = cue.assetPath(AppLocale.current)
+        try {
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(voiceAttributes)
+            app.assets.openFd(path).use { afd ->
+                mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            }
+            mp.setVolume(voiceGain, voiceGain)
+            mp.setOnCompletionListener { source ->
+                if (source === voicePlayer) {
+                    voicePlayer = null
+                    voiceSpeaking = false
+                    applyMusicVolume()
+                }
+                runCatching { source.release() }
+            }
+            mp.setOnErrorListener { source, _, _ ->
+                if (source === voicePlayer) {
+                    voicePlayer = null
+                    voiceSpeaking = false
+                    applyMusicVolume()
+                }
+                runCatching { source.release() }
+                true
+            }
+            mp.prepare()
+            voicePlayer = mp
+            voiceSpeaking = true
+            lastVoiceAtMs = now
+            applyMusicVolume()
+            mp.start()
+        } catch (_: Exception) {
+            stopVoice()
+        }
+    }
+
+    fun speakYogaPose(poseEnumName: String, interrupt: Boolean = true) {
+        VoiceCue.forYogaPoseName(poseEnumName)?.let { speak(it, interrupt = interrupt) }
+    }
+
+    fun stopVoice() {
+        val player = voicePlayer
+        voicePlayer = null
+        val wasSpeaking = voiceSpeaking
+        voiceSpeaking = false
+        player?.let {
+            runCatching { if (it.isPlaying) it.stop() }
+            runCatching { it.release() }
+        }
+        if (wasSpeaking) applyMusicVolume()
+    }
 
     /** Plays a synthesized grand-piano note (with optional harmony) using a bounded LRU track pool. */
     fun playPianoNote(midiNote: Int, durationMs: Int = 520, harmonyMidi: Int? = null) {
@@ -326,7 +410,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         } catch (e: RuntimeException) {
             pianoFailed = true
             releasePianoTracks()
-            notices.error(PIANO_ERROR, "Piano audio couldn't play. Toggle sound settings to retry.",
+            notices.error(PIANO_ERROR, tr("Piano audio couldn't play. Toggle sound settings to retry.", "صدای پیانو پخش نشد. تنظیم صدا را خاموش و روشن کنید."),
                 "audio", "Piano note $midiNote failed", e)
         }
     }
@@ -400,7 +484,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                 if (source === assetTrackPlayer) {
                     disposeAssetTrack()
                     assetTrackFailed = true
-                    notices.error(ASSET_TRACK_ERROR, "Song audio stopped. Restart the song to retry.",
+                    notices.error(ASSET_TRACK_ERROR, tr("Song audio stopped. Restart the song to retry.", "پخش آهنگ متوقف شد. آهنگ را دوباره شروع کنید."),
                         "audio", "Track error $what/$extra")
                 }
                 true
@@ -411,7 +495,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         } catch (e: Exception) {
             disposeAssetTrack()
             assetTrackFailed = true
-            notices.error(ASSET_TRACK_ERROR, "Could not load song audio.", "audio", "prepareAsync $fullKey failed", e)
+            notices.error(ASSET_TRACK_ERROR, tr("Could not load song audio.", "بارگذاری صدای آهنگ ممکن نشد."), "audio", "prepareAsync $fullKey failed", e)
         }
     }
 
@@ -504,7 +588,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         } catch (e: Exception) {
             disposeAssetTrack()
             assetTrackFailed = true
-            notices.error(ASSET_TRACK_ERROR, "Could not play song audio.", "audio", "syncExternalTrack $fullKey failed", e)
+            notices.error(ASSET_TRACK_ERROR, tr("Could not play song audio.", "پخش صدای آهنگ ممکن نشد."), "audio", "syncExternalTrack $fullKey failed", e)
             return null
         }
     }
@@ -525,6 +609,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         disposeAssetTrack()
         assetTrackPath = null
         assetTrackFailed = false
+        stopVoice()
         cues.values.forEach(AudioTrack::release)
         cues.clear()
         failedCues.clear()
@@ -582,7 +667,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                     true
                 }
             }
-            player.setVolume(musicGain, musicGain)
+            applyMusicVolume()
             player.start()
             musicRunning = true
             notices.clear(MUSIC_ERROR)
@@ -600,7 +685,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
             if (focused) notices.clear(FOCUS_NOTICE)
             else focusNotice("Android did not grant audio focus")
         } catch (e: RuntimeException) {
-            notices.error(FOCUS_NOTICE, "Game audio couldn't start. Reopen Active Kids to retry.",
+            notices.error(FOCUS_NOTICE, tr("Game audio couldn't start. Reopen Active Kids to retry.", "صدای بازی شروع نشد. برنامه را دوباره باز کنید."),
                 "audio", "requestAudioFocus failed", e)
         }
         return focused
@@ -613,14 +698,14 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                 focused = true
                 audioDucked = false
                 notices.clear(FOCUS_NOTICE)
-                withMusic { it.setVolume(musicGain, musicGain) }
+                applyMusicVolume()
                 refreshMusic()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 // Keep playing gently ducked during notification chimes instead of cutting out the song.
                 focused = true
                 audioDucked = true
-                withMusic { it.setVolume(musicGain * 0.30f, musicGain * 0.30f) }
+                applyMusicVolume()
             }
             else -> {
                 focused = false
@@ -629,13 +714,14 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                 pauseAssetTrack()
                 stopCues()
                 stopPianoTracks()
+                stopVoice()
                 focusNotice("Android audio focus changed ($change)")
             }
         }
     }
 
     private fun focusNotice(reason: String) {
-        notices.fallback(FOCUS_NOTICE, "Game audio is paused. Return to Active Kids when other audio has finished.",
+        notices.fallback(FOCUS_NOTICE, tr("Game audio is paused. Return to Active Kids when other audio has finished.", "صدای بازی متوقف شد. پس از پایان صدای دیگر به اکتیو کیدز برگردید."),
             "audio", "play game audio", reason, "paused audio")
     }
 
@@ -644,6 +730,18 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         focusRequested = false
         focused = false
         if (requested) manager.abandonAudioFocusRequest(focusRequest)
+    }
+
+    private fun effectiveMusicGain(): Float {
+        var vol = musicGain
+        if (audioDucked) vol *= 0.30f
+        if (voiceSpeaking) vol *= 0.42f
+        return vol
+    }
+
+    private fun applyMusicVolume() {
+        val vol = effectiveMusicGain()
+        withMusic { it.setVolume(vol, vol) }
     }
 
     private fun pauseMusic() {
@@ -670,7 +768,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     private fun musicFailed(detail: String, error: RuntimeException? = null) {
         disposeMusic()
         musicFailed = true
-        notices.error(MUSIC_ERROR, "Background music stopped. Start another round to retry.", "audio", detail, error)
+        notices.error(MUSIC_ERROR, tr("Background music stopped. Start another round to retry.", "موسیقی پس‌زمینه متوقف شد. برای تلاش مجدد دور جدیدی شروع کنید."), "audio", detail, error)
     }
 
     private fun stopCues(channel: Channel? = null) {
@@ -689,7 +787,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     private fun cueFailed(cue: Cue, error: RuntimeException) {
         cues.remove(cue)?.release()
         failedCues += cue
-        notices.error(cueKey(cue), "A game sound couldn't play. Toggle its audio setting to retry.",
+        notices.error(cueKey(cue), tr("A game sound couldn't play. Toggle its audio setting to retry.", "پخش یکی از صداهای بازی ممکن نشد. تنظیم صدا را خاموش و روشن کنید."),
             "audio", "Cue ${cue.sound.name} failed", error, mapOf("channel" to cue.channel.name))
     }
 
@@ -797,7 +895,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
             out
         }
     } catch (error: IOException) {
-        notices.fallback("audio-asset-$path", "A game sound is using a simpler effect. Reinstall Active Kids to restore it.",
+        notices.fallback("audio-asset-$path", tr("A game sound is using a simpler effect. Reinstall Active Kids to restore it.", "یکی از صداهای بازی از افکت ساده‌تری استفاده می‌کند. برای بازگردانی، برنامه را دوباره نصب کنید."),
             "audio", "Read $path", error.toString(), "synthesized cue")
         null
     }

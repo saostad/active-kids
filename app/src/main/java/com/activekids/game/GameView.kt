@@ -14,6 +14,8 @@ import android.view.View
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import com.activekids.core.NoticeLevel
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.PoseLandmarks
 import com.activekids.settings.GameDifficulty
@@ -481,11 +483,13 @@ class GameView(
                         ColorUtils.setAlphaComponent(0xFF0D182A.toInt(), if (isMenuController) 205 else 115)
                     } else 0xD80D182A.toInt()
                     val label = if (isNamedController) {
-                        if (engine.players.size > 1) "P${p.slot + 1} · CONTROL" else "CONTROL"
+                        if (engine.players.size > 1) tr("P${p.slot + 1} · CONTROL", "${AppLocale.playerTag(p.slot)} · کنترل")
+                        else tr("CONTROL", "کنترل منو")
                     } else {
-                        "P${p.slot + 1}"
+                        AppLocale.playerTag(p.slot)
                     }
-                    val halfW = if (isNamedController) (if (engine.players.size > 1) 104f else 76f) else 34f
+                    tagText.typeface = DisplayFont.uiBold
+                    val halfW = maxOf(tagText.measureText(label) * 0.5f + 20f, if (isNamedController) 76f else 34f)
                     val border = ColorUtils.setAlphaComponent(if (isNamedController) 0xFFFACC15.toInt() else color, tagAlpha)
                     ArcadeArt.drawGlassPill(canvas, nx - halfW, pillY - 26f, nx + halfW, pillY + 8f, 14f, bg, border, if (isNamedController) 2.5f else 2f)
                     tagText.color = ColorUtils.setAlphaComponent(if (isNamedController) 0xFFFACC15.toInt() else color, tagAlpha)
@@ -508,8 +512,9 @@ class GameView(
                 val x = anchorX.coerceIn(44f, GameSpace.WIDTH - 44f)
                 val y = anchorY.coerceIn(132f, GameSpace.HEIGHT - 60f)
                 ArcadeArt.drawGlassPill(canvas, x - 39f, y - 31f, x + 39f, y + 9f, 15f, 0xD80D182A.toInt(), color, 2.5f)
+                tagText.typeface = DisplayFont.uiBold
                 tagText.color = Color.WHITE
-                canvas.drawText("P${p.slot + 1}", x, y, tagText)
+                canvas.drawText(AppLocale.playerTag(p.slot), x, y, tagText)
             }
         }
     }
@@ -529,7 +534,10 @@ class GameView(
         )
         ArcadeArt.drawOutlinedText(
             canvas,
-            "Closing in ${secondsLeft}s to save battery • Tap or gesture to stay open",
+            tr(
+                "Closing in ${secondsLeft}s to save battery • Tap or gesture to stay open",
+                "بسته شدن در ${AppLocale.num(secondsLeft)} ثانیه برای حفظ باتری • لمس یا حرکت کنید تا باز بماند",
+            ),
             cx,
             1031f,
             24f,
@@ -565,14 +573,14 @@ class GameView(
         )
         ArcadeArt.drawOutlinedText(canvas, "X", cx, cy - 12f, 40f, 0xFFFFD166.toInt(), outlineWidth = 4f)
         val title = when {
-            engine.menuVisible -> "BACK TO GAMES..."
-            engine.game?.kind == GameKind.RETRO_SONIC -> "BACK TO SEGA GAMES..."
-            else -> "EXITING TO GAMES..."
+            engine.menuVisible -> tr("BACK TO GAMES...", "بازگشت به بازی‌ها...")
+            engine.game?.kind == GameKind.RETRO_SONIC -> tr("BACK TO SEGA GAMES...", "بازگشت به بازی‌های سگا...")
+            else -> tr("EXITING TO GAMES...", "خروج به فهرست بازی‌ها...")
         }
         ArcadeArt.drawOutlinedText(canvas, title, cx, cy + 72f, 38f, Color.WHITE, outlineWidth = 5f)
         ArcadeArt.drawOutlinedText(
             canvas,
-            "Keep arms crossed • Lower hands to cancel",
+            tr("Keep arms crossed • Lower hands to cancel", "دست‌ها را ضربدری نگه دارید • برای لغو دست‌ها را پایین بیاورید"),
             cx,
             cy + 114f,
             23f,
@@ -606,7 +614,11 @@ class GameView(
         val pulse = 0.5f + 0.5f * sin((SystemClock.uptimeMillis() % 800L) / 800f * (2f * PI.toFloat()))
         val borderColor = ColorUtils.setAlphaComponent(0xFFFB7185.toInt(), (180 + pulse * 75).toInt())
         ArcadeArt.drawGlassPill(canvas, cx - halfW, cy - 30f, cx + halfW, cy + 32f, 22f, 0xEC3B0C18.toInt(), borderColor, 3.5f)
-        ArcadeArt.drawOutlinedText(canvas, "⚠ TOO CLOSE TO TV — STEP BACK!", cx, cy + 8f, 27f, 0xFFFFE4E6.toInt(), outlineWidth = 4f)
+        ArcadeArt.drawOutlinedText(
+            canvas,
+            tr("⚠ TOO CLOSE TO TV — STEP BACK!", "⚠ خیلی به تلویزیون نزدیک هستید — عقب بروید!"),
+            cx, cy + 8f, 27f, 0xFFFFE4E6.toInt(), outlineWidth = 4f,
+        )
         if (prox.progress > 0f) {
             val barL = cx - halfW + 24f
             val barR = cx + halfW - 24f
@@ -637,7 +649,11 @@ class GameView(
         val borderCol = ColorUtils.setAlphaComponent(0xFFFB7185.toInt(), (210 + pulse * 45).toInt())
         ArcadeArt.drawGlassPill(canvas, 400f, 96f, 1520f, 636f, 40f, 0xEE1A0B14.toInt(), borderCol, 5f)
         ArcadeArt.drawGlassPill(canvas, cx - 250f, 118f, cx + 250f, 162f, 22f, 0xFF3F1221.toInt(), 0xFFFDA4AF.toInt(), 2.5f)
-        ArcadeArt.drawOutlinedText(canvas, "EYE PROTECTION  •  GAME PAUSED", cx, 149f, 24f, 0xFFFFE4E6.toInt(), outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(
+            canvas,
+            tr("EYE PROTECTION  •  GAME PAUSED", "محافظت از چشم  •  بازی متوقف شد"),
+            cx, 149f, 24f, 0xFFFFE4E6.toInt(), outlineWidth = 3f,
+        )
 
         // Shield + Eye icon
         val iconCy = 236f
@@ -667,14 +683,20 @@ class GameView(
             }
         }
 
-        ArcadeArt.drawOutlinedText(canvas, "TOO CLOSE TO THE TV!", cx, 356f, 64f, 0xFFFFE4E6.toInt(), outlineWidth = 8f)
+        ArcadeArt.drawOutlinedText(canvas, tr("TOO CLOSE TO THE TV!", "خیلی به تلویزیون نزدیکید!"), cx, 356f, 64f, 0xFFFFE4E6.toInt(), outlineWidth = 8f)
         val whoMsg = when {
             prox.tooCloseSlots.size == 1 && zonePlayerCount > 1 ->
-                "Player ${prox.tooCloseSlots[0] + 1}: take 2 steps back to protect your eyes!"
+                tr(
+                    "Player ${prox.tooCloseSlots[0] + 1}: take 2 steps back to protect your eyes!",
+                    "${AppLocale.playerLabel(prox.tooCloseSlots[0])}: برای محافظت از چشم ۲ قدم عقب برو!",
+                )
             prox.tooCloseSlots.size > 1 ->
-                "Players ${prox.tooCloseSlots.joinToString(" & ") { "P${it + 1}" }}: take 2 steps back to protect your eyes!"
+                tr(
+                    "Players ${prox.tooCloseSlots.joinToString(" & ") { "P${it + 1}" }}: take 2 steps back to protect your eyes!",
+                    "بازیکنان ${prox.tooCloseSlots.joinToString(" و ") { AppLocale.playerTag(it) }}: برای محافظت از چشم ۲ قدم عقب بروید!",
+                )
             else ->
-                "Take 2 steps back to protect your eyes!"
+                tr("Take 2 steps back to protect your eyes!", "برای محافظت از چشم‌ها ۲ قدم عقب بروید!")
         }
         ArcadeArt.drawOutlinedText(canvas, whoMsg, cx, 412f, 31f, 0xFFFDA4AF.toInt(), outlineWidth = 4f)
 
@@ -687,8 +709,8 @@ class GameView(
         val safeFraction = 0.64f
         val threshX = barL + barW * safeFraction
 
-        ArcadeArt.drawOutlinedText(canvas, "SAFE ZONE", (barL + threshX) * 0.5f, barT - 12f, 20f, 0xFF86EFAC.toInt(), outlineWidth = 3f)
-        ArcadeArt.drawOutlinedText(canvas, "TOO CLOSE", (threshX + barR) * 0.5f, barT - 12f, 20f, 0xFFFDA4AF.toInt(), outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, tr("SAFE ZONE", "فاصله امن"), (barL + threshX) * 0.5f, barT - 12f, 20f, 0xFF86EFAC.toInt(), outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, tr("TOO CLOSE", "خیلی نزدیک"), (threshX + barR) * 0.5f, barT - 12f, 20f, 0xFFFDA4AF.toInt(), outlineWidth = 3f)
 
         proxFillPaint.color = 0xAA14532D.toInt()
         proxRect.set(barL, barT, threshX, barB)
@@ -721,7 +743,7 @@ class GameView(
 
         ArcadeArt.drawOutlinedText(
             canvas,
-            "Game resumes automatically as soon as you step back",
+            tr("Game resumes automatically as soon as you step back", "به‌محض عقب رفتن، بازی به‌طور خودکار ادامه می‌یابد"),
             cx,
             594f,
             27f,
@@ -738,8 +760,8 @@ class GameView(
         ArcadeArt.drawGlassPill(canvas, 510f, 180f, 1410f, 580f, 40f, 0xEE09221A.toInt(), 0xFF4ADE80.toInt(), 5f)
         ArcadeArt.drawArcRing(canvas, cx, 305f, 64f, 13f, prox.progress, 0x44FFFFFF, 0xFF4ADE80.toInt())
         ArcadeArt.drawOutlinedText(canvas, "${prox.resumeSecondsLeft}", cx, 327f, 64f, 0xFF4ADE80.toInt(), outlineWidth = 6f)
-        ArcadeArt.drawOutlinedText(canvas, "SAFE DISTANCE! ✓", cx, 444f, 56f, 0xFF7BF1A8.toInt(), outlineWidth = 7f)
-        ArcadeArt.drawOutlinedText(canvas, "Great job! Resuming game...", cx, 504f, 30f, Color.WHITE, outlineWidth = 4f)
+        ArcadeArt.drawOutlinedText(canvas, tr("SAFE DISTANCE! ✓", "فاصله امن شد! ✓"), cx, 444f, 56f, 0xFF7BF1A8.toInt(), outlineWidth = 7f)
+        ArcadeArt.drawOutlinedText(canvas, tr("Great job! Resuming game...", "آفرین! بازی ادامه می‌یابد..."), cx, 504f, 30f, Color.WHITE, outlineWidth = 4f)
     }
 
     private fun drawRosterOverlays(canvas: Canvas, engine: GameEngine) {
@@ -749,12 +771,15 @@ class GameView(
         if (roster.waitingForFirstPlayer) {
             val cx = GameSpace.WIDTH / 2f
             val subtitle = if (roster.maxGameSlots <= 1) {
-                "Hold one hand up to start as Player 1"
+                tr("Hold one hand up to start as Player 1", "یک دست را بالا نگه دارید تا به‌عنوان بازیکن ۱ شروع کنید")
             } else {
-                "Hold one hand up to start as Player 1 • Up to ${roster.maxGameSlots} players can join by raising a hand"
+                tr(
+                    "Hold one hand up to start as Player 1 • Up to ${roster.maxGameSlots} players can join by raising a hand",
+                    "یک دست را بالا نگه دارید تا بازیکن ۱ شروع کند • تا ${AppLocale.num(roster.maxGameSlots)} بازیکن می‌توانند با بالا بردن دست بپیوندند",
+                )
             }
             ArcadeArt.drawGlassPill(canvas, 280f, 325f, 1640f, 705f, 44f, 0xE6101C32.toInt(), 0xFF38BDF8.toInt(), 4f)
-            ArcadeArt.drawOutlinedText(canvas, "PLAYER 1: RAISE ONE HAND", cx, 470f, 76f, Color.WHITE, outlineWidth = 7f)
+            ArcadeArt.drawOutlinedText(canvas, tr("PLAYER 1: RAISE ONE HAND", "بازیکن ۱: یک دست را بالا ببر!"), cx, 470f, 76f, Color.WHITE, outlineWidth = 7f)
             ArcadeArt.drawOutlinedText(
                 canvas,
                 subtitle,
@@ -771,13 +796,13 @@ class GameView(
             canvas.drawColor(0x88060B16.toInt())
             val cx = GameSpace.WIDTH / 2f
             val pausedSlots = roster.pausedSlots.ifEmpty { missing }
-            val names = pausedSlots.joinToString(" & ") { "P${it + 1}" }.ifEmpty { "Player" }
+            val names = pausedSlots.joinToString(tr(" & ", " و ")) { AppLocale.playerTag(it) }.ifEmpty { tr("Player", "بازیکن") }
             ArcadeArt.drawGlassPill(canvas, 310f, 300f, 1610f, 745f, 44f, 0xEC101C32.toInt(), 0xFFFFD166.toInt(), 4.5f)
-            ArcadeArt.drawOutlinedText(canvas, "GAME PAUSED", cx, 425f, 82f, 0xFFFFD166.toInt(), outlineWidth = 8f)
-            ArcadeArt.drawOutlinedText(canvas, "Lost tracking for $names", cx, 515f, 40f, Color.WHITE, outlineWidth = 4.5f)
+            ArcadeArt.drawOutlinedText(canvas, tr("GAME PAUSED", "بازی متوقف شد"), cx, 425f, 82f, 0xFFFFD166.toInt(), outlineWidth = 8f)
+            ArcadeArt.drawOutlinedText(canvas, tr("Lost tracking for $names", "ردیابی $names قطع شد"), cx, 515f, 40f, Color.WHITE, outlineWidth = 4.5f)
             ArcadeArt.drawOutlinedText(
                 canvas,
-                "Face the camera & raise one hand to continue",
+                tr("Face the camera & raise one hand to continue", "رو به دوربین بایستید و یک دست را بالا ببرید"),
                 cx,
                 605f,
                 38f,
@@ -786,7 +811,7 @@ class GameView(
             )
             ArcadeArt.drawOutlinedText(
                 canvas,
-                "Your score, lives & timer are saved",
+                tr("Your score, lives & timer are saved", "امتیاز، قلب‌ها و زمان شما ذخیره شده‌اند"),
                 cx,
                 682f,
                 28f,
@@ -795,11 +820,11 @@ class GameView(
             )
         } else if (missing.isNotEmpty() && !engine.proximity.isGamePaused && !engine.exitTracker.isOverlayVisible) {
             val cx = GameSpace.WIDTH / 2f
-            val names = missing.joinToString(" & ") { "P${it + 1}" }
+            val names = missing.joinToString(tr(" & ", " و ")) { AppLocale.playerTag(it) }
             val msg = if (roster.hasActivePlayers) {
-                "$names untracked · Raise one hand to rejoin"
+                tr("$names untracked · Raise one hand to rejoin", "$names خارج از کادر · برای بازگشت دست را بالا ببر")
             } else {
-                "Waiting for $names · Face the camera"
+                tr("Waiting for $names · Face the camera", "در انتظار $names · رو به دوربین بایست")
             }
             ArcadeArt.drawGlassPill(canvas, cx - 390f, 254f, cx + 390f, 310f, 22f, 0xE80D182A.toInt(), 0xFF38BDF8.toInt(), 3f)
             ArcadeArt.drawOutlinedText(canvas, msg, cx, 291f, 27f, Color.WHITE, outlineWidth = 3f)
@@ -809,14 +834,15 @@ class GameView(
             val pColor = Palette.player(cand.targetSlot)
             val rx = cand.headX.coerceIn(190f, GameSpace.WIDTH - 190f)
             val ry = (cand.headY - 82f).coerceIn(130f, GameSpace.HEIGHT - 160f)
+            val tag = AppLocale.playerTag(cand.targetSlot)
             val label = when {
-                cand.isResume -> "RESUMING P${cand.targetSlot + 1}..."
-                cand.isReclaim -> "REJOINING P${cand.targetSlot + 1}..."
-                else -> "JOINING P${cand.targetSlot + 1}..."
+                cand.isResume -> tr("RESUMING $tag...", "ادامه $tag...")
+                cand.isReclaim -> tr("REJOINING $tag...", "بازگشت $tag...")
+                else -> tr("JOINING $tag...", "ورود $tag...")
             }
             ArcadeArt.drawGlassPill(canvas, rx - 175f, ry - 64f, rx + 175f, ry + 78f, 28f, 0xE80D182A.toInt(), pColor, 3.5f)
             ArcadeArt.drawArcRing(canvas, rx, ry - 12f, 36f, 9f, cand.progress, 0x44FFFFFF, pColor)
-            ArcadeArt.drawOutlinedText(canvas, "P${cand.targetSlot + 1}", rx, ry - 1f, 26f, Color.WHITE, outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, tag, rx, ry - 1f, 26f, Color.WHITE, outlineWidth = 3f)
             ArcadeArt.drawOutlinedText(canvas, label, rx, ry + 56f, 25f, pColor, outlineWidth = 3.5f)
         }
 
@@ -827,7 +853,7 @@ class GameView(
             ArcadeArt.drawGlassPill(canvas, 1320f, 996f, 1894f, 1056f, 22f, 0xD80D182A.toInt(), Palette.player(nextSlot), 2.5f)
             ArcadeArt.drawOutlinedText(
                 canvas,
-                "✋ Raise hand to join as P${nextSlot + 1}",
+                tr("✋ Raise hand to join as P${nextSlot + 1}", "✋ برای ورود به‌عنوان ${AppLocale.playerTag(nextSlot)} دست را بالا ببر"),
                 1607f,
                 1036f,
                 25f,
@@ -867,8 +893,9 @@ class GameView(
     /** Degraded modes are always visible on the play screen, not only on the phone. */
     private fun drawFallbackBadges(canvas: Canvas) {
         val fallbacks = engine.notices.items.value.filter { it.fallback || it.level == NoticeLevel.ERROR }
+        badge.typeface = DisplayFont.uiBold
         fallbacks.take(3).forEachIndexed { i, n ->
-            canvas.drawText("⚠ ${n.message}", 24f, GameSpace.HEIGHT - 24f - i * 40f, badge)
+            canvas.drawText("⚠ ${AppLocale.digits(n.message)}", 24f, GameSpace.HEIGHT - 24f - i * 40f, badge)
         }
     }
 

@@ -1,6 +1,7 @@
 package com.activekids.game.motion
 
 import com.activekids.audio.SoundFx.Sfx
+import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
 import kotlin.math.abs
@@ -23,44 +24,49 @@ internal data class SafariHands(val leftX: Float, val leftY: Float, val rightX: 
 }
 
 internal enum class SafariAnimal(
-    val title: String,
-    val cue: String,
+    private val enTitle: String,
+    private val faTitle: String,
+    private val enCue: String,
+    private val faCue: String,
     val emoji: String,
     val color: Int,
     val sound: Sfx,
     val first: SafariHands? = null,
     val second: SafariHands? = null,
 ) {
-    EAGLE("Soaring Eagle", "Spread your wings!", "🦅", 0xFF38BDF8.toInt(), Sfx.SAFARI_EAGLE),
-    FROG("Leaping Frog", "Squat low or hop!", "🐸", 0xFF4ADE80.toInt(), Sfx.SAFARI_FROG),
-    FLAMINGO("Pink Flamingo", "Stand on one leg!", "🦩", 0xFFF472B6.toInt(), Sfx.SAFARI_FLAMINGO),
-    ELEPHANT("Jungle Elephant", "Swing your trunk!", "🐘", 0xFF94A3B8.toInt(), Sfx.SAFARI_ELEPHANT),
-    GIRAFFE("Tall Giraffe", "Reach both hands high!", "🦒", 0xFFFACC15.toInt(), Sfx.SAFARI_GIRAFFE),
-    CRAB("Beach Crab", "Claws wide, knees bent!", "🦀", 0xFFFB7185.toInt(), Sfx.SAFARI_CRAB),
-    LION("Roaring Lion", "Paws up, then spread!", "🦁", 0xFFFFB340.toInt(), Sfx.SAFARI_LION,
+    EAGLE("Soaring Eagle", "عقاب تیزپرواز", "Spread your wings!", "بال‌هایت را باز کن!", "🦅", 0xFF38BDF8.toInt(), Sfx.SAFARI_EAGLE),
+    FROG("Leaping Frog", "قورباغه جهنده", "Squat low or hop!", "بشین یا بپر بالا!", "🐸", 0xFF4ADE80.toInt(), Sfx.SAFARI_FROG),
+    FLAMINGO("Pink Flamingo", "فلامینگوی صورتی", "Stand on one leg!", "روی یک پا بایست!", "🦩", 0xFFF472B6.toInt(), Sfx.SAFARI_FLAMINGO),
+    ELEPHANT("Jungle Elephant", "فیل جنگلی", "Swing your trunk!", "خرطومت را تکان بده!", "🐘", 0xFF94A3B8.toInt(), Sfx.SAFARI_ELEPHANT),
+    GIRAFFE("Tall Giraffe", "زرافه قدبلند", "Reach both hands high!", "دو دست را ببر بالا!", "🦒", 0xFFFACC15.toInt(), Sfx.SAFARI_GIRAFFE),
+    CRAB("Beach Crab", "خرچنگ ساحلی", "Claws wide, knees bent!", "چنگال باز، زانو خم!", "🦀", 0xFFFB7185.toInt(), Sfx.SAFARI_CRAB),
+    LION("Roaring Lion", "شیر غران", "Paws up, then spread!", "پنجه‌ها بالا، بعد باز!", "🦁", 0xFFFFB340.toInt(), Sfx.SAFARI_LION,
         SafariHands(-0.43f, -0.42f, 0.43f, -0.42f), SafariHands(-1.12f, 0.24f, 1.12f, 0.24f)),
-    MONKEY("Climbing Monkey", "Reach up, then switch!", "🐒", 0xFFF9AA74.toInt(), Sfx.SAFARI_MONKEY,
+    MONKEY("Climbing Monkey", "میمون درختی", "Reach up, then switch!", "دست بالا، بعد عوض کن!", "🐒", 0xFFF9AA74.toInt(), Sfx.SAFARI_MONKEY,
         SafariHands(-0.42f, -0.85f, 0.45f, 0.55f), SafariHands(-0.45f, 0.55f, 0.42f, -0.85f)),
-    RABBIT("Long-Eared Rabbit", "Make two tall ears!", "🐇", 0xFFFFC2DC.toInt(), Sfx.SAFARI_RABBIT,
+    RABBIT("Long-Eared Rabbit", "خرگوش گوش‌دراز", "Make two tall ears!", "دو گوش بلند بساز!", "🐇", 0xFFFFC2DC.toInt(), Sfx.SAFARI_RABBIT,
         SafariHands(-0.23f, -0.95f, 0.23f, -0.95f)),
-    SEAL("Clapping Seal", "Clap your flippers!", "🦭", 0xFF8CD7EF.toInt(), Sfx.SAFARI_SEAL,
+    SEAL("Clapping Seal", "فک دریایی", "Clap your flippers!", "با باله‌ها دست بزن!", "🦭", 0xFF8CD7EF.toInt(), Sfx.SAFARI_SEAL,
         SafariHands(-1.12f, 0.32f, 1.12f, 0.32f), SafariHands(-0.08f, 0.32f, 0.08f, 0.32f)),
-    OWL("Wide-Eyed Owl", "Make big owl eyes!", "🦉", 0xFFFFC979.toInt(), Sfx.SAFARI_OWL,
+    OWL("Wide-Eyed Owl", "جغد چشم‌درشت", "Make big owl eyes!", "چشم‌های درشت بساز!", "🦉", 0xFFFFC979.toInt(), Sfx.SAFARI_OWL,
         SafariHands(-0.27f, -0.35f, 0.27f, -0.35f)),
-    CAT("Stretching Cat", "Paws low, then stretch!", "🐈", 0xFFFFAC75.toInt(), Sfx.SAFARI_CAT,
+    CAT("Stretching Cat", "گربه ملوس", "Paws low, then stretch!", "پنجه‌ها پایین، بعد بکش!", "🐈", 0xFFFFAC75.toInt(), Sfx.SAFARI_CAT,
         SafariHands(-0.34f, 0.90f, 0.34f, 0.90f), SafariHands(-0.84f, -0.55f, 0.84f, -0.55f)),
-    DUCK("Paddling Duck", "Paddle on each side!", "🦆", 0xFF79D3AD.toInt(), Sfx.SAFARI_DUCK,
+    DUCK("Paddling Duck", "اردک شناگر", "Paddle on each side!", "از دو طرف پارو بزن!", "🦆", 0xFF79D3AD.toInt(), Sfx.SAFARI_DUCK,
         SafariHands(-0.93f, 0.65f, 0.34f, -0.27f), SafariHands(-0.34f, -0.27f, 0.93f, 0.65f)),
-    HORSE("Trotting Horse", "Lift each front hoof!", "🐎", 0xFFEEAD86.toInt(), Sfx.SAFARI_HORSE,
+    HORSE("Trotting Horse", "اسب تیزپا", "Lift each front hoof!", "سُم‌های جلو را بالا بیار!", "🐎", 0xFFEEAD86.toInt(), Sfx.SAFARI_HORSE,
         SafariHands(-0.48f, -0.34f, 0.47f, 0.88f), SafariHands(-0.47f, 0.88f, 0.48f, -0.34f)),
-    COW("Curious Cow", "Make two wide horns!", "🐄", 0xFFD6ECE6.toInt(), Sfx.SAFARI_COW,
+    COW("Curious Cow", "گاو کنجکاو", "Make two wide horns!", "دو شاخ پهن بساز!", "🐄", 0xFFD6ECE6.toInt(), Sfx.SAFARI_COW,
         SafariHands(-0.68f, -0.62f, 0.68f, -0.62f)),
-    DOG("Playful Puppy", "Paws up, then dig!", "🐕", 0xFFFDD585.toInt(), Sfx.SAFARI_DOG,
+    DOG("Playful Puppy", "توله‌سگ بازیگوش", "Paws up, then dig!", "پنجه‌ها بالا، بعد بکن!", "🐕", 0xFFFDD585.toInt(), Sfx.SAFARI_DOG,
         SafariHands(-0.40f, -0.20f, 0.40f, -0.20f), SafariHands(-0.45f, 0.84f, 0.45f, 0.84f)),
-    PARROT("Banking Parrot", "Tip your wings each way!", "🦜", 0xFF68DFC0.toInt(), Sfx.SAFARI_PARROT,
+    PARROT("Banking Parrot", "طوطی رنگارنگ", "Tip your wings each way!", "بال‌ها را دو طرف کج کن!", "🦜", 0xFF68DFC0.toInt(), Sfx.SAFARI_PARROT,
         SafariHands(-1.00f, -0.56f, 0.97f, 0.55f), SafariHands(-0.97f, 0.55f, 1.00f, -0.56f)),
-    CHICKEN("Flapping Chicken", "Flap up, then down!", "🐔", 0xFFFFCE75.toInt(), Sfx.SAFARI_CHICKEN,
-        SafariHands(-0.86f, -0.55f, 0.86f, -0.55f), SafariHands(-0.82f, 0.57f, 0.82f, 0.57f)),
+    CHICKEN("Flapping Chicken", "مرغ بال‌زن", "Flap up, then down!", "بال بزن بالا و پایین!", "🐔", 0xFFFFCE75.toInt(), Sfx.SAFARI_CHICKEN,
+        SafariHands(-0.86f, -0.55f, 0.86f, -0.55f), SafariHands(-0.82f, 0.57f, 0.82f, 0.57f));
+
+    val title: String get() = tr(enTitle, faTitle)
+    val cue: String get() = tr(enCue, faCue)
 }
 
 internal enum class SafariEventType {

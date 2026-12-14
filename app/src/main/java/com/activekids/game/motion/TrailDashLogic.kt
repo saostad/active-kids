@@ -1,12 +1,24 @@
 package com.activekids.game.motion
 
+import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 import kotlin.math.abs
 import kotlin.random.Random
 
-internal enum class TrailLane { LEFT, CENTER, RIGHT }
-internal enum class TrailObstacleKind(val cue: String) {
-    LOG("↑ JUMP"), BOULDER("↔ DODGE"), VINE("↓ DUCK"),
+internal enum class TrailLane(private val enLabel: String, private val faLabel: String) {
+    LEFT("LEFT", "چپ"),
+    CENTER("CENTER", "وسط"),
+    RIGHT("RIGHT", "راست");
+
+    val label: String get() = tr(enLabel, faLabel)
+}
+
+internal enum class TrailObstacleKind(private val enCue: String, private val faCue: String) {
+    LOG("↑ JUMP", "↑ بپر"),
+    BOULDER("↔ DODGE", "↔ جاخالی"),
+    VINE("↓ DUCK", "↓ خم شو");
+
+    val cue: String get() = tr(enCue, faCue)
 }
 internal enum class TrailOutcome { CLEARED, HIT }
 
@@ -28,10 +40,16 @@ internal enum class TrailEventType {
     ZONE_CHANGE,
 }
 
-internal enum class TrailPowerUp(val label: String, val accentColor: Int) {
-    TURBO_BOOST("TURBO BOOST", 0xFF38BDF8.toInt()),
-    LIGHTNING_ZAP("ZAP BLAST", 0xFFFACC15.toInt()),
-    RING_MAGNET("MAGNET SHIELD", 0xFFA855F7.toInt()),
+internal enum class TrailPowerUp(
+    private val enLabel: String,
+    private val faLabel: String,
+    val accentColor: Int,
+) {
+    TURBO_BOOST("TURBO BOOST", "توربو سرعت", 0xFF38BDF8.toInt()),
+    LIGHTNING_ZAP("ZAP BLAST", "رعدوبرق", 0xFFFACC15.toInt()),
+    RING_MAGNET("MAGNET SHIELD", "سپر آهنربایی", 0xFFA855F7.toInt());
+
+    val label: String get() = tr(enLabel, faLabel)
 }
 
 internal enum class TrailTrackItemKind { DASH_PAD, ITEM_BOX, HEART }
@@ -44,17 +62,25 @@ internal data class TrailTrackItem(
 )
 
 enum class TrailZone private constructor(
-    val title: String, val subtitle: String, val accent: Long = 0xFF34D399,
-    val sky: Long = 0xFF101C35, internal val signature: TrailObstacleKind = TrailObstacleKind.LOG,
+    private val enTitle: String,
+    private val faTitle: String,
+    private val enSubtitle: String,
+    private val faSubtitle: String,
+    val accent: Long = 0xFF34D399,
+    val sky: Long = 0xFF101C35,
+    internal val signature: TrailObstacleKind = TrailObstacleKind.LOG,
 ) {
-    EMERALD_COAST("PALM COAST", "Sunny Cliffs & Palms"),
-    SKY_SANCTUARY("CLOUD TEMPLE", "Floating Ruins & Clouds"),
-    NEON_SPEEDWAY("MYSTIC GROVE", "Moonlit Jungle & Temple Ruins"),
-    GLACIER_PASS("GLACIER PASS", "Ice Peaks", 0xFF93E5FF, 0xFF152D57, TrailObstacleKind.BOULDER),
-    SUNSET_CANYON("SUNSET CANYON", "Red Rock Mesas", 0xFFFFAF67, 0xFF4A162A, TrailObstacleKind.LOG),
-    LANTERN_HARBOR("LANTERN HARBOR", "Night Docks", 0xFFFFCF85, 0xFF123238, TrailObstacleKind.VINE),
-    CRYSTAL_CAVERNS("CRYSTAL CAVERNS", "Underground Spires", 0xFFD3A6FF, 0xFF2D1856, TrailObstacleKind.BOULDER),
-    STARLIGHT_CIRCUIT("STARLIGHT CIRCUIT", "Orbital Skyline", 0xFFFF91D2, 0xFF15163C, TrailObstacleKind.VINE);
+    EMERALD_COAST("PALM COAST", "ساحل نخل", "Sunny Cliffs & Palms", "صخره‌های آفتابی و نخلستان"),
+    SKY_SANCTUARY("CLOUD TEMPLE", "معبد ابرها", "Floating Ruins & Clouds", "خرابه‌های معلق میان ابرها"),
+    NEON_SPEEDWAY("MYSTIC GROVE", "بیشه جادویی", "Moonlit Jungle & Temple Ruins", "جنگل مهتابی و معبد کهن"),
+    GLACIER_PASS("GLACIER PASS", "گذرگاه یخی", "Ice Peaks", "قله‌های یخی", 0xFF93E5FF, 0xFF152D57, TrailObstacleKind.BOULDER),
+    SUNSET_CANYON("SUNSET CANYON", "دره غروب", "Red Rock Mesas", "صخره‌های سرخ غروب", 0xFFFFAF67, 0xFF4A162A, TrailObstacleKind.LOG),
+    LANTERN_HARBOR("LANTERN HARBOR", "بندر فانوس", "Night Docks", "اسکله شبانه", 0xFFFFCF85, 0xFF123238, TrailObstacleKind.VINE),
+    CRYSTAL_CAVERNS("CRYSTAL CAVERNS", "غارهای بلورین", "Underground Spires", "مناره‌های زیرزمینی", 0xFFD3A6FF, 0xFF2D1856, TrailObstacleKind.BOULDER),
+    STARLIGHT_CIRCUIT("STARLIGHT CIRCUIT", "پیست ستارگان", "Orbital Skyline", "افق کهکشانی", 0xFFFF91D2, 0xFF15163C, TrailObstacleKind.VINE);
+
+    val title: String get() = tr(enTitle, faTitle)
+    val subtitle: String get() = tr(enSubtitle, faSubtitle)
 
     internal fun startMs(campaignDurationMs: Long): Long = campaignDurationMs / entries.size * ordinal
 }

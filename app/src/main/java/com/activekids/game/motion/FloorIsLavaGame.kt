@@ -16,11 +16,14 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
+import com.activekids.game.DisplayFont
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.Palette
 import com.activekids.game.ParticleStyle
 import com.activekids.game.difficultyFor
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 import kotlin.math.abs
 import kotlin.math.cos
@@ -35,9 +38,14 @@ internal class FloorIsLavaGame(
     override val kind = GameKind.FLOOR_IS_LAVA
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
-    override val countdownCaption = "Step onto green rocks before the lava rises."
+    override val countdownCaption
+        get() = tr(
+            "Step onto green rocks before the lava rises.",
+            "پیش از بالا آمدن گدازه روی سنگ‌های سبز برو!",
+        )
 
     private val assets = FloorIsLavaAssets.load(context)
+    private val displayTypeface = assets.displayTypeface ?: Typeface.DEFAULT_BOLD
     /** Fruit Punch-style smoky cavern wash over the camera picture, so the skeleton and stones stand out. */
     private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x120604, topAlpha = 0x30, bottomAlpha = 0x80, edgeAlpha = 0x90)
     private val playerCount = minOf(settings.maxPlayers, 3).coerceAtLeast(1)
@@ -99,7 +107,12 @@ internal class FloorIsLavaGame(
     override val mistakes get() = logic.collisions
     override val streak get() = logic.streak
     override val feverActive get() = logic.streak >= 4
-    override val feverPillLabel get() = if (logic.streak >= 4) "SURVIVOR ×${logic.streak}" else null
+    override val feverPillLabel
+        get() = if (logic.streak >= 4) {
+            tr("SURVIVOR ×${logic.streak}", "قهرمان ×${AppLocale.num(logic.streak)}")
+        } else {
+            null
+        }
 
     internal val safeStoneXsForSim: List<Float> get() = logic.safeStoneXs()
     internal val gemStoneXForSim: Float? get() = logic.gemStoneIndex?.let { logic.stoneXs[it] }
@@ -151,7 +164,7 @@ internal class FloorIsLavaGame(
                         LavaGemTier.CROWN_RELIC -> 0xFFFACC15.toInt()
                     }
                     fx.burst(ev.x, ev.y, ParticleStyle.SPARKLE, 18, burstCol, 340f, 14f, 480L)
-                    fx.popup("${ev.gemTier.label}! +${ev.points}", ev.x, ev.y - 68f, burstCol, 44f, 840L)
+                    fx.popup("${ev.gemTier.label}! +${AppLocale.num(ev.points)}", ev.x, ev.y - 68f, burstCol, 44f, 840L)
                 }
                 LavaEventType.PHASE_WARNING -> {
                     cue(SoundFx.Sfx.STONE_CRACK)
@@ -164,32 +177,32 @@ internal class FloorIsLavaGame(
                     if (ev.airborneSave) {
                         cue(SoundFx.Sfx.JUMP)
                         fx.burst(ev.x, ev.y, ParticleStyle.EMBER, 18, 0xFFFACC15.toInt(), 320f, 14f, 460L)
-                        fx.popup("AIR SAVE! +${ev.points}", ev.x, ev.y - 72f, 0xFFFDE047.toInt(), 46f, 860L)
+                        fx.popup(tr("AIR SAVE! +${ev.points}", "پرش نجات! +${AppLocale.num(ev.points)}"), ev.x, ev.y - 72f, 0xFFFDE047.toInt(), 46f, 860L)
                     } else {
                         cue(SoundFx.Sfx.CLEAR)
                         fx.burst(ev.x, ev.y, ParticleStyle.SPARKLE, 14, 0xFF4ADE80.toInt(), 280f, 12f, 420L)
-                        fx.popup("SAFE! +${ev.points}", ev.x, ev.y - 65f, 0xFF4ADE80.toInt(), 44f, 800L)
+                        fx.popup(tr("SAFE! +${ev.points}", "امن! +${AppLocale.num(ev.points)}"), ev.x, ev.y - 65f, 0xFF4ADE80.toInt(), 44f, 800L)
                     }
                 }
                 LavaEventType.SHIELD_READY -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    fx.popup("MAGMA SHIELD READY!", GameSpace.WIDTH - 360f, 895f, 0xFFFACC15.toInt(), 40f, 1_100L)
+                    fx.popup(tr("MAGMA SHIELD READY!", "سپر گدازه آماده است!"), GameSpace.WIDTH - 360f, 895f, 0xFFFACC15.toInt(), 40f, 1_100L)
                 }
                 LavaEventType.SHIELD_SAVED -> {
                     cue(SoundFx.Sfx.SHIELD)
                     fx.burst(ev.x, ev.y, ParticleStyle.RING, 16, 0xFFFACC15.toInt(), 300f, 12f, 460L)
-                    fx.popup("SHIELD SAVED! +1", ev.x, ev.y - 72f, 0xFFFDE047.toInt(), 44f, 900L)
+                    fx.popup(tr("SHIELD SAVED! +1", "سپر نجاتت داد! +۱"), ev.x, ev.y - 72f, 0xFFFDE047.toInt(), 44f, 900L)
                 }
                 LavaEventType.LAVA_BURN -> {
                     cue(SoundFx.Sfx.HIT)
                     fx.shake(18f, 300L)
                     fx.flash(0xFFEF4444.toInt(), 95, 220L)
                     fx.burst(ev.x, ev.y, ParticleStyle.SPARKLE, 16, 0xFFFB7185.toInt(), 300f, 12f, 420L)
-                    fx.popup("HOT LAVA!", ev.x, ev.y - 80f, 0xFFFCA5A5.toInt(), 50f, 950L)
+                    fx.popup(tr("HOT LAVA!", "گدازه داغ!"), ev.x, ev.y - 80f, 0xFFFCA5A5.toInt(), 50f, 950L)
                 }
                 LavaEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    fx.popup("FIREPROOF!", ev.x, ev.y - 95f, 0xFF4ADE80.toInt(), 44f, 1_200L)
+                    fx.popup(tr("FIREPROOF!", "ضدآتش!"), ev.x, ev.y - 95f, 0xFF4ADE80.toInt(), 44f, 1_200L)
                 }
             }
         }
@@ -683,7 +696,7 @@ internal class FloorIsLavaGame(
             strokePaint.color = if (status.onSafeStone) 0xFF4ADE80.toInt() else Color.WHITE
             strokePaint.strokeWidth = 4f
             canvas.drawCircle(px, py, 24f, strokePaint)
-            drawDisplayText(canvas, "P${slot + 1}", px, py + 8f, 22f, Color.WHITE, outlineWidth = 3.5f)
+            drawDisplayText(canvas, AppLocale.playerTag(slot), px, py + 8f, 22f, Color.WHITE, outlineWidth = 3.5f)
         }
     }
 
@@ -695,17 +708,20 @@ internal class FloorIsLavaGame(
         }
         val (title, col, icon) = when (logic.phase) {
             LavaPhase.SAFE -> Triple(
-                "GRAB THE ${logic.currentGemTier.label}!",
+                tr("GRAB THE ${logic.currentGemTier.label}!", "${logic.currentGemTier.label} را بردار!"),
                 0xFF4ADE80.toInt(),
                 gemIcon,
             )
-            LavaPhase.WARNING -> Triple(
-                "STEP TO GREEN!  ${"%.1f".format(logic.phaseRemainingMs / 1000f)} SEC",
-                0xFFFACC15.toInt(),
-                assets.volcano,
-            )
+            LavaPhase.WARNING -> {
+                val sec = AppLocale.decimal(logic.phaseRemainingMs / 1000f, 1)
+                Triple(
+                    tr("STEP TO GREEN!  $sec SEC", "برو روی سبز!  $sec ثانیه"),
+                    0xFFFACC15.toInt(),
+                    assets.volcano,
+                )
+            }
             LavaPhase.ERUPTION -> Triple(
-                "FLOOR IS LAVA!",
+                tr("FLOOR IS LAVA!", "زمین گدازه است!"),
                 0xFFFB7185.toInt(),
                 assets.iconFire,
             )
@@ -757,7 +773,7 @@ internal class FloorIsLavaGame(
             canvas.drawCircle(1446f, 998f + iconBob, 26f, paint)
         }
 
-        val label = if (ready) "SHIELD READY!" else "MAGMA SHIELD"
+        val label = if (ready) tr("SHIELD READY!", "سپر آماده!") else tr("MAGMA SHIELD", "سپر گدازه")
         drawDisplayText(
             canvas,
             label,
@@ -769,7 +785,12 @@ internal class FloorIsLavaGame(
             outlineWidth = 4f,
         )
 
-        val rightStatus = if (ready) "ARMED · W${logic.eruptionsSurvived}" else "${logic.fireproofCharge.toInt()}% · W${logic.eruptionsSurvived}"
+        val waveNum = AppLocale.num(logic.eruptionsSurvived)
+        val rightStatus = if (ready) {
+            tr("ARMED · W${logic.eruptionsSurvived}", "فعال · موج $waveNum")
+        } else {
+            tr("${logic.fireproofCharge.toInt()}% · W${logic.eruptionsSurvived}", "${AppLocale.num(logic.fireproofCharge.toInt())}% · موج $waveNum")
+        }
         ArcadeArt.drawOutlinedText(
             canvas,
             rightStatus,
@@ -815,15 +836,19 @@ internal class FloorIsLavaGame(
         outlineColor: Int = 0xFF0A1220.toInt(),
         outlineWidth: Float = 5f,
     ) {
+        val face = DisplayFont.resolve(displayTypeface, display = true)
+        val rendered = AppLocale.digits(value)
+        displayOutlinePaint.typeface = face
         displayOutlinePaint.textSize = size
         displayOutlinePaint.textAlign = align
         displayOutlinePaint.color = outlineColor
         displayOutlinePaint.strokeWidth = outlineWidth
-        canvas.drawText(value, x, y, displayOutlinePaint)
+        canvas.drawText(rendered, x, y, displayOutlinePaint)
+        displayTextPaint.typeface = face
         displayTextPaint.textSize = size
         displayTextPaint.textAlign = align
         displayTextPaint.color = color
-        canvas.drawText(value, x, y, displayTextPaint)
+        canvas.drawText(rendered, x, y, displayTextPaint)
     }
 
     private fun tintFilter(color: Int): PorterDuffColorFilter =

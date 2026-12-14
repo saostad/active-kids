@@ -6,11 +6,14 @@ import android.graphics.Paint
 import android.graphics.Path
 import androidx.core.graphics.ColorUtils
 import com.activekids.audio.SoundFx
+import com.activekids.audio.VoiceCue
 import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.Palette
 import com.activekids.game.ParticleStyle
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 import kotlin.math.PI
 import kotlin.math.max
@@ -174,7 +177,11 @@ internal class FreezeDanceLogic(
 
 internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMotionGame(settings, sound) {
     override val kind = GameKind.FREEZE_DANCE
-    override val countdownCaption = "Move to the music. Freeze when it stops."
+    override val countdownCaption
+        get() = tr(
+            "Move to the music. Freeze when it stops.",
+            "با موسیقی برقص! وقتی قطع شد یخ بزن.",
+        )
     override val scoreSound = SoundFx.Sfx.MATCH
     /** Fruit Punch-style dance-floor wash over the camera picture, so dancers see their skeleton clearly. */
     private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x0C0616, topAlpha = 0x30, bottomAlpha = 0x80, edgeAlpha = 0x90)
@@ -201,7 +208,16 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
     override val wave: Int get() = (dance.freezeIndex / 3 + 1).coerceAtMost(3)
     // The phase card already names the freeze style, so the generic wave pill stays hidden.
     override val showWavePill = false
-    override val statusBadge: String? get() = if (dance.freezing) null else "♪ ${djDeck.current.title}"
+    override val statusBadge: String? get() = if (dance.freezing) null else "♪ ${trackTitle(djDeck.current)}"
+
+    private fun trackTitle(track: SoundFx.Music): String = when (track) {
+        SoundFx.Music.DANCE_DISCO -> tr("Disco Boogie", "رقص دیسکو")
+        SoundFx.Music.DANCE_POP -> tr("Bubblegum Pop", "پاپ شاد")
+        SoundFx.Music.DANCE_TROPICAL -> tr("Tropical Bounce", "ریتم ساحلی")
+        SoundFx.Music.DANCE_ROBOT -> tr("Robot Funk", "فانک رباتی")
+        SoundFx.Music.DANCE_FIESTA -> tr("Carnival Fiesta", "جشن کارناوال")
+        else -> track.title
+    }
 
     override fun readyToPlay(poses: Map<Int, MotionPose>) = (started || poses.isNotEmpty()).also { started = it }
 
@@ -211,6 +227,7 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
         if (dance.freezing) {
             if (!wasFrozen) {
                 cue(SoundFx.Sfx.FREEZE)
+                speak(VoiceCue.FREEZE_STOP, interrupt = true)
                 fx.flash(0xFF7DD3FC.toInt(), 85, 220L)
                 for (i in 0..14) {
                     val sx = i * 130f + 40f + ((i * 37) % 60)
@@ -225,10 +242,11 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
                 djDeck.next()
                 if (awarded.isNotEmpty()) {
                     streakCount++
+                    speak(VoiceCue.FREEZE_GREAT, interrupt = true)
                     fx.confettiShower(GameSpace.WIDTH, 28)
                     val superHit = awarded.any { dance.isSuperFreeze(it) }
                     fx.popup(
-                        if (superHit) "SUPER FREEZE +2!" else "PERFECT FREEZE!",
+                        if (superHit) tr("SUPER FREEZE +2!", "یخ طلایی +۲!") else tr("PERFECT FREEZE!", "یخ بی‌نقص!"),
                         GameSpace.WIDTH / 2f,
                         320f,
                         0xFF7BF1A8.toInt(),
@@ -237,6 +255,7 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
                     )
                 } else {
                     streakCount = 0
+                    speak(VoiceCue.FREEZE_DANCE, interrupt = true)
                     fx.shake(10f, 180L)
                 }
             }
@@ -295,19 +314,20 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
         // Keep the phase cue at the side so kids can see themselves stop and hold.
         val cueX = 370f
         ArcadeArt.drawGlassPill(canvas, 65f, 250f, 675f, 565f, 36f, 0xDE18223C.toInt(), bannerColor, 4f)
-        val styleTitle = STYLES[dance.freezeIndex % STYLES.size]
+        val (enStyle, faStyle) = STYLES[dance.freezeIndex % STYLES.size]
+        val styleTitle = tr(enStyle, faStyle)
         val mainTitle = when {
-            dance.freezing -> "FREEZE!"
-            dance.warningWindow -> "GET READY"
-            else -> "DANCE!"
+            dance.freezing -> tr("FREEZE!", "یخ بزن!")
+            dance.warningWindow -> tr("GET READY", "آماده باش!")
+            else -> tr("DANCE!", "برقص!")
         }
         ArcadeArt.drawDisplayText(canvas, styleTitle, cueX, 316f, 38f, Color.WHITE, outlineWidth = 4f)
         ArcadeArt.drawDisplayText(canvas, mainTitle, cueX, 412f, 86f, bannerColor, outlineWidth = 7f)
         val subtitle = when {
-            dance.settling -> "Stop moving now"
-            dance.freezing -> "Hold still"
-            dance.warningWindow -> "Get ready to freeze"
-            else -> "Fill your groove for +2"
+            dance.settling -> tr("Stop moving now", "همین الان بایست!")
+            dance.freezing -> tr("Hold still", "اصلاً تکان نخور!")
+            dance.warningWindow -> tr("Get ready to freeze", "آماده یخ زدن باش!")
+            else -> tr("Fill your groove for +2", "ریتمت را پر کن برای +۲")
         }
         ArcadeArt.drawOutlinedText(canvas, subtitle, cueX, 482f, 42f, Color.WHITE, outlineWidth = 4f)
         shapes.bar(canvas, 130f, 518f, 480f, dance.remaining, bannerColor)
@@ -318,10 +338,11 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
             val cardX = GameSpace.WIDTH - cueX
             val top = 250f + index * 135f
             val pColor = Palette.player(slot)
+            val tag = AppLocale.playerTag(slot)
             if (dance.settling) {
                 val col = 0xFFBAE6FD.toInt()
                 ArcadeArt.drawGlassPill(canvas, cardX - 165f, top, cardX + 165f, top + 120f, 24f, 0xD8111F33.toInt(), col, 3f)
-                ArcadeArt.drawOutlinedText(canvas, "P${slot + 1} STOP & LOCK", cardX, top + 50f, 28f, col, outlineWidth = 3f)
+                ArcadeArt.drawOutlinedText(canvas, tr("P${slot + 1} STOP & LOCK", "$tag بایست و قفل شو"), cardX, top + 50f, 28f, col, outlineWidth = 3f)
                 shapes.bar(canvas, cardX - 135f, top + 72f, 270f, dance.settleProgress, col)
             } else if (dance.freezing) {
                 val still = slot in dance.stillPlayers
@@ -332,20 +353,36 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
                     else -> 0xFF7DD3FC.toInt()
                 }
                 ArcadeArt.drawGlassPill(canvas, cardX - 165f, top, cardX + 165f, top + 120f, 24f, 0xD8111F33.toInt(), statusCol, 3f)
-                val txt = if (!still) "P${slot + 1} MOVED!" else if (wobble > 0.72f) "P${slot + 1} HOLD STILL!" else "P${slot + 1} FROZEN ✓"
+                val txt = if (!still) {
+                    tr("P${slot + 1} MOVED!", "$tag تکان خورد!")
+                } else if (wobble > 0.72f) {
+                    tr("P${slot + 1} HOLD STILL!", "$tag ثابت بمون!")
+                } else {
+                    tr("P${slot + 1} FROZEN ✓", "$tag یخ زده ✓")
+                }
                 ArcadeArt.drawOutlinedText(canvas, txt, cardX, top + 50f, 30f, statusCol, outlineWidth = 4f)
                 shapes.bar(canvas, cardX - 135f, top + 72f, 270f, if (!still) 1f else wobble.coerceIn(0f, 1f), statusCol)
             } else {
                 val groove = dance.grooveFor(slot)
                 val ready = groove >= 0.65f
                 ArcadeArt.drawGlassPill(canvas, cardX - 165f, top, cardX + 165f, top + 120f, 24f, 0xD8152038.toInt(), if (ready) 0xFFFFD166.toInt() else pColor, 3f)
-                ArcadeArt.drawOutlinedText(canvas, if (ready) "P${slot + 1} GROOVE +2 READY!" else "P${slot + 1} GROOVE", cardX, top + 50f, 26f, if (ready) 0xFFFFE066.toInt() else pColor, outlineWidth = 3f)
+                val grooveLabel = if (ready) {
+                    tr("P${slot + 1} GROOVE +2 READY!", "$tag ریتم +۲ آماده!")
+                } else {
+                    tr("P${slot + 1} GROOVE", "$tag ریتم رقص")
+                }
+                ArcadeArt.drawOutlinedText(canvas, grooveLabel, cardX, top + 50f, 26f, if (ready) 0xFFFFE066.toInt() else pColor, outlineWidth = 3f)
                 shapes.bar(canvas, cardX - 135f, top + 72f, 270f, groove, if (ready) 0xFFFFD166.toInt() else pColor)
             }
         }
     }
 
     private companion object {
-        val STYLES = listOf("STATUE FREEZE", "STAR FREEZE", "NINJA FREEZE", "ROBOT FREEZE")
+        val STYLES = listOf(
+            "STATUE FREEZE" to "مجسمه شو!",
+            "STAR FREEZE" to "ستاره شو!",
+            "NINJA FREEZE" to "نینجا شو!",
+            "ROBOT FREEZE" to "ربات شو!",
+        )
     }
 }

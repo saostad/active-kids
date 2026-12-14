@@ -16,11 +16,14 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
+import com.activekids.game.DisplayFont
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.Palette
 import com.activekids.game.ParticleStyle
 import com.activekids.game.difficultyFor
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 import kotlin.math.PI
 import kotlin.math.abs
@@ -38,7 +41,11 @@ internal class SoccerGoalieGame(
     override val kind = GameKind.SOCCER_GOALIE
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
-    override val countdownCaption = "Watch the kick. Meet the ball with a hand or foot."
+    override val countdownCaption
+        get() = tr(
+            "Watch the kick. Meet the ball with a hand or foot.",
+            "به ضربه دقت کن! توپ را با دست یا پا مهار کن.",
+        )
 
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
     private val logic = SoccerGoalieLogic(playerCount, settings.difficultyFor(GameKind.SOCCER_GOALIE), settings.heartRecoveryMs)
@@ -183,7 +190,14 @@ internal class SoccerGoalieGame(
                     cue(SoundFx.Sfx.PERFECT)
                     fx.confettiShower(GameSpace.WIDTH, 20)
                     fx.burst(ev.x, ev.y, ParticleStyle.SPARKLE, 18, 0xFFFACC15.toInt(), 380f, 14f, 480L)
-                    fx.popup("SUPER SAVE! +${ev.points}", ev.x, nextPopupY(ev.y - 46f), 0xFFFACC15.toInt(), 46f, 760L)
+                    fx.popup(
+                        tr("SUPER SAVE! +${ev.points}", "مهار عالی! +${AppLocale.num(ev.points)}"),
+                        ev.x,
+                        nextPopupY(ev.y - 46f),
+                        0xFFFACC15.toInt(),
+                        46f,
+                        760L,
+                    )
                 }
                 SoccerEventType.SAVED -> {
                     val isKick = ev.saveStyle == SaveStyle.KICK_SAVE
@@ -191,10 +205,10 @@ internal class SoccerGoalieGame(
                     val burstCol = if (ev.saveStyle == SaveStyle.PUNCH_CLEAR) 0xFF38BDF8.toInt() else 0xFF4ADE80.toInt()
                     fx.burst(ev.x, ev.y, ParticleStyle.SPARKLE, 12, burstCol, 310f, 12f, 420L)
                     val headline = when (ev.saveStyle) {
-                        SaveStyle.PUNCH_CLEAR -> "PUNCH CLEAR! +${ev.points}"
-                        SaveStyle.KICK_SAVE -> "KICK SAVE! +${ev.points}"
-                        SaveStyle.DIVE_SAVE -> "TOP SAVE! +${ev.points}"
-                        else -> "+${ev.points}"
+                        SaveStyle.PUNCH_CLEAR -> tr("PUNCH CLEAR! +${ev.points}", "مشت محکم! +${AppLocale.num(ev.points)}")
+                        SaveStyle.KICK_SAVE -> tr("KICK SAVE! +${ev.points}", "مهار با پا! +${AppLocale.num(ev.points)}")
+                        SaveStyle.DIVE_SAVE -> tr("TOP SAVE! +${ev.points}", "شیرجه عالی! +${AppLocale.num(ev.points)}")
+                        else -> "+${AppLocale.num(ev.points)}"
                     }
                     val popSize = if (ev.saveStyle == SaveStyle.CLEAN_CATCH) 38f else 44f
                     fx.popup(headline, ev.x, nextPopupY(ev.y - 44f), burstCol, popSize, 620L)
@@ -203,23 +217,30 @@ internal class SoccerGoalieGame(
                     cue(SoundFx.Sfx.HIT)
                     fx.shake(20f, 320L)
                     fx.flash(0xFFEF4444.toInt(), 90, 220L)
-                    fx.popup("GOAL!", ev.x, nextPopupY(ev.y - 38f), 0xFFFCA5A5.toInt(), 52f, 820L)
+                    fx.popup(tr("GOAL!", "گل!"), ev.x, nextPopupY(ev.y - 38f), 0xFFFCA5A5.toInt(), 52f, 820L)
                 }
                 SoccerEventType.GOLDEN_GLOVE_ACTIVATED -> {
                     cue(SoundFx.Sfx.FEVER)
                     cue(SoundFx.Sfx.WHISTLE)
                     fx.flash(0xFFFACC15.toInt(), 82, 260L)
                     fx.confettiShower(GameSpace.WIDTH, 28)
-                    fx.popup("GOLDEN GLOVE!", CENTER_X, 340f, 0xFFFACC15.toInt(), 58f, 950L)
+                    fx.popup(tr("GOLDEN GLOVE!", "دستکش طلایی!"), CENTER_X, 340f, 0xFFFACC15.toInt(), 58f, 950L)
                 }
                 SoccerEventType.STREAK_MILESTONE -> {
                     cue(SoundFx.Sfx.WHISTLE)
                     fx.confettiShower(GameSpace.WIDTH, 22)
-                    fx.popup("UNBEATABLE ×${ev.streak}!", CENTER_X, 270f, 0xFFFFD166.toInt(), 46f, 900L)
+                    fx.popup(
+                        tr("UNBEATABLE ×${ev.streak}!", "شکست‌ناپذیر ×${AppLocale.num(ev.streak)}!"),
+                        CENTER_X,
+                        270f,
+                        0xFFFFD166.toInt(),
+                        46f,
+                        900L,
+                    )
                 }
                 SoccerEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    fx.popup("CLEAN SHEET!", 1560f, 195f, 0xFF4ADE80.toInt(), 42f, 1_000L)
+                    fx.popup(tr("CLEAN SHEET!", "دروازه بسته!"), 1560f, 195f, 0xFF4ADE80.toInt(), 42f, 1_000L)
                 }
             }
         }
@@ -676,7 +697,14 @@ internal class SoccerGoalieGame(
         val cx = CENTER_X
         val bgCol = if (golden) 0xE83B1D06.toInt() else 0xE80A2E20.toInt()
         val borderCol = if (golden) 0xFFFACC15.toInt() else 0xFF4ADE80.toInt()
-        val label = if (golden) "GOLDEN GLOVE!  •  WIDE REACH!" else "BRICK WALL ×${logic.streak}!  •  SHUTOUT STREAK!"
+        val label = if (golden) {
+            tr("GOLDEN GLOVE!  •  WIDE REACH!", "دستکش طلایی!  •  برد بیشتر!")
+        } else {
+            tr(
+                "BRICK WALL ×${logic.streak}!  •  SHUTOUT STREAK!",
+                "سد محکم ×${AppLocale.num(logic.streak)}!  •  مهارهای پیاپی!",
+            )
+        }
         ArcadeArt.drawGlassPill(canvas, cx - 330f, 184f, cx + 330f, 236f, 22f, bgCol, borderCol, 3f)
         assets.iconFire?.let { bm ->
             rect.set(cx - 312f, 192f, cx - 276f, 228f)
@@ -700,7 +728,7 @@ internal class SoccerGoalieGame(
             paint.color = 0xFFFACC15.toInt()
             canvas.drawCircle(1427f, 996f + trophyBounce, 28f, paint)
         }
-        val title = if (golden) "GOLDEN GLOVE!" else "KEEPER METER"
+        val title = if (golden) tr("GOLDEN GLOVE!", "دستکش طلایی!") else tr("KEEPER METER", "نوار دروازه‌بان")
         drawDisplayText(
             canvas,
             title,
@@ -755,15 +783,19 @@ internal class SoccerGoalieGame(
         outlineColor: Int = 0xFF0A1220.toInt(),
         outlineWidth: Float = 5f,
     ) {
+        val face = DisplayFont.resolve(displayTypeface, display = true)
+        val rendered = AppLocale.digits(value)
+        displayOutlinePaint.typeface = face
         displayOutlinePaint.textSize = size
         displayOutlinePaint.textAlign = align
         displayOutlinePaint.color = outlineColor
         displayOutlinePaint.strokeWidth = outlineWidth
-        canvas.drawText(value, x, y, displayOutlinePaint)
+        canvas.drawText(rendered, x, y, displayOutlinePaint)
+        displayTextPaint.typeface = face
         displayTextPaint.textSize = size
         displayTextPaint.textAlign = align
         displayTextPaint.color = color
-        canvas.drawText(value, x, y, displayTextPaint)
+        canvas.drawText(rendered, x, y, displayTextPaint)
     }
 
     private fun tintFilter(color: Int): PorterDuffColorFilter =

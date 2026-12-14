@@ -26,6 +26,8 @@ import com.activekids.game.motion.TrailDashGame
 import com.activekids.game.motion.TrailZone
 import com.activekids.game.motion.YogaFlowGame
 import com.activekids.game.motion.YogaTrainerGame
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.PoseLandmarks
 import com.activekids.pose.TrackedPlayer
@@ -85,99 +87,147 @@ interface Game {
 }
 
 enum class GameKind(
-    val title: String,
-    val description: String,
-    val category: String,
+    private val enTitle: String,
+    private val faTitle: String,
+    private val enDescription: String,
+    private val faDescription: String,
+    private val enCategory: String,
+    private val faCategory: String,
     val supportedPlayers: Int,
     val accentColor: Int,
     val secondaryColor: Int,
 ) {
     BUBBLE_POP(
-        "Bubble Pop", "Bubbles float up. Pop with your hands, kick with your feet, or bump with your butt — catch golden & rainbow bubbles!",
-        "ARCADE", 4, 0xFF56CCF2.toInt(), 0xFF3B82F6.toInt(),
+        "Bubble Pop", "ترکاندن حباب",
+        "Bubbles float up. Pop with your hands, kick with your feet, or bump with your butt — catch golden & rainbow bubbles!",
+        "حباب‌ها بالا می‌آیند. با دست بترکان، با پا لگد بزن یا با نشیمنگاه ضربه بزن — حباب‌های طلایی و رنگین‌کمانی را بگیر!",
+        "ARCADE", "آرکید", 4, 0xFF56CCF2.toInt(), 0xFF3B82F6.toInt(),
     ),
     TRAIL_DASH(
-        "Trail Dash", "Race through ${TrailZone.entries.size} zones solo or with a friend! Lean or step, jump, slide, grab star coins & boost pads, and raise a hand for power-ups!",
-        "RUNNER", 2, 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(),
+        "Trail Dash", "مسیر دویدن",
+        "Race through ${TrailZone.entries.size} zones solo or with a friend! Lean or step, jump, slide, grab star coins & boost pads, and raise a hand for power-ups!",
+        "در ۸ مرحله متنوع تنهایی یا با دوستت مسابقه بده! به چپ و راست برو، بپر، سر بخور، سکه‌های ستاره‌ای جمع کن و با بالا بردن دست قدرت ویژه بزن!",
+        "RUNNER", "دوندگی", 2, 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(),
     ),
     HORSE_JUMP(
-        "Horse Jump", "Ride a real cross-country horse trail! Watch over the horse's ears and jump at every fence & water splash before losing your hearts!",
-        "RIDING", 1, 0xFF4ADE80.toInt(), 0xFFFBBF24.toInt(),
+        "Horse Jump", "پرش با اسب",
+        "Ride a real cross-country horse trail! Watch over the horse's ears and jump at every fence & water splash before losing your hearts!",
+        "در یک مسیر واقعی سوارکاری بتاز! به روبه‌رو نگاه کن و روی هر مانع و آب‌گذر به موقع بپر پیش از آن‌که قلب‌هایت تمام شود!",
+        "RIDING", "سوارکاری", 1, 0xFF4ADE80.toInt(), 0xFFFBBF24.toInt(),
     ),
     COASTER_RUSH(
-        "Coaster Rush", "Ride a real bobsled coaster solo or duo! Throw hands up on big drops, lean into turns & duck low on cue!",
-        "THRILL POV", 2, 0xFFFB923C.toInt(), 0xFFFACC15.toInt(),
+        "Coaster Rush", "ترن هوایی",
+        "Ride a real bobsled coaster solo or duo! Throw hands up on big drops, lean into turns & duck low on cue!",
+        "تک‌نفره یا دونفره سوار ترن هوایی واقعی شو! در سقوط‌ها دست‌ها را بالا ببر، در پیچ‌ها خم شو و به موقع سرت را بدزد!",
+        "THRILL POV", "هیجانی", 2, 0xFFFB923C.toInt(), 0xFFFACC15.toInt(),
     ),
     FRUIT_NINJA(
-        "Fruit Punch", "Sweep either hand through flying fruit. Slice a whole bunch for a combo and let the bombs fall.",
-        "ARCADE", 2, 0xFFEF4444.toInt(), 0xFFFACC15.toInt(),
+        "Fruit Punch", "برش میوه",
+        "Sweep either hand through flying fruit. Slice a whole bunch for a combo and let the bombs fall.",
+        "با هر دو دست میوه‌های در حال پرواز را ببر! چند میوه را با هم ببر تا کمبو بگیری و مراقب بمب‌ها باش.",
+        "ARCADE", "آرکید", 2, 0xFFEF4444.toInt(), 0xFFFACC15.toInt(),
     ),
     SOCCER_GOALIE(
-        "Soccer Goalie", "Watch the striker's kick and dive, punch-clear, or kick-save curling shots & golden power blasts!",
-        "SPORTS", 2, 0xFF4ADE80.toInt(), 0xFF38BDF8.toInt(),
+        "Soccer Goalie", "دروازه‌بان فوتبال",
+        "Watch the striker's kick and dive, punch-clear, or kick-save curling shots & golden power blasts!",
+        "شوت مهاجم را ببین و با شیرجه، مشت یا پا شوت‌های کات‌دار و توپ‌های طلایی را مهار کن!",
+        "SPORTS", "ورزشی", 2, 0xFF4ADE80.toInt(), 0xFF38BDF8.toInt(),
     ),
     FLOOR_IS_LAVA(
-        "Floor Is Lava", "Step onto glowing rock islands & grab ember gems before the living-room floor erupts into lava!",
-        "PARTY", 3, 0xFFFB923C.toInt(), 0xFFEF4444.toInt(),
+        "Floor Is Lava", "زمین گدازه‌ای",
+        "Step onto glowing rock islands & grab ember gems before the living-room floor erupts into lava!",
+        "روی جزیره‌های سنگی درخشان برو و جواهرات آتشین را بردار پیش از آن‌که زمین پر از گدازه شود!",
+        "PARTY", "دورهمی", 3, 0xFFFB923C.toInt(), 0xFFEF4444.toInt(),
     ),
     BALLOON_VOLLEY(
-        "Balloon Volley", "Real-physics Left vs Right volleyball! Hit or kick the single ball over the net — let it touch your floor and lose a heart!",
-        "SPORTS", 2, 0xFFF472B6.toInt(), 0xFF38BDF8.toInt(),
+        "Balloon Volley", "والیبال بادکنکی",
+        "Real-physics Left vs Right volleyball! Hit or kick the single ball over the net — let it touch your floor and lose a heart!",
+        "والیبال چپ در برابر راست با فیزیک واقعی! توپ را با دست یا پا از روی تور بفرست — اگر به زمینت بخورد یک قلب کم می‌شود!",
+        "SPORTS", "ورزشی", 2, 0xFFF472B6.toInt(), 0xFF38BDF8.toInt(),
     ),
     ANIMAL_SAFARI(
-        "Animal Safari", "Listen to each animal, copy its move and collect all 18 photo stamps!",
-        "PARTY", 4, 0xFFFACC15.toInt(), 0xFF4ADE80.toInt(),
+        "Animal Safari", "سافاری حیوانات",
+        "Listen to each animal, copy its move and collect all 18 photo stamps!",
+        "به صدای هر حیوان گوش بده، حرکتش را تقلید کن و هر ۱۸ مهر عکاسی حیوانات را جمع کن!",
+        "PARTY", "دورهمی", 4, 0xFFFACC15.toInt(), 0xFF4ADE80.toInt(),
     ),
     FREEZE_DANCE(
-        "Freeze Dance", "Groove to charge your Dance Meter, then freeze like a statue when music stops!",
-        "PARTY", 4, 0xFFF472B6.toInt(), 0xFF38BDF8.toInt(),
+        "Freeze Dance", "رقص و مجسمه",
+        "Groove to charge your Dance Meter, then freeze like a statue when music stops!",
+        "برقص تا نوار رقصت پر شود و وقتی موسیقی قطع شد مثل مجسمه بی‌حرکت بمان!",
+        "PARTY", "دورهمی", 4, 0xFFF472B6.toInt(), 0xFF38BDF8.toInt(),
     ),
     PENGUIN_PARADE(
-        "Penguin Parade", "Keep feet planted and lean to steer your penguin toward fish & aurora boosts!",
-        "BALANCE", 1, 0xFF60A5FA.toInt(), 0xFF2DD4BF.toInt(),
+        "Penguin Parade", "رژه پنگوئن‌ها",
+        "Keep feet planted and lean to steer your penguin toward fish & aurora boosts!",
+        "پاها را ثابت نگه دار و با خم شدن به چپ و راست پنگوئنت را به سمت ماهی‌ها و تقویت‌کننده‌های شفق هدایت کن!",
+        "BALANCE", "تعادلی", 1, 0xFF60A5FA.toInt(), 0xFF2DD4BF.toInt(),
     ),
     METEOR_SHIELD(
-        "Meteor Shield", "Defend the moon base with hand & foot plasma shields before meteors strike!",
-        "DEFENSE", 2, 0xFFFB923C.toInt(), 0xFF818CF8.toInt(),
+        "Meteor Shield", "سپر شهاب‌سنگ",
+        "Defend the moon base with hand & foot plasma shields before meteors strike!",
+        "با سپرهای پلاسمای دست و پا از پایگاه ماه در برابر برخورد شهاب‌سنگ‌ها دفاع کن!",
+        "DEFENSE", "دفاعی", 2, 0xFFFB923C.toInt(), 0xFF818CF8.toInt(),
     ),
     YOGA_TRAINER(
-        "Yoga Trainer", "Full guided pose-by-pose yoga workout with live form coaching & mastery holds.",
-        "YOGA", 4, 0xFF2DD4BF.toInt(), 0xFF34D399.toInt(),
+        "Yoga Trainer", "مربی یوگا",
+        "Full guided pose-by-pose yoga workout with live form coaching & mastery holds.",
+        "تمرین کامل یوگا حرکت‌به‌حرکت با راهنمای زنده فرم بدن و نگه‌داشتن دقیق حرکات.",
+        "YOGA", "یوگا", 4, 0xFF2DD4BF.toInt(), 0xFF34D399.toInt(),
     ),
     YOGA_FLOW(
-        "Yoga Flow", "Complete 15, 20, or 30-minute yoga class flowing from warm-up to deep stretch.",
-        "YOGA", 4, 0xFF38BDF8.toInt(), 0xFF818CF8.toInt(),
+        "Yoga Flow", "یوگا فلو",
+        "Complete 15, 20, or 30-minute yoga class flowing from warm-up to deep stretch.",
+        "کلاس کامل ۱۵، ۲۰ یا ۳۰ دقیقه‌ای یوگا از گرم‌کردن تا کشش عمیق و آرامش.",
+        "YOGA", "یوگا", 4, 0xFF38BDF8.toInt(), 0xFF818CF8.toInt(),
     ),
     MORNING_WORKOUT(
-        "Morning Workout", "10, 15, 20, or 30-minute morning workout: warm-up, cardio, strength & cool-down stretches!",
-        "FITNESS", 4, 0xFFFB923C.toInt(), 0xFFFBBF24.toInt(),
+        "Morning Workout", "ورزش صبحگاهی",
+        "10, 15, 20, or 30-minute morning workout: warm-up, cardio, strength & cool-down stretches!",
+        "ورزش صبحگاهی ۱۰، ۱۵، ۲۰ یا ۳۰ دقیقه‌ای: گرم‌کردن، هوازی، قدرتی و کشش سرد کردن!",
+        "FITNESS", "تناسب اندام", 4, 0xFFFB923C.toInt(), 0xFFFBBF24.toInt(),
     ),
     TAEKWONDO_DOJO(
-        "Taekwondo Dojo", "Train in a Korean dojang with kicking paddles, reactive blocks, velocity power scoring & pine board breaking!",
-        "MARTIAL ARTS", 4, 0xFFEF4444.toInt(), 0xFFF59E0B.toInt(),
+        "Taekwondo Dojo", "دوجوی تکواندو",
+        "Train in a Korean dojang with kicking paddles, reactive blocks, velocity power scoring & pine board breaking!",
+        "در باشگاه تکواندو با میت ضربه، دفاع‌های واکنشی، امتیاز قدرت ضربه و شکستن تخته چوبی تمرین کن!",
+        "MARTIAL ARTS", "رزمی", 4, 0xFFEF4444.toInt(), 0xFFF59E0B.toInt(),
     ),
     DUCK_POND(
-        "Duck Pond", "Look for mallards, wood ducks and geese lifting off the pond. Kick or hip bump to tag birds. Let aircraft marked SKIP pass safely!",
-        "ARCADE", 1, 0xFF50E0CB.toInt(), 0xFFFFB745.toInt(),
+        "Duck Pond", "برکه اردک‌ها",
+        "Look for mallards, wood ducks and geese lifting off the pond. Kick or hip bump to tag birds. Let aircraft marked SKIP pass safely!",
+        "اردک‌ها و غازهای در حال پرواز را نشانه‌گیری کن و با لگد یا حرکت لگن حباب بزن. بگذار هواپیماهای «نزن» رد شوند!",
+        "ARCADE", "آرکید", 1, 0xFF50E0CB.toInt(), 0xFFFFB745.toInt(),
     ),
     ZOMBIE_STREET(
-        "Zombie Street", "Step sideways to move your shotgun. Point with either hand, then kick or hip bump to shoot the approaching zombies!",
-        "ARCADE", 1, 0xFFA5FBDD.toInt(), 0xFFFFAC68.toInt(),
+        "Zombie Street", "خیابان زامبی",
+        "Step sideways to move your shotgun. Point with either hand, then kick or hip bump to shoot the approaching zombies!",
+        "به چپ و راست گام بردار تا شاتگان حرکت کند. با یک دست نشانه بگیر و با لگد یا حرکت لگن به زامبی‌ها شلیک کن!",
+        "ARCADE", "آرکید", 1, 0xFFA5FBDD.toInt(), 0xFFFFAC68.toInt(),
     ),
     MAGIC_PIANO(
-        "Magic Piano", "Pick a song and speed level! Tap the falling piano tiles across 4 lanes to play real music solo or duet.",
-        "RHYTHM", 2, 0xFFFF6B9D.toInt(), 0xFFA855F7.toInt(),
+        "Magic Piano", "پیانوی جادویی",
+        "Pick a song and speed level! Tap the falling piano tiles across 4 lanes to play real music solo or duet.",
+        "یک آهنگ و سرعت انتخاب کن! کاشی‌های پیانو را در ۴ ستون بزن تا تک‌نفره یا دونفره موسیقی واقعی بنوازی.",
+        "RHYTHM", "ریتم و موسیقی", 2, 0xFFFF6B9D.toInt(), 0xFFA855F7.toInt(),
     ),
     RETRO_SONIC(
-        "Sega Genesis", "Play real Sega Genesis ROMs (Sonic & more) with your body! Share or import .md/.bin/.zip games, pick one, and run, jump & Spin Dash!",
-        "RETRO SEGA", 1, 0xFF2563EB.toInt(), 0xFFFACC15.toInt(),
+        "Sega Genesis", "سگا جنسیس",
+        "Play real Sega Genesis ROMs (Sonic & more) with your body! Share or import .md/.bin/.zip games, pick one, and run, jump & Spin Dash!",
+        "بازی‌های واقعی سگا جنسیس (سونیک و دیگر بازی‌ها) را با حرکت بدنت بازی کن! فایل بازی را وارد کن و بدو، بپر و چرخش سریع بزن!",
+        "RETRO SEGA", "سگا کلاسیک", 1, 0xFF2563EB.toInt(), 0xFFFACC15.toInt(),
     );
+
+    val title: String get() = tr(enTitle, faTitle)
+    val description: String get() = tr(enDescription, faDescription)
+    val category: String get() = tr(enCategory, faCategory)
 
     fun playerLimit(configuredPlayers: Int): Int = minOf(configuredPlayers, supportedPlayers)
 
     fun playersLabel(configuredPlayers: Int): String {
         val limit = playerLimit(configuredPlayers)
-        return if (limit == 1) "Solo" else "1–$limit Players"
+        return if (limit == 1) tr("Solo", "تک‌نفره")
+        else tr("1–$limit Players", "۱ تا ${AppLocale.num(limit)} نفره")
     }
 
     fun offset(delta: Int): GameKind = entries[(ordinal + delta).mod(entries.size)]

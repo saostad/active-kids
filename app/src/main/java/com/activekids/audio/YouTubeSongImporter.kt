@@ -1,6 +1,8 @@
 package com.activekids.audio
 
 import android.util.Log
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.settings.CustomPianoSong
 import com.activekids.settings.CustomPianoSongRepository
 import com.activekids.settings.PianoTrack
@@ -53,7 +55,9 @@ class YouTubeSongImporter(private val repository: CustomPianoSongRepository) {
     fun importUrl(rawInput: String, onReady: (PianoTrack) -> Unit = {}) {
         val videoId = extractVideoId(rawInput)
         if (videoId == null) {
-            _state.value = YouTubeImportState.Error("Paste a valid YouTube link (youtube.com or youtu.be).")
+            _state.value = YouTubeImportState.Error(
+                tr("Paste a valid YouTube link (youtube.com or youtu.be).", "لینک معتبر یوتیوب وارد کنید (youtube.com یا youtu.be)."),
+            )
             return
         }
         val normalizedUrl = "https://www.youtube.com/watch?v=$videoId"
@@ -67,7 +71,7 @@ class YouTubeSongImporter(private val repository: CustomPianoSongRepository) {
         }
 
         val jobId = activeJobId.incrementAndGet()
-        _state.value = YouTubeImportState.Loading("Fetching song info from YouTube...")
+        _state.value = YouTubeImportState.Loading(tr("Fetching song info from YouTube...", "در حال دریافت اطلاعات آهنگ از یوتیوب..."))
 
         executor.execute {
             try {
@@ -80,18 +84,27 @@ class YouTubeSongImporter(private val repository: CustomPianoSongRepository) {
                 if (activeJobId.get() != jobId) return@execute
 
                 if (info.streamType != StreamType.VIDEO_STREAM) {
-                    _state.value = YouTubeImportState.Error("Live streams aren't supported — pick a regular YouTube song video.")
+                    _state.value = YouTubeImportState.Error(
+                        tr("Live streams aren't supported — pick a regular YouTube song video.", "پخش زنده پشتیبانی نمی‌شود — یک ویدیوی آهنگ عادی انتخاب کنید."),
+                    )
                     return@execute
                 }
                 if (info.duration > MAX_DURATION_SECONDS) {
-                    _state.value = YouTubeImportState.Error("Songs up to 12 minutes are supported (this video is ${info.duration / 60} min).")
+                    _state.value = YouTubeImportState.Error(
+                        tr(
+                            "Songs up to 12 minutes are supported (this video is ${info.duration / 60} min).",
+                            "آهنگ‌های حداکثر ۱۲ دقیقه‌ای پشتیبانی می‌شوند (این ویدیو ${AppLocale.num(info.duration / 60)} دقیقه است).",
+                        ),
+                    )
                     return@execute
                 }
 
                 val stream = pickBestAudioStream(info.audioStreams)
                 if (stream == null) {
                     Log.w(TAG, "No progressive audio stream found among ${info.audioStreams.map { "${it.format}/${it.deliveryMethod}" }}")
-                    _state.value = YouTubeImportState.Error("No playable audio stream was available for this video.")
+                    _state.value = YouTubeImportState.Error(
+                        tr("No playable audio stream was available for this video.", "جریان صوتی قابل پخش برای این ویدیو یافت نشد."),
+                    )
                     return@execute
                 }
                 Log.i(TAG, "Picked audio stream: format=${stream.format} bitrate=${stream.averageBitrate} delivery=${stream.deliveryMethod}")
@@ -108,10 +121,10 @@ class YouTubeSongImporter(private val repository: CustomPianoSongRepository) {
                 val cleanTitle = cleanSongTitle(info.name.orEmpty().ifBlank { "YouTube Song" })
                 val cleanArtist = info.uploaderName.orEmpty().ifBlank { "YouTube" }
 
-                _state.value = YouTubeImportState.Loading("Downloading \"$cleanTitle\"...", progress = 0f)
+                _state.value = YouTubeImportState.Loading(tr("Downloading \"$cleanTitle\"...", "در حال دانلود «$cleanTitle»..."), progress = 0f)
                 downloadStream(stream.content, partFile) { pct ->
                     if (activeJobId.get() == jobId) {
-                        _state.value = YouTubeImportState.Loading("Downloading \"$cleanTitle\"...", progress = pct)
+                        _state.value = YouTubeImportState.Loading(tr("Downloading \"$cleanTitle\"...", "در حال دانلود «$cleanTitle»..."), progress = pct)
                     }
                 }
                 if (activeJobId.get() != jobId) {
@@ -124,7 +137,7 @@ class YouTubeSongImporter(private val repository: CustomPianoSongRepository) {
                 }
                 Log.i(TAG, "Downloaded ${targetFile.length()} bytes to ${targetFile.name}")
 
-                _state.value = YouTubeImportState.Loading("Detecting BPM & beats for \"$cleanTitle\"...", progress = null)
+                _state.value = YouTubeImportState.Loading(tr("Detecting BPM & beats for \"$cleanTitle\"...", "در حال تشخیص ریتم و ضرب‌آهنگ «$cleanTitle»..."), progress = null)
                 val analysis = AudioBeatAnalyzer.analyzeFile(targetFile)
                 Log.i(TAG, "Analyzed '${cleanTitle}': bpm=${analysis.bpm} dur=${analysis.durationMs}ms offset=${analysis.audioStartOffsetMs}ms firstBeat=${analysis.firstBeatTrackMs}ms breaks=${analysis.breaks.size} drops=${analysis.majorDropHitsMs.size}")
                 if (activeJobId.get() != jobId) return@execute
@@ -309,15 +322,30 @@ class YouTubeSongImporter(private val repository: CustomPianoSongRepository) {
         private fun friendlyErrorMessage(e: Throwable): String {
             val msg = e.message.orEmpty()
             return when {
-                e is ReCaptchaException -> "YouTube asked for verification. Try again in a moment."
+                e is ReCaptchaException -> tr(
+                    "YouTube asked for verification. Try again in a moment.",
+                    "یوتیوب درخواست تأیید داد. لحظه‌ای دیگر دوباره تلاش کنید.",
+                )
                 msg.contains("Unable to resolve host", ignoreCase = true) ||
                     msg.contains("Failed to connect", ignoreCase = true) ->
-                    "No internet connection. Connect to Wi-Fi and try again."
+                    tr(
+                        "No internet connection. Connect to Wi-Fi and try again.",
+                        "اتصال اینترنت برقرار نیست. به وای‌فای وصل شوید و دوباره تلاش کنید.",
+                    )
                 msg.contains("Sign in", ignoreCase = true) || msg.contains("age", ignoreCase = true) ->
-                    "This video is age-restricted or private on YouTube."
+                    tr(
+                        "This video is age-restricted or private on YouTube.",
+                        "این ویدیو در یوتیوب محدودیت سنی دارد یا خصوصی است.",
+                    )
                 msg.contains("unavailable", ignoreCase = true) || msg.contains("not available", ignoreCase = true) ->
-                    "This YouTube video isn't available to play."
-                else -> "Could not load YouTube song: ${msg.take(90).ifBlank { e.javaClass.simpleName }}"
+                    tr(
+                        "This YouTube video isn't available to play.",
+                        "این ویدیوی یوتیوب در دسترس نیست.",
+                    )
+                else -> tr(
+                    "Could not load YouTube song: ${msg.take(90).ifBlank { e.javaClass.simpleName }}",
+                    "بارگذاری آهنگ یوتیوب ممکن نشد: ${msg.take(90).ifBlank { e.javaClass.simpleName }}",
+                )
             }
         }
     }

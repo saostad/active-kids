@@ -2,10 +2,13 @@ package com.activekids.game.motion
 
 import android.graphics.Canvas
 import com.activekids.audio.SoundFx
+import com.activekids.audio.VoiceCue
 import com.activekids.game.Game
 import com.activekids.game.GameKind
 import com.activekids.game.GameProgressRepository
 import com.activekids.game.GameSummary
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
@@ -142,6 +145,8 @@ internal class YogaFlowGame(
     private var previousGuide = schedule.first().pose.guide
     private var lastPoseShown = schedule.first().pose
     private var morphMs = MORPH_MS
+    private var holdBreathMs = 0L
+    private var lastBreathPhase = -1
     private val studio = YogaFlowStudio(durationMinutes, logic)
 
     internal val currentYogaPose: YogaPose get() = logic.currentStep.pose
@@ -168,17 +173,33 @@ internal class YogaFlowGame(
             if (countdownRemainingMs > 0L) {
                 countdownRemainingMs = (countdownRemainingMs - dtMs).coerceAtLeast(0L)
                 val sec = ceil(countdownRemainingMs / 1000.0).toInt()
-                if (sec > 0 && sec != lastTick && settings.soundOn) {
-                    sound.play(SoundFx.Sfx.TICK)
+                if (sec > 0 && sec != lastTick) {
+                    if (settings.soundOn) sound.play(SoundFx.Sfx.TICK)
+                    VoiceCue.forCountdown(sec)?.let { sound.speak(it, interrupt = true) }
                     lastTick = sec
                 }
                 if (countdownRemainingMs > 0L) return
             }
             hasStarted = true
             if (settings.soundOn) sound.play(SoundFx.Sfx.GO)
+            sound.speakYogaPose(logic.currentStep.pose.name, interrupt = true)
         }
 
         logic.advance(dtMs, poses)
+        if (logic.stage == YogaFlowStage.HOLD) {
+            holdBreathMs += dtMs
+            // Calm 8-second breathing pacer (4s inhale, 4s exhale) after a brief settle pause.
+            if (holdBreathMs >= 1_200L) {
+                val breathPhase = (((holdBreathMs - 1_200L) / 4_000L) % 2L).toInt()
+                if (breathPhase != lastBreathPhase) {
+                    lastBreathPhase = breathPhase
+                    sound.speak(
+                        if (breathPhase == 0) VoiceCue.BREATHE_IN else VoiceCue.BREATHE_OUT,
+                        minGapMs = 2_800L,
+                    )
+                }
+            }
+        }
         if (logic.currentStep.pose != lastPoseShown) {
             previousGuide = lastPoseShown.guide
             lastPoseShown = logic.currentStep.pose
@@ -190,16 +211,22 @@ internal class YogaFlowGame(
         for (ev in logic.consumeEvents()) {
             when (ev) {
                 FlowEvent.ENTER_HOLD -> {
+                    holdBreathMs = 0L
+                    lastBreathPhase = -1
                     if (settings.soundOn) sound.play(SoundFx.Sfx.UNLOCK)
                 }
                 FlowEvent.ENTER_TRANSITION -> {
+                    holdBreathMs = 0L
+                    lastBreathPhase = -1
                     if (settings.soundOn) sound.play(SoundFx.Sfx.COLLECT)
+                    sound.speakYogaPose(logic.currentStep.pose.name, interrupt = true)
                 }
                 FlowEvent.SESSION_COMPLETE -> {
                     val bestSecs = logic.alignedSeconds.maxOrNull() ?: 0
                     val bestAlign = logic.alignedSeconds.indices.maxOfOrNull { logic.averageAlignmentPercent(it) } ?: 0
                     progressRepo?.recordRound(kind, bestAlign, target = 35, won = true, bestStreak = bestSecs)
                     if (settings.soundOn) sound.play(SoundFx.Sfx.FINISH)
+                    sound.speak(VoiceCue.YOGA_COMPLETE, interrupt = true)
                 }
             }
         }
@@ -209,8 +236,8 @@ internal class YogaFlowGame(
         val phaseLabel = when {
             !hasStarted && countdownRemainingMs == countdownTotalMs -> "Waiting for player"
             !hasStarted -> "Get ready"
-            logic.isComplete -> "Class Complete"
-            else -> "$durationMinutes min Yoga Flow"
+            logic.isComplete -> tr("Class Complete", "کلاس کامل شد")
+            else -> tr("$durationMinutes min Yoga Flow", "یوگا فلو ${AppLocale.num(durationMinutes)} دقیقه‌ای")
         }
         return GameSummary(
             phase = phaseLabel,

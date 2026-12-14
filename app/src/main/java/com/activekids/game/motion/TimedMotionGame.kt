@@ -6,7 +6,9 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.core.graphics.withSave
 import com.activekids.audio.SoundFx
+import com.activekids.audio.VoiceCue
 import com.activekids.game.ArcadeArt
+import com.activekids.game.DisplayFont
 import com.activekids.game.EliminationAwareGame
 import com.activekids.game.Game
 import com.activekids.game.GameEffects
@@ -14,6 +16,8 @@ import com.activekids.game.GameSpace
 import com.activekids.game.GameSummary
 import com.activekids.game.HintBudget
 import com.activekids.game.Palette
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
@@ -83,7 +87,10 @@ internal abstract class TimedMotionGame(
         elapsedMs = (elapsedMs + dtMs).coerceAtMost(endMs)
         if (countdown) {
             val tick = seconds(countdownMs - elapsedMs)
-            if (tick != lastTick && settings.soundOn) sound.play(SoundFx.Sfx.TICK)
+            if (tick != lastTick) {
+                if (settings.soundOn) sound.play(SoundFx.Sfx.TICK)
+                VoiceCue.forCountdown(tick)?.let { sound.speak(it, interrupt = true) }
+            }
             lastTick = tick
             return
         }
@@ -91,6 +98,7 @@ internal abstract class TimedMotionGame(
         if (!hasPlayed) {
             hasPlayed = true
             cue(SoundFx.Sfx.GO)
+            sound.speak(VoiceCue.COUNT_GO, interrupt = true)
         }
         val playDt = elapsedMs - countdownMs - previousPlayMs
         playTimeMs += playDt
@@ -113,8 +121,8 @@ internal abstract class TimedMotionGame(
     }
     protected open fun readyToPlay(poses: Map<Int, MotionPose>) = true
     protected open fun readyToPlay(poses: Map<Int, MotionPose>, dtMs: Long): Boolean = readyToPlay(poses)
-    protected open val waitingCaption = "Keep your shoulders and hips visible"
-    protected open val waitingTitle = "Step into view"
+    protected open val waitingCaption: String get() = tr("Keep your shoulders and hips visible", "شانه‌ها و لگن خود را داخل کادر نگه دارید")
+    protected open val waitingTitle: String get() = tr("Step into view", "وارد کادر دوربین شوید")
     protected open val scoreSound: SoundFx.Sfx? = SoundFx.Sfx.POP
     protected open val mistakes: Int get() = 0
     protected open val playerMistakes: Map<Int, Int> get() = emptyMap()
@@ -136,10 +144,14 @@ internal abstract class TimedMotionGame(
     protected open val statusBadge: String? get() = null
     protected open val showWavePill: Boolean get() = wave > 1
     protected open val showPlayerScorePills: Boolean get() = true
-    protected open val feverPillLabel: String? get() = if (feverActive) "FEVER ×2" else null
+    protected open val feverPillLabel: String? get() = if (feverActive) tr("FEVER ×2", "داغ ×۲") else null
 
     protected fun cue(sfx: SoundFx.Sfx) {
         if (soundEnabled) sound.play(sfx)
+    }
+
+    protected fun speak(cue: VoiceCue, interrupt: Boolean = false, minGapMs: Long = 0L) {
+        sound.speak(cue, interrupt = interrupt, minGapMs = minGapMs)
     }
 
     protected fun musicCue(sfx: SoundFx.Sfx) = sound.playMusicCue(sfx)
@@ -168,9 +180,9 @@ internal abstract class TimedMotionGame(
         when {
             finished -> {
                 canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, scrim)
-                label(canvas, "Time’s up!", GameSpace.WIDTH / 2f, 320f, 128f)
+                label(canvas, tr("Time’s up!", "وقت تمام شد!"), GameSpace.WIDTH / 2f, 320f, 128f)
                 participants.forEachIndexed { index, slot ->
-                    label(canvas, "Player ${slot + 1}: ${scores[slot]}", GameSpace.WIDTH / 2f, 480f + index * 115f, 82f, Palette.player(slot))
+                    label(canvas, "${AppLocale.playerLabel(slot)}: ${AppLocale.num(scores[slot])}", GameSpace.WIDTH / 2f, 480f + index * 115f, 82f, Palette.player(slot))
                 }
             }
             waiting -> drawWaitingOverlay(canvas)
@@ -207,6 +219,7 @@ internal abstract class TimedMotionGame(
             scale(pulse, pulse)
             ArcadeArt.drawOutlinedText(this, num.toString(), 0f, 0f, 175f, 0xFFFFE066.toInt(), outlineWidth = 10f)
         }
+        text.typeface = DisplayFont.uiBold
         text.textSize = 46f
         val captionSize = 46f * minOf(1f, 1040f / text.measureText(countdownCaption).coerceAtLeast(1f))
         ArcadeArt.drawOutlinedText(canvas, countdownCaption, cx, 718f, captionSize, Color.WHITE, outlineWidth = 5f)
@@ -230,7 +243,7 @@ internal abstract class TimedMotionGame(
 
         if (showWavePill) {
             ArcadeArt.drawGlassPill(canvas, 578f, 26f, 744f, 98f, 24f, 0xD8152440.toInt(), kind.secondaryColor, 2.5f)
-            ArcadeArt.drawOutlinedText(canvas, "WAVE $wave", 661f, 74f, 32f, kind.secondaryColor, outlineWidth = 4f)
+            ArcadeArt.drawOutlinedText(canvas, tr("WAVE $wave", "موج ${AppLocale.num(wave)}"), 661f, 74f, 32f, kind.secondaryColor, outlineWidth = 4f)
         }
 
         feverPillLabel?.let { badge ->
@@ -249,7 +262,7 @@ internal abstract class TimedMotionGame(
                 val r = l + pillW
                 val pColor = Palette.player(slot)
                 ArcadeArt.drawGlassPill(canvas, l, 118f, r, 174f, 22f, 0xD8101C30.toInt(), pColor, 2.5f)
-                ArcadeArt.drawOutlinedText(canvas, "P${slot + 1}  ${scores[slot]}", (l + r) / 2f, 159f, 38f, pColor, outlineWidth = 4f)
+                ArcadeArt.drawOutlinedText(canvas, "${AppLocale.playerTag(slot)}  ${scores[slot]}", (l + r) / 2f, 159f, 38f, pColor, outlineWidth = 4f)
             }
         }
     }
@@ -257,9 +270,10 @@ internal abstract class TimedMotionGame(
     internal abstract val countdownCaption: String
 
     protected fun label(canvas: Canvas, value: String, x: Float, y: Float, size: Float, color: Int = Color.WHITE) {
+        text.typeface = DisplayFont.uiBold
         text.textSize = size
         text.color = color
-        canvas.drawText(value, x, y, text)
+        canvas.drawText(AppLocale.digits(value), x, y, text)
     }
 
     private fun seconds(ms: Long): Int = ceil(ms / 1000.0).toInt()

@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.SystemClock
 import android.view.Choreographer
 import com.activekids.audio.SoundFx
+import com.activekids.audio.VoiceCue
 import com.activekids.audio.YouTubeSongImporter
 import com.activekids.core.NoticeCenter
 import com.activekids.game.motion.GenesisRomInfo
@@ -16,6 +17,8 @@ import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.TrailDashGame
 import com.activekids.game.motion.TrailZone
 import com.activekids.game.motion.shoulderCenter
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.PlayerTracker
 import com.activekids.pose.PoseFrame
@@ -565,8 +568,12 @@ class GameEngine(
                 segaRom = segaRomSelection,
             )
         } catch (e: RuntimeException) {
-            notices.error("game-start", "${kind.title} could not start. Try selecting it again.", "game", "start failed", e,
-                mapOf("game" to kind.name))
+            notices.error(
+                "game-start",
+                tr("${kind.title} could not start. Try selecting it again.", "اجرای «${kind.title}» ممکن نشد. دوباره انتخابش کنید."),
+                "game", "start failed", e,
+                mapOf("game" to kind.name),
+            )
             return
         }
         if (simulatedInputActive) {
@@ -849,18 +856,25 @@ class GameEngine(
                 absencePauseMs = s.playerLossToleranceMs,
             )
             players = rosterUpdate.activePlayers
-            if (rosterUpdate.pausedNow && s.soundOn) {
-                sound.play(SoundFx.Sfx.WARNING)
+            if (rosterUpdate.pausedNow) {
+                if (s.soundOn) sound.play(SoundFx.Sfx.WARNING)
+                sound.speak(VoiceCue.PAUSED_RAISE_HAND, interrupt = true, allowDuringPause = true)
             }
             for (slot in rosterUpdate.joinedSlots) {
                 if (s.soundOn) sound.play(SoundFx.Sfx.POWERUP)
-                rosterToastText = "★ PLAYER ${slot + 1} JOINED! ★"
+                rosterToastText = tr(
+                    "★ PLAYER ${slot + 1} JOINED! ★",
+                    "★ ${AppLocale.playerLabel(slot)} وارد بازی شد! ★",
+                )
                 rosterToastColor = Palette.player(slot)
                 rosterToastMs = 2_000L
             }
             for (slot in rosterUpdate.resumedSlots) {
                 if (s.soundOn) sound.play(SoundFx.Sfx.GO)
-                rosterToastText = "★ PLAYER ${slot + 1} RESUMED! ★"
+                rosterToastText = tr(
+                    "★ PLAYER ${slot + 1} RESUMED! ★",
+                    "★ ${AppLocale.playerLabel(slot)} به بازی برگشت! ★",
+                )
                 rosterToastColor = Palette.player(slot)
                 rosterToastMs = 2_000L
             }
@@ -883,6 +897,11 @@ class GameEngine(
             if (prox.playWarningCue) sound.play(SoundFx.Sfx.WARNING)
             if (prox.playResumeCue) sound.play(SoundFx.Sfx.GO)
         }
+        if (!wasPaused && prox.isGamePaused) {
+            sound.speak(VoiceCue.STEP_BACK, interrupt = true, allowDuringPause = true)
+        } else if (prox.playResumeCue) {
+            sound.speak(VoiceCue.SAFE_DISTANCE, interrupt = true, allowDuringPause = true)
+        }
         val waitingForFirstJoin = usesLiveRoster && !menuVisible && roster.waitingForFirstPlayer
         val holdingForMissingPlayers = usesLiveRoster && !menuVisible && s.pauseWhenPlayerLeaves &&
             !roster.waitingForFirstPlayer && !roster.hasActivePlayers
@@ -895,7 +914,11 @@ class GameEngine(
                     activeSessionDurationMs += dtMs
                 }
             } catch (e: RuntimeException) {
-                notices.error("game-crash", "${g.kind.title} hit a problem and was stopped.", "game", "update failed", e, mapOf("game" to g.kind.name))
+                notices.error(
+                    "game-crash",
+                    tr("${g.kind.title} hit a problem and was stopped.", "بازی «${g.kind.title}» با مشکل مواجه شد و متوقف گردید."),
+                    "game", "update failed", e, mapOf("game" to g.kind.name),
+                )
                 stopGame()
             }
             if (!finishedBeforeUpdate && g.roundFinished) {

@@ -16,6 +16,8 @@ import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.Palette
 import com.activekids.game.ParticleStyle
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 import com.activekids.settings.LimbInputMode
 import com.activekids.settings.PianoSpeedLevel
@@ -34,7 +36,11 @@ internal class MagicPianoGame(
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val feverPillLabel: String? = null
-    override val countdownCaption = "${track.title} · ${speedLevel.label} — Tap the falling piano tiles!"
+    override val countdownCaption: String
+        get() = tr(
+            "${track.title} · ${speedLevel.label} — Tap the falling piano tiles!",
+            "${track.title} · ${speedLevel.label} — کاشی‌های پیانو را به موقع بزن!",
+        )
 
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
     private val theme = MagicPianoLibrary.themeFor(track)
@@ -86,9 +92,13 @@ internal class MagicPianoGame(
         0xFFFFF7D6.toInt(), 0xFF38BDF8.toInt(), Shader.TileMode.CLAMP,
     )
 
-    private val displayTitle = "♪ " + track.title.uppercase().let { if (it.length > 18) it.take(17) + "…" else it }
-    private val displayArtist = track.artist.let { if (it.length > 22) it.take(21) + "…" else it }
-    private val speedLabelUpper = speedLevel.label.uppercase()
+    private val displayTitle: String
+        get() = "♪ " + track.title.let { if (AppLocale.isPersian) it else it.uppercase() }
+            .let { if (it.length > 18) it.take(17) + "…" else it }
+    private val displayArtist: String
+        get() = track.artist.let { if (it.length > 22) it.take(21) + "…" else it }
+    private val speedLabelDisplay: String
+        get() = speedLevel.label.let { if (AppLocale.isPersian) it else it.uppercase() }
     private val sceneryCloudColor = ColorUtils.setAlphaComponent(
         theme.cloudColor,
         ((Color.alpha(theme.cloudColor) * stage.sceneryAlpha) / 255).coerceIn(0, 255),
@@ -178,31 +188,31 @@ internal class MagicPianoGame(
                     fx.burst(ev.x, ev.y, ParticleStyle.RING, 1, burstColor, 0f, 76f, 320L)
                     fx.burst(ev.x, ev.y, ParticleStyle.NOTE, if (grade == PianoHitGrade.PERFECT) 6 else 4, burstColor, 260f, 18f, 520L)
                     fx.burst(ev.x, ev.y, ParticleStyle.SPARKLE, 7, Color.WHITE, 300f, 11f, 400L)
-                    val label = if (logic.isFeverActive) "${grade.label} ×2" else grade.label
+                    val label = if (logic.isFeverActive) tr("${grade.label} ×2", "${grade.label} ×۲") else grade.label
                     fx.popup(label, ev.x, (ev.y - 54f).coerceIn(270f, 690f), burstColor, if (grade == PianoHitGrade.PERFECT) 44f else 36f, 620L)
                 }
                 MagicPianoEventType.HOLD_COMPLETE -> {
                     cue(SoundFx.Sfx.SPARKLE)
                     fx.burst(ev.x, ev.y, ParticleStyle.SPARKLE, 12, 0xFFFFE066.toInt(), 340f, 14f, 520L)
-                    fx.popup("HOLD +${ev.points}!", ev.x, ev.y - 46f, 0xFF7DD3FC.toInt(), 42f, 680L)
+                    fx.popup(tr("HOLD +${ev.points}!", "نگه‌داشتن +${AppLocale.num(ev.points)}!"), ev.x, ev.y - 46f, 0xFF7DD3FC.toInt(), 42f, 680L)
                 }
                 MagicPianoEventType.TILE_MISSED -> {
                     cue(SoundFx.Sfx.PIANO_MISS)
                     missFlashMs = 340L
                     fx.shake(14f, 220L)
-                    fx.popup("MISS", ev.x, MagicPianoLogic.HIT_LINE_Y - 26f, 0xFFFB7185.toInt(), 40f, 600L)
+                    fx.popup(tr("MISS", "جا ماند!"), ev.x, MagicPianoLogic.HIT_LINE_Y - 26f, 0xFFFB7185.toInt(), 40f, 600L)
                 }
                 MagicPianoEventType.FEVER_STARTED -> {
                     cue(SoundFx.Sfx.FEVER)
                     fx.flash(0xFFFACC15.toInt(), 70, 260L)
-                    bannerText = "★ MAGIC FEVER ×2! ★"
+                    bannerText = tr("★ MAGIC FEVER ×2! ★", "★ هیجان جادویی ×۲! ★")
                     bannerColor = 0xFFFFE066.toInt()
                     bannerUntilMs = playTimeMs + 1_900L
                 }
                 MagicPianoEventType.LAP_UP -> {
                     cue(SoundFx.Sfx.POWERUP)
                     fx.flash(theme.laneGlow, 65, 250L)
-                    bannerText = "SPEED UP!  •  LAP ${ev.lap}"
+                    bannerText = tr("SPEED UP!  •  LAP ${ev.lap}", "سرعت بیشتر!  •  دور ${AppLocale.num(ev.lap)}")
                     bannerColor = 0xFF7DD3FC.toInt()
                     bannerUntilMs = playTimeMs + 2_200L
                 }
@@ -442,9 +452,9 @@ internal class MagicPianoGame(
                 val labelY = tBottom - 78f
                 if (tile.state == PianoTileState.FALLING || tile.state == PianoTileState.HOLDING) {
                     val helperLabel = when {
-                        tile.isFirstTile && hints.show("start", tile.id) -> "START!"
-                        tile.isHoldTile && hints.show("hold", tile.id) -> "HOLD!"
-                        !tile.isHoldTile && hints.show("tap", tile.id) -> "TAP!"
+                        tile.isFirstTile && hints.show("start", tile.id) -> tr("START!", "شروع!")
+                        tile.isHoldTile && hints.show("hold", tile.id) -> tr("HOLD!", "نگه دار!")
+                        !tile.isHoldTile && hints.show("tap", tile.id) -> tr("TAP!", "بزن!")
                         else -> null
                     }
                     if (helperLabel != null) {
@@ -516,7 +526,7 @@ internal class MagicPianoGame(
 
         // Speed level pill inside left card
         ArcadeArt.drawGlassPill(canvas, lLeft + 18f, cardTop + 96f, lRight - 18f, cardTop + 144f, 18f, 0xCC1A2644.toInt(), speedLevel.accentColor, 2.5f)
-        ArcadeArt.drawOutlinedText(canvas, speedLabelUpper, (lLeft + lRight) / 2f, cardTop + 129f, 22f, speedLevel.accentColor, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, speedLabelDisplay, (lLeft + lRight) / 2f, cardTop + 129f, 22f, speedLevel.accentColor, outlineWidth = 3f)
 
         // Speed stars & Lap indicator
         val starsCx = (lLeft + lRight) / 2f
@@ -532,7 +542,14 @@ internal class MagicPianoGame(
         }
         if (logic.currentLap > 1) {
             ArcadeArt.drawGlassPill(canvas, lLeft, cardBottom + 14f, lRight, cardBottom + 66f, 20f, 0xDC1B2B4B.toInt(), 0xFF7DD3FC.toInt(), 2.5f)
-            ArcadeArt.drawOutlinedText(canvas, "LAP ${logic.currentLap}  •  ${"%.2f".format(logic.currentSpeedMultiplier)}×", (lLeft + lRight) / 2f, cardBottom + 49f, 23f, 0xFFBAE6FD.toInt(), outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(
+                canvas,
+                tr(
+                    "LAP ${logic.currentLap}  •  ${AppLocale.decimal(logic.currentSpeedMultiplier, 2)}×",
+                    "دور ${AppLocale.num(logic.currentLap)}  •  ${AppLocale.decimal(logic.currentSpeedMultiplier, 2)}×",
+                ),
+                (lLeft + lRight) / 2f, cardBottom + 49f, 23f, 0xFFBAE6FD.toInt(), outlineWidth = 3f,
+            )
         }
 
         // Right margin card: Combo, Fever Meter & Accuracy (tucked cleanly under ObjectiveGame Hearts pill)
@@ -542,9 +559,9 @@ internal class MagicPianoGame(
         val fever = logic.isFeverActive
         val comboBorder = if (fever) 0xFFFFD166.toInt() else theme.laneGlow
         ArcadeArt.drawGlassPill(canvas, rLeft, cardTop, rRight, cardBottom, 26f, 0xD811192E.toInt(), comboBorder, 3f)
-        val comboTitle = if (fever) "★ FEVER ×2 ★" else "COMBO"
+        val comboTitle = if (fever) tr("★ FEVER ×2 ★", "★ هیجان ×۲ ★") else tr("COMBO", "زنجیره")
         ArcadeArt.drawOutlinedText(canvas, comboTitle, rCx, cardTop + 42f, 23f, if (fever) 0xFFFFE066.toInt() else 0xFFBAE6FD.toInt(), outlineWidth = 3f)
-        ArcadeArt.drawOutlinedText(canvas, "×${logic.streak}", rCx, cardTop + 106f, 56f, if (fever) 0xFFFFE066.toInt() else Color.WHITE, outlineWidth = 5f)
+        ArcadeArt.drawOutlinedText(canvas, "×${AppLocale.num(logic.streak)}", rCx, cardTop + 106f, 56f, if (fever) 0xFFFFE066.toInt() else Color.WHITE, outlineWidth = 5f)
 
         // Fever charge progress bar
         val barL = rLeft + 22f
@@ -560,7 +577,11 @@ internal class MagicPianoGame(
             rect.set(barL, barT, barL + (barR - barL) * feverFrac, barB)
             canvas.drawRoundRect(rect, 11f, 11f, paint)
         }
-        ArcadeArt.drawOutlinedText(canvas, "ACCURACY  ${logic.accuracyPercent}%", rCx, cardTop + 174f, 21f, 0xFFE2E8F0.toInt(), outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(
+            canvas,
+            tr("ACCURACY  ${logic.accuracyPercent}%", "دقت  ${AppLocale.num(logic.accuracyPercent)}٪"),
+            rCx, cardTop + 174f, 21f, 0xFFE2E8F0.toInt(), outlineWidth = 3f,
+        )
     }
 
     private fun drawBannerAndHowTo(canvas: Canvas) {
@@ -568,7 +589,7 @@ internal class MagicPianoGame(
         // Standing how-to line retires automatically once the first few tiles have been introduced (Rule 6).
         if (!hints.exhausted("tap")) {
             ArcadeArt.drawGlassPill(canvas, cx - 340f, 956f, cx + 340f, 1020f, 24f, 0xDC11192E.toInt(), theme.laneGlow, 3f)
-            ArcadeArt.drawOutlinedText(canvas, "Tap the falling tiles on the white line!", cx, 999f, 29f, Color.WHITE, outlineWidth = 4f)
+            ArcadeArt.drawOutlinedText(canvas, tr("Tap the falling tiles on the white line!", "کاشی‌ها را روی خط سفید بزن!"), cx, 999f, 29f, Color.WHITE, outlineWidth = 4f)
         }
 
         val text = bannerText ?: return

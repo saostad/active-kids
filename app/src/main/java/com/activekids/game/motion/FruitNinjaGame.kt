@@ -15,11 +15,14 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
+import com.activekids.game.DisplayFont
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.Palette
 import com.activekids.game.ParticleStyle
 import com.activekids.game.difficultyFor
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 import kotlin.math.PI
 import kotlin.math.cos
@@ -33,7 +36,11 @@ internal class FruitNinjaGame(
     override val kind = GameKind.FRUIT_NINJA
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
-    override val countdownCaption = "Swipe fruit from any edge. Avoid bombs."
+    override val countdownCaption
+        get() = tr(
+            "Swipe fruit from any edge. Avoid bombs.",
+            "میوه‌ها را از هر طرف ببُر. مراقب بمب‌ها باش.",
+        )
 
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
     private val logic = FruitNinjaLogic(
@@ -142,7 +149,7 @@ internal class FruitNinjaGame(
                 FruitEventType.POWER_PUNCH -> cue(SoundFx.Sfx.PUNCH)
                 FruitEventType.COMBO_BONUS -> {
                     cue(SoundFx.Sfx.COMBO_UP)
-                    comboLabel[ev.slot] = "${ev.comboCount} FRUIT COMBO"
+                    comboLabel[ev.slot] = tr("${ev.comboCount} FRUIT COMBO", "کمبوی ${ev.comboCount} میوه!")
                     comboUntil[ev.slot] = playTimeMs + COMBO_LABEL_MS
                 }
                 FruitEventType.FREEZE_ACTIVATED -> {
@@ -150,23 +157,23 @@ internal class FruitNinjaGame(
                     fx.flash(0xFF38BDF8.toInt(), 70, 260L)
                     fx.burst(ev.x, ev.y, ParticleStyle.RING, 1, 0xFF7DD3FC.toInt(), 0f, 92f, 480L)
                     fx.burst(ev.x, ev.y, ParticleStyle.SNOW, 18, 0xFFE0F2FE.toInt(), 300f, 15f, 700L)
-                    fx.popup("FREEZE TIME!", ev.x, nextPopupY(ev.y - 58f), 0xFF7DD3FC.toInt(), 48f, 820L)
+                    fx.popup(tr("FREEZE TIME!", "زمان یخ زد!"), ev.x, nextPopupY(ev.y - 58f), 0xFF7DD3FC.toInt(), 48f, 820L)
                 }
                 FruitEventType.FRENZY_ACTIVATED -> {
                     cue(SoundFx.Sfx.FEVER)
                     fx.flash(0xFFFACC15.toInt(), 88, 280L)
-                    fx.popup("PUNCH FRENZY!", GameSpace.WIDTH / 2f, 340f, 0xFFFDE047.toInt(), 60f, 950L)
+                    fx.popup(tr("PUNCH FRENZY!", "طوفان میوه!"), GameSpace.WIDTH / 2f, 340f, 0xFFFDE047.toInt(), 60f, 950L)
                 }
                 FruitEventType.BOMB_HIT -> {
                     cue(SoundFx.Sfx.BOMB)
                     fx.shake(26f, 360L)
                     fx.flash(0xFFEF4444.toInt(), 120, 260L)
                     fx.burst(ev.x, ev.y, ParticleStyle.EMBER, 22, 0xFFF97316.toInt(), 460f, 18f, 620L)
-                    fx.popup("BOOM!", ev.x, nextPopupY(ev.y - 48f), 0xFFFCA5A5.toInt(), 54f, 880L)
+                    fx.popup(tr("BOOM!", "بوم!"), ev.x, nextPopupY(ev.y - 48f), 0xFFFCA5A5.toInt(), 54f, 880L)
                 }
                 FruitEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    fx.popup("JUICE BOOST!", 1560f, 195f, 0xFF4ADE80.toInt(), 40f, 950L)
+                    fx.popup(tr("JUICE BOOST!", "تقویت آبمیوه!"), 1560f, 195f, 0xFF4ADE80.toInt(), 40f, 950L)
                 }
             }
         }
@@ -536,7 +543,11 @@ internal class FruitNinjaGame(
         val cx = GameSpace.WIDTH / 2f
         val bgColor = if (frenzy) 0xE83B1D06.toInt() else 0xE80A253D.toInt()
         val borderColor = if (frenzy) 0xFFFACC15.toInt() else 0xFF38BDF8.toInt()
-        val label = if (frenzy) "FRENZY   •   FREE SWIPES" else "FREEZE TIME!  •  SLOW-MO!"
+        val label = if (frenzy) {
+            tr("FRENZY   •   FREE SWIPES", "طوفان میوه   •   برش آزاد")
+        } else {
+            tr("FREEZE TIME!  •  SLOW-MO!", "زمان یخ زد!  •  حرکت آهسته!")
+        }
         val icon = if (frenzy) assets.iconFire else assets.iconFreeze
 
         ArcadeArt.drawGlassPill(canvas, cx - 330f, 184f, cx + 330f, 236f, 22f, bgColor, borderColor, 3f)
@@ -563,7 +574,7 @@ internal class FruitNinjaGame(
             paint.color = 0xFFEC4899.toInt()
             canvas.drawCircle(1427f, 996f + cupBounce, 28f, paint)
         }
-        val title = if (frenzy) "PUNCH FRENZY!" else "FRENZY METER"
+        val title = if (frenzy) tr("PUNCH FRENZY!", "طوفان میوه!") else tr("FRENZY METER", "نوار طوفان")
         drawDisplayText(
             canvas,
             title,
@@ -576,7 +587,7 @@ internal class FruitNinjaGame(
         )
         ArcadeArt.drawOutlinedText(
             canvas,
-            "${logic.punchCharge}%",
+            tr("${logic.punchCharge}%", "${logic.punchCharge}٪"),
             1868f,
             986f,
             26f,
@@ -619,15 +630,19 @@ internal class FruitNinjaGame(
         outlineColor: Int = 0xFF0A1220.toInt(),
         outlineWidth: Float = 5f,
     ) {
+        val text = AppLocale.digits(value)
+        val face = DisplayFont.resolve(displayTypeface, display = true)
+        displayOutlinePaint.typeface = face
         displayOutlinePaint.textSize = size
         displayOutlinePaint.textAlign = align
         displayOutlinePaint.color = outlineColor
         displayOutlinePaint.strokeWidth = outlineWidth
-        canvas.drawText(value, x, y, displayOutlinePaint)
+        canvas.drawText(text, x, y, displayOutlinePaint)
+        displayTextPaint.typeface = face
         displayTextPaint.textSize = size
         displayTextPaint.textAlign = align
         displayTextPaint.color = color
-        canvas.drawText(value, x, y, displayTextPaint)
+        canvas.drawText(text, x, y, displayTextPaint)
     }
 
     private fun tintFilter(color: Int): PorterDuffColorFilter =

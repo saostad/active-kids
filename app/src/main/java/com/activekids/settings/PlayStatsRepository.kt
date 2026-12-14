@@ -2,6 +2,8 @@ package com.activekids.settings
 
 import android.content.Context
 import com.activekids.game.GameKind
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,14 +19,16 @@ data class PlaySession(
     val durationMs: Long,
 )
 
-enum class StatsPeriod(val label: String, val inclusiveDays: Int?) {
-    TODAY("Today", 1),
-    ONE_WEEK("1 week", 7),
-    TWO_WEEKS("2 weeks", 14),
-    ONE_MONTH("1 month", 30),
-    THREE_MONTHS("3 months", 90),
-    ALL_TIME("All time", null),
-    CUSTOM("Custom", null),
+enum class StatsPeriod(private val enLabel: String, private val faLabel: String, val inclusiveDays: Int?) {
+    TODAY("Today", "امروز", 1),
+    ONE_WEEK("1 week", "۱ هفته", 7),
+    TWO_WEEKS("2 weeks", "۲ هفته", 14),
+    ONE_MONTH("1 month", "۱ ماه", 30),
+    THREE_MONTHS("3 months", "۳ ماه", 90),
+    ALL_TIME("All time", "کل زمان", null),
+    CUSTOM("Custom", "دلخواه", null);
+
+    val label: String get() = tr(enLabel, faLabel)
 }
 
 data class GamePlaySummary(
@@ -154,11 +158,18 @@ class PlayStatsRepository(private val file: File? = null) {
         }
 
         fun formatDuration(durationMs: Long): String {
-            if (durationMs <= 0L) return "0m"
+            if (durationMs <= 0L) return tr("0m", "۰ دقیقه")
             val totalSeconds = durationMs / 1000L
             val hours = totalSeconds / 3600L
             val minutes = (totalSeconds % 3600L) / 60L
             val seconds = totalSeconds % 60L
+            if (AppLocale.isPersian) {
+                return when {
+                    hours > 0L -> if (minutes > 0L) "${AppLocale.num(hours)} ساعت و ${AppLocale.num(minutes)} دقیقه" else "${AppLocale.num(hours)} ساعت"
+                    minutes > 0L -> if (seconds > 0L && minutes < 10L) "${AppLocale.num(minutes)} دقیقه و ${AppLocale.num(seconds)} ثانیه" else "${AppLocale.num(minutes)} دقیقه"
+                    else -> "${AppLocale.num(seconds)} ثانیه"
+                }
+            }
             return when {
                 hours > 0L -> if (minutes > 0L) "${hours}h ${minutes}m" else "${hours}h"
                 minutes > 0L -> if (seconds > 0L && minutes < 10L) "${minutes}m ${seconds}s" else "${minutes}m"
@@ -168,6 +179,13 @@ class PlayStatsRepository(private val file: File? = null) {
 
         fun formatAverage(durationMs: Long): String {
             if (durationMs <= 0L) return "—"
+            if (AppLocale.isPersian) {
+                return if (durationMs < 60_000L) {
+                    "${AppLocale.num(durationMs / 1000L)} ثانیه / بازی"
+                } else {
+                    "${AppLocale.digits(String.format(Locale.US, "%.1f", durationMs / 60_000.0))} دقیقه / بازی"
+                }
+            }
             return if (durationMs < 60_000L) {
                 "${durationMs / 1000L}s / play"
             } else {

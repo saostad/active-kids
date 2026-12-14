@@ -29,6 +29,9 @@ import com.activekids.game.motion.Point
 import com.activekids.game.motion.SegaCoverArt
 import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.TrailDashAssets
+import com.activekids.i18n.AppLanguage
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.settings.GameDifficulty
 import com.activekids.settings.LimbInputMode
 import com.activekids.settings.PianoSpeedLevel
@@ -58,6 +61,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         textSize = 34f
     }
     private val descriptions = mutableMapOf<GameKind, StaticLayout>()
+    private var cachedDescriptionLanguage: AppLanguage? = null
     private val accent = 0xFFA9E5FF.toInt()
     private var lastSelected: GameKind? = null
     private var animStartMs = 0L
@@ -133,19 +137,19 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         val cue = mainMenuStatusCue(engine.players.size, controller, gestures.armed)
         ArcadeArt.drawOutlinedText(canvas, cue.text, 960f, 828f, 32f, cue.textColor, outlineWidth = 4f)
         val startLabel = when {
-            retryZone != null -> "Retry zone ${retryZone.ordinal + 1}"
-            engine.retryZombieBuilding -> "Retry building"
-            replay -> "Play again"
-            selected == GameKind.MAGIC_PIANO -> "Pick Song ›"
-            selected == GameKind.TRAIL_DASH -> "Pick Runner ›"
-            selected == GameKind.RETRO_SONIC -> "Pick Sega Game ›"
-            else -> "Pick Difficulty ›"
+            retryZone != null -> tr("Retry zone ${retryZone.ordinal + 1}", "تکرار مرحله ${AppLocale.num(retryZone.ordinal + 1)}")
+            engine.retryZombieBuilding -> tr("Retry building", "تکرار ساختمان")
+            replay -> tr("Play again", "بازی مجدد")
+            selected == GameKind.MAGIC_PIANO -> tr("Pick Song ›", "انتخاب آهنگ ›")
+            selected == GameKind.TRAIL_DASH -> tr("Pick Runner ›", "انتخاب دونده ›")
+            selected == GameKind.RETRO_SONIC -> tr("Pick Sega Game ›", "انتخاب بازی سگا ›")
+            else -> tr("Pick Difficulty ›", "انتخاب سختی ›")
         }
         if (retryZone != null) {
-            navButton(canvas, RESTART_CTRL, "Restart run")
+            navButton(canvas, RESTART_CTRL, tr("Restart run", "شروع از ابتدا"))
         }
-        control(canvas, DETAIL_BACK_CTRL, "‹  All games", "Left arm out", MenuGesture.PREVIOUS, gestures, engine.menuSuspended)
-        control(canvas, DETAIL_START_CTRL, startLabel, "Raise one hand", MenuGesture.CONFIRM, gestures, engine.menuSuspended)
+        control(canvas, DETAIL_BACK_CTRL, tr("‹  All games", "‹  همه بازی‌ها"), tr("Left arm out", "دست چپ به کنار"), MenuGesture.PREVIOUS, gestures, engine.menuSuspended)
+        control(canvas, DETAIL_START_CTRL, startLabel, tr("Raise one hand", "یک دست را بالا ببر"), MenuGesture.CONFIRM, gestures, engine.menuSuspended)
     }
 
     /** Slides the game page in from the side when the phone flips to the previous or next game. */
@@ -183,26 +187,32 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         paint.color = 0xAA071124.toInt()
         canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
 
-        ArcadeArt.drawOutlinedText(canvas, "SEGA GENESIS", 960f, 94f, 56f, 0xFF60A5FA.toInt(), outlineWidth = 6f)
+        ArcadeArt.drawOutlinedText(canvas, tr("SEGA GENESIS", "سگا جنسیس"), 960f, 94f, 56f, 0xFF60A5FA.toInt(), outlineWidth = 6f)
         val subtitle = if (roms.isEmpty()) {
-            "Share any .md / .bin / .zip ROM to Active Kids, or tap Import on phone"
+            tr(
+                "Share any .md / .bin / .zip ROM to Active Kids, or tap Import on phone",
+                "فایل رام .md / .bin / .zip را به اکتیو کیدز بفرستید یا از گوشی وارد کنید",
+            )
         } else {
-            "Game ${selectedIdx + 1} of ${roms.size} · Left/Right arm to browse · Raise hand to play"
+            tr(
+                "Game ${selectedIdx + 1} of ${roms.size} · Left/Right arm to browse · Raise hand to play",
+                "بازی ${AppLocale.num(selectedIdx + 1)} از ${AppLocale.num(roms.size)} · دست چپ/راست: مرور · دست بالا: شروع",
+            )
         }
         ArcadeArt.drawOutlinedText(canvas, subtitle, 960f, 146f, 28f, 0xFFE2E8F0.toInt(), outlineWidth = 3.5f)
 
         if (selected == null) {
             ArcadeArt.drawGlassPill(canvas, GAME_CARD.left, GAME_CARD.top, GAME_CARD.right, GAME_CARD.bottom, 36f, 0xE60B1733.toInt(), 0xFF3B82F6.toInt(), 5f)
-            ArcadeArt.drawOutlinedText(canvas, "NO SEGA GAMES YET", 960f, 430f, 46f, Color.WHITE, outlineWidth = 5f)
-            ArcadeArt.drawOutlinedText(canvas, "Share a .md / .bin / .zip ROM file", 960f, 515f, 32f, 0xFFFACC15.toInt(), outlineWidth = 3.5f)
-            ArcadeArt.drawOutlinedText(canvas, "with Active Kids to add it automatically!", 960f, 565f, 32f, 0xFFCBD5E1.toInt(), outlineWidth = 3.5f)
-            ArcadeArt.drawOutlinedText(canvas, "Or open Phone Controls -> Import Sega ROM", 960f, 645f, 26f, 0xFF94A3B8.toInt(), outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, tr("NO SEGA GAMES YET", "هنوز بازی سگایی اضافه نشده"), 960f, 430f, 46f, Color.WHITE, outlineWidth = 5f)
+            ArcadeArt.drawOutlinedText(canvas, tr("Share a .md / .bin / .zip ROM file", "یک فایل رام .md / .bin / .zip"), 960f, 515f, 32f, 0xFFFACC15.toInt(), outlineWidth = 3.5f)
+            ArcadeArt.drawOutlinedText(canvas, tr("with Active Kids to add it automatically!", "با اکتیو کیدز به اشتراک بگذارید تا خودکار اضافه شود!"), 960f, 565f, 32f, 0xFFCBD5E1.toInt(), outlineWidth = 3.5f)
+            ArcadeArt.drawOutlinedText(canvas, tr("Or open Phone Controls -> Import Sega ROM", "یا از کنترل گوشی گزینه وارد کردن رام سگا را بزنید"), 960f, 645f, 26f, 0xFF94A3B8.toInt(), outlineWidth = 3f)
         } else {
             if (roms.size > 1) {
                 val prevRom = roms[(selectedIdx - 1).mod(roms.size)]
                 val nextRom = roms[(selectedIdx + 1).mod(roms.size)]
-                drawSegaSideCard(canvas, prevRom, PREV_CARD, "‹ PREVIOUS")
-                drawSegaSideCard(canvas, nextRom, NEXT_CARD, "NEXT ›")
+                drawSegaSideCard(canvas, prevRom, PREV_CARD, tr("‹ PREVIOUS", "‹ قبلی"))
+                drawSegaSideCard(canvas, nextRom, NEXT_CARD, tr("NEXT ›", "بعدی ›"))
             }
 
             ArcadeArt.drawGlassPill(canvas, GAME_CARD.left, GAME_CARD.top, GAME_CARD.right, GAME_CARD.bottom, 36f, 0xEA0C1B3D.toInt(), 0xFFFACC15.toInt(), 5f)
@@ -233,24 +243,28 @@ internal class GameMenuOverlay(private val context: Context? = null) {
                 ty += 58f
             }
             val sizeKb = (selected.sizeBytes / 1024L).coerceAtLeast(1L)
-            val sizeText = if (sizeKb >= 1024L) "%.1f MB".format(selected.sizeBytes / (1024f * 1024f)) else "$sizeKb KB"
-            val meta = if (selected.hasSaveState) "$sizeText  ·  ★ Saved State Ready" else sizeText
+            val sizeText = if (sizeKb >= 1024L) {
+                "${AppLocale.decimal(selected.sizeBytes / (1024f * 1024f), 1)} ${tr("MB", "مگابایت")}"
+            } else {
+                "${AppLocale.num(sizeKb)} ${tr("KB", "کیلوبایت")}"
+            }
+            val meta = if (selected.hasSaveState) tr("$sizeText  ·  ★ Saved State Ready", "$sizeText  ·  ★ ذخیره آماده است") else sizeText
             ArcadeArt.drawOutlinedText(canvas, meta, infoCenterX, GAME_CARD.bottom - 118f, 28f, 0xFFFACC15.toInt(), outlineWidth = 3.5f)
-            ArcadeArt.drawOutlinedText(canvas, "Step L/R: Run  ·  Jump: Jump", infoCenterX, GAME_CARD.bottom - 72f, 24f, 0xFFCBD5E1.toInt(), outlineWidth = 3f)
-            ArcadeArt.drawOutlinedText(canvas, "Squat: Spin Dash  ·  Hold Hand: Start", infoCenterX, GAME_CARD.bottom - 38f, 22f, 0xFF94A3B8.toInt(), outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, tr("Step L/R: Run  ·  Jump: Jump", "گام چپ/راست: دویدن  ·  پرش: پریدن"), infoCenterX, GAME_CARD.bottom - 72f, 24f, 0xFFCBD5E1.toInt(), outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, tr("Squat: Spin Dash  ·  Hold Hand: Start", "اسکوات: چرخش سریع  ·  دست بالا: شروع"), infoCenterX, GAME_CARD.bottom - 38f, 22f, 0xFF94A3B8.toInt(), outlineWidth = 3f)
         }
 
         val controller = engine.players.firstOrNull { it.trackId == gestures.playerSlot }?.slot
         val cue = mainMenuStatusCue(engine.players.size, controller, gestures.armed)
         ArcadeArt.drawOutlinedText(canvas, cue.text, 960f, 828f, 32f, cue.textColor, outlineWidth = 4f)
 
-        navButton(canvas, BACK_CTRL, "‹ Back")
+        navButton(canvas, BACK_CTRL, tr("‹ Back", "‹ بازگشت"))
         if (roms.size > 1) {
-            control(canvas, PREV_CTRL, "‹ Prev Game", "Left arm out", MenuGesture.PREVIOUS, gestures, engine.menuSuspended)
-            control(canvas, NEXT_CTRL, "Next Game ›", "Right arm out", MenuGesture.NEXT, gestures, engine.menuSuspended)
+            control(canvas, PREV_CTRL, tr("‹ Prev Game", "‹ بازی قبلی"), tr("Left arm out", "دست چپ به کنار"), MenuGesture.PREVIOUS, gestures, engine.menuSuspended)
+            control(canvas, NEXT_CTRL, tr("Next Game ›", "بازی بعدی ›"), tr("Right arm out", "دست راست به کنار"), MenuGesture.NEXT, gestures, engine.menuSuspended)
         }
-        val playLabel = if (selected != null) "Play Game ▶" else "Open Console"
-        control(canvas, START_CTRL, playLabel, "Raise one hand", MenuGesture.CONFIRM, gestures, engine.menuSuspended)
+        val playLabel = if (selected != null) tr("Play Game ▶", "شروع بازی ▶") else tr("Open Console", "باز کردن کنسول")
+        control(canvas, START_CTRL, playLabel, tr("Raise one hand", "یک دست را بالا ببر"), MenuGesture.CONFIRM, gestures, engine.menuSuspended)
     }
 
     private fun drawSegaSideCard(canvas: Canvas, rom: GenesisRomInfo, cardBounds: RectF, header: String) {
@@ -329,7 +343,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         if (!calibration) ArcadeArt.drawGradientBackdrop(canvas, 0xB40B1830.toInt(), 0xC0193A58.toInt())
         val y = if (calibration) 100f else 520f
         ArcadeArt.drawGlassPill(canvas, 600f, y - 65f, 1320f, y + 22f, 24f, 0xFF142740.toInt(), accent, 3f)
-        ArcadeArt.drawOutlinedText(canvas, "Settings are open on the phone", 960f, y - 8f, 37f, Color.WHITE, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, tr("Settings are open on the phone", "تنظیمات روی گوشی باز است"), 960f, y - 8f, 37f, Color.WHITE, outlineWidth = 3f)
     }
 
     private fun navButton(canvas: Canvas, bounds: RectF, title: String) {
@@ -344,7 +358,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
 
     private fun drawGrid(canvas: Canvas, engine: GameEngine) {
         canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, gridBackdrop)
-        ArcadeArt.drawDisplayText(canvas, "PICK A GAME!", 960f, 96f, 62f, Color.WHITE, outlineWidth = 7f)
+        ArcadeArt.drawDisplayText(canvas, tr("PICK A GAME!", "یک بازی انتخاب کن!"), 960f, 96f, 62f, Color.WHITE, outlineWidth = 7f)
         drawStarTotal(canvas, engine)
 
         val target = engine.gridFirstColumn.toFloat()
@@ -569,9 +583,9 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         stroke.color = Color.WHITE
         stroke.strokeWidth = 8f
         canvas.drawPath(chevron, stroke)
-        val armCaption = if (direction < 0) "LEFT" else "RIGHT"
+        val armCaption = if (direction < 0) tr("LEFT", "چپ") else tr("RIGHT", "راست")
         val captionColor = if (active) Color.WHITE else accent
-        ArcadeArt.drawOutlinedText(canvas, "HOLD", cx, cy + radius + 28f, 18f, captionColor, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, tr("HOLD", "نگه دار"), cx, cy + radius + 28f, 18f, captionColor, outlineWidth = 3f)
         ArcadeArt.drawOutlinedText(canvas, armCaption, cx, cy + radius + 48f, 19f, Color.WHITE, outlineWidth = 3f)
     }
 
@@ -639,7 +653,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
                 fillColor = if (lit) 0xFFFFD166.toInt() else 0x44364B6B,
                 strokeColor = if (lit) 0xFFFFF5D0.toInt() else 0x77627E9F.toInt(), strokeWidth = 2.5f)
         }
-        val bestText = if (stats.bestScore > 0) "BEST ${stats.bestScore}" else "NEW!"
+        val bestText = if (stats.bestScore > 0) tr("BEST ${stats.bestScore}", "رکورد ${AppLocale.num(stats.bestScore)}") else tr("NEW!", "جدید!")
         ArcadeArt.drawDisplayText(canvas, bestText, DETAIL_PREVIEW.right, statsY, 36f,
             if (stats.bestScore > 0) 0xFF7BF1A8.toInt() else accent, Paint.Align.RIGHT, outlineWidth = 5f)
 
@@ -653,9 +667,19 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         infoPill(canvas, pillX, t + 44f, diff.shortLabel.uppercase(), diff.accentColor)
 
         val titleSize = fitTitle(selected.title.uppercase(), infoRight - infoX, 74f)
-        ArcadeArt.drawDisplayText(canvas, selected.title.uppercase(), infoX, t + 196f, titleSize, Color.WHITE, Paint.Align.LEFT, outlineWidth = 7f)
+        if (AppLocale.isPersian) {
+            ArcadeArt.drawDisplayText(canvas, selected.title, infoRight, t + 196f, titleSize, Color.WHITE, Paint.Align.RIGHT, outlineWidth = 7f)
+        } else {
+            ArcadeArt.drawDisplayText(canvas, selected.title.uppercase(), infoX, t + 196f, titleSize, Color.WHITE, Paint.Align.LEFT, outlineWidth = 7f)
+        }
+        if (cachedDescriptionLanguage != AppLocale.current) {
+            descriptions.clear()
+            cachedDescriptionLanguage = AppLocale.current
+            descriptionPaint.typeface = DisplayFont.uiRegular
+        }
         val description = descriptions.getOrPut(selected) {
-            StaticLayout.Builder.obtain(selected.description, 0, selected.description.length, descriptionPaint, (infoRight - infoX).toInt())
+            val descText = selected.description
+            StaticLayout.Builder.obtain(descText, 0, descText.length, descriptionPaint, (infoRight - infoX).toInt())
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(6f, 1f).build()
         }
         canvas.withTranslation(infoX, t + 236f) { description.draw(this) }
@@ -663,9 +687,9 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         val limbMode = engine.settings.limbInputMode
         if (selected.supportsLimbMode && limbMode != LimbInputMode.HANDS_FEET_BUTT && limbMode != LimbInputMode.HANDS_AND_FEET) {
             val (pillColor, pillLabel) = when (limbMode) {
-                LimbInputMode.BUTT_ONLY -> 0xFFF472B6.toInt() to "BUTT ONLY!"
-                LimbInputMode.FEET_ONLY -> 0xFFFACC15.toInt() to "FEET ONLY"
-                else -> 0xFF38BDF8.toInt() to "HANDS ONLY"
+                LimbInputMode.BUTT_ONLY -> 0xFFF472B6.toInt() to tr("BUTT ONLY!", "فقط نشیمنگاه!")
+                LimbInputMode.FEET_ONLY -> 0xFFFACC15.toInt() to tr("FEET ONLY", "فقط پا")
+                else -> 0xFF38BDF8.toInt() to tr("HANDS ONLY", "فقط دست")
             }
             infoPill(canvas, infoX, b - 92f, pillLabel, pillColor)
         }
@@ -673,18 +697,20 @@ internal class GameMenuOverlay(private val context: Context? = null) {
 
     /** Draws a small rounded fact pill at ([x], [top]) and returns where the next one starts. */
     private fun infoPill(canvas: Canvas, x: Float, top: Float, label: String, color: Int): Float {
+        text.typeface = DisplayFont.uiBold
         text.textSize = 22f
-        val width = text.measureText(label) + 44f
+        val rendered = AppLocale.digits(label)
+        val width = text.measureText(rendered) + 44f
         ArcadeArt.drawGlassPill(canvas, x, top, x + width, top + 50f, 20f, 0xFF1C3050.toInt(), color, 2f)
-        ArcadeArt.drawOutlinedText(canvas, label, x + width / 2f, top + 34f, 22f, color, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, rendered, x + width / 2f, top + 34f, 22f, color, outlineWidth = 3f)
         return x + width + 12f
     }
 
     private fun fitTitle(title: String, width: Float, size: Float): Float {
-        text.typeface = DisplayFont.loaded ?: Typeface.DEFAULT_BOLD
+        text.typeface = DisplayFont.resolve(display = true)
         text.textSize = size
-        val measured = text.measureText(title)
-        text.typeface = Typeface.DEFAULT_BOLD
+        val measured = text.measureText(AppLocale.digits(title))
+        text.typeface = DisplayFont.uiBold
         return if (measured <= width) size else size * width / measured
     }
 
@@ -697,24 +723,24 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         val suspended = engine.menuSuspended
         paint.color = 0xB40A1427.toInt()
         canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
-        ArcadeArt.drawOutlinedText(canvas, "STEP 1 · Choose your Trail Dash runner", 960f, 153f, 64f, Color.WHITE, outlineWidth = 5f)
+        ArcadeArt.drawOutlinedText(canvas, tr("STEP 1 · Choose your Trail Dash runner", "مرحله ۱ · دونده مسیر دویدن را انتخاب کن"), 960f, 153f, 64f, Color.WHITE, outlineWidth = 5f)
         ArcadeArt.drawGlassPill(canvas, BACK_CTRL.left, BACK_CTRL.top, BACK_CTRL.right, BACK_CTRL.bottom,
             16f, 0xFF15243D.toInt(), accent, 2f)
-        ArcadeArt.drawOutlinedText(canvas, "‹ Back", 132f, 105f, 34f, Color.WHITE, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, tr("‹ Back", "‹ بازگشت"), 132f, 105f, 34f, Color.WHITE, outlineWidth = 3f)
 
         characterCard(canvas, previous, PREV_CARD, false)
         characterCard(canvas, selected, characterCard, true)
         characterCard(canvas, next, NEXT_CARD, false)
         val instruction = when {
-            suspended -> "Settings are open on the phone"
-            gestures.playerSlot == null -> "Stand in the center to use gestures, or tap to choose"
-            !gestures.armed -> "Lower your hands before choosing"
-            else -> "Hold left or right arm out to browse • Raise one hand to pick difficulty"
+            suspended -> tr("Settings are open on the phone", "تنظیمات روی گوشی باز است")
+            gestures.playerSlot == null -> tr("Stand in the center to use gestures, or tap to choose", "برای کنترل حرکتی وسط بایستید یا لمس کنید")
+            !gestures.armed -> tr("Lower your hands before choosing", "پیش از انتخاب، دست‌ها را پایین بیاورید")
+            else -> tr("Hold left or right arm out to browse • Raise one hand to pick difficulty", "دست چپ یا راست را باز نگه دارید برای مرور • دست بالا برای انتخاب سختی")
         }
         ArcadeArt.drawOutlinedText(canvas, instruction, 960f, 824f, 34f, Color.WHITE, outlineWidth = 4f)
-        control(canvas, PREV_CTRL, "‹  ${previous.title}", "Hold left arm", MenuGesture.PREVIOUS, gestures, suspended)
-        control(canvas, START_CTRL, "Pick Difficulty ›", "Raise one hand", MenuGesture.CONFIRM, gestures, suspended)
-        control(canvas, NEXT_CTRL, "${next.title}  ›", "Hold right arm", MenuGesture.NEXT, gestures, suspended)
+        control(canvas, PREV_CTRL, "‹  ${previous.title}", tr("Hold left arm", "دست چپ به کنار"), MenuGesture.PREVIOUS, gestures, suspended)
+        control(canvas, START_CTRL, tr("Pick Difficulty ›", "انتخاب سختی ›"), tr("Raise one hand", "یک دست را بالا ببر"), MenuGesture.CONFIRM, gestures, suspended)
+        control(canvas, NEXT_CTRL, "${next.title}  ›", tr("Hold right arm", "دست راست به کنار"), MenuGesture.NEXT, gestures, suspended)
     }
 
     private fun characterCard(canvas: Canvas, character: TrailCharacter, card: RectF, selected: Boolean) {
@@ -749,17 +775,20 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
 
         val fromTrail = selectedGame == GameKind.TRAIL_DASH && engine.trailCharacterSelection != null
-        val headerTitle = if (fromTrail) "STEP 2 · PICK DIFFICULTY" else "PICK DIFFICULTY"
+        val headerTitle = if (fromTrail) tr("STEP 2 · PICK DIFFICULTY", "مرحله ۲ · انتخاب درجه سختی") else tr("PICK DIFFICULTY", "انتخاب درجه سختی")
         ArcadeArt.drawDisplayText(canvas, headerTitle, 960f, 96f, 60f, selectedDifficulty.accentColor, outlineWidth = 7f)
         val subtitle = if (fromTrail) {
-            "${selectedGame.title}  ·  Runner: ${engine.trailCharacterSelection!!.title}  ·  ${selectedGame.playersLabel(engine.settings.maxPlayers)}"
+            tr(
+                "${selectedGame.title}  ·  Runner: ${engine.trailCharacterSelection!!.title}  ·  ${selectedGame.playersLabel(engine.settings.maxPlayers)}",
+                "${selectedGame.title}  ·  دونده: ${engine.trailCharacterSelection!!.title}  ·  ${selectedGame.playersLabel(engine.settings.maxPlayers)}",
+            )
         } else {
             "${selectedGame.title}  ·  ${selectedGame.category}  ·  ${selectedGame.playersLabel(engine.settings.maxPlayers)}"
         }
         ArcadeArt.drawOutlinedText(canvas, subtitle, 960f, 144f, 28f, 0xFFE2E8F0.toInt(), outlineWidth = 3.5f)
         ArcadeArt.drawGlassPill(canvas, BACK_CTRL.left, BACK_CTRL.top, BACK_CTRL.right, BACK_CTRL.bottom,
             16f, 0xFF15243D.toInt(), accent, 2f)
-        ArcadeArt.drawOutlinedText(canvas, if (fromTrail) "‹ Runners" else "‹ Back", 132f, 105f, 32f, Color.WHITE, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, if (fromTrail) tr("‹ Runners", "‹ دوندگان") else tr("‹ Back", "‹ بازگشت"), 132f, 105f, 32f, Color.WHITE, outlineWidth = 3f)
 
         val cardRect = RectF()
         GameDifficulty.entries.forEachIndexed { idx, level ->
@@ -776,7 +805,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
 
             val cx = (l + r) * 0.5f
             val stars = idx + 1
-            ArcadeArt.drawOutlinedText(canvas, "LEVEL $stars", cx, t + 54f, 26f, level.accentColor, outlineWidth = 3.5f)
+            ArcadeArt.drawOutlinedText(canvas, tr("LEVEL $stars", "سطح ${AppLocale.num(stars)}"), cx, t + 54f, 26f, level.accentColor, outlineWidth = 3.5f)
             ArcadeArt.drawDisplayText(canvas, level.shortLabel.uppercase(), cx, t + 132f, if (active) 62f else 52f, Color.WHITE, outlineWidth = 7f)
 
             val starGap = 54f
@@ -786,9 +815,9 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             }
 
             val paceLabel = when (level) {
-                GameDifficulty.EASY -> "Relaxed & Forgiving"
-                GameDifficulty.MEDIUM -> "Balanced Arcade"
-                GameDifficulty.HARD -> "Fast & Intense"
+                GameDifficulty.EASY -> tr("Relaxed & Forgiving", "آرام و مناسب شروع")
+                GameDifficulty.MEDIUM -> tr("Balanced Arcade", "متعادل و هیجان‌انگیز")
+                GameDifficulty.HARD -> tr("Fast & Intense", "سریع و چالش‌برانگیز")
             }
             ArcadeArt.drawGlassPill(canvas, l + 36f, t + 248f, r - 36f, t + 308f, 20f, 0xCC0B1426.toInt(), level.accentColor, 2.5f)
             ArcadeArt.drawOutlinedText(canvas, paceLabel, cx, t + 288f, 27f, Color.WHITE, outlineWidth = 3.5f)
@@ -799,20 +828,20 @@ internal class GameMenuOverlay(private val context: Context? = null) {
 
             if (active) {
                 ArcadeArt.drawGlassPill(canvas, l + 56f, b - 78f, r - 56f, b - 22f, 20f, level.accentColor, Color.WHITE, 2.5f)
-                ArcadeArt.drawOutlinedText(canvas, "SELECTED", cx, b - 40f, 26f, 0xFF0B1020.toInt(), outlineColor = Color.WHITE, outlineWidth = 2f)
+                ArcadeArt.drawOutlinedText(canvas, tr("SELECTED", "انتخاب‌شده"), cx, b - 40f, 26f, 0xFF0B1020.toInt(), outlineColor = Color.WHITE, outlineWidth = 2f)
             }
         }
 
         val instruction = when {
-            suspended -> "Settings are open on the phone"
-            gestures.playerSlot == null -> "Tap a difficulty card • Stand in the center to use gestures"
-            !gestures.armed -> "Lower your hands before choosing"
-            else -> "Hold left or right arm out to change difficulty • Raise one hand to start!"
+            suspended -> tr("Settings are open on the phone", "تنظیمات روی گوشی باز است")
+            gestures.playerSlot == null -> tr("Tap a difficulty card • Stand in the center to use gestures", "یک کارت سختی را لمس کنید • برای کنترل حرکتی وسط بایستید")
+            !gestures.armed -> tr("Lower your hands before choosing", "پیش از انتخاب، دست‌ها را پایین بیاورید")
+            else -> tr("Hold left or right arm out to change difficulty • Raise one hand to start!", "دست چپ یا راست را باز نگه دارید برای تغییر سختی • دست بالا برای شروع!")
         }
         ArcadeArt.drawOutlinedText(canvas, instruction, 960f, 822f, 31f, Color.WHITE, outlineWidth = 4f)
-        control(canvas, PREV_CTRL, "‹  ${previous.shortLabel}", "Hold left arm", MenuGesture.PREVIOUS, gestures, suspended)
-        control(canvas, START_CTRL, "Play ${selectedDifficulty.shortLabel}!", "Raise one hand", MenuGesture.CONFIRM, gestures, suspended)
-        control(canvas, NEXT_CTRL, "${next.shortLabel}  ›", "Hold right arm", MenuGesture.NEXT, gestures, suspended)
+        control(canvas, PREV_CTRL, "‹  ${previous.shortLabel}", tr("Hold left arm", "دست چپ به کنار"), MenuGesture.PREVIOUS, gestures, suspended)
+        control(canvas, START_CTRL, tr("Play ${selectedDifficulty.shortLabel}!", "شروع (${selectedDifficulty.shortLabel})!"), tr("Raise one hand", "یک دست را بالا ببر"), MenuGesture.CONFIRM, gestures, suspended)
+        control(canvas, NEXT_CTRL, "${next.shortLabel}  ›", tr("Hold right arm", "دست راست به کنار"), MenuGesture.NEXT, gestures, suspended)
     }
 
     private fun difficultyPreviewLines(
@@ -822,75 +851,75 @@ internal class GameMenuOverlay(private val context: Context? = null) {
     ): Pair<String, String> {
         val detail = when (kind) {
             GameKind.BUBBLE_POP -> when (level) {
-                GameDifficulty.EASY -> "Bigger, slower bubbles"
-                GameDifficulty.MEDIUM -> "Standard bubble pace"
-                GameDifficulty.HARD -> "Smaller, faster bubbles"
+                GameDifficulty.EASY -> tr("Bigger, slower bubbles", "حباب‌های بزرگ‌تر و آرام‌تر")
+                GameDifficulty.MEDIUM -> tr("Standard bubble pace", "سرعت استاندارد حباب‌ها")
+                GameDifficulty.HARD -> tr("Smaller, faster bubbles", "حباب‌های کوچک‌تر و سریع‌تر")
             }
             GameKind.TRAIL_DASH -> when (level) {
-                GameDifficulty.EASY -> "Slower obstacles · Easy jumps"
-                GameDifficulty.MEDIUM -> "Classic 8-zone pace"
-                GameDifficulty.HARD -> "Fast obstacles · Higher jumps"
+                GameDifficulty.EASY -> tr("Slower obstacles · Easy jumps", "موانع آرام‌تر · پرش آسان")
+                GameDifficulty.MEDIUM -> tr("Classic 8-zone pace", "سرعت کلاسیک ۸ مرحله")
+                GameDifficulty.HARD -> tr("Fast obstacles · Higher jumps", "موانع سریع · پرش بلندتر")
             }
             GameKind.HORSE_JUMP -> when (level) {
-                GameDifficulty.EASY -> "Forgiving jump height"
-                GameDifficulty.MEDIUM -> "Standard cross-country"
-                GameDifficulty.HARD -> "Higher jumps · Fewer hearts"
+                GameDifficulty.EASY -> tr("Forgiving jump height", "ارتفاع پرش آسان‌تر")
+                GameDifficulty.MEDIUM -> tr("Standard cross-country", "مسیر استاندارد سوارکاری")
+                GameDifficulty.HARD -> tr("Higher jumps · Fewer hearts", "پرش بلندتر · قلب کمتر")
             }
             GameKind.FREEZE_DANCE -> when (level) {
-                GameDifficulty.EASY -> "Extra wiggle room & reaction"
-                GameDifficulty.MEDIUM -> "Standard freeze check"
-                GameDifficulty.HARD -> "Strict statue freeze"
+                GameDifficulty.EASY -> tr("Extra wiggle room & reaction", "انعطاف و زمان واکنش بیشتر")
+                GameDifficulty.MEDIUM -> tr("Standard freeze check", "سنجش استاندارد بی‌حرکتی")
+                GameDifficulty.HARD -> tr("Strict statue freeze", "مجسمه شدن دقیق و سخت")
             }
             GameKind.PENGUIN_PARADE -> when (level) {
-                GameDifficulty.EASY -> "Slower slide · Gentle lean"
-                GameDifficulty.MEDIUM -> "Standard ice course"
-                GameDifficulty.HARD -> "Fast slide · Sharp turns"
+                GameDifficulty.EASY -> tr("Slower slide · Gentle lean", "سرخوردن آرام · خم شدن ملایم")
+                GameDifficulty.MEDIUM -> tr("Standard ice course", "مسیر یخی استاندارد")
+                GameDifficulty.HARD -> tr("Fast slide · Sharp turns", "سرعت بالا · پیچ‌های تند")
             }
             GameKind.METEOR_SHIELD -> when (level) {
-                GameDifficulty.EASY -> "Slower, bigger meteors"
-                GameDifficulty.MEDIUM -> "Standard meteor shower"
-                GameDifficulty.HARD -> "Fast, rapid meteor swarm"
+                GameDifficulty.EASY -> tr("Slower, bigger meteors", "شهاب‌سنگ‌های آرام‌تر و بزرگ‌تر")
+                GameDifficulty.MEDIUM -> tr("Standard meteor shower", "بارش شهابی استاندارد")
+                GameDifficulty.HARD -> tr("Fast, rapid meteor swarm", "بارش سریع و پرتعداد")
             }
             GameKind.ZOMBIE_STREET -> when (level) {
-                GameDifficulty.EASY -> "Slower zombies · More time"
-                GameDifficulty.MEDIUM -> "Standard street waves"
-                GameDifficulty.HARD -> "Fast zombies · Tight waves"
+                GameDifficulty.EASY -> tr("Slower zombies · More time", "زامبی‌های آرام‌تر · زمان بیشتر")
+                GameDifficulty.MEDIUM -> tr("Standard street waves", "موج‌های استاندارد خیابان")
+                GameDifficulty.HARD -> tr("Fast zombies · Tight waves", "زامبی‌های سریع · موج‌های فشرده")
             }
             GameKind.DUCK_POND -> when (level) {
-                GameDifficulty.EASY -> "Slower birds · Quick shots"
-                GameDifficulty.MEDIUM -> "Standard pond flights"
-                GameDifficulty.HARD -> "Fast birds · Precision aim"
+                GameDifficulty.EASY -> tr("Slower birds · Quick shots", "پرندگان آرام‌تر · شلیک سریع")
+                GameDifficulty.MEDIUM -> tr("Standard pond flights", "پروازهای استاندارد برکه")
+                GameDifficulty.HARD -> tr("Fast birds · Precision aim", "پرندگان سریع · نشانه‌گیری دقیق")
             }
             GameKind.YOGA_TRAINER, GameKind.YOGA_FLOW -> when (level) {
-                GameDifficulty.EASY -> "Shorter holds · Wider tolerance"
-                GameDifficulty.MEDIUM -> "Standard guided yoga"
-                GameDifficulty.HARD -> "Longer holds · Strict form"
+                GameDifficulty.EASY -> tr("Shorter holds · Wider tolerance", "نگه‌داشتن کوتاه‌تر · انعطاف بیشتر")
+                GameDifficulty.MEDIUM -> tr("Standard guided yoga", "یوگای راهنمای استاندارد")
+                GameDifficulty.HARD -> tr("Longer holds · Strict form", "نگه‌داشتن طولانی‌تر · فرم دقیق")
             }
             GameKind.MORNING_WORKOUT -> when (level) {
-                GameDifficulty.EASY -> "Shorter sets · Longer rest"
-                GameDifficulty.MEDIUM -> "Balanced workout intervals"
-                GameDifficulty.HARD -> "Longer sets · Quick rest"
+                GameDifficulty.EASY -> tr("Shorter sets · Longer rest", "تمرین کوتاه‌تر · استراحت بیشتر")
+                GameDifficulty.MEDIUM -> tr("Balanced workout intervals", "بازه‌های ورزشی متعادل")
+                GameDifficulty.HARD -> tr("Longer sets · Quick rest", "تمرین طولانی‌تر · استراحت کوتاه")
             }
             GameKind.TAEKWONDO_DOJO -> when (level) {
-                GameDifficulty.EASY -> "Fewer reps · Wider tolerance"
-                GameDifficulty.MEDIUM -> "Standard dojo training"
-                GameDifficulty.HARD -> "Extra reps · Strict form"
+                GameDifficulty.EASY -> tr("Fewer reps · Wider tolerance", "تکرار کمتر · انعطاف بیشتر")
+                GameDifficulty.MEDIUM -> tr("Standard dojo training", "تمرین استاندارد باشگاه")
+                GameDifficulty.HARD -> tr("Extra reps · Strict form", "تکرار بیشتر · فرم دقیق")
             }
             else -> when (level) {
-                GameDifficulty.EASY -> "More hearts · Lower goal"
-                GameDifficulty.MEDIUM -> "Standard arcade challenge"
-                GameDifficulty.HARD -> "Fewer hearts · High goal"
+                GameDifficulty.EASY -> tr("More hearts · Lower goal", "قلب بیشتر · هدف آسان‌تر")
+                GameDifficulty.MEDIUM -> tr("Standard arcade challenge", "چالش استاندارد بازی")
+                GameDifficulty.HARD -> tr("Fewer hearts · High goal", "قلب کمتر · هدف بالاتر")
             }
         }
         val goal = kind.roundGoal(baseSettings.withDifficulty(kind, level))
         val goalLine = buildList {
-            if (goal.target > 0) add("Goal: ${goal.target}")
-            goal.mistakeLimit?.let { add("$it Hearts") }
+            if (goal.target > 0) add(tr("Goal: ${goal.target}", "هدف: ${AppLocale.num(goal.target)}"))
+            goal.mistakeLimit?.let { add(tr("$it Hearts", "${AppLocale.num(it)} قلب")) }
         }.joinToString("  ·  ").ifEmpty {
             when (level) {
-                GameDifficulty.EASY -> "Great for warming up"
-                GameDifficulty.MEDIUM -> "Recommended default"
-                GameDifficulty.HARD -> "For arcade champions"
+                GameDifficulty.EASY -> tr("Great for warming up", "عالی برای گرم کردن")
+                GameDifficulty.MEDIUM -> tr("Recommended default", "پیش‌فرض پیشنهادی")
+                GameDifficulty.HARD -> tr("For arcade champions", "برای قهرمانان بازی")
             }
         }
         return detail to goalLine
@@ -908,10 +937,10 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         paint.color = 0xCC0C0A1E.toInt()
         canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
 
-        ArcadeArt.drawDisplayText(canvas, "STEP 1 · PICK A SONG", 960f, 102f, 60f, 0xFFFFB8D0.toInt(), outlineWidth = 7f)
+        ArcadeArt.drawDisplayText(canvas, tr("STEP 1 · PICK A SONG", "مرحله ۱ · انتخاب آهنگ"), 960f, 102f, 60f, 0xFFFFB8D0.toInt(), outlineWidth = 7f)
         ArcadeArt.drawGlassPill(canvas, BACK_CTRL.left, BACK_CTRL.top, BACK_CTRL.right, BACK_CTRL.bottom,
             16f, 0xFF15243D.toInt(), accent, 2f)
-        ArcadeArt.drawOutlinedText(canvas, "‹ Back", 132f, 105f, 34f, Color.WHITE, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, tr("‹ Back", "‹ بازگشت"), 132f, 105f, 34f, Color.WHITE, outlineWidth = 3f)
 
         // Show live YouTube import status pill at top-right if a song is currently loading or errored.
         val ytState = engine.youtubeImporter?.state?.value
@@ -927,7 +956,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             }
             else -> {
                 ArcadeArt.drawGlassPill(canvas, 1456f, 48f, 1872f, 126f, 18f, 0xCC181533.toInt(), 0xFFFF5C8A.toInt(), 2.5f)
-                ArcadeArt.drawOutlinedText(canvas, "▶ Add YouTube URL on phone", 1664f, 97f, 22f, 0xFFFFC1D6.toInt(), outlineWidth = 3f)
+                ArcadeArt.drawOutlinedText(canvas, tr("▶ Add YouTube URL on phone", "▶ افزودن لینک یوتیوب از گوشی"), 1664f, 97f, 22f, 0xFFFFC1D6.toInt(), outlineWidth = 3f)
             }
         }
 
@@ -941,7 +970,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             ArcadeArt.drawGlassPill(canvas, speedRect.left, speedRect.top, speedRect.right, speedRect.bottom, 20f, bg, border, if (active) 4.5f else 2.5f)
             ArcadeArt.drawOutlinedText(
                 canvas,
-                "${level.shortLabel.uppercase()}  ${"%.2f".format(level.speedMultiplier)}×",
+                "${level.shortLabel.uppercase()}  ${AppLocale.decimal(level.speedMultiplier, 2)}×",
                 speedRect.centerX(),
                 speedRect.top + 35f,
                 23f,
@@ -961,17 +990,17 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         drawPianoSongCard(canvas, next, PIANO_NEXT_CARD, selected = false, speed = selectedSpeed, trackIndex = (selectedIndex + 1).mod(allTracks.size.coerceAtLeast(1)), trackCount = allTracks.size.coerceAtLeast(1))
 
         val instruction = when {
-            suspended -> "Settings are open on the phone"
-            gestures.playerSlot == null -> "Tap a song or speed above • Stand in the center for gestures"
-            !gestures.armed -> "Lower your hands before choosing"
-            else -> "Hold left or right arm out to browse songs • Raise one hand to pick difficulty"
+            suspended -> tr("Settings are open on the phone", "تنظیمات روی گوشی باز است")
+            gestures.playerSlot == null -> tr("Tap a song or speed above • Stand in the center for gestures", "آهنگ یا سرعت را لمس کنید • برای کنترل حرکتی وسط بایستید")
+            !gestures.armed -> tr("Lower your hands before choosing", "پیش از انتخاب، دست‌ها را پایین بیاورید")
+            else -> tr("Hold left or right arm out to browse songs • Raise one hand to pick difficulty", "دست چپ یا راست را باز نگه دارید برای مرور آهنگ‌ها • دست بالا برای انتخاب سرعت")
         }
         ArcadeArt.drawOutlinedText(canvas, instruction, 960f, 822f, 31f, Color.WHITE, outlineWidth = 4f)
         val prevLabel = previous.title.let { if (it.length > 16) it.take(15) + "…" else it }
         val nextLabel = next.title.let { if (it.length > 16) it.take(15) + "…" else it }
-        control(canvas, PREV_CTRL, "‹  $prevLabel", "Hold left arm", MenuGesture.PREVIOUS, gestures, suspended)
-        control(canvas, START_CTRL, "Pick Difficulty ›", "Raise one hand", MenuGesture.CONFIRM, gestures, suspended)
-        control(canvas, NEXT_CTRL, "$nextLabel  ›", "Hold right arm", MenuGesture.NEXT, gestures, suspended)
+        control(canvas, PREV_CTRL, "‹  $prevLabel", tr("Hold left arm", "دست چپ به کنار"), MenuGesture.PREVIOUS, gestures, suspended)
+        control(canvas, START_CTRL, tr("Pick Difficulty ›", "انتخاب سرعت ›"), tr("Raise one hand", "یک دست را بالا ببر"), MenuGesture.CONFIRM, gestures, suspended)
+        control(canvas, NEXT_CTRL, "$nextLabel  ›", tr("Hold right arm", "دست راست به کنار"), MenuGesture.NEXT, gestures, suspended)
     }
 
     private fun drawPianoSpeedPicker(canvas: Canvas, engine: GameEngine, selectedTrack: PianoTrack, selectedSpeed: PianoSpeedLevel) {
@@ -982,14 +1011,14 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         paint.color = 0xCC0C0A1E.toInt()
         canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
 
-        ArcadeArt.drawDisplayText(canvas, "STEP 2 · PICK DIFFICULTY", 960f, 96f, 60f, selectedSpeed.accentColor, outlineWidth = 7f)
+        ArcadeArt.drawDisplayText(canvas, tr("STEP 2 · PICK DIFFICULTY", "مرحله ۲ · انتخاب سرعت"), 960f, 96f, 60f, selectedSpeed.accentColor, outlineWidth = 7f)
         val titleTrim = selectedTrack.title.let { if (it.length > 36) it.take(35) + "…" else it }
         val artistTrim = selectedTrack.artist.let { if (it.length > 26) it.take(25) + "…" else it }
         val badgePrefix = if (selectedTrack.isYouTube) "▶  " else "♪  "
         ArcadeArt.drawOutlinedText(canvas, "$badgePrefix$titleTrim  ·  $artistTrim", 960f, 144f, 28f, 0xFFE2E8F0.toInt(), outlineWidth = 3.5f)
         ArcadeArt.drawGlassPill(canvas, BACK_CTRL.left, BACK_CTRL.top, BACK_CTRL.right, BACK_CTRL.bottom,
             16f, 0xFF15243D.toInt(), accent, 2f)
-        ArcadeArt.drawOutlinedText(canvas, "‹ Songs", 132f, 105f, 34f, Color.WHITE, outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, tr("‹ Songs", "‹ آهنگ‌ها"), 132f, 105f, 34f, Color.WHITE, outlineWidth = 3f)
 
         // All 5 difficulty/speed cards in a clean horizontal showcase (tap any card or hold left/right arm!)
         val speedRect = RectF()
@@ -1006,7 +1035,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             ArcadeArt.drawGlassPill(canvas, l, t, r, b, 30f, bg, border, if (active) 6f else 3f)
 
             val cx = (l + r) * 0.5f
-            ArcadeArt.drawOutlinedText(canvas, "LEVEL ${level.level}", cx, t + 52f, 24f, level.accentColor, outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, tr("LEVEL ${level.level}", "سطح ${AppLocale.num(level.level)}"), cx, t + 52f, 24f, level.accentColor, outlineWidth = 3f)
             ArcadeArt.drawDisplayText(canvas, level.shortLabel.uppercase(), cx, t + 124f, if (active) 50f else 42f, Color.WHITE, outlineWidth = 6f)
 
             // Stars row
@@ -1018,43 +1047,46 @@ internal class GameMenuOverlay(private val context: Context? = null) {
 
             // Speed badge
             val paceText = when (level) {
-                PianoSpeedLevel.EASY -> "Relaxed Pace"
-                PianoSpeedLevel.NORMAL -> "Brisk Rhythm"
-                PianoSpeedLevel.HARD -> "Fast + Chords"
-                PianoSpeedLevel.EXPERT -> "Speedy + Offbeats"
-                PianoSpeedLevel.MASTER -> "Turbo Challenge"
+                PianoSpeedLevel.EASY -> tr("Relaxed Pace", "ریتم آرام")
+                PianoSpeedLevel.NORMAL -> tr("Brisk Rhythm", "ریتم متعادل")
+                PianoSpeedLevel.HARD -> tr("Fast + Chords", "سریع + آکورد")
+                PianoSpeedLevel.EXPERT -> tr("Speedy + Offbeats", "تند + ضدضرب")
+                PianoSpeedLevel.MASTER -> tr("Turbo Challenge", "چالش توربو")
             }
             val speedText = if (selectedTrack.hasAudioTrack) {
-                "${"%.2f".format(level.audioSpeed)}× Audio · ${"%.1f".format(1f / level.fallSeconds)}× Fall"
+                tr(
+                    "${"%.2f".format(level.audioSpeed)}× Audio · ${"%.1f".format(1f / level.fallSeconds)}× Fall",
+                    "صدا ${AppLocale.decimal(level.audioSpeed, 2)}× · سقوط ${AppLocale.decimal(1f / level.fallSeconds, 1)}×",
+                )
             } else {
-                "${"%.2f".format(level.speedMultiplier)}× Speed"
+                tr("${"%.2f".format(level.speedMultiplier)}× Speed", "سرعت ${AppLocale.decimal(level.speedMultiplier, 2)}×")
             }
             ArcadeArt.drawGlassPill(canvas, l + 18f, t + 236f, r - 18f, t + 292f, 18f, 0xCC0D1024.toInt(), level.accentColor, 2f)
             ArcadeArt.drawOutlinedText(canvas, paceText, cx, t + 273f, 24f, Color.WHITE, outlineWidth = 3f)
             ArcadeArt.drawOutlinedText(canvas, speedText, cx, t + 344f, 22f, 0xFFE2E8F0.toInt(), outlineWidth = 3f)
 
             val features = buildList {
-                if (level.allowHoldTiles) add("Hold Tiles") else add("Single Tiles")
-                if (level.allowDoubleTiles) add("Double Chords")
+                if (level.allowHoldTiles) add(tr("Hold Tiles", "کاشی کشیده")) else add(tr("Single Tiles", "کاشی تکی"))
+                if (level.allowDoubleTiles) add(tr("Double Chords", "دوتایی"))
             }.joinToString(" · ")
             ArcadeArt.drawOutlinedText(canvas, features, cx, t + 392f, 21f, level.accentColor, outlineWidth = 3f)
 
             if (active) {
                 ArcadeArt.drawGlassPill(canvas, l + 28f, b - 74f, r - 28f, b - 20f, 18f, level.accentColor, Color.WHITE, 2.5f)
-                ArcadeArt.drawOutlinedText(canvas, "SELECTED", cx, b - 38f, 24f, 0xFF0B1020.toInt(), outlineColor = Color.WHITE, outlineWidth = 2f)
+                ArcadeArt.drawOutlinedText(canvas, tr("SELECTED", "انتخاب‌شده"), cx, b - 38f, 24f, 0xFF0B1020.toInt(), outlineColor = Color.WHITE, outlineWidth = 2f)
             }
         }
 
         val instruction = when {
-            suspended -> "Settings are open on the phone"
-            gestures.playerSlot == null -> "Tap a difficulty level • Stand in the center to use gestures"
-            !gestures.armed -> "Lower your hands before choosing"
-            else -> "Hold left or right arm out for slower or faster • Raise one hand to start!"
+            suspended -> tr("Settings are open on the phone", "تنظیمات روی گوشی باز است")
+            gestures.playerSlot == null -> tr("Tap a difficulty level • Stand in the center to use gestures", "یک سطح سرعت را لمس کنید • برای کنترل حرکتی وسط بایستید")
+            !gestures.armed -> tr("Lower your hands before choosing", "پیش از انتخاب، دست‌ها را پایین بیاورید")
+            else -> tr("Hold left or right arm out for slower or faster • Raise one hand to start!", "دست چپ/راست برای آهسته‌تر یا سریع‌تر • یک دست بالا برای شروع!")
         }
         ArcadeArt.drawOutlinedText(canvas, instruction, 960f, 822f, 32f, Color.WHITE, outlineWidth = 4f)
-        control(canvas, PREV_CTRL, "‹  ${previous.shortLabel}", "Hold left arm", MenuGesture.PREVIOUS, gestures, suspended)
-        control(canvas, START_CTRL, "Play ${selectedSpeed.shortLabel}!", "Raise one hand", MenuGesture.CONFIRM, gestures, suspended)
-        control(canvas, NEXT_CTRL, "${next.shortLabel}  ›", "Hold right arm", MenuGesture.NEXT, gestures, suspended)
+        control(canvas, PREV_CTRL, "‹  ${previous.shortLabel}", tr("Hold left arm", "دست چپ به کنار"), MenuGesture.PREVIOUS, gestures, suspended)
+        control(canvas, START_CTRL, tr("Play ${selectedSpeed.shortLabel}!", "شروع (${selectedSpeed.shortLabel})!"), tr("Raise one hand", "یک دست را بالا ببر"), MenuGesture.CONFIRM, gestures, suspended)
+        control(canvas, NEXT_CTRL, "${next.shortLabel}  ›", tr("Hold right arm", "دست راست به کنار"), MenuGesture.NEXT, gestures, suspended)
     }
 
     private fun drawPianoSongCard(
@@ -1121,10 +1153,10 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         if (selected) {
             if (track.isYouTube) {
                 ArcadeArt.drawGlassPill(canvas, bounds.left + 34f, bounds.top + 32f, bounds.left + 258f, bounds.top + 74f, 18f, 0xE63B0A18.toInt(), 0xFFFF3B6B.toInt(), 2.5f)
-                ArcadeArt.drawOutlinedText(canvas, "▶ YOUTUBE SONG", bounds.left + 146f, bounds.top + 61f, 20f, 0xFFFFB8C6.toInt(), outlineWidth = 3f)
+                ArcadeArt.drawOutlinedText(canvas, tr("▶ YOUTUBE SONG", "▶ آهنگ یوتیوب"), bounds.left + 146f, bounds.top + 61f, 20f, 0xFFFFB8C6.toInt(), outlineWidth = 3f)
             } else if (track.audioAssetPath != null) {
                 ArcadeArt.drawGlassPill(canvas, bounds.left + 34f, bounds.top + 32f, bounds.left + 258f, bounds.top + 74f, 18f, 0xD8290A24.toInt(), track.secondaryColor, 2.5f)
-                ArcadeArt.drawOutlinedText(canvas, "★ FULL AUDIO TRACK", bounds.left + 146f, bounds.top + 61f, 20f, track.secondaryColor, outlineWidth = 3f)
+                ArcadeArt.drawOutlinedText(canvas, tr("★ FULL AUDIO TRACK", "★ ترک صوتی کامل"), bounds.left + 146f, bounds.top + 61f, 20f, track.secondaryColor, outlineWidth = 3f)
             }
             val songIdx = "${trackIndex + 1} / $trackCount"
             ArcadeArt.drawGlassPill(canvas, bounds.right - 134f, bounds.top + 32f, bounds.right - 34f, bounds.top + 74f, 18f, 0xCC11162C.toInt(), track.accentColor, 2f)
@@ -1136,13 +1168,16 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             val bpmMultiplier = if (track.hasAudioTrack) speed.audioSpeed else speed.speedMultiplier
             val effectiveBpm = (track.baseBpm * bpmMultiplier).toInt()
             val artistShort = track.artist.let { if (it.length > 26) it.take(25) + "…" else it }
-            val subtitle = "$artistShort  •  $effectiveBpm BPM  •  ${speed.label}"
+            val subtitle = tr(
+                "$artistShort  •  $effectiveBpm BPM  •  ${speed.label}",
+                "$artistShort  •  ${AppLocale.num(effectiveBpm)} ضرب  •  ${speed.label}",
+            )
             ArcadeArt.drawOutlinedText(canvas, subtitle, bounds.centerX(), bounds.bottom - 62f, 27f, 0xFFE2E8F0.toInt(), outlineWidth = 3.5f)
             val modeTags = buildList {
-                add("4 Lanes")
-                if (speed.allowHoldTiles) add("Hold Tiles")
-                if (speed.allowDoubleTiles) add("Double Chords")
-                if (track.isYouTube) add("Auto Beat-Synced") else add("Best For: ${track.recommendedSpeed.shortLabel}")
+                add(tr("4 Lanes", "۴ ستون"))
+                if (speed.allowHoldTiles) add(tr("Hold Tiles", "کاشی کشیده"))
+                if (speed.allowDoubleTiles) add(tr("Double Chords", "آکورد دوتایی"))
+                if (track.isYouTube) add(tr("Auto Beat-Synced", "همگام‌سازی خودکار ریتم")) else add(tr("Best For: ${track.recommendedSpeed.shortLabel}", "پیشنهادی: ${track.recommendedSpeed.shortLabel}"))
             }.joinToString("  •  ")
             ArcadeArt.drawOutlinedText(canvas, modeTags, bounds.centerX(), bounds.bottom - 24f, 22f, track.secondaryColor, outlineWidth = 3f)
         } else {
@@ -1177,9 +1212,10 @@ internal class GameMenuOverlay(private val context: Context? = null) {
     }
 
     private fun label(canvas: Canvas, value: String, x: Float, y: Float, size: Float, color: Int = Color.WHITE) {
+        text.typeface = DisplayFont.uiBold
         text.color = color
         text.textSize = size
-        canvas.drawText(value, x, y, text)
+        canvas.drawText(AppLocale.digits(value), x, y, text)
     }
 
     companion object {
@@ -1255,25 +1291,25 @@ internal fun mainMenuStatusCue(
     armed: Boolean,
 ): MainMenuCue = when {
     playersDetected <= 0 -> MainMenuCue(
-        text = "No body detected — step in front of the camera",
+        text = tr("No body detected — step in front of the camera", "بدنی دیده نشد — جلوی دوربین بایستید"),
         textColor = 0xFFFDE68A.toInt(),
         dotColor = 0xFFFBBF24.toInt(),
     )
     controllerSlot == null -> MainMenuCue(
-        text = "Body detected — step into the center to use gestures",
+        text = tr("Body detected — step into the center to use gestures", "بازیکن دیده شد — برای کنترل حرکتی وسط کادر بایستید"),
         textColor = 0xFFA9E5FF.toInt(),
         dotColor = 0xFF38BDF8.toInt(),
     )
     !armed -> {
         val playerColor = Palette.player(controllerSlot)
         MainMenuCue(
-            text = "Lower your hands before choosing",
+            text = tr("Lower your hands before choosing", "پیش از انتخاب، دست‌ها را پایین بیاورید"),
             textColor = playerColor,
             dotColor = playerColor,
         )
     }
     else -> MainMenuCue(
-        text = "Raise one hand to start · Left arm out for all games",
+        text = tr("Raise one hand to start · Left arm out for all games", "یک دست بالا: شروع · دست چپ به کنار: همه بازی‌ها"),
         textColor = Color.WHITE,
         dotColor = 0xFF4ADE80.toInt(),
     )
@@ -1287,11 +1323,32 @@ internal fun gridStatusCue(
     pointing: GameKind?,
     scrollDirection: Int = 0,
 ): MainMenuCue = when {
-    playersDetected <= 0 -> MainMenuCue("Step in front of the camera to choose a game", 0xFFFDE68A.toInt(), 0xFFFBBF24.toInt())
-    !hasController -> MainMenuCue("Step into the middle to choose a game", 0xFFA9E5FF.toInt(), 0xFF38BDF8.toInt())
-    !armed -> MainMenuCue("Put your hands down, then point at a game", 0xFFFDE68A.toInt(), 0xFFFBBF24.toInt())
-    scrollDirection < 0 -> MainMenuCue("Keep holding left arm out to scroll left", 0xFFA9E5FF.toInt(), 0xFF38BDF8.toInt())
-    scrollDirection > 0 -> MainMenuCue("Keep holding right arm out to scroll right", 0xFFA9E5FF.toInt(), 0xFF38BDF8.toInt())
-    pointing != null -> MainMenuCue("Keep pointing to open ${pointing.title}", Color.WHITE, 0xFF4ADE80.toInt())
-    else -> MainMenuCue("Point at a game and hold · Hold left or right arm out to scroll", Color.WHITE, 0xFF4ADE80.toInt())
+    playersDetected <= 0 -> MainMenuCue(
+        tr("Step in front of the camera to choose a game", "برای انتخاب بازی جلوی دوربین بایستید"),
+        0xFFFDE68A.toInt(), 0xFFFBBF24.toInt(),
+    )
+    !hasController -> MainMenuCue(
+        tr("Step into the middle to choose a game", "برای انتخاب بازی وسط کادر بایستید"),
+        0xFFA9E5FF.toInt(), 0xFF38BDF8.toInt(),
+    )
+    !armed -> MainMenuCue(
+        tr("Put your hands down, then point at a game", "دست‌ها را پایین بیاورید، سپس به یک بازی اشاره کنید"),
+        0xFFFDE68A.toInt(), 0xFFFBBF24.toInt(),
+    )
+    scrollDirection < 0 -> MainMenuCue(
+        tr("Keep holding left arm out to scroll left", "دست چپ را باز نگه دارید تا صفحه به چپ برود"),
+        0xFFA9E5FF.toInt(), 0xFF38BDF8.toInt(),
+    )
+    scrollDirection > 0 -> MainMenuCue(
+        tr("Keep holding right arm out to scroll right", "دست راست را باز نگه دارید تا صفحه به راست برود"),
+        0xFFA9E5FF.toInt(), 0xFF38BDF8.toInt(),
+    )
+    pointing != null -> MainMenuCue(
+        tr("Keep pointing to open ${pointing.title}", "اشاره را نگه دارید تا «${pointing.title}» باز شود"),
+        Color.WHITE, 0xFF4ADE80.toInt(),
+    )
+    else -> MainMenuCue(
+        tr("Point at a game and hold · Hold left or right arm out to scroll", "به یک بازی اشاره کنید و نگه دارید · دست چپ یا راست به کنار برای ورق زدن"),
+        Color.WHITE, 0xFF4ADE80.toInt(),
+    )
 }

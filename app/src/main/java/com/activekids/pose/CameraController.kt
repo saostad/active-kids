@@ -16,6 +16,7 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import com.activekids.core.NoticeCenter
+import com.activekids.i18n.tr
 import com.activekids.settings.AnalysisResolution
 import com.activekids.settings.CameraChoice
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,7 +53,7 @@ class CameraController(
     fun bind(choice: CameraChoice, resolution: AnalysisResolution) {
         if (bound == choice to resolution) return
         bound = choice to resolution
-        _status.value = Status(label = "Starting camera…")
+        _status.value = Status(label = tr("Starting camera…", "در حال روشن کردن دوربین…"))
         val future = ProcessCameraProvider.getInstance(activity)
         future.addListener({
             try {
@@ -60,10 +61,13 @@ class CameraController(
                 notices.clear(KEY_START)
             } catch (e: Exception) {
                 bound = null
-                _status.value = Status(label = "Camera failed to start")
+                _status.value = Status(label = tr("Camera failed to start", "خطا در روشن شدن دوربین"))
                 notices.error(
                     KEY_START,
-                    "The camera could not start. Close other camera apps and reopen Active Kids.",
+                    tr(
+                        "The camera could not start. Close other camera apps and reopen Active Kids.",
+                        "دوربین روشن نشد. برنامه‌های دیگر دوربین را ببندید و اکتیو کیدز را دوباره باز کنید.",
+                    ),
                     "camera",
                     "bindToLifecycle failed",
                     e,
@@ -75,7 +79,7 @@ class CameraController(
 
     fun unbind() {
         bound = null
-        _status.value = Status(active = false, label = "Camera stopped")
+        _status.value = Status(active = false, label = tr("Camera stopped", "دوربین متوقف شد"))
         val future = ProcessCameraProvider.getInstance(activity)
         future.addListener({
             try {
@@ -120,10 +124,11 @@ class CameraController(
             val other = if (wantFront) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
             notices.fallback(
                 KEY_CHOICE,
-                "The ${if (wantFront) "front" else "rear"} camera isn't available, so the other camera is used.",
+                if (wantFront) tr("The front camera isn't available, so the other camera is used.", "دوربین جلو در دسترس نیست؛ از دوربین پشت استفاده می‌شود.")
+                else tr("The rear camera isn't available, so the other camera is used.", "دوربین پشت در دسترس نیست؛ از دوربین جلو استفاده می‌شود."),
                 "camera", "open ${choice.name}", "no such camera", "opposite camera",
             )
-            return other to if (wantFront) "Rear camera" else "Front camera"
+            return other to if (wantFront) tr("Rear camera", "دوربین پشت") else tr("Front camera", "دوربین جلو")
         }
         notices.clear(KEY_CHOICE)
         if (choice != CameraChoice.REAR_WIDEST) return primary to choice.label
@@ -134,9 +139,9 @@ class CameraController(
                 .get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
                 ?.minOrNull() ?: Float.MAX_VALUE
         }
-        if (widest == null) return primary to "Rear camera"
+        if (widest == null) return primary to tr("Rear camera", "دوربین پشت")
         val selector = CameraSelector.Builder().addCameraFilter { infos -> infos.filter { it == widest } }.build()
-        return selector to "Rear camera (widest lens)"
+        return selector to tr("Rear camera (widest lens)", "دوربین پشت (عریض‌ترین لنز)")
     }
 
     /** On Pixels the ultrawide is reached through zoom below 1×. If that's not offered, say so. */
@@ -145,7 +150,10 @@ class CameraController(
         if (minZoom >= 0.99f) {
             notices.fallback(
                 KEY_ZOOM,
-                "This camera doesn't offer an ultrawide view to apps, so the normal rear view is used. Stand further back.",
+                tr(
+                    "This camera doesn't offer an ultrawide view to apps, so the normal rear view is used. Stand further back.",
+                    "این دوربین نمای فوق‌عریض در اختیار برنامه‌ها نمی‌گذارد؛ از نمای عادی استفاده می‌شود. کمی عقب‌تر بایستید.",
+                ),
                 "camera", "zoom below 1x", "minZoomRatio=$minZoom", "zoom 1x",
             )
             _status.value = Status(active = true, label = label, zoomRatio = 1f, resolution = resolution)
@@ -160,7 +168,10 @@ class CameraController(
             } catch (e: Exception) {
                 notices.fallback(
                     KEY_ZOOM,
-                    "Couldn't switch to the ultrawide view, so the normal rear view is used.",
+                    tr(
+                        "Couldn't switch to the ultrawide view, so the normal rear view is used.",
+                        "تغییر به نمای فوق‌عریض ممکن نشد؛ از نمای عادی دوربین پشت استفاده می‌شود.",
+                    ),
                     "camera", "setZoomRatio($minZoom)", e.javaClass.simpleName + ": " + e.message, "zoom 1x",
                 )
                 _status.value = Status(active = true, label = label, zoomRatio = 1f, resolution = resolution)
@@ -178,7 +189,11 @@ class CameraController(
         } catch (e: Exception) {
             if (!frameErrorReported) {
                 frameErrorReported = true
-                notices.error(KEY_FRAME, "Some camera frames could not be read.", "camera", "analyze frame failed", e)
+                notices.error(
+                    KEY_FRAME,
+                    tr("Some camera frames could not be read.", "برخی فریم‌های دوربین قابل خواندن نبودند."),
+                    "camera", "analyze frame failed", e,
+                )
             }
         } finally {
             proxy.close()

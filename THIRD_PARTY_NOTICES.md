@@ -72,3 +72,8 @@ The following CC0 recordings were trimmed, level-adjusted, and converted to mono
 
 - **Source repository**: <https://github.com/libretro/Genesis-Plus-GX> (fetched at build time at pinned commit `51348f65738b0c75f4b8b4488fbc67645e3769af`)
 - **Usage**: Compiled as a native JNI library (`libgenesis_jni.so`) to run user-supplied Sega Genesis / Mega Drive ROMs in Retro Sonic. No copyrighted Sega ROMs are bundled with this application.
+
+## Persian Typography (`app/src/main/res/font/`)
+
+- **Vazirmatn** (`vazirmatn_regular.ttf`, `vazirmatn_semibold.ttf`, `vazirmatn_bold.ttf`): Created by Saber Rastikerdar (<https://github.com/rastikerdar/vazirmatn>), licensed under the SIL Open Font License 1.1.
+- **Lalezar** (`lalezar_regular.ttf`): Created by Borna Izadpanah (<https://github.com/BornaIz/Lalezar>), licensed under the SIL Open Font License 1.1.

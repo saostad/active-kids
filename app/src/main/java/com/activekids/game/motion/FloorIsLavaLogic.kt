@@ -1,14 +1,17 @@
 package com.activekids.game.motion
 
+import com.activekids.i18n.tr
 import com.activekids.settings.GameDifficulty
 import kotlin.math.abs
 
 internal enum class LavaPhase { SAFE, WARNING, ERUPTION }
 
-internal enum class LavaGemTier(val points: Int, val label: String) {
-    EMERALD(2, "EMERALD"),
-    SAPPHIRE(3, "SAPPHIRE"),
-    CROWN_RELIC(4, "CROWN RELIC"),
+internal enum class LavaGemTier(val points: Int, private val enLabel: String, private val faLabel: String) {
+    EMERALD(2, "EMERALD", "زمرد"),
+    SAPPHIRE(3, "SAPPHIRE", "یاقوت کبود"),
+    CROWN_RELIC(4, "CROWN RELIC", "تاج طلایی");
+
+    val label: String get() = tr(enLabel, faLabel)
 }
 
 internal enum class LavaEventType {

@@ -74,6 +74,9 @@ import com.activekids.game.motion.GenesisRomInfo
 import com.activekids.game.motion.GenesisRomLibrary
 import com.activekids.game.motion.SegaCoverArt
 import com.activekids.game.withDifficulty
+import com.activekids.i18n.AppLanguage
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.pose.CameraController
 import com.activekids.pose.PoseTracker
 import com.activekids.settings.CustomPianoSong
@@ -86,6 +89,7 @@ import com.activekids.settings.WorkoutDuration
 import com.activekids.settings.YogaDuration
 import com.activekids.settings.YouTubeImportState
 import kotlinx.coroutines.flow.StateFlow
+import java.util.Locale
 
 @Composable
 fun AppRoot(
@@ -126,14 +130,20 @@ private fun PermissionScreen(onRequestPermission: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Active Kids needs the camera", style = MaterialTheme.typography.headlineMedium)
+        Text(
+            tr("Active Kids needs the camera", "اکتیو کیدز به دوربین نیاز دارد"),
+            style = MaterialTheme.typography.headlineMedium,
+        )
         Spacer(Modifier.height(12.dp))
         Text(
-            "The camera sees players' movements. Video is processed on this phone only and is never saved or uploaded.",
+            tr(
+                "The camera sees players' movements. Video is processed on this phone only and is never saved or uploaded.",
+                "دوربین حرکات بازیکنان را می‌بیند. ویدیو فقط روی همین گوشی پردازش می‌شود و هرگز ذخیره یا ارسال نمی‌گردد.",
+            ),
             style = MaterialTheme.typography.bodyLarge,
         )
         Spacer(Modifier.height(24.dp))
-        Button(onClick = onRequestPermission) { Text("Allow camera") }
+        Button(onClick = onRequestPermission) { Text(tr("Allow camera", "اجازه دسترسی به دوربین")) }
     }
 }
 
@@ -152,9 +162,14 @@ private fun HomeScreen(
     val trk by trackerStatus.collectAsStateWithLifecycle()
     val engine by app.engine.status.collectAsStateWithLifecycle()
     val notices by app.notices.items.collectAsStateWithLifecycle()
+    val currentSettings by app.settings.settings.collectAsStateWithLifecycle()
     val simRunning = if (simStatus != null) simStatus.collectAsStateWithLifecycle().value else false
     var panelHidden by rememberSaveable { mutableStateOf(true) }
     val showPanel = tv.connected || !panelHidden
+    val toggleLanguage: () -> Unit = {
+        val next = if (currentSettings.language == AppLanguage.PERSIAN) AppLanguage.ENGLISH else AppLanguage.PERSIAN
+        app.settings.update { it.copy(language = next) }
+    }
 
     Row(Modifier.fillMaxSize()) {
         if (showPanel) {
@@ -162,11 +177,30 @@ private fun HomeScreen(
                 Modifier.width(360.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Active Kids", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                val currentSettings by app.settings.settings.collectAsStateWithLifecycle()
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        tr("Active Kids", "اکتیو کیدز"),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    OutlinedButton(
+                        onClick = toggleLanguage,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            if (currentSettings.language == AppLanguage.PERSIAN) "English" else "فارسی",
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
                 val customSongs by app.customPianoSongs.songs.collectAsStateWithLifecycle()
                 val ytImportState by app.youtubeImporter.state.collectAsStateWithLifecycle()
-                val allTracks = remember(customSongs) { PianoTrack.catalog(customSongs) }
+                val allTracks = remember(customSongs, currentSettings.language) { PianoTrack.catalog(customSongs) }
                 val mainHandler = remember { Handler(Looper.getMainLooper()) }
                 val onImportYouTube: (String) -> Unit = { url ->
                     app.youtubeImporter.importUrl(url) { track ->
@@ -177,9 +211,12 @@ private fun HomeScreen(
                 val character = engine.trailCharacterSelection
                 val pianoTrack = engine.pianoTrackSelection
                 if (difficulty != null) {
-                    Text("${engine.selectedGame.title} — Difficulty", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        tr("${engine.selectedGame.title} — Difficulty", "${engine.selectedGame.title} — درجه سختی"),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                     SettingDropdownRow(
-                        label = "Difficulty",
+                        label = tr("Difficulty", "سختی"),
                         options = GameDifficulty.entries,
                         selectedLabel = difficulty.label,
                         isSelected = { it == difficulty },
@@ -187,25 +224,27 @@ private fun HomeScreen(
                         onSelect = app.engine::selectDifficulty,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { app.engine.browseGames(-1) }) { Text("Easier") }
-                        OutlinedButton(onClick = { app.engine.browseGames(1) }) { Text("Harder") }
+                        OutlinedButton(onClick = { app.engine.browseGames(-1) }) { Text(tr("Easier", "آسان‌تر")) }
+                        OutlinedButton(onClick = { app.engine.browseGames(1) }) { Text(tr("Harder", "سخت‌تر")) }
                     }
                     Button(onClick = { app.engine.startGame(engine.selectedGame) }) {
-                        Text("Play ${engine.selectedGame.title} (${difficulty.shortLabel})")
+                        Text(tr("Play ${engine.selectedGame.title} (${difficulty.shortLabel})", "شروع ${engine.selectedGame.title} (${difficulty.shortLabel})"))
                     }
-                    TextButton(onClick = app.engine::cancelDifficultySelection) { Text("Back") }
+                    TextButton(onClick = app.engine::cancelDifficultySelection) { Text(tr("Back", "بازگشت")) }
                 } else if (character != null) {
-                    Text("Trail Dash runner", style = MaterialTheme.typography.titleMedium)
+                    Text(tr("Trail Dash runner", "دونده مسیر دویدن"), style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { app.engine.browseGames(-1) }) { Text("Previous") }
-                        OutlinedButton(onClick = { app.engine.browseGames(1) }) { Text("Next") }
+                        OutlinedButton(onClick = { app.engine.browseGames(-1) }) { Text(tr("Previous", "قبلی")) }
+                        OutlinedButton(onClick = { app.engine.browseGames(1) }) { Text(tr("Next", "بعدی")) }
                     }
-                    Button(onClick = { app.engine.startGame(GameKind.TRAIL_DASH) }) { Text("Next: Pick Difficulty (${character.title})") }
-                    TextButton(onClick = app.engine::cancelTrailCharacterSelection) { Text("Back to games") }
+                    Button(onClick = { app.engine.startGame(GameKind.TRAIL_DASH) }) {
+                        Text(tr("Next: Pick Difficulty (${character.title})", "بعدی: انتخاب سختی (${character.title})"))
+                    }
+                    TextButton(onClick = app.engine::cancelTrailCharacterSelection) { Text(tr("Back to games", "بازگشت به بازی‌ها")) }
                 } else if (pianoTrack != null) {
-                    Text("Magic Piano — Song & Speed", style = MaterialTheme.typography.titleMedium)
+                    Text(tr("Magic Piano — Song & Speed", "پیانوی جادویی — آهنگ و سرعت"), style = MaterialTheme.typography.titleMedium)
                     SettingDropdownRow(
-                        label = "Song",
+                        label = tr("Song", "آهنگ"),
                         options = allTracks,
                         selectedLabel = pianoTrack.title,
                         isSelected = { it.id == pianoTrack.id },
@@ -213,19 +252,26 @@ private fun HomeScreen(
                         onSelect = app.engine::selectPianoTrack,
                     )
                     SettingDropdownRow(
-                        label = "Speed",
+                        label = tr("Speed", "سرعت"),
                         options = PianoSpeedLevel.entries,
                         selectedLabel = engine.pianoSpeedSelection.label,
                         isSelected = { it == engine.pianoSpeedSelection },
-                        optionLabel = { "${it.label} (${"%.2f".format(it.speedMultiplier)}×)" },
+                        optionLabel = { "${it.label} (${AppLocale.decimal(it.speedMultiplier, 2)}×)" },
                         onSelect = app.engine::selectPianoSpeed,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { app.engine.browseGames(-1) }) { Text("Prev") }
-                        OutlinedButton(onClick = { app.engine.browseGames(1) }) { Text("Next") }
+                        OutlinedButton(onClick = { app.engine.browseGames(-1) }) { Text(tr("Prev", "قبلی")) }
+                        OutlinedButton(onClick = { app.engine.browseGames(1) }) { Text(tr("Next", "بعدی")) }
                     }
                     Button(onClick = app.engine::startPianoNow) {
-                        Text("Play ${pianoTrack.title} (${engine.pianoSpeedSelection.shortLabel})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            tr(
+                                "Play ${pianoTrack.title} (${engine.pianoSpeedSelection.shortLabel})",
+                                "اجرای ${pianoTrack.title} (${engine.pianoSpeedSelection.shortLabel})",
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     YouTubeSongImporterCard(
                         importState = ytImportState,
@@ -234,7 +280,7 @@ private fun HomeScreen(
                         onSelectTrack = app.engine::selectPianoTrack,
                         onDeleteSong = app.engine::deleteCustomPianoSong,
                     )
-                    TextButton(onClick = app.engine::cancelPianoSelection) { Text("Back") }
+                    TextButton(onClick = app.engine::cancelPianoSelection) { Text(tr("Back", "بازگشت")) }
                 } else {
                     val selectedPianoTrack = allTracks.firstOrNull { it.builtIn == currentSettings.pianoSong }
                         ?: allTracks.first()
@@ -312,7 +358,7 @@ private fun HomeScreen(
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     ) {
-                        Text("Settings", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tr("Settings", "تنظیمات"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (!tv.connected) {
                         OutlinedButton(
@@ -320,13 +366,13 @@ private fun HomeScreen(
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         ) {
-                            Text("Full screen", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr("Full screen", "تمام‌صفحه"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
                 if (BuildConfig.DEBUG && onToggleSim != null) {
                     OutlinedButton(onClick = onToggleSim) {
-                        Text(if (simRunning) "Stop Sim Players" else "Sim Players")
+                        Text(if (simRunning) tr("Stop Sim Players", "توقف شبیه‌ساز") else tr("Sim Players", "شبیه‌سازی بازیکن"))
                     }
                 }
                 StatusCard(tv, cam, trk, engine)
@@ -346,14 +392,34 @@ private fun HomeScreen(
                             .background(Color(0x990D182A), RoundedCornerShape(10.dp))
                             .clickable { panelHidden = false }
                             .padding(horizontal = 10.dp, vertical = 5.dp),
-                    ) { Text("Phone controls", color = Color(0xFFDCE8FA), fontSize = 11.sp) }
+                    ) { Text(tr("Phone controls", "کنترل گوشی"), color = Color(0xFFDCE8FA), fontSize = 11.sp) }
+                    Box(
+                        Modifier
+                            .background(Color(0x990D182A), RoundedCornerShape(10.dp))
+                            .clickable(onClick = toggleLanguage)
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            if (currentSettings.language == AppLanguage.PERSIAN) "EN" else "فارسی",
+                            color = Color(0xFFFACC15),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                     if (engine.game == null && (engine.pianoTrackSelection != null || engine.selectedGame == GameKind.MAGIC_PIANO)) {
                         Box(
                             Modifier
                                 .background(Color(0xCC7F1D3A), RoundedCornerShape(10.dp))
                                 .clickable { panelHidden = false }
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
-                        ) { Text("▶ Add YouTube URL", color = Color(0xFFFFE4EC), fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                        ) {
+                            Text(
+                                tr("▶ Add YouTube URL", "▶ افزودن لینک یوتیوب"),
+                                color = Color(0xFFFFE4EC),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                     if (engine.selectedGame == GameKind.RETRO_SONIC) {
                         Box(
@@ -363,7 +429,8 @@ private fun HomeScreen(
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                         ) {
                             Text(
-                                if (engine.game == GameKind.RETRO_SONIC) "🎮 START / Save" else "🎮 Import Sega ROM",
+                                if (engine.game == GameKind.RETRO_SONIC) tr("🎮 START / Save", "🎮 شروع / ذخیره")
+                                else tr("🎮 Import Sega ROM", "🎮 وارد کردن رام سگا"),
                                 color = Color(0xFFDBEAFE),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -381,25 +448,39 @@ private fun StatusCard(tv: TvState, cam: CameraController.Status, trk: PoseTrack
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             StatusLine(
-                "TV",
-                if (tv.connected) "${tv.name} (${tv.size})" else "Not connected. Plug in a USB-C → HDMI adapter. The game shows on this phone for now.",
+                tr("TV", "تلویزیون"),
+                if (tv.connected) "${tv.name} (${AppLocale.digits(tv.size.orEmpty())})"
+                else tr(
+                    "Not connected. Plug in a USB-C → HDMI adapter. The game shows on this phone for now.",
+                    "متصل نیست. مبدل USB-C به HDMI را وصل کنید. فعلاً بازی روی گوشی نمایش داده می‌شود.",
+                ),
                 ok = tv.connected,
             )
-            val zoom = cam.zoomRatio?.let { " · %.2f×".format(it) } ?: ""
-            StatusLine("Camera", cam.label + zoom + (cam.resolution?.let { " · $it" } ?: ""), ok = cam.active)
+            val zoom = cam.zoomRatio?.let { " · ${AppLocale.decimal(it, 2)}×" } ?: ""
+            StatusLine(
+                tr("Camera", "دوربین"),
+                cam.label + zoom + (cam.resolution?.let { " · ${AppLocale.digits(it)}" } ?: ""),
+                ok = cam.active,
+            )
             val tracking = when {
-                trk.failed -> "Failed to start"
-                !trk.ready -> "Starting…"
+                trk.failed -> tr("Failed to start", "خطا در راه‌اندازی")
+                !trk.ready -> tr("Starting…", "در حال راه‌اندازی…")
                 else -> {
                     val engineName = when (trk.backend) {
                         com.activekids.settings.PoseBackend.YOLO26_LITERT -> "yolo26n"
                         else -> "mediapipe ${trk.model?.name?.lowercase() ?: ""}".trim()
                     }
-                    "$engineName on ${trk.processorInUse?.name ?: trk.processorInUse?.label} · %.0f fps · %d ms".format(engine.trackingFps, engine.latencyMs)
+                    val procName = trk.processorInUse?.name ?: trk.processorInUse?.label
+                    val fpsText = AppLocale.digits(String.format(Locale.US, "%.0f", engine.trackingFps))
+                    val latText = AppLocale.num(engine.latencyMs)
+                    tr(
+                        "$engineName on $procName · $fpsText fps · $latText ms",
+                        "$engineName روی $procName · $fpsText فریم/ث · $latText میلی‌ث",
+                    )
                 }
             }
-            StatusLine("Tracking", tracking, ok = trk.ready && !trk.failed)
-            StatusLine("Players", engine.playersSeen.toString(), ok = engine.playersSeen > 0)
+            StatusLine(tr("Tracking", "ردیابی"), tracking, ok = trk.ready && !trk.failed)
+            StatusLine(tr("Players", "بازیکنان"), AppLocale.num(engine.playersSeen), ok = engine.playersSeen > 0)
         }
     }
 }
@@ -447,42 +528,42 @@ private fun GameCard(
             Column(Modifier.padding(12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(running.title, style = MaterialTheme.typography.titleLarge)
                 if (summary != null) {
-                    val timeLabel = when {
-                        summary.secondsLeft >= 60 -> "${summary.secondsLeft / 60}:${"%02d".format(summary.secondsLeft % 60)}"
-                        summary.secondsLeft > 0 -> "${summary.secondsLeft}s"
-                        else -> null
-                    }
-                    Text(if (timeLabel != null) "${summary.phase} · $timeLabel" else summary.phase)
+                    val timeLabel = if (summary.secondsLeft > 0) AppLocale.timerText(summary.secondsLeft) else null
+                    val phaseText = AppLocale.phaseLabel(summary.phase)
+                    Text(if (timeLabel != null) "$phaseText · $timeLabel" else phaseText)
                     if (engine.proximityPaused) {
                         Text(
-                            "⚠ Paused — player too close to TV/camera",
+                            tr("⚠ Paused — player too close to TV/camera", "⚠ متوقف شد — بازیکن بیش از حد به دوربین نزدیک است"),
                             color = WarningColor,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
                     if (engine.playerPaused) {
                         Text(
-                            "⏸ Tracking paused — face the camera & raise one hand to continue",
+                            tr(
+                                "⏸ Tracking paused — face the camera & raise one hand to continue",
+                                "⏸ ردیابی متوقف شد — رو به دوربین بایستید و یک دست را بالا ببرید",
+                            ),
                             color = WarningColor,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    Text(summary.scores.mapIndexed { i, s -> "P${i + 1}: $s" }.joinToString("   "))
-                    summary.goal?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    Text(summary.scores.mapIndexed { i, s -> "${AppLocale.playerTag(i)}: ${AppLocale.num(s)}" }.joinToString("   "))
+                    summary.goal?.let { Text(AppLocale.digits(it), style = MaterialTheme.typography.bodyMedium) }
                 }
                 val retryZone = engine.retryTrailZone
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { onStart(running) }) {
                         Text(when {
-                            retryZone != null -> "Retry zone ${retryZone.ordinal + 1}"
-                            engine.retryZombieBuilding -> "Retry building"
-                            else -> "Play again"
+                            retryZone != null -> tr("Retry zone ${retryZone.ordinal + 1}", "تکرار مرحله ${AppLocale.num(retryZone.ordinal + 1)}")
+                            engine.retryZombieBuilding -> tr("Retry building", "تکرار ساختمان")
+                            else -> tr("Play again", "بازی مجدد")
                         })
                     }
-                    OutlinedButton(onClick = onStop) { Text("Games") }
+                    OutlinedButton(onClick = onStop) { Text(tr("Games", "بازی‌ها")) }
                 }
                 if (retryZone != null) {
-                    TextButton(onClick = onRestartTrail) { Text("Restart run") }
+                    TextButton(onClick = onRestartTrail) { Text(tr("Restart run", "شروع از ابتدا")) }
                 }
             }
         }
@@ -494,7 +575,7 @@ private fun GameCard(
             Text(selected.title, style = MaterialTheme.typography.titleLarge)
             Text(selected.description, style = MaterialTheme.typography.bodyMedium)
             SettingDropdownRow(
-                label = "Difficulty",
+                label = tr("Difficulty", "سختی"),
                 options = GameDifficulty.entries,
                 selectedLabel = difficulty.label,
                 isSelected = { it == difficulty },
@@ -503,7 +584,7 @@ private fun GameCard(
             )
             if (selected.supportsLimbMode) {
                 SettingDropdownRow(
-                    label = "Play with",
+                    label = tr("Play with", "بازی با"),
                     options = LimbInputMode.entries,
                     selectedLabel = limbInputMode.label,
                     isSelected = { it == limbInputMode },
@@ -513,7 +594,7 @@ private fun GameCard(
             }
             if (selected == GameKind.YOGA_FLOW) {
                 SettingDropdownRow(
-                    label = "Duration",
+                    label = tr("Duration", "مدت"),
                     options = YogaDuration.entries,
                     selectedLabel = yogaDuration.label,
                     isSelected = { it == yogaDuration },
@@ -523,7 +604,7 @@ private fun GameCard(
             }
             if (selected == GameKind.MORNING_WORKOUT) {
                 SettingDropdownRow(
-                    label = "Duration",
+                    label = tr("Duration", "مدت"),
                     options = WorkoutDuration.entries,
                     selectedLabel = workoutDuration.label,
                     isSelected = { it == workoutDuration },
@@ -533,7 +614,7 @@ private fun GameCard(
             }
             if (selected == GameKind.TAEKWONDO_DOJO) {
                 SettingDropdownRow(
-                    label = "Belt",
+                    label = tr("Belt", "کمربند"),
                     options = TaekwondoBelt.entries,
                     selectedLabel = taekwondoBelt.shortLabel,
                     isSelected = { it == taekwondoBelt },
@@ -543,7 +624,7 @@ private fun GameCard(
             }
             if (selected == GameKind.MAGIC_PIANO) {
                 SettingDropdownRow(
-                    label = "Song",
+                    label = tr("Song", "آهنگ"),
                     options = pianoTracks,
                     selectedLabel = selectedPianoTrack.title,
                     isSelected = { it.id == selectedPianoTrack.id },
@@ -551,33 +632,42 @@ private fun GameCard(
                     onSelect = onPianoTrackChange,
                 )
                 SettingDropdownRow(
-                    label = "Speed",
+                    label = tr("Speed", "سرعت"),
                     options = PianoSpeedLevel.entries,
                     selectedLabel = pianoSpeedLevel.label,
                     isSelected = { it == pianoSpeedLevel },
-                    optionLabel = { "${it.label} (${"%.2f".format(it.speedMultiplier)}×)" },
+                    optionLabel = { "${it.label} (${AppLocale.decimal(it.speedMultiplier, 2)}×)" },
                     onSelect = onPianoSpeedLevelChange,
                 )
             }
             if (selected == GameKind.FREEZE_DANCE) {
-                val presets = remember {
-                    listOf(
-                        Triple("Relaxed", 65f, 1.0f),
-                        Triple("Normal", 40f, 0.75f),
-                        Triple("Strict", 25f, 0.45f),
-                    )
-                }
+                val presets = listOf(
+                    Triple(tr("Relaxed", "آسان"), 65f, 1.0f),
+                    Triple(tr("Normal", "عادی"), 40f, 0.75f),
+                    Triple(tr("Strict", "سخت‌گیرانه"), 25f, 0.45f),
+                )
                 val activePreset = presets.firstOrNull { kotlin.math.abs(freezeTolerancePercent - it.second) < 1f }
                 Text(
-                    "Tolerance: ${freezeTolerancePercent.toInt()}% · Stop time: ${"%.2f".format(freezeReactionSeconds)}s",
+                    tr(
+                        "Tolerance: ${freezeTolerancePercent.toInt()}% · Stop time: ${"%.2f".format(Locale.US, freezeReactionSeconds)}s",
+                        "انعطاف: ${AppLocale.num(freezeTolerancePercent.toInt())}٪ · زمان توقف: ${AppLocale.decimal(freezeReactionSeconds, 2)} ثانیه",
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                 )
                 SettingDropdownRow(
-                    label = "Sensitivity",
+                    label = tr("Sensitivity", "حساسیت"),
                     options = presets,
-                    selectedLabel = activePreset?.first ?: "Custom (${freezeTolerancePercent.toInt()}%)",
+                    selectedLabel = activePreset?.first ?: tr(
+                        "Custom (${freezeTolerancePercent.toInt()}%)",
+                        "دلخواه (${AppLocale.num(freezeTolerancePercent.toInt())}٪)",
+                    ),
                     isSelected = { it == activePreset },
-                    optionLabel = { "${it.first} (${it.second.toInt()}% · ${"%.2f".format(it.third)}s)" },
+                    optionLabel = {
+                        tr(
+                            "${it.first} (${it.second.toInt()}% · ${"%.2f".format(Locale.US, it.third)}s)",
+                            "${it.first} (${AppLocale.num(it.second.toInt())}٪ · ${AppLocale.decimal(it.third, 2)} ث)",
+                        )
+                    },
                     onSelect = { (_, tol, react) -> onFreezePresetChange(tol, react) },
                 )
             }
@@ -587,7 +677,7 @@ private fun GameCard(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 ) {
-                    Text("Start", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(tr("Start", "شروع"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Box(Modifier.weight(1.25f)) {
                     OutlinedButton(
@@ -595,7 +685,7 @@ private fun GameCard(
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     ) {
-                        Text("Choose game ▾", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tr("Choose game ▾", "انتخاب بازی ▾"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
                         GameKind.entries.forEach { kind ->
@@ -693,9 +783,16 @@ private fun YouTubeSongImporterCard(
 
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Play Any YouTube Song", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(
-                "Paste a YouTube link below or tap Share → Active Kids from the YouTube app.",
+                tr("Play Any YouTube Song", "اجرای هر آهنگ از یوتیوب"),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                tr(
+                    "Paste a YouTube link below or tap Share → Active Kids from the YouTube app.",
+                    "لینک یوتیوب را اینجا بچسبانید یا از برنامه یوتیوب گزینه اشتراک‌گذاری به اکتیو کیدز را بزنید.",
+                ),
                 style = MaterialTheme.typography.bodySmall,
             )
             OutlinedTextField(
@@ -722,13 +819,13 @@ private fun YouTubeSongImporterCard(
                     enabled = !isLoading,
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                ) { Text("Paste", maxLines = 1) }
+                ) { Text(tr("Paste", "چسباندن"), maxLines = 1) }
                 Button(
                     onClick = { onImportUrl(urlText) },
                     enabled = !isLoading && urlText.isNotBlank(),
                     modifier = Modifier.weight(1.4f),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                ) { Text(if (isLoading) "Loading..." else "Add & Play", maxLines = 1) }
+                ) { Text(if (isLoading) tr("Loading...", "در حال بارگذاری...") else tr("Add & Play", "افزودن و اجرا"), maxLines = 1) }
             }
             when (importState) {
                 is YouTubeImportState.Loading -> {
@@ -745,7 +842,10 @@ private fun YouTubeSongImporterCard(
                 }
                 is YouTubeImportState.Ready -> {
                     Text(
-                        "✓ Ready: ${importState.track.title} (${importState.track.baseBpm} BPM)",
+                        tr(
+                            "✓ Ready: ${importState.track.title} (${importState.track.baseBpm} BPM)",
+                            "✓ آماده: ${importState.track.title} (${AppLocale.num(importState.track.baseBpm)} ضرب)",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF4ADE80),
                         fontWeight = FontWeight.SemiBold,
@@ -754,7 +854,11 @@ private fun YouTubeSongImporterCard(
                 YouTubeImportState.Idle -> Unit
             }
             if (savedSongs.isNotEmpty()) {
-                Text("Saved YouTube songs (${savedSongs.size})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    tr("Saved YouTube songs (${savedSongs.size})", "آهنگ‌های ذخیره‌شده یوتیوب (${AppLocale.num(savedSongs.size)})"),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 savedSongs.forEach { song ->
                     Row(
                         Modifier.fillMaxWidth(),
@@ -767,7 +871,7 @@ private fun YouTubeSongImporterCard(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Text(
-                                "▶ ${song.title} · ${song.bpm.toInt()} BPM",
+                                "▶ ${song.title} · ${AppLocale.num(song.bpm.toInt())} BPM",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth(),
@@ -810,21 +914,24 @@ private fun SegaRomCard(
         library.importFromUri(context, uri)
             .onSuccess { imported ->
                 refreshTick++
-                statusMsg = "Imported: ${imported.title}"
+                statusMsg = tr("Imported: ${imported.title}", "وارد شد: ${imported.title}")
                 statusError = false
                 onImportSuccess(imported)
             }
             .onFailure { err ->
-                statusMsg = err.message ?: "Could not import ROM"
+                statusMsg = err.message ?: tr("Could not import ROM", "وارد کردن فایل رام ممکن نشد")
                 statusError = true
             }
     }
 
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Sega Genesis ROMs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(tr("Sega Genesis ROMs", "رام‌های سگا جنسیس"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                "Share any .md, .bin, .gen, .smd, .sms, .gg or .zip Sega ROM to Active Kids — or tap Import below. Step L/R to run, jump to jump, squat to Spin Dash.",
+                tr(
+                    "Share any .md, .bin, .gen, .smd, .sms, .gg or .zip Sega ROM to Active Kids — or tap Import below. Step L/R to run, jump to jump, squat to Spin Dash.",
+                    "فایل‌های رام سگا (.md, .bin, .gen, .smd, .sms, .gg یا .zip) را به اکتیو کیدز بفرستید یا دکمه وارد کردن را بزنید. گام چپ/راست: دویدن، پرش: پریدن، اسکوات: چرخش سریع.",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -834,40 +941,46 @@ private fun SegaRomCard(
                         onClick = onPressStart,
                         modifier = Modifier.weight(1.3f),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    ) { Text("Press START", maxLines = 1) }
+                    ) { Text(tr("Press START", "زدن دکمه START"), maxLines = 1) }
                     OutlinedButton(
                         onClick = onResetConsole,
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    ) { Text("Reset", maxLines = 1) }
+                    ) { Text(tr("Reset", "شروع مجدد"), maxLines = 1) }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = {
                             val ok = onSaveState()
                             refreshTick++
-                            statusMsg = if (ok) "Saved state!" else "Could not save state"
+                            statusMsg = if (ok) tr("Saved state!", "ذخیره شد!") else tr("Could not save state", "ذخیره وضعیت ممکن نشد")
                             statusError = !ok
                         },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    ) { Text("Save State", maxLines = 1) }
+                    ) { Text(tr("Save State", "ذخیره بازی"), maxLines = 1) }
                     OutlinedButton(
                         onClick = {
                             val ok = onLoadState()
-                            statusMsg = if (ok) "Loaded state!" else "No saved state yet"
+                            statusMsg = if (ok) tr("Loaded state!", "بازی بارگذاری شد!") else tr("No saved state yet", "هنوز ذخیره‌ای وجود ندارد")
                             statusError = !ok
                         },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    ) { Text("Load State", maxLines = 1) }
+                    ) { Text(tr("Load State", "بارگذاری بازی"), maxLines = 1) }
                 }
             }
             Button(
                 onClick = { picker.launch(arrayOf("*/*")) },
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-            ) { Text("Import Sega ROM (.md / .bin / .gg / .zip)", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            ) {
+                Text(
+                    tr("Import Sega ROM (.md / .bin / .gg / .zip)", "وارد کردن رام سگا (.md / .bin / .gg / .zip)"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             statusMsg?.let { msg ->
                 Text(
                     msg,
@@ -877,7 +990,11 @@ private fun SegaRomCard(
                 )
             }
             if (roms.isNotEmpty()) {
-                Text("Available Sega games (${roms.size})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    tr("Available Sega games (${roms.size})", "بازی‌های سگای موجود (${AppLocale.num(roms.size)})"),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 var coverTick by remember { mutableStateOf(0) }
                 val mainHandler = remember { Handler(Looper.getMainLooper()) }
                 roms.forEach { rom ->
@@ -894,7 +1011,7 @@ private fun SegaRomCard(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                statusMsg = "Selected: ${rom.title}"
+                                statusMsg = tr("Selected: ${rom.title}", "انتخاب شد: ${rom.title}")
                                 statusError = false
                                 onSelectRom(rom)
                             },
@@ -972,12 +1089,12 @@ private fun NoticeList(notices: List<Notice>, onDismiss: (String) -> Unit) {
         Card(colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.16f))) {
             Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    (if (n.fallback) "Fallback: " else "") + n.message,
+                    (if (n.fallback) tr("Fallback: ", "حالت جایگزین: ") else "") + n.message,
                     color = color,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { onDismiss(n.key) }) { Text("Dismiss") }
+                TextButton(onClick = { onDismiss(n.key) }) { Text(tr("Dismiss", "بستن")) }
             }
         }
     }

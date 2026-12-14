@@ -1,6 +1,7 @@
 package com.activekids.game.motion
 
 import com.activekids.game.GameSpace
+import com.activekids.i18n.tr
 import com.activekids.settings.PianoSong
 import com.activekids.settings.PianoSpeedLevel
 import com.activekids.settings.PianoTrack
@@ -8,10 +9,17 @@ import kotlin.math.abs
 
 internal enum class PianoTileState { FALLING, HOLDING, HIT, MISSED }
 
-internal enum class PianoHitGrade(val label: String, val points: Int, val color: Int) {
-    PERFECT("PERFECT!", 3, 0xFFFFE066.toInt()),
-    GREAT("GREAT!", 2, 0xFF7DD3FC.toInt()),
-    GOOD("GOOD", 1, 0xFFF9A8D4.toInt()),
+internal enum class PianoHitGrade(
+    private val enLabel: String,
+    private val faLabel: String,
+    val points: Int,
+    val color: Int,
+) {
+    PERFECT("PERFECT!", "عالی!", 3, 0xFFFFE066.toInt()),
+    GREAT("GREAT!", "آفرین!", 2, 0xFF7DD3FC.toInt()),
+    GOOD("GOOD", "خوب", 1, 0xFFF9A8D4.toInt());
+
+    val label: String get() = tr(enLabel, faLabel)
 }
 
 internal enum class MagicPianoEventType {

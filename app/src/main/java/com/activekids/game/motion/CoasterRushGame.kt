@@ -15,6 +15,8 @@ import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.difficultyFor
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 
 internal class CoasterRushGame(
@@ -24,7 +26,11 @@ internal class CoasterRushGame(
 ) : TimedMotionGame(settings.copy(maxPlayers = minOf(settings.maxPlayers, 2)), sound) {
     override val kind = GameKind.COASTER_RUSH
     override val scoreSound: SoundFx.Sfx? = null
-    override val countdownCaption = "Lean into turns. Lift your hands on drops."
+    override val countdownCaption
+        get() = tr(
+            "Lean into turns. Lift your hands on drops.",
+            "در پیچ‌ها خم شو. در سقوط‌ها دستت را بالا ببر.",
+        )
 
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
     private val logic = CoasterRushLogic(playerCount, settings.difficultyFor(GameKind.COASTER_RUSH))
@@ -122,27 +128,27 @@ internal class CoasterRushGame(
                 CoasterEventType.CLEARED -> {
                     cue(SoundFx.Sfx.COASTER_THRILL)
                     cue(SoundFx.Sfx.PERFECT)
-                    cueResult = "${ev.action?.prompt ?: "Nice!"}  +${ev.points}"
+                    cueResult = "${ev.action?.prompt ?: tr("Nice!", "عالی!")}  +${ev.points}"
                     cueResultUntilMs = logic.elapsedMs + RESULT_MS
                 }
                 CoasterEventType.DOUBLE_THRILL -> {
                     cue(SoundFx.Sfx.COASTER_DOUBLE)
                     cue(SoundFx.Sfx.FEVER)
-                    cueResult = "Double thrill!  +${ev.points}"
+                    cueResult = tr("Double thrill!  +${ev.points}", "هیجان دوتایی!  +${ev.points}")
                     cueResultUntilMs = logic.elapsedMs + RESULT_MS
                 }
                 CoasterEventType.MISSED -> {
                     cue(SoundFx.Sfx.COASTER_MISS)
-                    cueResult = "Move missed"
+                    cueResult = tr("Move missed", "حرکت از دست رفت")
                     cueResultUntilMs = logic.elapsedMs + RESULT_MS
                 }
                 CoasterEventType.STREAK_MILESTONE -> {
                     cue(SoundFx.Sfx.FEVER)
-                    cueResult += "   ·   ${ev.streak} in a row"
+                    cueResult += "   ·   ${tr("${ev.streak} in a row", "${ev.streak} تا پشت سر هم")}"
                 }
                 CoasterEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    cueResult += "   ·   Heart recovered"
+                    cueResult += "   ·   ${tr("Heart recovered", "یک قلب برگشت")}"
                 }
             }
         }
@@ -155,7 +161,8 @@ internal class CoasterRushGame(
             if (!showingPracticeTrack) {
                 showingPracticeTrack = true
                 notices?.fallback(
-                    "coaster-ride-video", "Coaster footage unavailable. Showing the practice track.",
+                    "coaster-ride-video",
+                    tr("Coaster footage unavailable. Showing the practice track.", "ویدیوی ترن هوایی در دسترس نیست. مسیر تمرینی نمایش داده می‌شود."),
                     "coaster-rush", "draw ride video", "no decoded frame", "draw practice track",
                 )
             }
@@ -169,7 +176,11 @@ internal class CoasterRushGame(
 
     override fun drawTopHud(canvas: Canvas) {
         val clock = "%d:%02d".format(secondsLeft / 60, secondsLeft % 60)
-        val cleared = if (logic.cuesCleared > 0) "    ·    ${logic.cuesCleared} cleared" else ""
+        val cleared = if (logic.cuesCleared > 0) {
+            "    ·    ${tr("${logic.cuesCleared} cleared", "${logic.cuesCleared} حرکت موفق")}"
+        } else {
+            ""
+        }
         ArcadeArt.drawOutlinedText(canvas, clock + cleared, 44f, 64f, 30f, Color.WHITE, Paint.Align.LEFT)
     }
 
@@ -188,14 +199,14 @@ internal class CoasterRushGame(
                 val action = activeCue.cue.action
                 val teach = hints.show("coaster-move-$action", activeCue.cue)
                 val base = when {
-                    activeCue.inActionWindow && teach -> "${action.arrow}  ${action.prompt} now"
+                    activeCue.inActionWindow && teach -> tr("${action.arrow}  ${action.prompt} now", "${action.arrow}  الان ${action.prompt}")
                     activeCue.inActionWindow -> "${action.arrow}  ${action.shortLabel}"
-                    teach -> "Get ready   ·   ${action.prompt}"
+                    teach -> tr("Get ready   ·   ${action.prompt}", "آماده باش   ·   ${action.prompt}")
                     else -> "${action.arrow}  ${action.shortLabel}"
                 }
                 if (playerCount > 1) {
                     val done = (0 until playerCount).filter { logic.isSlotClearedForCurrentCue(it) }
-                    if (done.isNotEmpty()) "$base   ·   P${done.first() + 1} ✓" else base
+                    if (done.isNotEmpty()) "$base   ·   ${AppLocale.playerTag(done.first())} ✓" else base
                 } else {
                     base
                 }

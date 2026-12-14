@@ -3,6 +3,8 @@ package com.activekids.game.motion
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.MessageDigest
@@ -80,19 +82,27 @@ class GenesisRomLibrary(private val rootDir: File) {
     fun importFromUri(context: Context, uri: Uri): Result<GenesisRomInfo> = runCatching {
         val rawName = queryDisplayName(context, uri) ?: "genesis_rom.md"
         val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: error("Could not read selected file")
+            ?: error(tr("Could not read selected file", "خواندن فایل انتخاب‌شده ممکن نشد"))
         importBytes(rawName, rawBytes).getOrThrow()
     }
 
     fun importBytes(fileName: String, rawBytes: ByteArray): Result<GenesisRomInfo> = runCatching {
-        require(rawBytes.isNotEmpty()) { "Selected file is empty" }
+        require(rawBytes.isNotEmpty()) { tr("Selected file is empty", "فایل انتخاب‌شده خالی است") }
         val (resolvedName, romBytes) = if (fileName.lowercase().endsWith(".zip")) {
-            extractRomFromZip(rawBytes) ?: error("No .md, .bin, .gen, .smd, .sms, or .gg ROM found inside ZIP")
+            extractRomFromZip(rawBytes) ?: error(
+                tr(
+                    "No .md, .bin, .gen, .smd, .sms, or .gg ROM found inside ZIP",
+                    "هیچ فایل رام .md, .bin, .gen, .smd, .sms یا .gg داخل ZIP پیدا نشد",
+                ),
+            )
         } else {
             fileName to rawBytes
         }
         require(romBytes.size in MIN_ROM_BYTES..MAX_ROM_BYTES) {
-            "File size (${romBytes.size / 1024} KB) does not look like a Sega Genesis ROM"
+            tr(
+                "File size (${romBytes.size / 1024} KB) does not look like a Sega Genesis ROM",
+                "حجم فایل (${AppLocale.num(romBytes.size / 1024)} کیلوبایت) شبیه رام سگا جنسیس نیست",
+            )
         }
         val ext = resolvedName.substringAfterLast('.', "md").lowercase()
             .takeIf { it in SUPPORTED_EXTENSIONS } ?: "md"

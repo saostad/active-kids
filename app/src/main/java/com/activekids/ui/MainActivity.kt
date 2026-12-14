@@ -12,11 +12,13 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.activekids.BuildConfig
@@ -31,6 +33,8 @@ import com.activekids.game.IdleTimeoutTracker
 import com.activekids.game.motion.GenesisRomInfo
 import com.activekids.game.motion.GenesisRomLibrary
 import com.activekids.game.withDifficulty
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.pose.CameraController
 import com.activekids.pose.PoseTracker
 import com.activekids.settings.GameDifficulty
@@ -84,7 +88,8 @@ class MainActivity : ComponentActivity() {
         val simDriver = if (BuildConfig.DEBUG) VirtualPoseDriver(app.engine).also { virtualPose = it } else null
 
         setContent {
-            ActiveKidsTheme {
+            val currentSettings by app.settings.settings.collectAsStateWithLifecycle()
+            ActiveKidsTheme(language = currentSettings.language) {
                 AppRoot(
                     app = app,
                     permission = permission,
@@ -192,19 +197,25 @@ class MainActivity : ComponentActivity() {
                             importedCount++
                         }
                         .onFailure { err ->
-                            lastError = err.message ?: "Could not import ROM"
+                            lastError = err.message ?: tr("Could not import ROM", "وارد کردن فایل رام ممکن نشد")
                         }
                 }
             }
             if (importedCount > 0) {
                 app.notices.info(
                     "sega-rom-import",
-                    if (importedCount == 1) "Added Sega game: ${lastImported?.title}"
-                    else "Added $importedCount Sega games!",
+                    if (importedCount == 1) tr("Added Sega game: ${lastImported?.title}", "بازی سگا اضافه شد: ${lastImported?.title}")
+                    else tr("Added $importedCount Sega games!", "${AppLocale.num(importedCount)} بازی سگا اضافه شد!"),
                 )
                 app.engine.openSegaRomPicker(lastImported)
             } else if (lastError != null) {
-                app.notices.post(Notice("sega-rom-import", NoticeLevel.WARNING, "Could not import Sega ROM: $lastError"))
+                app.notices.post(
+                    Notice(
+                        "sega-rom-import",
+                        NoticeLevel.WARNING,
+                        tr("Could not import Sega ROM: $lastError", "وارد کردن بازی سگا ممکن نشد: $lastError"),
+                    ),
+                )
             }
         }
     }

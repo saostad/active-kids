@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.os.SystemClock
 import com.activekids.core.NoticeCenter
+import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 import com.activekids.settings.PoseBackend
 import com.activekids.settings.PoseModel
@@ -144,7 +145,11 @@ class PoseTracker(
         try {
             landmarker?.close()
         } catch (e: RuntimeException) {
-            notices.error("tracker-close", "Body tracking did not shut down cleanly.", "pose", "PoseLandmarker.close failed", e)
+            notices.error(
+                "tracker-close",
+                tr("Body tracking did not shut down cleanly.", "ردیابی بدن به‌طور کامل بسته نشد."),
+                "pose", "PoseLandmarker.close failed", e,
+            )
         }
         landmarker = null
         pendingFrames.clear()
@@ -191,7 +196,10 @@ class PoseTracker(
                 } else {
                     notices.fallback(
                         key = KEY_PROCESSOR,
-                        userMessage = "${config.processor.name} body tracking could not start, so ${proc.name} is used.",
+                        userMessage = tr(
+                            "${config.processor.name} body tracking could not start, so ${proc.name} is used.",
+                            "ردیابی بدن روی ${config.processor.name} شروع نشد؛ از ${proc.name} استفاده می‌شود.",
+                        ),
                         area = "pose",
                         attempted = "PoseLandmarker on ${config.processor.name}",
                         reason = lastError?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "unavailable",
@@ -353,7 +361,10 @@ class PoseTracker(
                 } else {
                     notices.fallback(
                         key = KEY_PROCESSOR,
-                        userMessage = "${config.processor.name} YOLO26 tracking could not start, so ${proc.name} is used.",
+                        userMessage = tr(
+                            "${config.processor.name} YOLO26 tracking could not start, so ${proc.name} is used.",
+                            "ردیابی YOLO26 روی ${config.processor.name} شروع نشد؛ از ${proc.name} استفاده می‌شود.",
+                        ),
                         area = "pose",
                         attempted = "YOLO26 on ${config.processor.name}",
                         reason = lastError?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "unavailable",
@@ -479,7 +490,10 @@ class PoseTracker(
     private fun failStart(e: Throwable, context: Map<String, Any?>) {
         notices.error(
             KEY_START,
-            "Body tracking could not start. Try the Lite model or CPU in Settings.",
+            tr(
+                "Body tracking could not start. Try the Lite model or CPU in Settings.",
+                "ردیابی بدن شروع نشد. در تنظیمات مدل سبک یا CPU را امتحان کنید.",
+            ),
             "pose",
             "Pose tracker creation failed",
             e,
@@ -492,7 +506,11 @@ class PoseTracker(
     private fun reportDetectError(detail: String, e: Throwable) {
         if (detectErrorReported) return
         detectErrorReported = true
-        notices.error(KEY_DETECT, "Body tracking hit an error on some frames.", "pose", detail, e)
+        notices.error(
+            KEY_DETECT,
+            tr("Body tracking hit an error on some frames.", "ردیابی بدن در برخی فریم‌ها با خطا روبه‌رو شد."),
+            "pose", detail, e,
+        )
     }
 
     companion object {

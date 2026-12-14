@@ -12,11 +12,14 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
+import com.activekids.game.DisplayFont
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.Palette
 import com.activekids.game.ParticleStyle
 import com.activekids.game.difficultyFor
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 import kotlin.math.abs
 import kotlin.math.sin
@@ -30,9 +33,14 @@ internal class AnimalSafariGame(
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val feverPillLabel: String? = null
-    override val countdownCaption = "Copy the animal’s move for a photo."
+    override val countdownCaption
+        get() = tr(
+            "Copy the animal’s move for a photo.",
+            "حرکت حیوان را تقلید کن تا عکس بگیریم!",
+        )
 
     private val assets = AnimalSafariAssets.load(context)
+    private val displayTypeface = assets.displayTypeface ?: Typeface.DEFAULT_BOLD
     /** Fruit Punch-style warm dusk wash over the camera picture, so the skeleton reads against a bright room. */
     private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x120A04, topAlpha = 0x30, bottomAlpha = 0x80, edgeAlpha = 0x90)
     private val playerCount = minOf(settings.maxPlayers, 4).coerceAtLeast(1)
@@ -113,7 +121,14 @@ internal class AnimalSafariGame(
                     cue(SoundFx.Sfx.SAFARI_SNAP)
                     cue(SoundFx.Sfx.SAFARI_MASTER)
                     fx.burst(anchorX, anchorY, ParticleStyle.SPARKLE, 20, ev.animal.color, 360f, 15f, 500L)
-                    fx.popup("SNAP! +${ev.points}", anchorX, (anchorY - 35f).coerceAtLeast(310f), ev.animal.color, 46f, 880L)
+                    fx.popup(
+                        tr("SNAP! +${ev.points}", "چیلیک! +${AppLocale.num(ev.points)}"),
+                        anchorX,
+                        (anchorY - 35f).coerceAtLeast(310f),
+                        ev.animal.color,
+                        46f,
+                        880L,
+                    )
                 }
                 SafariEventType.CARD_COMPLETE -> {
                     cue(SoundFx.Sfx.PERFECT)
@@ -122,11 +137,25 @@ internal class AnimalSafariGame(
                 SafariEventType.ALBUM_COMPLETE -> {
                     cue(SoundFx.Sfx.STAR_AWARD)
                     fx.confettiShower(GameSpace.WIDTH, 38)
-                    fx.popup("ALBUM COMPLETE! +${ev.points}", CENTER_X, 225f, 0xFFFACC15.toInt(), 56f, 1_200L)
+                    fx.popup(
+                        tr("ALBUM COMPLETE! +${ev.points}", "آلبوم کامل شد! +${AppLocale.num(ev.points)}"),
+                        CENTER_X,
+                        225f,
+                        0xFFFACC15.toInt(),
+                        56f,
+                        1_200L,
+                    )
                 }
                 SafariEventType.STREAK_MILESTONE -> {
                     cue(SoundFx.Sfx.FEVER)
-                    fx.popup("WILD STREAK ×${ev.streak}!", CENTER_X, 740f, 0xFFFACC15.toInt(), 46f, 950L)
+                    fx.popup(
+                        tr("WILD STREAK ×${ev.streak}!", "رکورد سافاری ×${AppLocale.num(ev.streak)}!"),
+                        CENTER_X,
+                        740f,
+                        0xFFFACC15.toInt(),
+                        46f,
+                        950L,
+                    )
                 }
             }
         }
@@ -204,7 +233,8 @@ internal class AnimalSafariGame(
             ArcadeArt.drawOutlinedText(canvas, animal.emoji, cardCx, top + 114f + bob, 78f, Color.WHITE, outlineWidth = 4f)
         }
 
-        drawDisplayText(canvas, animal.title.uppercase(), cardCx, top + 174f, 24f, animal.color, outlineWidth = 4f)
+        val animalTitle = if (AppLocale.isPersian) animal.title else animal.title.uppercase()
+        drawDisplayText(canvas, animalTitle, cardCx, top + 174f, 24f, animal.color, outlineWidth = 4f)
 
         // Mini visual Stick-Figure Pose Demo diagram box
         rect.set(left + 22f, top + 188f, right - 22f, top + 314f)
@@ -223,7 +253,10 @@ internal class AnimalSafariGame(
             drawDisplayText(canvas, "→", cardCx, top + 261f, 28f, Color.WHITE)
             drawPoseGuideDiagram(canvas, animal, cardCx + 62f, top + 252f, if (target == animal.first) dim else animal.color, animal.second)
         }
-        if (showCue) ArcadeArt.drawOutlinedText(canvas, animal.cue.uppercase(), cardCx, top + 350f, 19f, Color.WHITE, outlineWidth = 3f)
+        if (showCue) {
+            val cueText = if (AppLocale.isPersian) animal.cue else animal.cue.uppercase()
+            ArcadeArt.drawOutlinedText(canvas, cueText, cardCx, top + 350f, 19f, Color.WHITE, outlineWidth = 3f)
+        }
 
         // Prompt timer progress track along bottom inner edge
         val trackL = left + 22f
@@ -360,7 +393,7 @@ internal class AnimalSafariGame(
                 0x55FFFFFF,
                 if (done) 0xFF4ADE80.toInt() else pColor,
             )
-            val badge = if (done) "✓" else "P${slot + 1}"
+            val badge = if (done) "✓" else AppLocale.playerTag(slot)
             drawDisplayText(
                 canvas,
                 badge,
@@ -392,7 +425,7 @@ internal class AnimalSafariGame(
 
         drawDisplayText(
             canvas,
-            "SAFARI ALBUM",
+            tr("SAFARI ALBUM", "آلبوم سافاری"),
             left + 88f,
             top + 36f,
             22f,
@@ -402,7 +435,10 @@ internal class AnimalSafariGame(
         )
         ArcadeArt.drawOutlinedText(
             canvas,
-            "${logic.masteredAnimals.size}/${SafariAnimal.entries.size} STAMPS",
+            tr(
+                "${logic.masteredAnimals.size}/${SafariAnimal.entries.size} STAMPS",
+                "${AppLocale.num(logic.masteredAnimals.size)}/${AppLocale.num(SafariAnimal.entries.size)} مُهر",
+            ),
             right - 18f,
             top + 36f,
             18f,
@@ -451,15 +487,19 @@ internal class AnimalSafariGame(
         outlineColor: Int = 0xFF0A1220.toInt(),
         outlineWidth: Float = 5f,
     ) {
+        val face = DisplayFont.resolve(displayTypeface, display = true)
+        val rendered = AppLocale.digits(value)
+        displayOutlinePaint.typeface = face
         displayOutlinePaint.textSize = size
         displayOutlinePaint.textAlign = align
         displayOutlinePaint.color = outlineColor
         displayOutlinePaint.strokeWidth = outlineWidth
-        canvas.drawText(value, x, y, displayOutlinePaint)
+        canvas.drawText(rendered, x, y, displayOutlinePaint)
+        displayTextPaint.typeface = face
         displayTextPaint.textSize = size
         displayTextPaint.textAlign = align
         displayTextPaint.color = color
-        canvas.drawText(value, x, y, displayTextPaint)
+        canvas.drawText(rendered, x, y, displayTextPaint)
     }
 
     private companion object {

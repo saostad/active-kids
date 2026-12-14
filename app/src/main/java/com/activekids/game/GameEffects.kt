@@ -10,6 +10,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
+import com.activekids.i18n.AppLocale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -569,19 +570,20 @@ object ArcadeArt {
         outlineWidth: Float = 6f,
         typeface: Typeface? = null,
     ) {
-        val face = typeface ?: Typeface.DEFAULT_BOLD
+        val face = DisplayFont.resolve(typeface)
+        val rendered = AppLocale.digits(text)
         outlineTextPaint.typeface = face
         textPaint.typeface = face
         outlineTextPaint.textAlign = align
         outlineTextPaint.textSize = size
         outlineTextPaint.color = outlineColor
         outlineTextPaint.strokeWidth = outlineWidth
-        canvas.drawText(text, x, y, outlineTextPaint)
+        canvas.drawText(rendered, x, y, outlineTextPaint)
 
         textPaint.textAlign = align
         textPaint.textSize = size
         textPaint.color = color
-        canvas.drawText(text, x, y, textPaint)
+        canvas.drawText(rendered, x, y, textPaint)
     }
 
     /** [drawOutlinedText] in the shared cartoon display face (see [DisplayFont]), for titles, banners and HUD cards. */
@@ -595,7 +597,7 @@ object ArcadeArt {
         align: Paint.Align = Paint.Align.CENTER,
         outlineColor: Int = 0xD0091222.toInt(),
         outlineWidth: Float = 6f,
-    ) = drawOutlinedText(canvas, text, x, y, size, color, align, outlineColor, outlineWidth, DisplayFont.loaded)
+    ) = drawOutlinedText(canvas, text, x, y, size, color, align, outlineColor, outlineWidth, DisplayFont.resolve(display = true))
 
     fun drawGradientBackdrop(canvas: Canvas, topColor: Int, bottomColor: Int, height: Float = GameSpace.HEIGHT) {
         val paint = cachedGradPaint?.takeIf {

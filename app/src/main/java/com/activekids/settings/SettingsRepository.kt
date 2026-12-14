@@ -3,6 +3,9 @@ package com.activekids.settings
 import android.content.Context
 import android.content.SharedPreferences
 import com.activekids.core.NoticeCenter
+import com.activekids.i18n.AppLanguage
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -16,12 +19,13 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
     fun update(transform: (AppSettings) -> AppSettings): String? {
         val next = transform(_settings.value)
         next.validationErrors().firstOrNull()?.let { return it }
-        if (!save(next)) return "Could not save settings. Try again."
+        if (!save(next)) return tr("Could not save settings. Try again.", "ذخیره تنظیمات ممکن نشد. دوباره تلاش کنید.")
+        AppLocale.set(next.language)
         _settings.value = next
         return null
     }
 
-    fun resetToDefaults(): String? = update { AppSettings() }
+    fun resetToDefaults(): String? = update { AppSettings(language = _settings.value.language) }
 
     private fun load(): AppSettings {
         val rawLimbMode = if (prefs.contains(KEY_LIMB_INPUT_MODE)) {
@@ -47,7 +51,14 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
                 }
             }
         }
+        val initialLanguage = if (prefs.contains(KEY_LANGUAGE)) {
+            readEnum(KEY_LANGUAGE, AppLanguage.systemDefault())
+        } else {
+            AppLanguage.systemDefault()
+        }
+        AppLocale.set(initialLanguage)
         var s = AppSettings(
+            language = initialLanguage,
             camera = readEnum(KEY_CAMERA, AppSettings().camera),
             resolution = readEnum(KEY_RESOLUTION, AppSettings().resolution),
             poseBackend = readEnum(KEY_POSE_BACKEND, AppSettings().poseBackend),
@@ -70,6 +81,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             gameDifficulties = difficulties,
             soundOn = readBool(KEY_SOUND, AppSettings().soundOn),
             musicOn = readBool(KEY_MUSIC, AppSettings().musicOn),
+            voiceCoachOn = readBool(KEY_VOICE_COACH, AppSettings().voiceCoachOn),
             exitGestureEnabled = readBool(KEY_EXIT_GESTURE_ENABLED, AppSettings().exitGestureEnabled),
             zombieManualReload = readBool("zombieManualReload", AppSettings().zombieManualReload),
             zombieTrackingTimeoutEnabled = readBool("zombieTrackingTimeoutEnabled", AppSettings().zombieTrackingTimeoutEnabled),
@@ -105,10 +117,16 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
         notices.fallback(
             key = "settings-$key",
             userMessage = if (key == spec.key) {
-                val default = spec.format(spec.read(AppSettings()))
-                "Saved setting “${spec.label}” was invalid, so the default ($default${spec.unit}) is used."
+                val default = AppLocale.digits(spec.format(spec.read(AppSettings())))
+                tr(
+                    "Saved setting “${spec.label}” was invalid, so the default ($default${spec.unit}) is used.",
+                    "تنظیم ذخیره‌شده «${spec.label}» نامعتبر بود؛ مقدار پیش‌فرض ($default${spec.unit}) استفاده شد.",
+                )
             } else {
-                "An older “${spec.label}” value was invalid and was skipped."
+                tr(
+                    "An older “${spec.label}” value was invalid and was skipped.",
+                    "یک مقدار قدیمی برای «${spec.label}» نامعتبر بود و نادیده گرفته شد.",
+                )
             },
             area = "settings",
             attempted = "load $key",
@@ -120,6 +138,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
 
     private fun save(s: AppSettings): Boolean {
         val editor = prefs.edit()
+            .putString(KEY_LANGUAGE, s.language.name)
             .putString(KEY_CAMERA, s.camera.name)
             .putString(KEY_RESOLUTION, s.resolution.name)
             .putString(KEY_POSE_BACKEND, s.poseBackend.name)
@@ -143,6 +162,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             .putBoolean(KEY_BUTT_MODE_PROMOTED, true)
             .putBoolean(KEY_SOUND, s.soundOn)
             .putBoolean(KEY_MUSIC, s.musicOn)
+            .putBoolean(KEY_VOICE_COACH, s.voiceCoachOn)
             .putBoolean(KEY_EXIT_GESTURE_ENABLED, s.exitGestureEnabled)
             .putBoolean("zombieManualReload", s.zombieManualReload)
             .putBoolean("zombieTrackingTimeoutEnabled", s.zombieTrackingTimeoutEnabled)
@@ -153,7 +173,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
         SettingSpecs.all.forEach { editor.putFloat(it.key, it.read(s)) }
         val ok = editor.commit()
         if (!ok) {
-            notices.error("settings-save", "Could not save settings.", "settings", "SharedPreferences commit returned false")
+            notices.error("settings-save", tr("Could not save settings.", "ذخیره تنظیمات ممکن نشد."), "settings", "SharedPreferences commit returned false")
         } else {
             notices.clear("settings-save")
         }
@@ -169,7 +189,10 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
         return enumValues<E>().firstOrNull { it.name == raw } ?: default.also {
             notices.fallback(
                 key = "settings-$key",
-                userMessage = "A saved setting ($key) was not recognized, so the default is used.",
+                userMessage = tr(
+                    "A saved setting ($key) was not recognized, so the default is used.",
+                    "یک تنظیم ذخیره‌شده ($key) قابل شناسایی نبود؛ مقدار پیش‌فرض استفاده شد.",
+                ),
                 area = "settings",
                 attempted = "load $key",
                 reason = "unknown value \"$raw\"",
@@ -181,7 +204,14 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
     private fun readBool(key: String, default: Boolean): Boolean = try {
         prefs.getBoolean(key, default)
     } catch (e: ClassCastException) {
-        notices.fallback("settings-$key", "A saved setting ($key) was unreadable, so the default is used.", "settings", "load $key", "wrong type", default.toString())
+        notices.fallback(
+            "settings-$key",
+            tr(
+                "A saved setting ($key) was unreadable, so the default is used.",
+                "یک تنظیم ذخیره‌شده ($key) خوانا نبود؛ مقدار پیش‌فرض استفاده شد.",
+            ),
+            "settings", "load $key", "wrong type", default.toString(),
+        )
         default
     }
 
@@ -190,6 +220,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             "runnerHeartProtectionSeconds", "fruitHeartProtectionSeconds", "zombieProtectionSeconds", "duckProtectionSeconds",
         )
         const val PREFS = "active_kids_settings"
+        const val KEY_LANGUAGE = "language"
         const val KEY_CAMERA = "camera"
         const val KEY_RESOLUTION = "resolution"
         const val KEY_POSE_BACKEND = "poseBackend"
@@ -214,6 +245,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
         const val KEY_DIFFICULTY_PREFIX = "difficulty_"
         const val KEY_SOUND = "soundOn"
         const val KEY_MUSIC = "musicOn"
+        const val KEY_VOICE_COACH = "voiceCoachOn"
         const val KEY_EXIT_GESTURE_ENABLED = "exitGestureEnabled"
         const val KEY_PLAY_FULL_ROUND = "playFullRound"
     }

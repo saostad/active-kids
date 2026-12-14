@@ -1,74 +1,114 @@
 package com.activekids.settings
 
+import com.activekids.i18n.AppLanguage
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
+import java.util.Locale
 import kotlin.math.roundToInt
 
-enum class CameraChoice(val label: String) {
-    REAR_WIDEST("Rear, widest (ultrawide)"),
-    REAR("Rear, main"),
-    FRONT("Front"),
+enum class CameraChoice(private val enLabel: String, private val faLabel: String) {
+    REAR_WIDEST("Rear, widest (ultrawide)", "پشت، فوق‌عریض (اولتراواید)"),
+    REAR("Rear, main", "پشت، اصلی"),
+    FRONT("Front", "جلو");
+
+    val label: String get() = tr(enLabel, faLabel)
 }
 
-enum class AnalysisResolution(val label: String, val width: Int, val height: Int) {
-    SD("640×480 (faster)", 640, 480),
-    HD("1280×720 (sharper on TV)", 1280, 720),
+enum class AnalysisResolution(private val enLabel: String, private val faLabel: String, val width: Int, val height: Int) {
+    SD("640×480 (faster)", "۶۴۰×۴۸۰ (سریع‌تر)", 640, 480),
+    HD("1280×720 (sharper on TV)", "۱۲۸۰×۷۲۰ (واضح‌تر روی تلویزیون)", 1280, 720);
+
+    val label: String get() = tr(enLabel, faLabel)
 }
 
-enum class PoseBackend(val label: String) {
-    MEDIAPIPE("MediaPipe BlazePose (33-pt)"),
-    YOLO26_LITERT("YOLO26-Pose LiteRT (Multi-player NPU)"),
+enum class PoseBackend(private val enLabel: String, private val faLabel: String) {
+    MEDIAPIPE("MediaPipe BlazePose (33-pt)", "MediaPipe BlazePose (۳۳ نقطه)"),
+    YOLO26_LITERT("YOLO26-Pose LiteRT (Multi-player NPU)", "YOLO26-Pose LiteRT (چندنفره NPU)");
+
+    val label: String get() = tr(enLabel, faLabel)
 }
 
-enum class PoseModel(val label: String, val assetName: String) {
-    LITE("Lite (fastest)", "pose_landmarker_lite.task"),
-    FULL("Full (more accurate)", "pose_landmarker_full.task"),
-    HEAVY("Heavy (highest accuracy)", "pose_landmarker_heavy.task"),
+enum class PoseModel(private val enLabel: String, private val faLabel: String, val assetName: String) {
+    LITE("Lite (fastest)", "سبک (سریع‌ترین)", "pose_landmarker_lite.task"),
+    FULL("Full (more accurate)", "کامل (دقیق‌تر)", "pose_landmarker_full.task"),
+    HEAVY("Heavy (highest accuracy)", "سنگین (بیشترین دقت)", "pose_landmarker_heavy.task");
+
+    val label: String get() = tr(enLabel, faLabel)
 }
 
-enum class Processor(val label: String) {
-    NPU("NPU (Tensor / AI)"),
-    GPU("GPU"),
-    CPU("CPU"),
+enum class Processor(private val enLabel: String, private val faLabel: String) {
+    NPU("NPU (Tensor / AI)", "NPU (تنسور / هوش مصنوعی)"),
+    GPU("GPU", "GPU (پردازنده گرافیکی)"),
+    CPU("CPU", "CPU (پردازنده مرکزی)");
+
+    val label: String get() = tr(enLabel, faLabel)
 }
 
-enum class YogaDuration(val label: String, val minutes: Int) {
-    MIN_15("15 min", 15),
-    MIN_20("20 min", 20),
-    MIN_30("30 min", 30),
+enum class YogaDuration(private val enLabel: String, private val faLabel: String, val minutes: Int) {
+    MIN_15("15 min", "۱۵ دقیقه", 15),
+    MIN_20("20 min", "۲۰ دقیقه", 20),
+    MIN_30("30 min", "۳۰ دقیقه", 30);
+
+    val label: String get() = tr(enLabel, faLabel)
 }
 
-enum class WorkoutDuration(val label: String, val minutes: Int) {
-    MIN_10("10 min", 10),
-    MIN_15("15 min", 15),
-    MIN_20("20 min", 20),
-    MIN_30("30 min", 30),
+enum class WorkoutDuration(private val enLabel: String, private val faLabel: String, val minutes: Int) {
+    MIN_10("10 min", "۱۰ دقیقه", 10),
+    MIN_15("15 min", "۱۵ دقیقه", 15),
+    MIN_20("20 min", "۲۰ دقیقه", 20),
+    MIN_30("30 min", "۳۰ دقیقه", 30);
+
+    val label: String get() = tr(enLabel, faLabel)
 }
 
-enum class TaekwondoBelt(val label: String, val shortLabel: String, val accentColor: Int) {
-    ALL_BELTS("All Belts (Full Dojo)", "All Belts", 0xFFF59E0B.toInt()),
-    WHITE_BELT("White Belt — Basics", "White", 0xFFE2E8F0.toInt()),
-    YELLOW_BELT("Yellow Belt — Core Kicks", "Yellow", 0xFFFACC15.toInt()),
-    BLUE_BELT("Blue Belt — Power Kicks", "Blue", 0xFF38BDF8.toInt()),
+enum class TaekwondoBelt(
+    private val enLabel: String,
+    private val faLabel: String,
+    private val enShortLabel: String,
+    private val faShortLabel: String,
+    val accentColor: Int,
+) {
+    ALL_BELTS("All Belts (Full Dojo)", "همه کمربندها (دوجو کامل)", "All Belts", "همه", 0xFFF59E0B.toInt()),
+    WHITE_BELT("White Belt — Basics", "کمربند سفید — پایه‌ها", "White", "سفید", 0xFFE2E8F0.toInt()),
+    YELLOW_BELT("Yellow Belt — Core Kicks", "کمربند زرد — ضربات اصلی", "Yellow", "زرد", 0xFFFACC15.toInt()),
+    BLUE_BELT("Blue Belt — Power Kicks", "کمربند آبی — ضربات قدرتی", "Blue", "آبی", 0xFF38BDF8.toInt());
+
+    val label: String get() = tr(enLabel, faLabel)
+    val shortLabel: String get() = tr(enShortLabel, faShortLabel)
 }
 
 enum class GameDifficulty(
-    val label: String,
-    val shortLabel: String,
+    private val enLabel: String,
+    private val faLabel: String,
+    private val enShortLabel: String,
+    private val faShortLabel: String,
     val accentColor: Int,
     val goalMultiplier: Float,
 ) {
-    EASY("Easy", "Easy", 0xFF4ADE80.toInt(), 0.75f),
-    MEDIUM("Medium", "Medium", 0xFF38BDF8.toInt(), 1.0f),
-    HARD("Hard", "Hard", 0xFFFB7185.toInt(), 1.35f);
+    EASY("Easy", "آسان", "Easy", "آسان", 0xFF4ADE80.toInt(), 0.75f),
+    MEDIUM("Medium", "متوسط", "Medium", "متوسط", 0xFF38BDF8.toInt(), 1.0f),
+    HARD("Hard", "سخت", "Hard", "سخت", 0xFFFB7185.toInt(), 1.35f);
+
+    val label: String get() = tr(enLabel, faLabel)
+    val shortLabel: String get() = tr(enShortLabel, faShortLabel)
 
     fun offset(delta: Int): GameDifficulty = entries[(ordinal + delta).mod(entries.size)]
 }
 
-enum class LimbInputMode(val label: String, val shortLabel: String) {
-    HANDS_FEET_BUTT("Hands, Feet & Butt", "All"),
-    HANDS_AND_FEET("Hands & Feet", "H + F"),
-    HANDS_ONLY("Hands Only", "Hands"),
-    FEET_ONLY("Feet Only", "Feet"),
-    BUTT_ONLY("Butt Only!", "Butt Only");
+enum class LimbInputMode(
+    private val enLabel: String,
+    private val faLabel: String,
+    private val enShortLabel: String,
+    private val faShortLabel: String,
+) {
+    HANDS_FEET_BUTT("Hands, Feet & Butt", "دست، پا و نشیمنگاه", "All", "همه"),
+    HANDS_AND_FEET("Hands & Feet", "دست و پا", "H + F", "دست+پا"),
+    HANDS_ONLY("Hands Only", "فقط دست", "Hands", "دست"),
+    FEET_ONLY("Feet Only", "فقط پا", "Feet", "پا"),
+    BUTT_ONLY("Butt Only!", "فقط نشیمنگاه!", "Butt Only", "نشیمنگاه");
+
+    val label: String get() = tr(enLabel, faLabel)
+    val shortLabel: String get() = tr(enShortLabel, faShortLabel)
 
     val usesHands: Boolean get() = this == HANDS_FEET_BUTT || this == HANDS_AND_FEET || this == HANDS_ONLY
     val usesFeet: Boolean get() = this == HANDS_FEET_BUTT || this == HANDS_AND_FEET || this == FEET_ONLY
@@ -77,6 +117,7 @@ enum class LimbInputMode(val label: String, val shortLabel: String) {
 
 /** Every tunable that changes how the app behaves. Defaults live here; the Settings screen edits them. */
 data class AppSettings(
+    val language: AppLanguage = AppLanguage.ENGLISH,
     val camera: CameraChoice = CameraChoice.REAR_WIDEST,
     val resolution: AnalysisResolution = AnalysisResolution.HD,
     val poseBackend: PoseBackend = PoseBackend.MEDIAPIPE,
@@ -222,8 +263,10 @@ data class AppSettings(
     val gameDifficulties: Map<String, GameDifficulty> = emptyMap(),
     val soundOn: Boolean = true,
     val musicOn: Boolean = true,
+    val voiceCoachOn: Boolean = true,
     val musicVolumePercent: Float = 45f,
     val effectsVolumePercent: Float = 90f,
+    val voiceVolumePercent: Float = 95f,
     val exitGestureEnabled: Boolean = true,
     val exitHoldSeconds: Float = 2.5f,
     val idleAutoCloseMinutes: Int = 10,
@@ -258,47 +301,94 @@ data class AppSettings(
 /** Describes one numeric setting: its label, allowed range and how to read/write it. */
 class NumberSpec(
     val key: String,
-    val label: String,
-    val help: String,
+    private val enLabel: String,
+    private val enHelp: String,
     val min: Float,
     val max: Float,
     val step: Float,
-    val unit: String = "",
+    private val enUnit: String = "",
     val decimals: Int = 0,
-    val zeroLabel: String? = null,
+    private val enZeroLabel: String? = null,
+    private val faLabel: String = enLabel,
+    private val faHelp: String = enHelp,
     val read: (AppSettings) -> Float,
     val write: (AppSettings, Float) -> AppSettings,
 ) {
+    val label: String get() = tr(enLabel, faLabel)
+    val help: String get() = tr(enHelp, faHelp)
+    val unit: String get() = if (AppLocale.isPersian) translateUnit(enUnit) else enUnit
+    val zeroLabel: String? get() = enZeroLabel?.let { if (AppLocale.isPersian && it == "Off") "خاموش" else it }
+
     /** Number of in-between stops for a Material slider. */
     val sliderSteps: Int get() = ((max - min) / step).roundToInt() - 1
 
     fun validate(value: Float): String? = when {
-        value.isNaN() || value.isInfinite() -> "$label must be a number"
-        value < min - EPSILON || value > max + EPSILON -> "$label must be between ${format(min)} and ${format(max)}$unit"
+        value.isNaN() || value.isInfinite() ->
+            tr("$label must be a number", "$label باید یک عدد باشد")
+        value < min - EPSILON || value > max + EPSILON ->
+            tr(
+                "$label must be between ${format(min)} and ${format(max)}$unit",
+                "$label باید بین ${AppLocale.digits(format(min))} تا ${AppLocale.digits(format(max))}$unit باشد",
+            )
         else -> null
     }
 
     fun snap(value: Float): Float = (min + ((value - min) / step).roundToInt() * step).coerceIn(min, max)
 
-    fun format(value: Float): String = if (decimals == 0) value.roundToInt().toString() else "%.${decimals}f".format(value)
+    fun format(value: Float): String = if (decimals == 0) value.roundToInt().toString() else String.format(Locale.US, "%.${decimals}f", value)
 
-    fun display(value: Float): String = if (zeroLabel != null && value <= EPSILON) zeroLabel else format(value) + unit
+    fun display(value: Float): String {
+        val zl = zeroLabel
+        return if (zl != null && value <= EPSILON) zl else AppLocale.digits(format(value)) + unit
+    }
 
     private companion object {
         const val EPSILON = 1e-4f
+
+        fun translateUnit(en: String): String = when (en) {
+            " %" -> " ٪"
+            " s" -> " ثانیه"
+            " ms" -> " میلی‌ثانیه"
+            " min" -> " دقیقه"
+            " px" -> " پیکسل"
+            " m/s" -> " متر/ث"
+            " lanes/s" -> " لاین/ث"
+            " breaks" -> " استراحت"
+            " hits" -> " ضربه"
+            " flights" -> " پرواز"
+            " turns" -> " چرخش"
+            " targets" -> " هدف"
+            else -> en
+        }
     }
+}
+
+data class SettingSectionSpec(
+    val id: String,
+    private val enTitle: String,
+    private val faTitle: String,
+    val specs: List<NumberSpec>,
+) {
+    val title: String get() = tr(enTitle, faTitle)
 }
 
 object SettingSpecs {
     val maxPlayers = NumberSpec(
-        "maxPlayers", "Players at once", "How many people the camera tracks.",
-        1f, 4f, 1f, read = { it.maxPlayers.toFloat() }, write = { s, v -> s.copy(maxPlayers = v.roundToInt()) },
+        "maxPlayers",
+        "Players at once",
+        "How many people the camera tracks.",
+        1f, 4f, 1f,
+        faLabel = "تعداد بازیکنان هم‌زمان",
+        faHelp = "حداکثر تعداد افرادی که دوربین به‌صورت هم‌زمان ردیابی می‌کند.",
+        read = { it.maxPlayers.toFloat() }, write = { s, v -> s.copy(maxPlayers = v.roundToInt()) },
     )
     val detectionDepthPercent = NumberSpec(
         "detectionDepthPercent",
         "Detection depth range",
         "How far from the camera people are detected (the back line). Lower this to ignore people in the background (like the kitchen); 100% detects at any distance.",
-        15f, 100f, 5f, unit = " %",
+        15f, 100f, 5f, enUnit = " %",
+        faLabel = "محدوده عمق تشخیص",
+        faHelp = "حداکثر فاصله تشخیص افراد از دوربین (خط عقب). با کاهش آن، افراد در پس‌زمینه (مثل آشپزخانه) نادیده گرفته می‌شوند؛ ۱۰۰٪ همه فاصله‌ها را تشخیص می‌دهد.",
         read = { it.detectionDepthPercent.toFloat() },
         write = { s, v -> s.copy(detectionDepthPercent = v.roundToInt()) },
     )
@@ -306,7 +396,9 @@ object SettingSpecs {
         "closestDepthPercent",
         "Closest distance limit",
         "How close to the TV/camera players can stand (the front line) before the eye-safety warning and auto-pause trigger. Set to Off to disable.",
-        0f, 50f, 5f, unit = " %", zeroLabel = "Off",
+        0f, 50f, 5f, enUnit = " %", enZeroLabel = "Off",
+        faLabel = "حداقل فاصله از تلویزیون",
+        faHelp = "نزدیک‌ترین فاصله مجاز بازیکنان تا تلویزیون/دوربین (خط جلو) پیش از فعال شدن هشدار ایمنی چشم و توقف خودکار. برای غیرفعال‌سازی روی خاموش بگذارید.",
         read = { it.closestDepthPercent.toFloat() },
         write = { s, v -> s.copy(closestDepthPercent = v.roundToInt()) },
     )
@@ -314,156 +406,284 @@ object SettingSpecs {
         "playerJoinZonePercent",
         "New-player zone",
         "Width of the middle of the camera view where new players are picked up. People sitting at the sides are ignored until they step in. 100 % uses the whole view.",
-        30f, 100f, 5f, unit = " %",
+        30f, 100f, 5f, enUnit = " %",
+        faLabel = "ناحیه ورود بازیکن جدید",
+        faHelp = "پهنای بخش میانی تصویر دوربین برای پذیرش بازیکنان جدید. افرادی که در کناره‌ها نشسته‌اند تا وارد نشوند نادیده گرفته می‌شوند. ۱۰۰٪ کل کادر را پوشش می‌دهد.",
         read = { it.playerJoinZonePercent.toFloat() },
         write = { s, v -> s.copy(playerJoinZonePercent = v.roundToInt()) },
     )
     val detectionConfidence = NumberSpec(
-        "detectionConfidence", "Detection confidence", "Higher means fewer false people, but harder to detect.",
+        "detectionConfidence",
+        "Detection confidence",
+        "Higher means fewer false people, but harder to detect.",
         0.1f, 0.9f, 0.05f, decimals = 2,
+        faLabel = "اطمینان تشخیص فرد",
+        faHelp = "مقدار بالاتر تشخیص اشتباه را کم می‌کند، اما تشخیص افراد را سخت‌تر می‌کند.",
         read = { it.detectionConfidence }, write = { s, v -> s.copy(detectionConfidence = v) },
     )
     val trackingConfidence = NumberSpec(
-        "trackingConfidence", "Tracking confidence", "How sure tracking must be before re-detecting a person.",
+        "trackingConfidence",
+        "Tracking confidence",
+        "How sure tracking must be before re-detecting a person.",
         0.1f, 0.9f, 0.05f, decimals = 2,
+        faLabel = "اطمینان ردیابی",
+        faHelp = "میزان اطمینان لازم برای حفظ ردیابی پیش از تشخیص مجدد فرد.",
         read = { it.trackingConfidence }, write = { s, v -> s.copy(trackingConfidence = v) },
     )
     val landmarkVisibility = NumberSpec(
-        "landmarkVisibility", "Body-point visibility", "Hide hands/joints the model is less sure about than this.",
+        "landmarkVisibility",
+        "Body-point visibility",
+        "Hide hands/joints the model is less sure about than this.",
         0.1f, 0.9f, 0.05f, decimals = 2,
+        faLabel = "وضوح نقاط بدن",
+        faHelp = "مفاصل و دست‌هایی را که اطمینان مدل از آن‌ها کمتر از این مقدار باشد پنهان می‌کند.",
         read = { it.landmarkVisibility }, write = { s, v -> s.copy(landmarkVisibility = v) },
     )
     val roundSeconds = NumberSpec(
-        "roundSeconds", "Round time limit", "How much playing time a round can last.",
-        15f, 300f, 15f, unit = " s", read = { it.roundSeconds.toFloat() }, write = { s, v -> s.copy(roundSeconds = v.roundToInt()) },
+        "roundSeconds",
+        "Round time limit",
+        "How much playing time a round can last.",
+        15f, 300f, 15f, enUnit = " s",
+        faLabel = "مدت زمان هر دور",
+        faHelp = "حداکثر زمان بازی در هر دور.",
+        read = { it.roundSeconds.toFloat() }, write = { s, v -> s.copy(roundSeconds = v.roundToInt()) },
     )
     val countdownSeconds = NumberSpec(
-        "countdownSeconds", "Countdown", "3-2-1 before the game starts.",
-        0f, 10f, 1f, unit = " s", read = { it.countdownSeconds.toFloat() }, write = { s, v -> s.copy(countdownSeconds = v.roundToInt()) },
+        "countdownSeconds",
+        "Countdown",
+        "3-2-1 before the game starts.",
+        0f, 10f, 1f, enUnit = " s",
+        faLabel = "شمارش معکوس",
+        faHelp = "شمارش ۳-۲-۱ پیش از شروع بازی.",
+        read = { it.countdownSeconds.toFloat() }, write = { s, v -> s.copy(countdownSeconds = v.roundToInt()) },
     )
     val heartRecoverySeconds = NumberSpec(
-        "heartRecoverySeconds", "Heart recovery time", "How long a player or team is protected after losing a heart.",
-        2f, 8f, 1f, unit = " s", read = { it.heartRecoverySeconds.toFloat() },
+        "heartRecoverySeconds",
+        "Heart recovery time",
+        "How long a player or team is protected after losing a heart.",
+        2f, 8f, 1f, enUnit = " s",
+        faLabel = "زمان محافظت پس از از دست دادن قلب",
+        faHelp = "مدتی که بازیکن یا تیم پس از از دست دادن یک قلب در برابر ضربه بعدی محافظت می‌شود.",
+        read = { it.heartRecoverySeconds.toFloat() },
         write = { s, v -> s.copy(heartRecoverySeconds = v.roundToInt()) },
     )
     val bubblesPerSecond = NumberSpec(
-        "bubblesPerSecond", "Bubbles per second", "How quickly new bubbles appear.",
-        0.2f, 5f, 0.1f, decimals = 1, read = { it.bubblesPerSecond }, write = { s, v -> s.copy(bubblesPerSecond = v) },
+        "bubblesPerSecond",
+        "Bubbles per second",
+        "How quickly new bubbles appear.",
+        0.2f, 5f, 0.1f, decimals = 1,
+        faLabel = "حباب در ثانیه",
+        faHelp = "سرعت ظاهر شدن حباب‌های جدید.",
+        read = { it.bubblesPerSecond }, write = { s, v -> s.copy(bubblesPerSecond = v) },
     )
     val bubbleSizePercent = NumberSpec(
-        "bubbleSizePercent", "Bubble size", "Bubble radius as a share of the screen height.",
-        4f, 20f, 1f, unit = " %", read = { it.bubbleSizePercent }, write = { s, v -> s.copy(bubbleSizePercent = v) },
+        "bubbleSizePercent",
+        "Bubble size",
+        "Bubble radius as a share of the screen height.",
+        4f, 20f, 1f, enUnit = " %",
+        faLabel = "اندازه حباب",
+        faHelp = "شعاع حباب به نسبت ارتفاع صفحه.",
+        read = { it.bubbleSizePercent }, write = { s, v -> s.copy(bubbleSizePercent = v) },
     )
     val handRadiusPercent = NumberSpec(
-        "handRadiusPercent", "Hand reach", "How close a hand must be to pop (share of screen height). Bigger is easier.",
-        2f, 15f, 1f, unit = " %", read = { it.handRadiusPercent }, write = { s, v -> s.copy(handRadiusPercent = v) },
+        "handRadiusPercent",
+        "Hand reach",
+        "How close a hand must be to pop (share of screen height). Bigger is easier.",
+        2f, 15f, 1f, enUnit = " %",
+        faLabel = "شعاع برخورد دست",
+        faHelp = "فاصله لازم دست برای ترکاندن حباب (نسبت به ارتفاع صفحه). مقدار بزرگ‌تر آسان‌تر است.",
+        read = { it.handRadiusPercent }, write = { s, v -> s.copy(handRadiusPercent = v) },
     )
     val bubbleRiseSeconds = NumberSpec(
-        "bubbleRiseSeconds", "Bubble float time", "Seconds for a bubble to float from bottom to top. Bigger is slower.",
-        2f, 15f, 0.5f, unit = " s", decimals = 1, read = { it.bubbleRiseSeconds }, write = { s, v -> s.copy(bubbleRiseSeconds = v) },
+        "bubbleRiseSeconds",
+        "Bubble float time",
+        "Seconds for a bubble to float from bottom to top. Bigger is slower.",
+        2f, 15f, 0.5f, enUnit = " s", decimals = 1,
+        faLabel = "زمان بالا رفتن حباب",
+        faHelp = "تعداد ثانیه برای حرکت حباب از پایین به بالا. عدد بزرگ‌تر حرکت را آرام‌تر می‌کند.",
+        read = { it.bubbleRiseSeconds }, write = { s, v -> s.copy(bubbleRiseSeconds = v) },
     )
     val poseTolerancePercent = NumberSpec(
-        "poseTolerancePercent", "Pose tolerance", "How closely your arms and legs need to match the guide. Bigger is more forgiving.",
-        15f, 45f, 5f, unit = " %",
+        "poseTolerancePercent",
+        "Pose tolerance",
+        "How closely your arms and legs need to match the guide. Bigger is more forgiving.",
+        15f, 45f, 5f, enUnit = " %",
+        faLabel = "محدوده انعطاف حالت بدن",
+        faHelp = "میزان دقت لازم برای تطبیق دست و پا با راهنما. مقدار بیشتر بخشنده‌تر است.",
         read = { it.poseTolerancePercent }, write = { s, v -> s.copy(poseTolerancePercent = v) },
     )
     val runnerApproachSeconds = NumberSpec(
-        "runnerApproachSeconds", "Obstacle travel time", "How long obstacles take to reach you. Bigger is slower.",
-        2f, 6f, 0.5f, unit = " s", decimals = 1,
+        "runnerApproachSeconds",
+        "Obstacle travel time",
+        "How long obstacles take to reach you. Bigger is slower.",
+        2f, 6f, 0.5f, enUnit = " s", decimals = 1,
+        faLabel = "زمان رسیدن موانع",
+        faHelp = "مدتی که طول می‌کشد موانع به شما برسند. عدد بزرگ‌تر سرعت را کم می‌کند.",
         read = { it.runnerApproachSeconds }, write = { s, v -> s.copy(runnerApproachSeconds = v) },
     )
     val runnerSpacingSeconds = NumberSpec(
-        "runnerSpacingSeconds", "Obstacle spacing", "Time between obstacles.",
-        1f, 4f, 0.2f, unit = " s", decimals = 1,
+        "runnerSpacingSeconds",
+        "Obstacle spacing",
+        "Time between obstacles.",
+        1f, 4f, 0.2f, enUnit = " s", decimals = 1,
+        faLabel = "فاصله بین موانع",
+        faHelp = "فاصله زمانی بین ظاهر شدن موانع.",
         read = { it.runnerSpacingSeconds }, write = { s, v -> s.copy(runnerSpacingSeconds = v) },
     )
     val runnerStepPercent = NumberSpec(
-        "runnerStepPercent", "Step distance", "How far you move sideways to change lanes, relative to torso height.",
-        25f, 100f, 5f, unit = " %",
+        "runnerStepPercent",
+        "Step distance",
+        "How far you move sideways to change lanes, relative to torso height.",
+        25f, 100f, 5f, enUnit = " %",
+        faLabel = "فاصله گام جانبی",
+        faHelp = "میزان حرکت به چپ و راست برای تغییر لاین نسبت به قد بالاتنه.",
         read = { it.runnerStepPercent }, write = { s, v -> s.copy(runnerStepPercent = v) },
     )
     val runnerJumpPercent = NumberSpec(
-        "runnerJumpPercent", "Jump height", "How much your hips must rise to register a jump, relative to torso height.",
-        10f, 50f, 5f, unit = " %",
+        "runnerJumpPercent",
+        "Jump height",
+        "How much your hips must rise to register a jump, relative to torso height.",
+        10f, 50f, 5f, enUnit = " %",
+        faLabel = "ارتفاع پرش",
+        faHelp = "میزان بالا رفتن لگن نسبت به قد بالاتنه برای ثبت پرش.",
         read = { it.runnerJumpPercent }, write = { s, v -> s.copy(runnerJumpPercent = v) },
     )
     val runnerJumpSeconds = NumberSpec(
-        "runnerJumpSeconds", "In-game jump time", "How long the runner stays in the air after a hop.",
-        0.3f, 1.2f, 0.1f, unit = " s", decimals = 1,
+        "runnerJumpSeconds",
+        "In-game jump time",
+        "How long the runner stays in the air after a hop.",
+        0.3f, 1.2f, 0.1f, enUnit = " s", decimals = 1,
+        faLabel = "مدت پرش در بازی",
+        faHelp = "مدتی که دونده پس از هر پرش در هوا می‌ماند.",
         read = { it.runnerJumpSeconds }, write = { s, v -> s.copy(runnerJumpSeconds = v) },
     )
     val cameraBrightnessPercent = NumberSpec(
-        "cameraBrightnessPercent", "Camera brightness", "How visible the camera picture is behind the game.",
-        0f, 100f, 5f, unit = " %", read = { it.cameraBrightnessPercent.toFloat() },
+        "cameraBrightnessPercent",
+        "Camera brightness",
+        "How visible the camera picture is behind the game.",
+        0f, 100f, 5f, enUnit = " %",
+        faLabel = "روشنایی تصویر دوربین",
+        faHelp = "میزان وضوح تصویر دوربین در پس‌زمینه بازی.",
+        read = { it.cameraBrightnessPercent.toFloat() },
         write = { s, v -> s.copy(cameraBrightnessPercent = v.roundToInt()) },
     )
     val skeletonOpacityPercent = NumberSpec(
-        "skeletonOpacityPercent", "Skeleton opacity", "How visible the player outlines are during a game.",
-        15f, 85f, 5f, unit = " %", read = { it.skeletonOpacityPercent.toFloat() },
+        "skeletonOpacityPercent",
+        "Skeleton opacity",
+        "How visible the player outlines are during a game.",
+        15f, 85f, 5f, enUnit = " %",
+        faLabel = "شفافیت اسکلت بازیکن",
+        faHelp = "میزان نمایان بودن خطوط اسکلت بازیکنان هنگام بازی.",
+        read = { it.skeletonOpacityPercent.toFloat() },
         write = { s, v -> s.copy(skeletonOpacityPercent = v.roundToInt()) },
     )
 
     val playerLossTolerance = NumberSpec(
-        "playerLossToleranceSeconds", "Player tracking loss tolerance",
+        "playerLossToleranceSeconds",
+        "Player tracking loss tolerance",
         "How long all players can be untracked before auto-pause asks for a raised hand. Increase this if quick movements interrupt play.",
-        0.5f, 5f, 0.5f, unit = " s", decimals = 1,
+        0.5f, 5f, 0.5f, enUnit = " s", decimals = 1,
+        faLabel = "مهلت قطع ردیابی بازیکن",
+        faHelp = "مدتی که همه بازیکنان می‌توانند از کادر خارج باشند پیش از آن‌که بازی متوقف شود. اگر حرکات سریع بازی را متوقف می‌کند آن را افزایش دهید.",
         read = { it.playerLossToleranceSeconds }, write = { s, v -> s.copy(playerLossToleranceSeconds = v) },
     )
     val playZone = listOf(detectionDepthPercent, closestDepthPercent, playerJoinZonePercent)
     val playerLock = NumberSpec(
-        "playerLockPercent", "Player lock strength",
+        "playerLockPercent",
+        "Player lock strength",
         "Higher values are more cautious when two people overlap. Each player keeps their seat for the round.",
-        50f, 100f, 5f, unit = " %",
+        50f, 100f, 5f, enUnit = " %",
+        faLabel = "قدرت قفل هویت بازیکن",
+        faHelp = "مقدار بالاتر هنگام عبور دو نفر از جلوی هم محتاط‌تر عمل می‌کند تا جایگاه هر بازیکن حفظ شود.",
         read = { it.playerLockPercent.toFloat() }, write = { s, v -> s.copy(playerLockPercent = v.roundToInt()) },
     )
     val playerSignalGap = NumberSpec(
-        "playerSignalGapSeconds", "Camera input grace",
+        "playerSignalGapSeconds",
+        "Camera input grace",
         "How long a game uses the last confirmed pose while waiting for a camera frame. Zombie Street has its own delay.",
-        0.15f, 0.6f, 0.05f, unit = " s",
+        0.15f, 0.6f, 0.05f, enUnit = " s",
+        faLabel = "مهلت فریم دوربین",
+        faHelp = "مدتی که بازی هنگام انتظار برای فریم جدید از آخرین حالت تأییدشده استفاده می‌کند. خیابان زامبی تنظیم جداگانه دارد.",
         read = { it.playerSignalGapSeconds }, write = { s, v -> s.copy(playerSignalGapSeconds = v) },
     )
     val tracking = listOf(maxPlayers, detectionConfidence, trackingConfidence, landmarkVisibility, playerLock, playerSignalGap)
     val minimumWinSeconds = NumberSpec(
-        "minimumWinSeconds", "Earliest win", "Keep playing until this time, even if you hit the goal early. Short rounds cap this at their time limit.",
-        0f, 120f, 5f, unit = " s", read = { it.minimumWinSeconds.toFloat() },
+        "minimumWinSeconds",
+        "Earliest win",
+        "Keep playing until this time, even if you hit the goal early. Short rounds cap this at their time limit.",
+        0f, 120f, 5f, enUnit = " s",
+        faLabel = "زودترین زمان پیروزی",
+        faHelp = "حتی پس از رسیدن به هدف، بازی تا این زمان ادامه می‌یابد.",
+        read = { it.minimumWinSeconds.toFloat() },
         write = { s, v -> s.copy(minimumWinSeconds = v.roundToInt()) },
     )
     val helperHintRepeats = NumberSpec(
-        "helperHintRepeats", "Helper labels per object type",
+        "helperHintRepeats",
+        "Helper labels per object type",
         "How many objects of each kind show a helper label such as JUMP or DODGE before the labels stop. 0 hides them.",
-        0f, 10f, 1f, unit = "", read = { it.helperHintRepeats.toFloat() },
+        0f, 10f, 1f, enUnit = "",
+        faLabel = "تعداد برچسب راهنما برای هر نوع شیء",
+        faHelp = "برای چند شیء اول از هر نوع، برچسب راهنما (مثل بپر یا جاخالی) نمایش داده شود. عدد ۰ آن‌ها را مخفی می‌کند.",
+        read = { it.helperHintRepeats.toFloat() },
         write = { s, v -> s.copy(helperHintRepeats = v.roundToInt()) },
     )
     val round = listOf(roundSeconds, minimumWinSeconds, countdownSeconds, heartRecoverySeconds, helperHintRepeats)
     val bubblePop = listOf(bubblesPerSecond, bubbleSizePercent, handRadiusPercent, bubbleRiseSeconds)
     val runnerStrideSeconds = NumberSpec(
-        "runnerStrideSeconds", "Running animation cycle", "Time for two animated steps at normal running speed.",
-        0.25f, 0.8f, 0.05f, unit = " s", decimals = 2,
+        "runnerStrideSeconds",
+        "Running animation cycle",
+        "Time for two animated steps at normal running speed.",
+        0.25f, 0.8f, 0.05f, enUnit = " s", decimals = 2,
+        faLabel = "چرخه انیمیشن دویدن",
+        faHelp = "زمان دو گام انیمیشن در سرعت عادی دویدن.",
         read = { it.runnerStrideSeconds }, write = { s, v -> s.copy(runnerStrideSeconds = v) },
     )
     val runnerZoneSeconds = NumberSpec(
-        "runnerZoneSeconds", "Time per level", "Trail Dash runs through eight levels. This is the minimum time in each.",
-        12f, 36f, 1f, unit = " s", read = { it.runnerZoneSeconds.toFloat() },
+        "runnerZoneSeconds",
+        "Time per level",
+        "Trail Dash runs through eight levels. This is the minimum time in each.",
+        12f, 36f, 1f, enUnit = " s",
+        faLabel = "زمان هر مرحله",
+        faHelp = "مسیر دویدن هشت مرحله دارد. این حداقل زمان حضور در هر مرحله است.",
+        read = { it.runnerZoneSeconds.toFloat() },
         write = { s, v -> s.copy(runnerZoneSeconds = v.roundToInt()) },
     )
     val runnerCenterHoldMs = NumberSpec(
-        "runnerCenterHoldMs", "Center lane hold", "Briefly hold the middle lane after returning from either side.",
-        50f, 300f, 10f, unit = " ms", read = { it.runnerCenterHoldMs.toFloat() },
+        "runnerCenterHoldMs",
+        "Center lane hold",
+        "Briefly hold the middle lane after returning from either side.",
+        50f, 300f, 10f, enUnit = " ms",
+        faLabel = "مکث در لاین میانی",
+        faHelp = "نگه‌داشتن کوتاه لاین میانی پس از بازگشت از چپ یا راست.",
+        read = { it.runnerCenterHoldMs.toFloat() },
         write = { s, v -> s.copy(runnerCenterHoldMs = v.roundToInt()) },
     )
     val runnerHeartIntervalSeconds = NumberSpec(
-        "runnerHeartIntervalSeconds", "Heart pickup interval", "How often a recovery heart appears in the middle lane.",
-        10f, 60f, 1f, unit = " s", read = { it.runnerHeartIntervalSeconds.toFloat() },
+        "runnerHeartIntervalSeconds",
+        "Heart pickup interval",
+        "How often a recovery heart appears in the middle lane.",
+        10f, 60f, 1f, enUnit = " s",
+        faLabel = "فاصله ظاهر شدن قلب",
+        faHelp = "هر چند ثانیه یک قلب بازیابی در لاین میانی ظاهر شود.",
+        read = { it.runnerHeartIntervalSeconds.toFloat() },
         write = { s, v -> s.copy(runnerHeartIntervalSeconds = v.roundToInt()) },
     )
     val runnerCrossTrackExtraSeconds = NumberSpec(
-        "runnerCrossTrackExtraSeconds", "Extra time to cross the road", "Extra time between rows when their only open lanes are on opposite sides.",
-        0.4f, 1.6f, 0.1f, unit = " s", decimals = 1,
+        "runnerCrossTrackExtraSeconds",
+        "Extra time to cross the road",
+        "Extra time between rows when their only open lanes are on opposite sides.",
+        0.4f, 1.6f, 0.1f, enUnit = " s", decimals = 1,
+        faLabel = "زمان اضافه عبور عرضی",
+        faHelp = "زمان اضافی بین دو ردیف مانع وقتی مسیرهای باز در دو سمت مخالف هستند.",
         read = { it.runnerCrossTrackExtraSeconds }, write = { s, v -> s.copy(runnerCrossTrackExtraSeconds = v) },
     )
     val runnerObstacleCueSeconds = NumberSpec(
-        "runnerObstacleCueSeconds", "Obstacle warning time", "How early to show jump, duck, and dodge cues on approaching obstacles.",
-        1f, 3f, 0.1f, unit = " s", decimals = 1,
+        "runnerObstacleCueSeconds",
+        "Obstacle warning time",
+        "How early to show jump, duck, and dodge cues on approaching obstacles.",
+        1f, 3f, 0.1f, enUnit = " s", decimals = 1,
+        faLabel = "زمان هشدار مانع",
+        faHelp = "چقدر زودتر راهنمای پرش، خم شدن و جاخالی روی موانع نزدیک‌شونده نمایش داده شود.",
         read = { it.runnerObstacleCueSeconds }, write = { s, v -> s.copy(runnerObstacleCueSeconds = v) },
     )
     val trailDash = listOf(
@@ -472,261 +692,405 @@ object SettingSpecs {
         runnerCenterHoldMs, runnerJumpPercent, runnerJumpSeconds, runnerStrideSeconds,
     )
     private fun gameNumber(
-        key: String, label: String, help: String, range: ClosedFloatingPointRange<Float>, step: Float, unit: String,
-        read: (AppSettings) -> Float, write: (AppSettings, Float) -> AppSettings,
-    ) = NumberSpec(key, label, help, range.start, range.endInclusive, step, unit,
-        decimals = if (step < 1f) 2 else 0, read = read, write = write)
+        key: String,
+        label: String,
+        help: String,
+        faLabel: String,
+        faHelp: String,
+        range: ClosedFloatingPointRange<Float>,
+        step: Float,
+        unit: String,
+        read: (AppSettings) -> Float,
+        write: (AppSettings, Float) -> AppSettings,
+    ) = NumberSpec(
+        key, label, help, range.start, range.endInclusive, step, enUnit = unit,
+        decimals = if (step < 1f) 2 else 0, faLabel = faLabel, faHelp = faHelp, read = read, write = write,
+    )
 
     val partyGames = listOf(
-        "Horse Jump" to listOf(
-            gameNumber("horseFenceCueSeconds", "Fence cue time", "How long the fence cue appears before takeoff and the result stays after a jump.", 1f..4f, 0.2f, " s",
-                { it.horseFenceCueSeconds }, { s, v -> s.copy(horseFenceCueSeconds = v) }),
-            gameNumber("horseFootLiftPercent", "Feet off the ground", "How high both feet must rise for a jump to count (% of torso height). Stops arm-pumping from counting as a jump.", 4f..30f, 1f, " %",
-                { it.horseFootLiftPercent }, { s, v -> s.copy(horseFootLiftPercent = v) }),
-            gameNumber("horseFootConfirmSeconds", "Takeoff matching time", "How far apart the body rising and the feet lifting may be and still count as one jump.", 0.1f..0.6f, 0.05f, " s",
-                { it.horseFootConfirmSeconds }, { s, v -> s.copy(horseFootConfirmSeconds = v) }),
-            gameNumber("horseFootVisibility", "Foot tracking confidence", "How sure the camera must be about the ankles to measure a jump. Feet blur mid-jump, so this is lower than the general body-point setting.", 0.05f..0.9f, 0.05f, "",
-                { it.horseFootVisibility }, { s, v -> s.copy(horseFootVisibility = v) }),
-        ),
-        "Animal Safari" to listOf(
-            gameNumber("safariStepSeconds", "Movement step time", "How long each part of a two-step gesture must match.", 0.1f..0.5f, 0.05f, " s",
-                { it.safariStepSeconds }, { s, v -> s.copy(safariStepSeconds = v) }),
-            gameNumber("safariPhotoSeconds", "Photo viewing time", "Time to enjoy a successful photo before meeting the next animal.", 0.5f..3f, 0.25f, " s",
-                { it.safariPhotoSeconds }, { s, v -> s.copy(safariPhotoSeconds = v) }),
-            gameNumber("safariPoseTolerancePercent", "Hand pose tolerance", "Increase this to give children more room to match the hand guides.", 24f..48f, 2f, " %",
-                { it.safariPoseTolerancePercent }, { s, v -> s.copy(safariPoseTolerancePercent = v) }),
-        ),
-        "Balloon Volley" to listOf(
-            gameNumber("volleyAirTimeSeconds", "Volley airtime", "Time for a tapped balloon to float up and return to the height where you hit it.", 2f..5f, 0.2f, " s",
-                { it.volleyAirTimeSeconds }, { s, v -> s.copy(volleyAirTimeSeconds = v) }),
-            gameNumber("volleyTopMarginPercent", "Space above the balloon", "Percentage of the screen left above a volley at its highest point.", 0f..15f, 1f, " %",
-                { it.volleyTopMarginPercent }, { s, v -> s.copy(volleyTopMarginPercent = v) }),
-        ),
-        "Fruit Punch" to listOf(
-            gameNumber("fruitSwipeDistance", "Swipe distance", "How far a hand must move to slice. Lower this for smaller movements.", 6f..42f, 2f, " px",
-                { it.fruitSwipeDistance }, { s, v -> s.copy(fruitSwipeDistance = v) }),
-            gameNumber("fruitFlightSpeedPercent", "Fruit flight speed", "Lower this to give players more time to slice fruit entering from the edges.", 65f..125f, 5f, " %",
-                { it.fruitFlightSpeedPercent }, { s, v -> s.copy(fruitFlightSpeedPercent = v) }),
-        ),
-        "Freeze Dance" to listOf(
-            gameNumber("freezeTolerancePercent", "Movement tolerance", "How much wiggle is allowed while frozen (% of torso height). Higher is less sensitive and easier.", 10f..85f, 5f, " %",
-                { it.freezeTolerancePercent }, { s, v -> s.copy(freezeTolerancePercent = v) }),
-            gameNumber("freezeReactionSeconds", "Reaction time to stop", "Seconds after FREEZE! appears to stop dancing before stillness is checked.", 0f..1.5f, 0.05f, " s",
-                { it.freezeReactionSeconds }, { s, v -> s.copy(freezeReactionSeconds = v) }),
-            gameNumber("danceSeconds", "Music time", "How long players dance between freezes.", 2f..8f, 0.5f, " s",
-                { it.danceSeconds }, { s, v -> s.copy(danceSeconds = v) }),
-            gameNumber("freezeSeconds", "Freeze time", "Total length of each freeze (including reaction time to stop).", 1f..5f, 0.5f, " s",
-                { it.freezeSeconds }, { s, v -> s.copy(freezeSeconds = v) }),
-            gameNumber("freezeTrackingGraceSeconds", "Tracking grace", "Brief gaps in hand tracking that still count as holding still.", 0f..0.8f, 0.05f, " s",
-                { it.freezeTrackingGraceSeconds }, { s, v -> s.copy(freezeTrackingGraceSeconds = v) }),
-        ),
-        "Penguin Parade" to listOf(
-            gameNumber("penguinLeanPercent", "Full steering lean", "Amount of lean needed for maximum steering.", 15f..60f, 5f, " %",
-                { it.penguinLeanPercent }, { s, v -> s.copy(penguinLeanPercent = v) }),
-            gameNumber("penguinTravelSeconds", "Slide travel time", "Higher values give more time to avoid snowbanks.", 2f..5f, 0.2f, " s",
-                { it.penguinTravelSeconds }, { s, v -> s.copy(penguinTravelSeconds = v) }),
-            gameNumber("penguinSteerSpeed", "Steering speed", "How fast the penguin moves sideways.", 0.5f..2.5f, 0.1f, " lanes/s",
-                { it.penguinSteerSpeed }, { s, v -> s.copy(penguinSteerSpeed = v) }),
-        ),
-        "Meteor Shield" to listOf(
-            gameNumber("meteorTravelSeconds", "Meteor travel time", "How long a meteor takes to reach the base.", 1.5f..6f, 0.25f, " s",
-                { it.meteorTravelSeconds }, { s, v -> s.copy(meteorTravelSeconds = v) }),
-            gameNumber("meteorSpacingSeconds", "Meteor spacing", "Time between incoming meteors.", 0.75f..4f, 0.25f, " s",
-                { it.meteorSpacingSeconds }, { s, v -> s.copy(meteorSpacingSeconds = v) }),
-            gameNumber("meteorRadiusPercent", "Meteor size", "Meteor radius as a share of the screen height.", 4f..12f, 1f, " %",
-                { it.meteorRadiusPercent }, { s, v -> s.copy(meteorRadiusPercent = v) }),
-        ),
-        "Zombie Street" to listOf(
-            gameNumber("zombieTrackingGrace", "Tracking pause delay", "How long to wait for a camera frame before pausing combat.", 0.15f..1f, 0.05f, " s",
-                { it.zombieTrackingGrace }, { s, v -> s.copy(zombieTrackingGrace = v) }),
-            gameNumber("zombieKickLiftPercent", "Kick height", "How far one foot must lift from its resting position, relative to torso height.", 10f..45f, 1f, " %",
-                { it.zombieKickLiftPercent }, { s, v -> s.copy(zombieKickLiftPercent = v) }),
-            gameNumber("zombieKickConfirmSeconds", "Kick confirmation", "How long the lifted foot must stay visible before the kick registers.", 0.04f..0.20f, 0.01f, " s",
-                { it.zombieKickConfirmSeconds }, { s, v -> s.copy(zombieKickConfirmSeconds = v) }),
-            gameNumber("zombieKickWindowSeconds", "Close-range kick window", "How soon before contact a kick can hit a zombie without using ammo.", 0.5f..2f, 0.1f, " s",
-                { it.zombieKickWindowSeconds }, { s, v -> s.copy(zombieKickWindowSeconds = v) }),
-            gameNumber("zombieKicksToDefeat", "Kicks to defeat", "Maximum close-range kicks needed to defeat any zombie.", 1f..2f, 1f, "",
-                { it.zombieKicksToDefeat.toFloat() }, { s, v -> s.copy(zombieKicksToDefeat = v.roundToInt()) }),
-            gameNumber("zombieKickRecoilSeconds", "Kick knockback", "How much approach time a zombie loses when a kick pushes it backward.", 0.10f..0.5f, 0.05f, " s",
-                { it.zombieKickRecoilSeconds }, { s, v -> s.copy(zombieKickRecoilSeconds = v) }),
-            gameNumber("zombieStaggerSeconds", "Stagger time", "How long kicks and hits on heavies interrupt an approaching zombie.", 0.2f..1.2f, 0.1f, " s",
-                { it.zombieStaggerSeconds }, { s, v -> s.copy(zombieStaggerSeconds = v) }),
-            gameNumber("zombieReserve", "Spare shells", "Shells available at the start of each level.", 4f..24f, 1f, "",
-                { it.zombieReserve.toFloat() }, { s, v -> s.copy(zombieReserve = v.roundToInt()) }),
-            gameNumber("zombieReloadSeconds", "Reload time", "Time the shotgun takes to finish loading.", 0.5f..2.5f, 0.05f, " s",
-                { it.zombieReloadSeconds }, { s, v -> s.copy(zombieReloadSeconds = v) }),
-            gameNumber("zombieReloadLiftPercent", "Reload jump sensitivity", "Foot lift needed to reload, relative to torso height. Lower values detect smaller hops.", 4f..30f, 1f, " %",
-                { it.zombieReloadLiftPercent }, { s, v -> s.copy(zombieReloadLiftPercent = v) }),
-            gameNumber("zombieWaveSize", "Zombies per group", "Later waves can stack up to three zombies on each side. The opening wave has up to four.", 3f..8f, 1f, "",
-                { it.zombieWaveSize.toFloat() }, { s, v -> s.copy(zombieWaveSize = v.roundToInt()) }),
-            gameNumber("zombieBreakSeconds", "Supply break", "Extra time between groups to collect shells and reload.", 2f..7f, 0.5f, " s",
-                { it.zombieBreakSeconds }, { s, v -> s.copy(zombieBreakSeconds = v) }),
-            gameNumber("zombieCrateShells", "Shells per supply crate", "Spare shells collected when you step into the crate lane.", 4f..12f, 1f, "",
-                { it.zombieCrateShells.toFloat() }, { s, v -> s.copy(zombieCrateShells = v.roundToInt()) }),
-            gameNumber("zombieWarningSeconds", "Attack warning", "How early the zombie winds up and shows its attack warning.", 0.4f..1.5f, 0.05f, " s",
-                { it.zombieWarningSeconds }, { s, v -> s.copy(zombieWarningSeconds = v) }),
-            gameNumber("zombieHoldoutSeconds", "Indoor exit holdout", "Maximum time defending the exit, up to a third of the level.", 5f..30f, 1f, " s",
-                { it.zombieHoldoutSeconds.toFloat() }, { s, v -> s.copy(zombieHoldoutSeconds = v.roundToInt()) }),
-            gameNumber("zombieApproachSeconds", "Approach time", "Time from the alley to screen contact at the start of the round.", 3f..12f, 0.5f, " s",
-                { it.zombieApproachSeconds }, { s, v -> s.copy(zombieApproachSeconds = v) }),
-            gameNumber("zombieIntervalSeconds", "Time between arrivals", "Spacing of zombies at the start of the round.", 1.5f..8f, 0.1f, " s",
-                { it.zombieIntervalSeconds }, { s, v -> s.copy(zombieIntervalSeconds = v) }),
-            gameNumber("zombieFinalSpeed", "Final street speed", "How much faster arrivals and approaches become by the end.", 1f..2f, 0.1f, "×",
-                { it.zombieFinalSpeed }, { s, v -> s.copy(zombieFinalSpeed = v) }),
-            gameNumber("zombiePulseSeconds", "Light pulse travel", "Time for a pulse to travel the full depth of the road.", 0.15f..0.65f, 0.01f, " s",
-                { it.zombiePulseSeconds }, { s, v -> s.copy(zombiePulseSeconds = v) }),
-            gameNumber("zombieAimLockPercent", "Aim stability", "How far you can drift toward the middle while keeping an alley selected.", 0f..25f, 1f, " %",
-                { it.zombieAimLockPercent }, { s, v -> s.copy(zombieAimLockPercent = v) }),
-            gameNumber("zombieWalkSpeed", "Street walking speed", "How quickly the camera walks past buildings and streetlights.", 0.6f..4.2f, 0.2f, " m/s",
-                { it.zombieWalkSpeed }, { s, v -> s.copy(zombieWalkSpeed = v) }),
-            gameNumber("zombieShake", "Impact shake", "Strength of camera shake on contact. Zero turns it off.", 0f..24f, 1f, " px",
-                { it.zombieShake }, { s, v -> s.copy(zombieShake = v) }),
-            gameNumber("zombieBonusEveryBreaks", "Heart & shield drops", "Every this many supply breaks, a heart (if you are missing one) or a shield waits on the side opposite the ammo crate. 0 turns them off.", 0f..4f, 1f, " breaks",
-                { it.zombieBonusEveryBreaks.toFloat() }, { s, v -> s.copy(zombieBonusEveryBreaks = v.roundToInt()) }),
-            gameNumber("zombieShieldHits", "Shield strength", "How many zombie hits one shield blocks before it breaks.", 1f..5f, 1f, " hits",
-                { it.zombieShieldHits.toFloat() }, { s, v -> s.copy(zombieShieldHits = v.roundToInt()) }),
-        ),
-        "Duck Pond" to listOf(
-            gameNumber("duckShotsPerPass", "Shots per target", "Bubble shots available on each Medium or Hard pass. Hard removes one.", 2f..6f, 1f, "",
-                { it.duckShotsPerPass.toFloat() }, { s, v -> s.copy(duckShotsPerPass = v.roundToInt()) }),
-            gameNumber("duckTrafficInterval", "Aircraft crossing interval", "Time between protected aircraft, measured in duck flight times.", 2f..8f, 1f, " flights",
-                { it.duckTrafficInterval.toFloat() }, { s, v -> s.copy(duckTrafficInterval = v.roundToInt()) }),
-            gameNumber("duckFinalSpeed", "Final bird speed", "Flight speed at the end of the round compared with the first bird.", 1f..2f, 0.1f, "×",
-                { it.duckFinalSpeed }, { s, v -> s.copy(duckFinalSpeed = v) }),
-            gameNumber("duckMaxDogs", "Birds per flock", "Largest flock later in the round. Each round starts with one bird.", 1f..3f, 1f, "",
-                { it.duckMaxBirds.toFloat() }, { s, v -> s.copy(duckMaxBirds = v.roundToInt()) }),
-            gameNumber("duckImpactShake", "Impact shake", "Camera movement on screen contact. Set to zero to turn it off.", 0f..24f, 2f, " px",
-                { it.duckImpactShake }, { s, v -> s.copy(duckImpactShake = v) }),
-            gameNumber("duckImpactScale", "Float size at impact", "Size compared with the float at the far bank.", 2f..3f, 0.25f, "×",
-                { it.duckImpactScale }, { s, v -> s.copy(duckImpactScale = v) }),
-            gameNumber("duckRollTurns", "Float rotation", "Full turns the fishing float makes during an approach.", 0f..2f, 0.25f, " turns",
-                { it.duckRollTurns }, { s, v -> s.copy(duckRollTurns = v) }),
-            gameNumber("duckBalloonInterval", "Incoming obstacle interval", "On Medium and Hard, a float, goose or frog approaches every Nth wave.", 2f..8f, 1f, " targets",
-                { it.duckBalloonInterval.toFloat() }, { s, v -> s.copy(duckBalloonInterval = v.roundToInt()) }),
-            gameNumber("duckFlightSeconds", "Duck flight time", "Time to tag a duck before it escapes.", 2f..8f, 0.5f, " s",
-                { it.duckFlightSeconds }, { s, v -> s.copy(duckFlightSeconds = v) }),
-            gameNumber("duckHoldSeconds", "Bubble travel time", "Time for a bubble to reach the sight. Longer travel makes its path easier to follow.", 0.15f..1.05f, 0.05f, " s",
-                { it.duckHoldSeconds }, { s, v -> s.copy(duckHoldSeconds = v) }),
-        ),
-        "Duck Pond controls & shared aim width" to listOf(
-            gameNumber("duckKickPercent", "Kick height", "How far to lift one foot above the other to fire, relative to torso height.", 10f..45f, 1f, " %",
-                { it.duckKickPercent }, { s, v -> s.copy(duckKickPercent = v) }),
-            gameNumber("duckBumpPercent", "Hip bump distance", "How far to move your hips sideways over planted feet to fire, relative to torso height.", 10f..45f, 1f, " %",
-                { it.duckBumpPercent }, { s, v -> s.copy(duckBumpPercent = v) }),
-            gameNumber("duckMiddlePercent", "Middle row height", "A wider band makes the middle row easier to aim at.", 14f..44f, 2f, " %",
-                { it.duckMiddlePercent }, { s, v -> s.copy(duckMiddlePercent = v) }),
-            gameNumber("duckCenterPercent", "Center aiming width", "A wider center takes more sideways reach to select an outer zone.", 20f..70f, 2f, " %",
-                { it.duckCenterPercent }, { s, v -> s.copy(duckCenterPercent = v) }),
-        ),
+        SettingSectionSpec("Horse Jump", "Horse Jump", "پرش با اسب", listOf(
+            gameNumber("horseFenceCueSeconds", "Fence cue time", "How long the fence cue appears before takeoff and the result stays after a jump.",
+                "زمان راهنمای مانع", "مدت نمایش راهنمای مانع پیش از پرش و نمایش نتیجه پس از پرش.",
+                1f..4f, 0.2f, " s", { it.horseFenceCueSeconds }, { s, v -> s.copy(horseFenceCueSeconds = v) }),
+            gameNumber("horseFootLiftPercent", "Feet off the ground", "How high both feet must rise for a jump to count (% of torso height). Stops arm-pumping from counting as a jump.",
+                "ارتفاع بلند شدن پاها", "حداقل ارتفاع بلند شدن هر دو پا برای ثبت پرش (درصد قد بالاتنه). از ثبت تکان دادن دست به‌جای پرش جلوگیری می‌کند.",
+                4f..30f, 1f, " %", { it.horseFootLiftPercent }, { s, v -> s.copy(horseFootLiftPercent = v) }),
+            gameNumber("horseFootConfirmSeconds", "Takeoff matching time", "How far apart the body rising and the feet lifting may be and still count as one jump.",
+                "زمان تطبیق پرش", "حداکثر فاصله زمانی بین بالا رفتن بدن و بلند شدن پاها برای ثبت یک پرش.",
+                0.1f..0.6f, 0.05f, " s", { it.horseFootConfirmSeconds }, { s, v -> s.copy(horseFootConfirmSeconds = v) }),
+            gameNumber("horseFootVisibility", "Foot tracking confidence", "How sure the camera must be about the ankles to measure a jump. Feet blur mid-jump, so this is lower than the general body-point setting.",
+                "اطمینان ردیابی پا", "میزان اطمینان دوربین به مچ پاها برای سنجش پرش. هنگام پرش پاها کمی تار می‌شوند، پس این مقدار کمتر است.",
+                0.05f..0.9f, 0.05f, "", { it.horseFootVisibility }, { s, v -> s.copy(horseFootVisibility = v) }),
+        )),
+        SettingSectionSpec("Animal Safari", "Animal Safari", "سافاری حیوانات", listOf(
+            gameNumber("safariStepSeconds", "Movement step time", "How long each part of a two-step gesture must match.",
+                "زمان هر مرحله حرکت", "مدتی که هر بخش از یک حرکت دومرحله‌ای باید تطبیق داشته باشد.",
+                0.1f..0.5f, 0.05f, " s", { it.safariStepSeconds }, { s, v -> s.copy(safariStepSeconds = v) }),
+            gameNumber("safariPhotoSeconds", "Photo viewing time", "Time to enjoy a successful photo before meeting the next animal.",
+                "زمان نمایش عکس", "مدت نمایش عکس موفق پیش از رفتن به حیوان بعدی.",
+                0.5f..3f, 0.25f, " s", { it.safariPhotoSeconds }, { s, v -> s.copy(safariPhotoSeconds = v) }),
+            gameNumber("safariPoseTolerancePercent", "Hand pose tolerance", "Increase this to give children more room to match the hand guides.",
+                "محدوده انعطاف حرکت دست", "برای دادن آزادی بیشتر به کودکان جهت تطبیق با راهنمای دست، این مقدار را بیشتر کنید.",
+                24f..48f, 2f, " %", { it.safariPoseTolerancePercent }, { s, v -> s.copy(safariPoseTolerancePercent = v) }),
+        )),
+        SettingSectionSpec("Balloon Volley", "Balloon Volley", "والیبال بادکنکی", listOf(
+            gameNumber("volleyAirTimeSeconds", "Volley airtime", "Time for a tapped balloon to float up and return to the height where you hit it.",
+                "زمان پرواز بادکنک", "مدتی که بادکنک پس از ضربه بالا می‌رود و به ارتفاع ضربه برمی‌گردد.",
+                2f..5f, 0.2f, " s", { it.volleyAirTimeSeconds }, { s, v -> s.copy(volleyAirTimeSeconds = v) }),
+            gameNumber("volleyTopMarginPercent", "Space above the balloon", "Percentage of the screen left above a volley at its highest point.",
+                "فضای بالای بادکنک", "درصدی از بالای صفحه که در اوج پرواز بادکنک خالی می‌ماند.",
+                0f..15f, 1f, " %", { it.volleyTopMarginPercent }, { s, v -> s.copy(volleyTopMarginPercent = v) }),
+        )),
+        SettingSectionSpec("Fruit Punch", "Fruit Punch", "برش میوه", listOf(
+            gameNumber("fruitSwipeDistance", "Swipe distance", "How far a hand must move to slice. Lower this for smaller movements.",
+                "فاصله حرکت برش", "مسافتی که دست باید برای برش حرکت کند. مقدار کمتر حرکات کوتاه‌تر را می‌پذیرد.",
+                6f..42f, 2f, " px", { it.fruitSwipeDistance }, { s, v -> s.copy(fruitSwipeDistance = v) }),
+            gameNumber("fruitFlightSpeedPercent", "Fruit flight speed", "Lower this to give players more time to slice fruit entering from the edges.",
+                "سرعت پرواز میوه‌ها", "کاهش آن زمان بیشتری برای بریدن میوه‌های ورودی می‌دهد.",
+                65f..125f, 5f, " %", { it.fruitFlightSpeedPercent }, { s, v -> s.copy(fruitFlightSpeedPercent = v) }),
+        )),
+        SettingSectionSpec("Freeze Dance", "Freeze Dance", "رقص و مجسمه", listOf(
+            gameNumber("freezeTolerancePercent", "Movement tolerance", "How much wiggle is allowed while frozen (% of torso height). Higher is less sensitive and easier.",
+                "تحمل تکان خوردن", "میزان تکان مجاز هنگام ایستادن مثل مجسمه (درصد قد بالاتنه). مقدار بیشتر آسان‌تر است.",
+                10f..85f, 5f, " %", { it.freezeTolerancePercent }, { s, v -> s.copy(freezeTolerancePercent = v) }),
+            gameNumber("freezeReactionSeconds", "Reaction time to stop", "Seconds after FREEZE! appears to stop dancing before stillness is checked.",
+                "زمان واکنش برای توقف", "تعداد ثانیه پس از پیام «یخ بزن!» برای ایستادن پیش از بررسی بی‌حرکتی.",
+                0f..1.5f, 0.05f, " s", { it.freezeReactionSeconds }, { s, v -> s.copy(freezeReactionSeconds = v) }),
+            gameNumber("danceSeconds", "Music time", "How long players dance between freezes.",
+                "زمان موسیقی و رقص", "مدتی که بازیکنان بین هر دو توقف می‌رقصند.",
+                2f..8f, 0.5f, " s", { it.danceSeconds }, { s, v -> s.copy(danceSeconds = v) }),
+            gameNumber("freezeSeconds", "Freeze time", "Total length of each freeze (including reaction time to stop).",
+                "مدت زمان مجسمه شدن", "طول کل هر نوبت توقف (شامل زمان واکنش).",
+                1f..5f, 0.5f, " s", { it.freezeSeconds }, { s, v -> s.copy(freezeSeconds = v) }),
+            gameNumber("freezeTrackingGraceSeconds", "Tracking grace", "Brief gaps in hand tracking that still count as holding still.",
+                "مهلت خطای ردیابی", "وقفه‌های کوتاه در ردیابی دست که همچنان بی‌حرکت محسوب می‌شوند.",
+                0f..0.8f, 0.05f, " s", { it.freezeTrackingGraceSeconds }, { s, v -> s.copy(freezeTrackingGraceSeconds = v) }),
+        )),
+        SettingSectionSpec("Penguin Parade", "Penguin Parade", "رژه پنگوئن‌ها", listOf(
+            gameNumber("penguinLeanPercent", "Full steering lean", "Amount of lean needed for maximum steering.",
+                "میزان خم شدن کامل", "میزان خم شدن بدن به طرفین برای حداکثر تغییر جهت.",
+                15f..60f, 5f, " %", { it.penguinLeanPercent }, { s, v -> s.copy(penguinLeanPercent = v) }),
+            gameNumber("penguinTravelSeconds", "Slide travel time", "Higher values give more time to avoid snowbanks.",
+                "زمان سر خوردن موانع", "مقدار بیشتر زمان بیشتری برای دوری از توده‌های برف می‌دهد.",
+                2f..5f, 0.2f, " s", { it.penguinTravelSeconds }, { s, v -> s.copy(penguinTravelSeconds = v) }),
+            gameNumber("penguinSteerSpeed", "Steering speed", "How fast the penguin moves sideways.",
+                "سرعت تغییر جهت", "سرعت حرکت پنگوئن به چپ و راست.",
+                0.5f..2.5f, 0.1f, " lanes/s", { it.penguinSteerSpeed }, { s, v -> s.copy(penguinSteerSpeed = v) }),
+        )),
+        SettingSectionSpec("Meteor Shield", "Meteor Shield", "سپر شهاب‌سنگ", listOf(
+            gameNumber("meteorTravelSeconds", "Meteor travel time", "How long a meteor takes to reach the base.",
+                "زمان رسیدن شهاب‌سنگ", "مدتی که شهاب‌سنگ برای رسیدن به پایگاه نیاز دارد.",
+                1.5f..6f, 0.25f, " s", { it.meteorTravelSeconds }, { s, v -> s.copy(meteorTravelSeconds = v) }),
+            gameNumber("meteorSpacingSeconds", "Meteor spacing", "Time between incoming meteors.",
+                "فاصله شهاب‌سنگ‌ها", "فاصله زمانی بین شهاب‌سنگ‌های ورودی.",
+                0.75f..4f, 0.25f, " s", { it.meteorSpacingSeconds }, { s, v -> s.copy(meteorSpacingSeconds = v) }),
+            gameNumber("meteorRadiusPercent", "Meteor size", "Meteor radius as a share of the screen height.",
+                "اندازه شهاب‌سنگ", "شعاع شهاب‌سنگ به نسبت ارتفاع صفحه.",
+                4f..12f, 1f, " %", { it.meteorRadiusPercent }, { s, v -> s.copy(meteorRadiusPercent = v) }),
+        )),
+        SettingSectionSpec("Zombie Street", "Zombie Street", "خیابان زامبی", listOf(
+            gameNumber("zombieTrackingGrace", "Tracking pause delay", "How long to wait for a camera frame before pausing combat.",
+                "تأخیر توقف ردیابی", "مدت انتظار برای فریم دوربین پیش از توقف نبرد.",
+                0.15f..1f, 0.05f, " s", { it.zombieTrackingGrace }, { s, v -> s.copy(zombieTrackingGrace = v) }),
+            gameNumber("zombieKickLiftPercent", "Kick height", "How far one foot must lift from its resting position, relative to torso height.",
+                "ارتفاع لگد", "میزان بالا بردن یک پا از حالت عادی نسبت به قد بالاتنه.",
+                10f..45f, 1f, " %", { it.zombieKickLiftPercent }, { s, v -> s.copy(zombieKickLiftPercent = v) }),
+            gameNumber("zombieKickConfirmSeconds", "Kick confirmation", "How long the lifted foot must stay visible before the kick registers.",
+                "تأیید لگد", "مدتی که پای بالا رفته باید دیده شود تا لگد ثبت شود.",
+                0.04f..0.20f, 0.01f, " s", { it.zombieKickConfirmSeconds }, { s, v -> s.copy(zombieKickConfirmSeconds = v) }),
+            gameNumber("zombieKickWindowSeconds", "Close-range kick window", "How soon before contact a kick can hit a zombie without using ammo.",
+                "بازه لگد از نزدیک", "چه مدتی پیش از برخورد می‌توان بدون مصرف فشنگ با لگد به زامبی ضربه زد.",
+                0.5f..2f, 0.1f, " s", { it.zombieKickWindowSeconds }, { s, v -> s.copy(zombieKickWindowSeconds = v) }),
+            gameNumber("zombieKicksToDefeat", "Kicks to defeat", "Maximum close-range kicks needed to defeat any zombie.",
+                "تعداد لگد برای شکست", "حداکثر تعداد لگد نزدیک برای از پای درآوردن هر زامبی.",
+                1f..2f, 1f, "", { it.zombieKicksToDefeat.toFloat() }, { s, v -> s.copy(zombieKicksToDefeat = v.roundToInt()) }),
+            gameNumber("zombieKickRecoilSeconds", "Kick knockback", "How much approach time a zombie loses when a kick pushes it backward.",
+                "عقب‌رانی لگد", "میزان زمانی که زامبی با ضربه لگد به عقب رانده می‌شود.",
+                0.10f..0.5f, 0.05f, " s", { it.zombieKickRecoilSeconds }, { s, v -> s.copy(zombieKickRecoilSeconds = v) }),
+            gameNumber("zombieStaggerSeconds", "Stagger time", "How long kicks and hits on heavies interrupt an approaching zombie.",
+                "زمان گیج شدن", "مدتی که لگد و ضربه، حرکت زامبی‌های سنگین را متوقف می‌کند.",
+                0.2f..1.2f, 0.1f, " s", { it.zombieStaggerSeconds }, { s, v -> s.copy(zombieStaggerSeconds = v) }),
+            gameNumber("zombieReserve", "Spare shells", "Shells available at the start of each level.",
+                "فشنگ‌های ذخیره", "تعداد فشنگ‌های موجود در آغاز هر مرحله.",
+                4f..24f, 1f, "", { it.zombieReserve.toFloat() }, { s, v -> s.copy(zombieReserve = v.roundToInt()) }),
+            gameNumber("zombieReloadSeconds", "Reload time", "Time the shotgun takes to finish loading.",
+                "زمان پر کردن خشاب", "مدت زمان لازم برای پر شدن شاتگان.",
+                0.5f..2.5f, 0.05f, " s", { it.zombieReloadSeconds }, { s, v -> s.copy(zombieReloadSeconds = v) }),
+            gameNumber("zombieReloadLiftPercent", "Reload jump sensitivity", "Foot lift needed to reload, relative to torso height. Lower values detect smaller hops.",
+                "حساسیت پرش پر کردن خشاب", "میزان بلند شدن پا برای پر کردن خشاب نسبت به قد بالاتنه. مقدار کمتر پرش‌های کوچک‌تر را تشخیص می‌دهد.",
+                4f..30f, 1f, " %", { it.zombieReloadLiftPercent }, { s, v -> s.copy(zombieReloadLiftPercent = v) }),
+            gameNumber("zombieWaveSize", "Zombies per group", "Later waves can stack up to three zombies on each side. The opening wave has up to four.",
+                "تعداد زامبی در هر موج", "موج‌های بعدی می‌توانند تا سه زامبی در هر طرف داشته باشند. موج اول حداکثر چهار زامبی دارد.",
+                3f..8f, 1f, "", { it.zombieWaveSize.toFloat() }, { s, v -> s.copy(zombieWaveSize = v.roundToInt()) }),
+            gameNumber("zombieBreakSeconds", "Supply break", "Extra time between groups to collect shells and reload.",
+                "استراحت تدارکات", "زمان اضافه بین موج‌ها برای جمع‌آوری فشنگ و پر کردن سلاح.",
+                2f..7f, 0.5f, " s", { it.zombieBreakSeconds }, { s, v -> s.copy(zombieBreakSeconds = v) }),
+            gameNumber("zombieCrateShells", "Shells per supply crate", "Spare shells collected when you step into the crate lane.",
+                "فشنگ هر جعبه تدارکات", "تعداد فشنگ‌هایی که با رفتن به لاین جعبه دریافت می‌کنید.",
+                4f..12f, 1f, "", { it.zombieCrateShells.toFloat() }, { s, v -> s.copy(zombieCrateShells = v.roundToInt()) }),
+            gameNumber("zombieWarningSeconds", "Attack warning", "How early the zombie winds up and shows its attack warning.",
+                "هشدار حمله", "چقدر زودتر زامبی برای حمله آماده شده و هشدار می‌دهد.",
+                0.4f..1.5f, 0.05f, " s", { it.zombieWarningSeconds }, { s, v -> s.copy(zombieWarningSeconds = v) }),
+            gameNumber("zombieHoldoutSeconds", "Indoor exit holdout", "Maximum time defending the exit, up to a third of the level.",
+                "زمان دفاع از خروجی داخلی", "حداکثر زمان دفاع از درِ خروجی (تا یک‌سوم مرحله).",
+                5f..30f, 1f, " s", { it.zombieHoldoutSeconds.toFloat() }, { s, v -> s.copy(zombieHoldoutSeconds = v.roundToInt()) }),
+            gameNumber("zombieApproachSeconds", "Approach time", "Time from the alley to screen contact at the start of the round.",
+                "زمان نزدیک شدن زامبی", "مدت حرکت زامبی از کوچه تا رسیدن به صفحه در ابتدای دور.",
+                3f..12f, 0.5f, " s", { it.zombieApproachSeconds }, { s, v -> s.copy(zombieApproachSeconds = v) }),
+            gameNumber("zombieIntervalSeconds", "Time between arrivals", "Spacing of zombies at the start of the round.",
+                "فاصله ورود زامبی‌ها", "فاصله زمانی بین ظاهر شدن زامبی‌ها در ابتدای دور.",
+                1.5f..8f, 0.1f, " s", { it.zombieIntervalSeconds }, { s, v -> s.copy(zombieIntervalSeconds = v) }),
+            gameNumber("zombieFinalSpeed", "Final street speed", "How much faster arrivals and approaches become by the end.",
+                "سرعت نهایی خیابان", "میزان افزایش سرعت ورود و حرکت زامبی‌ها در پایان دور.",
+                1f..2f, 0.1f, "×", { it.zombieFinalSpeed }, { s, v -> s.copy(zombieFinalSpeed = v) }),
+            gameNumber("zombiePulseSeconds", "Light pulse travel", "Time for a pulse to travel the full depth of the road.",
+                "زمان حرکت شلیک", "مدت حرکت موج نور شلیک در طول خیابان.",
+                0.15f..0.65f, 0.01f, " s", { it.zombiePulseSeconds }, { s, v -> s.copy(zombiePulseSeconds = v) }),
+            gameNumber("zombieAimLockPercent", "Aim stability", "How far you can drift toward the middle while keeping an alley selected.",
+                "پایداری نشانه‌گیری", "میزان جابه‌جایی مجاز به سمت مرکز بدون تغییر مسیر انتخاب‌شده.",
+                0f..25f, 1f, " %", { it.zombieAimLockPercent }, { s, v -> s.copy(zombieAimLockPercent = v) }),
+            gameNumber("zombieWalkSpeed", "Street walking speed", "How quickly the camera walks past buildings and streetlights.",
+                "سرعت پیاده‌روی در خیابان", "سرعت حرکت دوربین از کنار ساختمان‌ها و چراغ‌های خیابان.",
+                0.6f..4.2f, 0.2f, " m/s", { it.zombieWalkSpeed }, { s, v -> s.copy(zombieWalkSpeed = v) }),
+            gameNumber("zombieShake", "Impact shake", "Strength of camera shake on contact. Zero turns it off.",
+                "لرزش برخورد", "شدت لرزش تصویر هنگام برخورد. عدد صفر آن را خاموش می‌کند.",
+                0f..24f, 1f, " px", { it.zombieShake }, { s, v -> s.copy(zombieShake = v) }),
+            gameNumber("zombieBonusEveryBreaks", "Heart & shield drops", "Every this many supply breaks, a heart (if you are missing one) or a shield waits on the side opposite the ammo crate. 0 turns them off.",
+                "ظاهر شدن قلب و سپر", "هر چند استراحت تدارکات یک قلب (اگر قلبی کم دارید) یا سپر در سمت مقابل جعبه فشنگ ظاهر شود. ۰ آن را خاموش می‌کند.",
+                0f..4f, 1f, " breaks", { it.zombieBonusEveryBreaks.toFloat() }, { s, v -> s.copy(zombieBonusEveryBreaks = v.roundToInt()) }),
+            gameNumber("zombieShieldHits", "Shield strength", "How many zombie hits one shield blocks before it breaks.",
+                "استحکام سپر", "تعداد ضربه‌های زامبی که یک سپر پیش از شکستن دفع می‌کند.",
+                1f..5f, 1f, " hits", { it.zombieShieldHits.toFloat() }, { s, v -> s.copy(zombieShieldHits = v.roundToInt()) }),
+        )),
+        SettingSectionSpec("Duck Pond", "Duck Pond", "برکه اردک‌ها", listOf(
+            gameNumber("duckShotsPerPass", "Shots per target", "Bubble shots available on each Medium or Hard pass. Hard removes one.",
+                "تیر برای هر هدف", "تعداد شلیک حبابی در هر عبور در حالت متوسط یا سخت. حالت سخت یکی کمتر می‌دهد.",
+                2f..6f, 1f, "", { it.duckShotsPerPass.toFloat() }, { s, v -> s.copy(duckShotsPerPass = v.roundToInt()) }),
+            gameNumber("duckTrafficInterval", "Aircraft crossing interval", "Time between protected aircraft, measured in duck flight times.",
+                "فاصله عبور هواپیماها", "فاصله زمانی بین عبور هواپیماهای محافظت‌شده بر حسب زمان پرواز اردک.",
+                2f..8f, 1f, " flights", { it.duckTrafficInterval.toFloat() }, { s, v -> s.copy(duckTrafficInterval = v.roundToInt()) }),
+            gameNumber("duckFinalSpeed", "Final bird speed", "Flight speed at the end of the round compared with the first bird.",
+                "سرعت نهایی پرندگان", "سرعت پرواز در پایان دور نسبت به اولین پرنده.",
+                1f..2f, 0.1f, "×", { it.duckFinalSpeed }, { s, v -> s.copy(duckFinalSpeed = v) }),
+            gameNumber("duckMaxDogs", "Birds per flock", "Largest flock later in the round. Each round starts with one bird.",
+                "تعداد پرنده در دسته", "بزرگ‌ترین دسته پرندگان در ادامه دور. هر دور با یک پرنده شروع می‌شود.",
+                1f..3f, 1f, "", { it.duckMaxBirds.toFloat() }, { s, v -> s.copy(duckMaxBirds = v.roundToInt()) }),
+            gameNumber("duckImpactShake", "Impact shake", "Camera movement on screen contact. Set to zero to turn it off.",
+                "لرزش برخورد", "تکان دوربین هنگام برخورد با صفحه. عدد صفر آن را خاموش می‌کند.",
+                0f..24f, 2f, " px", { it.duckImpactShake }, { s, v -> s.copy(duckImpactShake = v) }),
+            gameNumber("duckImpactScale", "Float size at impact", "Size compared with the float at the far bank.",
+                "اندازه شناور هنگام برخورد", "اندازه شناور هنگام برخورد نسبت به ساحل دور.",
+                2f..3f, 0.25f, "×", { it.duckImpactScale }, { s, v -> s.copy(duckImpactScale = v) }),
+            gameNumber("duckRollTurns", "Float rotation", "Full turns the fishing float makes during an approach.",
+                "چرخش شناور", "تعداد چرخش کامل شناور ماهیگیری هنگام نزدیک شدن.",
+                0f..2f, 0.25f, " turns", { it.duckRollTurns }, { s, v -> s.copy(duckRollTurns = v) }),
+            gameNumber("duckBalloonInterval", "Incoming obstacle interval", "On Medium and Hard, a float, goose or frog approaches every Nth wave.",
+                "فاصله موانع نزدیک‌شونده", "در حالت متوسط و سخت، هر چند موج یک شناور، غاز یا قورباغه نزدیک می‌شود.",
+                2f..8f, 1f, " targets", { it.duckBalloonInterval.toFloat() }, { s, v -> s.copy(duckBalloonInterval = v.roundToInt()) }),
+            gameNumber("duckFlightSeconds", "Duck flight time", "Time to tag a duck before it escapes.",
+                "زمان پرواز اردک", "مدت فرصت برای نشانه‌گیری اردک پیش از فرار.",
+                2f..8f, 0.5f, " s", { it.duckFlightSeconds }, { s, v -> s.copy(duckFlightSeconds = v) }),
+            gameNumber("duckHoldSeconds", "Bubble travel time", "Time for a bubble to reach the sight. Longer travel makes its path easier to follow.",
+                "زمان حرکت حباب", "زمان رسیدن حباب به نشانه‌گر. زمان بیشتر دنبال کردن مسیر را آسان‌تر می‌کند.",
+                0.15f..1.05f, 0.05f, " s", { it.duckHoldSeconds }, { s, v -> s.copy(duckHoldSeconds = v) }),
+        )),
+        SettingSectionSpec("Duck Pond controls & shared aim width", "Duck Pond controls & shared aim width", "کنترل‌های برکه اردک‌ها و پهنای نشانه‌گیری", listOf(
+            gameNumber("duckKickPercent", "Kick height", "How far to lift one foot above the other to fire, relative to torso height.",
+                "ارتفاع لگد شلیک", "میزان بالا بردن یک پا بالاتر از پای دیگر برای شلیک نسبت به قد بالاتنه.",
+                10f..45f, 1f, " %", { it.duckKickPercent }, { s, v -> s.copy(duckKickPercent = v) }),
+            gameNumber("duckBumpPercent", "Hip bump distance", "How far to move your hips sideways over planted feet to fire, relative to torso height.",
+                "فاصله ضربه با لگن", "میزان حرکت جانبی لگن روی پاهای ثابت برای شلیک نسبت به قد بالاتنه.",
+                10f..45f, 1f, " %", { it.duckBumpPercent }, { s, v -> s.copy(duckBumpPercent = v) }),
+            gameNumber("duckMiddlePercent", "Middle row height", "A wider band makes the middle row easier to aim at.",
+                "ارتفاع ردیف میانی", "نوار پهن‌تر نشانه‌گیری روی ردیف میانی را آسان‌تر می‌کند.",
+                14f..44f, 2f, " %", { it.duckMiddlePercent }, { s, v -> s.copy(duckMiddlePercent = v) }),
+            gameNumber("duckCenterPercent", "Center aiming width", "A wider center takes more sideways reach to select an outer zone.",
+                "پهنای ناحیه مرکز", "مرکز پهن‌تر برای انتخاب نواحی کناری نیاز به حرکت بیشتری دارد.",
+                20f..70f, 2f, " %", { it.duckCenterPercent }, { s, v -> s.copy(duckCenterPercent = v) }),
+        )),
     )
     val sceneryOpacityPercent = NumberSpec(
-        "sceneryOpacityPercent", "Scenery opacity",
+        "sceneryOpacityPercent",
+        "Scenery opacity",
         "How solid game backgrounds and videos look. Lower values let your camera picture show through and make the skeletons stand out, like Fruit Punch.",
-        40f, 100f, 5f, unit = " %", read = { it.sceneryOpacityPercent.toFloat() },
+        40f, 100f, 5f, enUnit = " %",
+        faLabel = "شفافیت پس‌زمینه بازی",
+        faHelp = "میزان غلظت صحنه و ویدیوهای بازی. مقدار کمتر تصویر دوربین را نمایان می‌کند و اسکلت بازیکنان را خواناتر می‌سازد.",
+        read = { it.sceneryOpacityPercent.toFloat() },
         write = { s, v -> s.copy(sceneryOpacityPercent = v.roundToInt()) },
     )
     val display = listOf(cameraBrightnessPercent, skeletonOpacityPercent, sceneryOpacityPercent)
     val audio = listOf(
-        gameNumber("musicVolumePercent", "Music volume", "Background tracks and rhythm accompaniment.", 0f..100f, 5f, " %",
-            { it.musicVolumePercent }, { s, v -> s.copy(musicVolumePercent = v) }),
-        gameNumber("effectsVolumePercent", "Effects volume", "Countdown, actions, and win or loss sounds.", 0f..100f, 5f, " %",
-            { it.effectsVolumePercent }, { s, v -> s.copy(effectsVolumePercent = v) }),
+        gameNumber("musicVolumePercent", "Music volume", "Background tracks and rhythm accompaniment.",
+            "صدای موسیقی", "میزان صدای موسیقی پس‌زمینه و ریتم بازی‌ها.",
+            0f..100f, 5f, " %", { it.musicVolumePercent }, { s, v -> s.copy(musicVolumePercent = v) }),
+        gameNumber("effectsVolumePercent", "Effects volume", "Countdown, actions, and win or loss sounds.",
+            "صدای افکت‌ها", "صدای شمارش معکوس، حرکات، برد و باخت.",
+            0f..100f, 5f, " %", { it.effectsVolumePercent }, { s, v -> s.copy(effectsVolumePercent = v) }),
+        gameNumber("voiceVolumePercent", "Voice coach volume", "Spoken Persian & English coaching for yoga breathing, workouts, countdowns, and safety alerts.",
+            "صدای مربی و گوینده", "صدای فارسی و انگلیسی مربی برای تنفس یوگا، ورزش، شمارش معکوس و هشدارهای ایمنی.",
+            0f..100f, 5f, " %", { it.voiceVolumePercent }, { s, v -> s.copy(voiceVolumePercent = v) }),
     )
     val menuLeftReach = gameNumber(
-        "menuLeftReachPercent", "Left arm reach (back / previous)", "How far to hold your left arm out past your shoulder to go back or browse previous options (difficulty, songs, runners), relative to torso height. Lower is more sensitive.",
+        "menuLeftReachPercent",
+        "Left arm reach (back / previous)",
+        "How far to hold your left arm out past your shoulder to go back or browse previous options (difficulty, songs, runners), relative to torso height. Lower is more sensitive.",
+        "گستره دست چپ (بازگشت / قبلی)",
+        "میزان باز کردن دست چپ به کنار برای بازگشت یا گزینه قبلی نسبت به قد بالاتنه. مقدار کمتر حساس‌تر است.",
         25f..75f, 5f, " %", { it.menuLeftReachPercent }, { s, v -> s.copy(menuLeftReachPercent = v) },
     )
     val menuRightReach = gameNumber(
-        "menuRightReachPercent", "Right arm reach (next)", "How far to hold your right arm out past your shoulder to browse next options (difficulty, songs, runners), relative to torso height. Lower is more sensitive.",
+        "menuRightReachPercent",
+        "Right arm reach (next)",
+        "How far to hold your right arm out past your shoulder to browse next options (difficulty, songs, runners), relative to torso height. Lower is more sensitive.",
+        "گستره دست راست (بعدی)",
+        "میزان باز کردن دست راست به کنار برای گزینه بعدی نسبت به قد بالاتنه. مقدار کمتر حساس‌تر است.",
         25f..75f, 5f, " %", { it.menuRightReachPercent }, { s, v -> s.copy(menuRightReachPercent = v) },
     )
     val gestureMenu = listOf(
         menuLeftReach,
         menuRightReach,
-        gameNumber("menuCenterWidthPercent", "Menu control area", "Width of the area centered on the screen that can control the game menu.", 20f..60f, 5f, " %",
-            { it.menuCenterWidthPercent }, { s, v -> s.copy(menuCenterWidthPercent = v) }),
-        gameNumber("menuGridNeutralSeconds", "Hands-down time", "How long to rest your hands before pointing at a game card.", 0.1f..0.6f, 0.02f, " s",
-            { it.menuGridNeutralSeconds }, { s, v -> s.copy(menuGridNeutralSeconds = v) }),
-        gameNumber("menuGridHoldSeconds", "Point to open time", "How long to keep pointing at a game card to open it. Longer stops a passing arm from opening a game.", 0.6f..3f, 0.1f, " s",
-            { it.menuGridHoldSeconds }, { s, v -> s.copy(menuGridHoldSeconds = v) }),
-        gameNumber("menuGridColumnPercent", "Game grid column width", "How far to point left or right, relative to torso height, to pick a game in the left or right column. Wider takes more reach.", 20f..70f, 2f, " %",
-            { it.menuGridColumnPercent }, { s, v -> s.copy(menuGridColumnPercent = v) }),
-        gameNumber("menuGridRowPercent", "Game grid row height", "How far to point up or down, relative to torso height, to pick a game in the top or bottom row. Wider takes more reach.", 14f..44f, 2f, " %",
-            { it.menuGridRowPercent }, { s, v -> s.copy(menuGridRowPercent = v) }),
-        gameNumber("menuGridScrollReachPercent", "Grid scroll arm reach", "How far to hold your left or right arm out sideways, relative to torso height, to scroll the game grid.", 55f..105f, 5f, " %",
-            { it.menuGridScrollReachPercent }, { s, v -> s.copy(menuGridScrollReachPercent = v) }),
-        gameNumber("menuGridScrollHoldSeconds", "Grid scroll hold time", "How long to hold your left or right arm out to scroll the game grid by one column.", 0.3f..1.5f, 0.05f, " s",
-            { it.menuGridScrollHoldSeconds }, { s, v -> s.copy(menuGridScrollHoldSeconds = v) }),
-        gameNumber("menuGridScrollCooldownSeconds", "Grid scroll repeat pause", "Pause between columns while you keep holding your arm out to scroll.", 0.2f..1.2f, 0.05f, " s",
-            { it.menuGridScrollCooldownSeconds }, { s, v -> s.copy(menuGridScrollCooldownSeconds = v) }),
-        gameNumber("exitPoseTolerancePercent", "Exit pose tolerance", "How much crossed wrists can overlap or vary in height during the X gesture.", 0f..15f, 1f, " %",
-            { it.exitPoseTolerancePercent }, { s, v -> s.copy(exitPoseTolerancePercent = v) }),
-        gameNumber("menuHoldSeconds", "Gesture hold time", "How long to hold a menu gesture to go back, start, or replay.", 0.4f..2f, 0.1f, " s",
-            { it.menuHoldSeconds }, { s, v -> s.copy(menuHoldSeconds = v) }),
-        gameNumber("menuReachPercent", "Raise-hand reach", "How high to raise your hand to start or replay. Lower values require less movement.", 25f..75f, 5f, " %",
-            { it.menuReachPercent }, { s, v -> s.copy(menuReachPercent = v) }),
-        gameNumber("menuRaiseGraceSeconds", "Raised hand tracking gap", "How long to keep a start or replay hold when the camera briefly loses the raised hand.", 0.15f..1.0f, 0.05f, " s",
-            { it.menuRaiseGraceSeconds }, { s, v -> s.copy(menuRaiseGraceSeconds = v) }),
-        gameNumber("menuTrackingGraceSeconds", "Gesture tracking gap", "How long the menu accepts a gap between camera poses before restarting the hold.", 0.15f..1.0f, 0.05f, " s",
-            { it.menuTrackingGraceSeconds }, { s, v -> s.copy(menuTrackingGraceSeconds = v) }),
-        gameNumber("exitHoldSeconds", "Exit hold time", "How long to hold crossed arms (X) over your chest to exit a game back to the menu.", 1.5f..5f, 0.5f, " s",
-            { it.exitHoldSeconds }, { s, v -> s.copy(exitHoldSeconds = v) }),
+        gameNumber("menuCenterWidthPercent", "Menu control area", "Width of the area centered on the screen that can control the game menu.",
+            "ناحیه کنترل منو", "پهنای بخش میانی صفحه که می‌تواند منوی بازی را کنترل کند.",
+            20f..60f, 5f, " %", { it.menuCenterWidthPercent }, { s, v -> s.copy(menuCenterWidthPercent = v) }),
+        gameNumber("menuGridNeutralSeconds", "Hands-down time", "How long to rest your hands before pointing at a game card.",
+            "زمان پایین بودن دست‌ها", "مدت پایین نگه داشتن دست‌ها پیش از اشاره به کارت بازی.",
+            0.1f..0.6f, 0.02f, " s", { it.menuGridNeutralSeconds }, { s, v -> s.copy(menuGridNeutralSeconds = v) }),
+        gameNumber("menuGridHoldSeconds", "Point to open time", "How long to keep pointing at a game card to open it. Longer stops a passing arm from opening a game.",
+            "زمان اشاره برای باز کردن بازی", "مدت اشاره به کارت بازی برای باز کردن آن. زمان بیشتر از باز شدن تصادفی جلوگیری می‌کند.",
+            0.6f..3f, 0.1f, " s", { it.menuGridHoldSeconds }, { s, v -> s.copy(menuGridHoldSeconds = v) }),
+        gameNumber("menuGridColumnPercent", "Game grid column width", "How far to point left or right, relative to torso height, to pick a game in the left or right column. Wider takes more reach.",
+            "پهنای ستون‌های شبکه بازی", "میزان اشاره به چپ یا راست نسبت به قد بالاتنه برای انتخاب ستون کناری.",
+            20f..70f, 2f, " %", { it.menuGridColumnPercent }, { s, v -> s.copy(menuGridColumnPercent = v) }),
+        gameNumber("menuGridRowPercent", "Game grid row height", "How far to point up or down, relative to torso height, to pick a game in the top or bottom row. Wider takes more reach.",
+            "ارتفاع ردیف‌های شبکه بازی", "میزان اشاره به بالا یا پایین نسبت به قد بالاتنه برای انتخاب ردیف بالا یا پایین.",
+            14f..44f, 2f, " %", { it.menuGridRowPercent }, { s, v -> s.copy(menuGridRowPercent = v) }),
+        gameNumber("menuGridScrollReachPercent", "Grid scroll arm reach", "How far to hold your left or right arm out sideways, relative to torso height, to scroll the game grid.",
+            "گستره دست برای پیمایش شبکه", "میزان باز کردن دست چپ یا راست به کنار برای ورق زدن صفحه بازی‌ها.",
+            55f..105f, 5f, " %", { it.menuGridScrollReachPercent }, { s, v -> s.copy(menuGridScrollReachPercent = v) }),
+        gameNumber("menuGridScrollHoldSeconds", "Grid scroll hold time", "How long to hold your left or right arm out to scroll the game grid by one column.",
+            "زمان نگه داشتن برای پیمایش", "مدت باز نگه داشتن دست به کنار برای جابه‌جایی یک ستون در شبکه بازی‌ها.",
+            0.3f..1.5f, 0.05f, " s", { it.menuGridScrollHoldSeconds }, { s, v -> s.copy(menuGridScrollHoldSeconds = v) }),
+        gameNumber("menuGridScrollCooldownSeconds", "Grid scroll repeat pause", "Pause between columns while you keep holding your arm out to scroll.",
+            "مکث بین پیمایش پیوسته", "وقفه بین جابه‌جایی ستون‌ها وقتی دست را باز نگه داشته‌اید.",
+            0.2f..1.2f, 0.05f, " s", { it.menuGridScrollCooldownSeconds }, { s, v -> s.copy(menuGridScrollCooldownSeconds = v) }),
+        gameNumber("exitPoseTolerancePercent", "Exit pose tolerance", "How much crossed wrists can overlap or vary in height during the X gesture.",
+            "انعطاف حرکت خروج", "میزان اختلاف ارتفاع مجاز مچ دست‌ها هنگام حرکت ضربدر (X).",
+            0f..15f, 1f, " %", { it.exitPoseTolerancePercent }, { s, v -> s.copy(exitPoseTolerancePercent = v) }),
+        gameNumber("menuHoldSeconds", "Gesture hold time", "How long to hold a menu gesture to go back, start, or replay.",
+            "زمان نگه داشتن حرکت منو", "مدت نگه داشتن حرکت دست برای بازگشت، شروع یا تکرار بازی.",
+            0.4f..2f, 0.1f, " s", { it.menuHoldSeconds }, { s, v -> s.copy(menuHoldSeconds = v) }),
+        gameNumber("menuReachPercent", "Raise-hand reach", "How high to raise your hand to start or replay. Lower values require less movement.",
+            "ارتفاع بالا بردن دست", "ارتفاع لازم بالا بردن دست برای شروع یا تکرار. مقدار کمتر حرکت کمتری می‌خواهد.",
+            25f..75f, 5f, " %", { it.menuReachPercent }, { s, v -> s.copy(menuReachPercent = v) }),
+        gameNumber("menuRaiseGraceSeconds", "Raised hand tracking gap", "How long to keep a start or replay hold when the camera briefly loses the raised hand.",
+            "مهلت قطع ردیابی دست بالا", "مدت حفظ پیشرفت شروع یا تکرار در صورت گم شدن لحظه‌ای دست بالا رفته.",
+            0.15f..1.0f, 0.05f, " s", { it.menuRaiseGraceSeconds }, { s, v -> s.copy(menuRaiseGraceSeconds = v) }),
+        gameNumber("menuTrackingGraceSeconds", "Gesture tracking gap", "How long the menu accepts a gap between camera poses before restarting the hold.",
+            "مهلت وقفه ردیابی حرکت", "مدت پذیرش وقفه کوتاه در ردیابی پیش از ریست شدن حرکت منو.",
+            0.15f..1.0f, 0.05f, " s", { it.menuTrackingGraceSeconds }, { s, v -> s.copy(menuTrackingGraceSeconds = v) }),
+        gameNumber("exitHoldSeconds", "Exit hold time", "How long to hold crossed arms (X) over your chest to exit a game back to the menu.",
+            "زمان نگه داشتن برای خروج", "مدت ضربدری نگه داشتن دست‌ها (X) روی سینه برای خروج از بازی به منو.",
+            1.5f..5f, 0.5f, " s", { it.exitHoldSeconds }, { s, v -> s.copy(exitHoldSeconds = v) }),
     )
     val goals = listOf(
         NumberSpec(
-            "mistakeLimit", "Mistakes allowed", "Collisions in Trail Dash, snowbanks in Penguin Parade, or hits to the moon base.",
-            1f, 10f, 1f, read = { it.mistakeLimit.toFloat() }, write = { s, v -> s.copy(mistakeLimit = v.roundToInt()) },
+            "mistakeLimit",
+            "Mistakes allowed",
+            "Collisions in Trail Dash, snowbanks in Penguin Parade, or hits to the moon base.",
+            1f, 10f, 1f,
+            faLabel = "تعداد خطاهای مجاز (قلب‌ها)",
+            faHelp = "تعداد برخوردهای مجاز در مسیر دویدن، برف‌توده‌ها یا برخورد به پایگاه ماه.",
+            read = { it.mistakeLimit.toFloat() }, write = { s, v -> s.copy(mistakeLimit = v.roundToInt()) },
         ),
         NumberSpec(
-            "hazardPracticeSeconds", "Practice before mistakes count", "Warm-up time in games with mistakes. Short rounds use at most half their time for practice.",
-            0f, 60f, 5f, unit = " s", read = { it.hazardPracticeSeconds.toFloat() },
+            "hazardPracticeSeconds",
+            "Practice before mistakes count",
+            "Warm-up time in games with mistakes. Short rounds use at most half their time for practice.",
+            0f, 60f, 5f, enUnit = " s",
+            faLabel = "زمان تمرین پیش از ثبت خطا",
+            faHelp = "زمان گرم‌کردن در بازی‌های دارای قلب. در دورهای کوتاه حداکثر نیمی از زمان برای تمرین است.",
+            read = { it.hazardPracticeSeconds.toFloat() },
             write = { s, v -> s.copy(hazardPracticeSeconds = v.roundToInt()) },
         ),
         NumberSpec(
-            "playerReturnSeconds", "Time to return", "How long a paused round waits for a required player when it has a tracking timeout.",
-            3f, 30f, 1f, unit = " s", read = { it.playerReturnSeconds.toFloat() },
+            "playerReturnSeconds",
+            "Time to return",
+            "How long a paused round waits for a required player when it has a tracking timeout.",
+            3f, 30f, 1f, enUnit = " s",
+            faLabel = "فرصت بازگشت بازیکن",
+            faHelp = "مدت انتظار بازی متوقف‌شده برای بازگشت بازیکن هنگام فعال بودن مهلت ردیابی.",
+            read = { it.playerReturnSeconds.toFloat() },
             write = { s, v -> s.copy(playerReturnSeconds = v.roundToInt()) },
         ),
     ) + GoalSetting.entries.map { it.spec }
     val yogaSessions = listOf(
         poseTolerancePercent,
         NumberSpec(
-            "yogaFlowHoldSeconds", "Flow pose hold time", "How long you hold each pose during a 15, 20, or 30-minute Yoga Flow class.",
-            15f, 45f, 5f, unit = " s",
+            "yogaFlowHoldSeconds",
+            "Flow pose hold time",
+            "How long you hold each pose during a 15, 20, or 30-minute Yoga Flow class.",
+            15f, 45f, 5f, enUnit = " s",
+            faLabel = "مدت نگه‌داشتن هر حرکت یوگا فلو",
+            faHelp = "مدت ماندن در هر حرکت در کلاس‌های ۱۵، ۲۰ یا ۳۰ دقیقه‌ای یوگا فلو.",
             read = { it.yogaFlowHoldSeconds.toFloat() }, write = { s, v -> s.copy(yogaFlowHoldSeconds = v.roundToInt()) },
         ),
         NumberSpec(
-            "yogaFlowRestSeconds", "Transition breath time", "Time to step into the next pose between Yoga Flow holds.",
-            4f, 12f, 2f, unit = " s",
+            "yogaFlowRestSeconds",
+            "Transition breath time",
+            "Time to step into the next pose between Yoga Flow holds.",
+            4f, 12f, 2f, enUnit = " s",
+            faLabel = "زمان تنفس و تغییر حرکت",
+            faHelp = "فرصت آماده‌سازی برای حرکت بعدی بین حرکات یوگا فلو.",
             read = { it.yogaFlowRestSeconds.toFloat() }, write = { s, v -> s.copy(yogaFlowRestSeconds = v.roundToInt()) },
         ),
         NumberSpec(
-            "yogaTrainerHoldSeconds", "Trainer mastery hold", "How long to hold good form to master each pose in Yoga Trainer.",
-            3f, 12f, 1f, unit = " s",
+            "yogaTrainerHoldSeconds",
+            "Trainer mastery hold",
+            "How long to hold good form to master each pose in Yoga Trainer.",
+            3f, 12f, 1f, enUnit = " s",
+            faLabel = "زمان تسلط بر حرکت مربی یوگا",
+            faHelp = "مدت حفظ فرم درست برای تکمیل هر حرکت در مربی یوگا.",
             read = { it.yogaTrainerHoldSeconds }, write = { s, v -> s.copy(yogaTrainerHoldSeconds = v) },
         ),
     )
     val morningWorkout = listOf(
         NumberSpec(
-            "workoutWorkSeconds", "Exercise interval", "Seconds of active exercise per station in Morning Workout.",
-            20f, 60f, 5f, unit = " s",
+            "workoutWorkSeconds",
+            "Exercise interval",
+            "Seconds of active exercise per station in Morning Workout.",
+            20f, 60f, 5f, enUnit = " s",
+            faLabel = "مدت هر تمرین",
+            faHelp = "مدت انجام هر حرکت ورزشی در ورزش صبحگاهی.",
             read = { it.workoutWorkSeconds.toFloat() }, write = { s, v -> s.copy(workoutWorkSeconds = v.roundToInt()) },
         ),
         NumberSpec(
-            "workoutRestSeconds", "Rest between exercises", "Seconds to catch your breath and preview the next exercise.",
-            5f, 30f, 5f, unit = " s",
+            "workoutRestSeconds",
+            "Rest between exercises",
+            "Seconds to catch your breath and preview the next exercise.",
+            5f, 30f, 5f, enUnit = " s",
+            faLabel = "استراحت بین تمرین‌ها",
+            faHelp = "فرصت نفس‌گیری و مشاهده حرکت بعدی.",
             read = { it.workoutRestSeconds.toFloat() }, write = { s, v -> s.copy(workoutRestSeconds = v.roundToInt()) },
         ),
     )
     val taekwondo = listOf(
         NumberSpec(
-            "taekwondoRepsPerMove", "Strikes per move", "Clean kicks, blocks, or punches required to master each Taekwondo technique.",
+            "taekwondoRepsPerMove",
+            "Strikes per move",
+            "Clean kicks, blocks, or punches required to master each Taekwondo technique.",
             2f, 8f, 1f,
+            faLabel = "تعداد ضربه برای هر تکنیک",
+            faHelp = "تعداد لگد، دفاع یا مشت صحیح لازم برای تکمیل هر تکنیک تکواندو.",
             read = { it.taekwondoRepsPerMove.toFloat() }, write = { s, v -> s.copy(taekwondoRepsPerMove = v.roundToInt()) },
         ),
         NumberSpec(
-            "taekwondoDemoSeconds", "Technique demo time", "Seconds to watch the 3-step coach breakdown before practicing each move.",
-            2f, 10f, 1f, unit = " s",
+            "taekwondoDemoSeconds",
+            "Technique demo time",
+            "Seconds to watch the 3-step coach breakdown before practicing each move.",
+            2f, 10f, 1f, enUnit = " s",
+            faLabel = "زمان نمایش آموزشی تکنیک",
+            faHelp = "مدت مشاهده آموزش سه‌مرحله‌ای مربی پیش از تمرین هر تکنیک.",
             read = { it.taekwondoDemoSeconds.toFloat() }, write = { s, v -> s.copy(taekwondoDemoSeconds = v.roundToInt()) },
         ),
     )
@@ -734,16 +1098,14 @@ object SettingSpecs {
         "idleAutoCloseMinutes",
         "Auto-close when idle",
         "Closes the app to save battery and cool the phone after this many minutes without playing a game. Set to Off to stay open.",
-        0f,
-        30f,
-        1f,
-        unit = " min",
-        zeroLabel = "Off",
+        0f, 30f, 1f, enUnit = " min", enZeroLabel = "Off",
+        faLabel = "بستن خودکار در حالت بیکار",
+        faHelp = "پس از این تعداد دقیقه بدون بازی، برنامه برای حفظ باتری و خنک ماندن گوشی بسته می‌شود. روی خاموش بگذارید تا باز بماند.",
         read = { it.idleAutoCloseMinutes.toFloat() },
         write = { s, v -> s.copy(idleAutoCloseMinutes = v.roundToInt()) },
     )
     val power = listOf(idleAutoCloseMinutes)
-    val all = playZone + playerLossTolerance + tracking + round + bubblePop + yogaSessions + morningWorkout + taekwondo + trailDash + partyGames.flatMap { it.second } + goals + gestureMenu + display + audio + power
+    val all = playZone + playerLossTolerance + tracking + round + bubblePop + yogaSessions + morningWorkout + taekwondo + trailDash + partyGames.flatMap { it.specs } + goals + gestureMenu + display + audio + power
 }
 
 /** All validation problems, or an empty list when the settings are usable. */

@@ -19,6 +19,8 @@ import com.activekids.game.GameSpace
 import com.activekids.game.HandTrail
 import com.activekids.game.Palette
 import com.activekids.game.ParticleStyle
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 import kotlin.math.PI
 import kotlin.math.abs
@@ -314,7 +316,11 @@ internal class MeteorShieldGame(
     context: Context? = null,
 ) : TimedMotionGame(settings.copy(maxPlayers = settings.maxPlayers.coerceAtMost(2)), sound) {
     override val kind = GameKind.METEOR_SHIELD
-    override val countdownCaption = "Touch falling meteors to shield your base."
+    override val countdownCaption: String
+        get() = tr(
+            "Touch falling meteors to shield your base.",
+            "به شهاب‌سنگ‌ها دست بزن تا از پایگاهت دفاع کنی!",
+        )
     override val scoreSound = SoundFx.Sfx.SHIELD
     private val meteorField = MeteorShieldLogic(
         (settings.meteorTravelSeconds * 1000).toLong(),
@@ -380,7 +386,10 @@ internal class MeteorShieldGame(
             meteorField.clearSlotMeteors(slot)
             val rIdx = roles.indexOf(slot).coerceAtLeast(0)
             val zoneCx = GameSpace.WIDTH * (rIdx + 0.5f) / count
-            fx.popup("P${slot + 1} OUT OF HEARTS!", zoneCx, 460f, 0xFFFCA5A5.toInt(), 46f, 1200L)
+            fx.popup(
+                tr("P${slot + 1} OUT OF HEARTS!", "${AppLocale.playerTag(slot)} قلبش تمام شد!"),
+                zoneCx, 460f, 0xFFFCA5A5.toInt(), 46f, 1200L,
+            )
         }
     }
 
@@ -473,9 +482,9 @@ internal class MeteorShieldGame(
                     if (byButt) cue(SoundFx.Sfx.BOING)
                     fx.burst(ev.point.x, ev.point.y, ParticleStyle.SPARKLE, 16, if (byButt) 0xFFFF8FAB.toInt() else 0xFF38BDF8.toInt(), 360f, 18f)
                     val repairMsg = when {
-                        byButt -> "BUTT REPAIR +2!"
-                        byFoot -> "KICK REPAIR +2!"
-                        else -> "SHIELD REPAIR +2!"
+                        byButt -> tr("BUTT REPAIR +2!", "تعمیر با نشیمنگاه +۲!")
+                        byFoot -> tr("KICK REPAIR +2!", "تعمیر با لگد +۲!")
+                        else -> tr("SHIELD REPAIR +2!", "تعمیر سپر +۲!")
                     }
                     fx.popup(repairMsg, ev.point.x, ev.point.y - 24f, if (byButt) 0xFFFF8FAB.toInt() else 0xFF7DD3FC.toInt(), 46f)
                 }
@@ -490,12 +499,12 @@ internal class MeteorShieldGame(
                     fx.burst(ev.point.x, ev.point.y, ParticleStyle.RING, 1, c, size = meteorField.radius, lifeMs = 340L)
                     fx.burst(ev.point.x, ev.point.y, ParticleStyle.EMBER, 12, 0xFFFFB74D.toInt(), 350f, 14f)
                     val msg = when {
-                        ev.points > 1 && byButt -> "MEGA BUTT BLOCK +2!"
-                        byButt -> "BUTT BLOCK!"
-                        ev.points > 1 && byFoot -> "MEGA KICK +2!"
-                        ev.points > 1 -> "MEGA BLOCK +2!"
-                        byFoot -> "KICK BLOCK!"
-                        else -> "BLOCK!"
+                        ev.points > 1 && byButt -> tr("MEGA BUTT BLOCK +2!", "مگا دفاع نشیمنگاهی +۲!")
+                        byButt -> tr("BUTT BLOCK!", "دفاع با نشیمنگاه!")
+                        ev.points > 1 && byFoot -> tr("MEGA KICK +2!", "مگا لگد +۲!")
+                        ev.points > 1 -> tr("MEGA BLOCK +2!", "مگا دفاع +۲!")
+                        byFoot -> tr("KICK BLOCK!", "دفاع با لگد!")
+                        else -> tr("BLOCK!", "دفاع!")
                     }
                     fx.popup(msg, ev.point.x, ev.point.y - 20f, c, 40f)
                 }
@@ -503,7 +512,7 @@ internal class MeteorShieldGame(
                     fx.shake(18f, 260L)
                     fx.flash(0xFFEF4444.toInt(), 85, 200L)
                     fx.burst(ev.point.x, MeteorShieldLogic.BASE_Y, ParticleStyle.EMBER, 18, 0xFFFB7185.toInt(), 400f, 18f)
-                    fx.popup("BASE HIT!", ev.point.x, MeteorShieldLogic.BASE_Y - 70f, 0xFFFCA5A5.toInt(), 46f)
+                    fx.popup(tr("BASE HIT!", "پایگاه آسیب دید!"), ev.point.x, MeteorShieldLogic.BASE_Y - 70f, 0xFFFCA5A5.toInt(), 46f)
                 }
             }
         }
@@ -546,28 +555,37 @@ internal class MeteorShieldGame(
                 when {
                     slot in eliminatedSlots -> {
                         shapes.rect(canvas, 0x55120916, index * zoneWidth, 170f, (index + 1) * zoneWidth, MeteorShieldLogic.BASE_Y, 0f)
-                        ArcadeArt.drawDisplayText(canvas, "P${slot + 1} OUT OF HEARTS", GameSpace.WIDTH * (index + 0.5f) / 2, 232f, 36f, 0xFF94A3B8.toInt(), outlineWidth = 4f)
+                        ArcadeArt.drawDisplayText(canvas, tr("P${slot + 1} OUT OF HEARTS", "${AppLocale.playerTag(slot)} بدون قلب"), GameSpace.WIDTH * (index + 0.5f) / 2, 232f, 36f, 0xFF94A3B8.toInt(), outlineWidth = 4f)
                     }
                     slot in presence.absentLongSlots -> {
                         shapes.rect(canvas, 0x33120916, index * zoneWidth, 170f, (index + 1) * zoneWidth, MeteorShieldLogic.BASE_Y, 0f)
-                        ArcadeArt.drawDisplayText(canvas, "P${slot + 1} STEPPED AWAY", GameSpace.WIDTH * (index + 0.5f) / 2, 232f, 36f, 0xFF94A3B8.toInt(), outlineWidth = 4f)
+                        ArcadeArt.drawDisplayText(canvas, tr("P${slot + 1} STEPPED AWAY", "${AppLocale.playerTag(slot)} بیرون کادر رفت"), GameSpace.WIDTH * (index + 0.5f) / 2, 232f, 36f, 0xFF94A3B8.toInt(), outlineWidth = 4f)
                     }
                     else -> {
-                        ArcadeArt.drawDisplayText(canvas, "P${slot + 1} SHIELD ZONE", GameSpace.WIDTH * (index + 0.5f) / 2, 232f, 40f, Palette.player(slot), outlineWidth = 4f)
+                        ArcadeArt.drawDisplayText(canvas, tr("P${slot + 1} SHIELD ZONE", "منطقه سپر ${AppLocale.playerTag(slot)}"), GameSpace.WIDTH * (index + 0.5f) / 2, 232f, 40f, Palette.player(slot), outlineWidth = 4f)
                     }
                 }
             }
         } else {
             val promptMsg = when {
-                meteorField.wave >= 3 && limbMode == com.activekids.settings.LimbInputMode.BUTT_ONLY -> "METEOR SHOWER! Butt-bump meteors fast!"
-                meteorField.wave >= 3 && limbMode == com.activekids.settings.LimbInputMode.FEET_ONLY -> "METEOR SHOWER! Kick fast to guard the base!"
-                meteorField.wave >= 3 && limbMode.usesFeet -> "METEOR SHOWER! Block & kick fast!"
-                meteorField.wave >= 3 -> "METEOR SHOWER! Move across the base!"
-                limbMode == com.activekids.settings.LimbInputMode.BUTT_ONLY -> "BUTT ONLY! Bump meteors away with your butt!"
-                limbMode == com.activekids.settings.LimbInputMode.FEET_ONLY -> "FEET ONLY! Kick meteors away from the lunar base!"
-                limbMode == com.activekids.settings.LimbInputMode.HANDS_FEET_BUTT -> "Use hands, kick, or butt-bump meteors!"
-                limbMode.usesFeet -> "Use hands or kick with feet to block meteors!"
-                else -> "Move hands across the base to block meteors!"
+                meteorField.wave >= 3 && limbMode == com.activekids.settings.LimbInputMode.BUTT_ONLY ->
+                    tr("METEOR SHOWER! Butt-bump meteors fast!", "بارش شهاب‌سنگ! تند با نشیمنگاه بزن!")
+                meteorField.wave >= 3 && limbMode == com.activekids.settings.LimbInputMode.FEET_ONLY ->
+                    tr("METEOR SHOWER! Kick fast to guard the base!", "بارش شهاب‌سنگ! تند لگد بزن و از پایگاه دفاع کن!")
+                meteorField.wave >= 3 && limbMode.usesFeet ->
+                    tr("METEOR SHOWER! Block & kick fast!", "بارش شهاب‌سنگ! تند دفاع کن و لگد بزن!")
+                meteorField.wave >= 3 ->
+                    tr("METEOR SHOWER! Move across the base!", "بارش شهاب‌سنگ! سریع در پایگاه جابه‌جا شو!")
+                limbMode == com.activekids.settings.LimbInputMode.BUTT_ONLY ->
+                    tr("BUTT ONLY! Bump meteors away with your butt!", "فقط نشیمنگاه! شهاب‌سنگ‌ها را با نشیمنگاه دور کن!")
+                limbMode == com.activekids.settings.LimbInputMode.FEET_ONLY ->
+                    tr("FEET ONLY! Kick meteors away from the lunar base!", "فقط پا! شهاب‌سنگ‌ها را با لگد از پایگاه دور کن!")
+                limbMode == com.activekids.settings.LimbInputMode.HANDS_FEET_BUTT ->
+                    tr("Use hands, kick, or butt-bump meteors!", "با دست، لگد یا نشیمنگاه شهاب‌سنگ‌ها را بزن!")
+                limbMode.usesFeet ->
+                    tr("Use hands or kick with feet to block meteors!", "با دست یا لگد جلوی شهاب‌سنگ‌ها را بگیر!")
+                else ->
+                    tr("Move hands across the base to block meteors!", "دست‌ها را حرکت بده تا جلوی شهاب‌سنگ‌ها را بگیری!")
             }
             val promptColor = if (meteorField.wave >= 3) 0xFFFDE047.toInt() else Color.WHITE
             // The how-to line only coaches the first few meteors of each phase, then frees the sky.
@@ -636,7 +654,11 @@ internal class MeteorShieldGame(
                 }
             }
         }
-        ArcadeArt.drawOutlinedText(canvas, "LUNAR BASE  •  SHIELD HITS: ${meteorField.baseHits}", center, 1044f, 38f, 0xFFE2E8F0.toInt(), outlineWidth = 4f)
+        ArcadeArt.drawOutlinedText(
+            canvas,
+            tr("LUNAR BASE  •  SHIELD HITS: ${meteorField.baseHits}", "پایگاه ماه  •  آسیب سپر: ${AppLocale.num(meteorField.baseHits)}"),
+            center, 1044f, 38f, 0xFFE2E8F0.toInt(), outlineWidth = 4f,
+        )
 
         // Incoming trajectory guides + meteor / crystal sprites
         val meteorBmp = assets.meteor
@@ -708,7 +730,7 @@ internal class MeteorShieldGame(
                         )
                     }
                     if (hints.show("meteor-repair", meteor)) {
-                        ArcadeArt.drawDisplayText(canvas, "REPAIR +2", point.x, point.y + r * 0.92f, 24f, 0xFF7DD3FC.toInt(), outlineWidth = 3.5f)
+                        ArcadeArt.drawDisplayText(canvas, tr("REPAIR +2", "تعمیر +۲"), point.x, point.y + r * 0.92f, 24f, 0xFF7DD3FC.toInt(), outlineWidth = 3.5f)
                     }
                 } else {
                     shapes.glowCircle(canvas, color, ColorUtils.setAlphaComponent(color, 70), point, r)
@@ -739,7 +761,7 @@ internal class MeteorShieldGame(
                         drawBitmap(meteorBmp, null, spriteRect, if (meteor.kind == MeteorKind.MEGA) megaBitmapPaint else bitmapPaint)
                     }
                     if (meteor.kind == MeteorKind.MEGA) {
-                        ArcadeArt.drawDisplayText(canvas, "2X", point.x + r * 0.72f, point.y - r * 0.56f, 28f, 0xFFFDE047.toInt(), outlineWidth = 4f)
+                        ArcadeArt.drawDisplayText(canvas, tr("2X", "۲×"), point.x + r * 0.72f, point.y - r * 0.56f, 28f, 0xFFFDE047.toInt(), outlineWidth = 4f)
                     }
                 } else {
                     shapes.glowCircle(canvas, color, ColorUtils.setAlphaComponent(color, 70), point, r)

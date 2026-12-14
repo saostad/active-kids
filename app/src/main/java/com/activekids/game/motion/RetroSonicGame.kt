@@ -13,10 +13,13 @@ import android.graphics.Typeface
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import com.activekids.game.DisplayFont
 import com.activekids.game.Game
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.GameSummary
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
@@ -107,45 +110,49 @@ internal class RetroSonicGame(
         loadError = null
         romLoaded = false
         frameAccumulatorMs = 0.0
+        cachedTorsoHeight = null
         controls.reset()
 
         if (!GenesisCore.isAvailable) {
-            loadError = "Native Genesis core is unavailable on this device."
+            loadError = tr(
+                "Native Genesis core is unavailable on this device.",
+                "هسته شبیه‌ساز سگا روی این دستگاه در دسترس نیست.",
+            )
             return false
         }
         val file = File(rom.filePath)
         if (!file.exists()) {
-            loadError = "ROM file not found: ${rom.fileName}"
+            loadError = tr("ROM file not found: ${rom.fileName}", "فایل بازی پیدا نشد: ${rom.fileName}")
             return false
         }
         val bytes = runCatching { file.readBytes() }.getOrNull()
         if (bytes == null || bytes.isEmpty()) {
-            loadError = "Could not read ROM file."
+            loadError = tr("Could not read ROM file.", "خواندن فایل بازی ممکن نشد.")
             return false
         }
         val ok = GenesisCore.nativeLoadRom(file.absolutePath, bytes)
         if (!ok) {
-            loadError = "Genesis core could not load ${rom.title}."
+            loadError = tr("Genesis core could not load ${rom.title}.", "شبیه‌ساز نتوانست ${rom.title} را اجرا کند.")
             return false
         }
         romLoaded = true
         coreFps = GenesisCore.nativeGetFps().coerceIn(45.0, 65.0)
         val sampleRate = GenesisCore.nativeGetSampleRate().coerceIn(22050, 96000)
         startAudio(sampleRate)
-        showToast("Loaded ${rom.title}")
+        showToast(tr("Loaded ${rom.title}", "${rom.title} بارگذاری شد"))
         return true
     }
 
     fun pressStart() {
         controls.pulseStart(220L)
-        showToast("START")
+        showToast(tr("START", "شروع"))
     }
 
     fun resetConsole() {
         if (!romLoaded) return
         GenesisCore.nativeReset()
         frameAccumulatorMs = 0.0
-        showToast("Console Reset")
+        showToast(tr("Console Reset", "راه‌اندازی مجدد کنسول"))
     }
 
     fun saveQuickState(): Boolean {
@@ -154,7 +161,7 @@ internal class RetroSonicGame(
         if (!romLoaded) return false
         val data = GenesisCore.nativeSerialize() ?: return false
         lib.saveState(rom.id, data)
-        showToast("State Saved!")
+        showToast(tr("State Saved!", "بازی ذخیره شد!"))
         return true
     }
 
@@ -163,11 +170,11 @@ internal class RetroSonicGame(
         val lib = romLibrary ?: return false
         if (!romLoaded) return false
         val data = lib.loadState(rom.id) ?: run {
-            showToast("No saved state yet")
+            showToast(tr("No saved state yet", "هنوز ذخیره‌ای ثبت نشده"))
             return false
         }
         val ok = GenesisCore.nativeUnserialize(data)
-        showToast(if (ok) "State Loaded!" else "Could not load state")
+        showToast(if (ok) tr("State Loaded!", "بازی بارگذاری شد!") else tr("Could not load state", "بارگذاری ذخیره ممکن نشد"))
         return ok
     }
 
@@ -187,7 +194,9 @@ internal class RetroSonicGame(
         val p1 = players.firstOrNull()
         val pose = if (p1 != null && transform != null) {
             p1.resilientMotionPose(transform, settings.landmarkVisibility, cachedTorsoHeight)?.also {
-                cachedTorsoHeight = it.torsoHeight
+                if (!lastInput.crouching) {
+                    cachedTorsoHeight = cachedTorsoHeight?.let { prev -> prev * 0.9f + it.torsoHeight * 0.1f } ?: it.torsoHeight
+                }
             }
         } else {
             null
@@ -199,6 +208,7 @@ internal class RetroSonicGame(
             stepFraction = settings.runnerStepPercent / 100f,
             jumpFraction = settings.runnerJumpPercent / 100f,
             startHoldMs = maxOf((settings.menuHoldSeconds * 1000f).toLong(), RetroSonicControls.START_HOLD_MS),
+            autoSpinDash = RetroSonicControls.supportsSpinDash(activeRom),
         )
         if (!romLoaded) return
 
@@ -328,10 +338,31 @@ internal class RetroSonicGame(
             strokePaint.color = 0xFF38BDF8.toInt()
             strokePaint.strokeWidth = 3f
             canvas.drawRoundRect(tempRect, 24f, 24f, strokePaint)
-            textPaint.color = Color.WHITE
-            textPaint.textSize = 30f
-            canvas.drawText(msg, GameSpace.WIDTH * 0.5f, 78f, textPaint)
+            drawCenteredText(canvas, msg, GameSpace.WIDTH * 0.5f, 78f, 30f, Color.WHITE, maxWidth = 480f)
         }
+    }
+
+    private fun drawCenteredText(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        y: Float,
+        size: Float,
+        color: Int,
+        display: Boolean = false,
+        maxWidth: Float = 0f,
+    ) {
+        val localized = AppLocale.digits(text)
+        textPaint.typeface = DisplayFont.resolve(display = display)
+        textPaint.color = color
+        textPaint.textSize = size
+        if (maxWidth > 0f) {
+            val measured = textPaint.measureText(localized)
+            if (measured > maxWidth) {
+                textPaint.textSize = size * (maxWidth / measured)
+            }
+        }
+        canvas.drawText(localized, x, y, textPaint)
     }
 
     private fun drawNoRomCard(canvas: Canvas) {
@@ -343,62 +374,72 @@ internal class RetroSonicGame(
         canvas.drawRoundRect(tempRect, 36f, 36f, strokePaint)
 
         val cx = GameSpace.WIDTH * 0.5f
-        textPaint.color = 0xFF60A5FA.toInt()
-        textPaint.textSize = 62f
-        canvas.drawText("SEGA GENESIS", cx, 310f, textPaint)
+        val maxCardTextW = SCREEN_WIDTH - 200f
+        drawCenteredText(canvas, tr("SEGA GENESIS", "سگا جنسیس"), cx, 310f, 62f, 0xFF60A5FA.toInt(), display = true, maxWidth = maxCardTextW)
 
-        textPaint.color = Color.WHITE
-        textPaint.textSize = 38f
-        val headline = loadError ?: "No Sega Genesis ROM loaded yet"
-        canvas.drawText(headline, cx, 420f, textPaint)
+        val headline = loadError ?: tr("No Sega Genesis ROM loaded yet", "هنوز هیچ بازی سگا جنسیس بارگذاری نشده است")
+        drawCenteredText(canvas, headline, cx, 420f, 38f, Color.WHITE, maxWidth = maxCardTextW)
 
-        textPaint.color = 0xFFCBD5E1.toInt()
-        textPaint.textSize = 30f
-        canvas.drawText("Open Phone Controls on the left and tap", cx, 520f, textPaint)
-        textPaint.color = 0xFFFACC15.toInt()
-        textPaint.textSize = 34f
-        canvas.drawText("\"Import Sega ROM (.md / .bin / .zip)\"", cx, 575f, textPaint)
+        drawCenteredText(
+            canvas,
+            tr("Open Phone Controls on the left and tap", "کنترل‌های گوشی را در سمت چپ باز کن و بزن روی"),
+            cx, 520f, 30f, 0xFFCBD5E1.toInt(), maxWidth = maxCardTextW,
+        )
+        drawCenteredText(
+            canvas,
+            tr("\"Import Sega ROM (.md / .bin / .zip)\"", "«وارد کردن رام سگا (.md / .bin / .gg / .zip)»"),
+            cx, 575f, 34f, 0xFFFACC15.toInt(), maxWidth = maxCardTextW,
+        )
 
-        textPaint.color = 0xFF94A3B8.toInt()
-        textPaint.textSize = 26f
-        canvas.drawText("Controls: Step Left/Right to run · Jump to jump · Squat to Spin Dash", cx, 700f, textPaint)
-        canvas.drawText("Hold one hand up 1.5s (or tap START on phone) to start or pause", cx, 748f, textPaint)
+        drawCenteredText(
+            canvas,
+            tr(
+                "Controls: Step Left/Right to run · Jump to jump · Squat to Spin Dash",
+                "کنترل‌ها: گام به چپ/راست برای دویدن · پرش برای پریدن · اسکات برای چرخش سریع",
+            ),
+            cx, 700f, 26f, 0xFF94A3B8.toInt(), maxWidth = maxCardTextW,
+        )
+        drawCenteredText(
+            canvas,
+            tr(
+                "Hold one hand up 1.5s (or tap START on phone) to start or pause",
+                "یک دست را ۱.۵ ثانیه بالا نگه دار (یا دکمه شروع گوشی را بزن) برای شروع یا توقف",
+            ),
+            cx, 748f, 26f, 0xFF94A3B8.toInt(), maxWidth = maxCardTextW,
+        )
     }
 
     private fun drawLeftBezel(canvas: Canvas) {
         val cx = SCREEN_LEFT * 0.5f
-        textPaint.color = 0xFF60A5FA.toInt()
-        textPaint.textSize = 28f
-        canvas.drawText("SEGA", cx, 78f, textPaint)
-        textPaint.color = 0xFFFACC15.toInt()
-        textPaint.textSize = 22f
-        canvas.drawText("MOTION PAD", cx, 110f, textPaint)
+        val maxBezelW = SCREEN_LEFT - 44f
+        drawCenteredText(canvas, tr("SEGA", "سگا"), cx, 78f, 28f, 0xFF60A5FA.toInt(), display = true, maxWidth = maxBezelW)
+        drawCenteredText(canvas, tr("MOTION PAD", "دسته حرکتی"), cx, 110f, 22f, 0xFFFACC15.toInt(), maxWidth = maxBezelW)
 
-        val romTitle = (activeRom?.title ?: "NO ROM").take(14)
+        val romTitle = (activeRom?.title ?: tr("NO ROM", "بدون بازی")).take(14)
         tempRect.set(16f, 140f, SCREEN_LEFT - 16f, 206f)
         cardPaint.color = 0xB3111D3A.toInt()
         canvas.drawRoundRect(tempRect, 16f, 16f, cardPaint)
-        textPaint.color = Color.WHITE
-        textPaint.textSize = 18f
-        canvas.drawText(romTitle, cx, 180f, textPaint)
+        drawCenteredText(canvas, romTitle, cx, 180f, 18f, Color.WHITE, maxWidth = maxBezelW)
 
+        val squatCue = when {
+            RetroSonicControls.supportsSpinDash(activeRom) -> tr("Squat = Spin", "اسکات = چرخش")
+            activeRom?.title?.contains("sonic", ignoreCase = true) == true ||
+                activeRom?.fileName?.contains("sonic", ignoreCase = true) == true -> tr("Squat = Roll", "اسکات = غلت")
+            else -> tr("Squat = Duck", "اسکات = خم شدن")
+        }
         val cues = listOf(
-            "◀ ▶" to "Lean / Step",
-            "⬆" to "Hop / Jump",
-            "⬇" to "Squat = Spin",
-            "✋" to "Hold Hand=Start",
+            "◀ ▶" to tr("Lean / Step", "خم شدن / گام"),
+            "⬆" to tr("Hop / Jump", "پرش / بپر"),
+            "⬇" to squatCue,
+            "✋" to tr("Hold Hand=Start", "دست بالا = شروع"),
         )
         var y = 270f
         for ((icon, label) in cues) {
             tempRect.set(16f, y, SCREEN_LEFT - 16f, y + 116f)
             cardPaint.color = 0x99111D3A.toInt()
             canvas.drawRoundRect(tempRect, 18f, 18f, cardPaint)
-            textPaint.color = 0xFFFACC15.toInt()
-            textPaint.textSize = 32f
-            canvas.drawText(icon, cx, y + 48f, textPaint)
-            textPaint.color = 0xFFE2E8F0.toInt()
-            textPaint.textSize = 20f
-            canvas.drawText(label, cx, y + 90f, textPaint)
+            drawCenteredText(canvas, icon, cx, y + 48f, 32f, 0xFFFACC15.toInt())
+            drawCenteredText(canvas, label, cx, y + 90f, 20f, 0xFFE2E8F0.toInt(), maxWidth = maxBezelW)
             y += 136f
         }
     }
@@ -409,9 +450,7 @@ internal class RetroSonicGame(
         val cx = (left + right) * 0.5f
 
         // Live body position meter (Left | Center | Right)
-        textPaint.color = 0xFF94A3B8.toInt()
-        textPaint.textSize = 20f
-        canvas.drawText("STANCE", cx, 94f, textPaint)
+        drawCenteredText(canvas, tr("STANCE", "موقعیت"), cx, 94f, 20f, 0xFF94A3B8.toInt(), maxWidth = right - left - 12f)
 
         tempRect.set(left, 114f, right, 162f)
         cardPaint.color = 0xCC0F172A.toInt()
@@ -433,24 +472,28 @@ internal class RetroSonicGame(
         val fullSpeed = lastInput.moveIntensity >= 0.99f
         drawPadButton(
             canvas, left, 220f, right, 320f,
-            if (lastInput.movingLeft && !fullSpeed) "◀ WALK" else "◀ LEFT",
+            if (lastInput.movingLeft && !fullSpeed) tr("◀ WALK", "◀ راه رفتن") else tr("◀ LEFT", "◀ چپ"),
             lastInput.movingLeft && fullSpeed, 0xFF38BDF8.toInt(),
             fillProgress = if (lastInput.movingLeft && !fullSpeed) lastInput.moveIntensity else 0f,
             fillColor = 0xAA0284C7.toInt(),
         )
         drawPadButton(
             canvas, left, 340f, right, 440f,
-            if (lastInput.movingRight && !fullSpeed) "WALK ▶" else "RIGHT ▶",
+            if (lastInput.movingRight && !fullSpeed) tr("WALK ▶", "راه رفتن ▶") else tr("RIGHT ▶", "راست ▶"),
             lastInput.movingRight && fullSpeed, 0xFF38BDF8.toInt(),
             fillProgress = if (lastInput.movingRight && !fullSpeed) lastInput.moveIntensity else 0f,
             fillColor = 0xAA0284C7.toInt(),
         )
-        drawPadButton(canvas, left, 460f, right, 560f, "JUMP (B)", lastInput.jumping, 0xFF4ADE80.toInt())
-        val spinLabel = if (lastInput.spinDashCharging) "SPIN DASH!" else "SQUAT (▼)"
+        drawPadButton(canvas, left, 460f, right, 560f, tr("JUMP (B)", "پرش (B)"), lastInput.jumping, 0xFF4ADE80.toInt())
+        val spinLabel = when {
+            lastInput.spinDashCharging -> tr("SPIN DASH!", "چرخش سریع!")
+            lastInput.crouching && (lastInput.movingLeft || lastInput.movingRight) -> tr("ROLL (▼)", "غلت (▼)")
+            else -> tr("SQUAT (▼)", "اسکات (▼)")
+        }
         drawPadButton(canvas, left, 580f, right, 680f, spinLabel, lastInput.crouching, 0xFFFACC15.toInt())
         drawPadButton(
             canvas, left, 700f, right, 780f,
-            if (lastInput.startHoldProgress > 0f && !lastInput.startPulsing) "HOLD START…" else "START",
+            if (lastInput.startHoldProgress > 0f && !lastInput.startPulsing) tr("HOLD START…", "نگه دار…") else tr("START", "شروع"),
             lastInput.startPulsing, 0xFFF472B6.toInt(),
             fillProgress = lastInput.startHoldProgress,
             fillColor = 0xAAEC4899.toInt(),
@@ -482,19 +525,18 @@ internal class RetroSonicGame(
         strokePaint.color = if (active || fillProgress > 0f) Color.WHITE else 0xFF334155.toInt()
         strokePaint.strokeWidth = if (active || fillProgress > 0f) 3.5f else 2f
         canvas.drawRoundRect(tempRect, 20f, 20f, strokePaint)
-        textPaint.color = if (active) 0xFF091229.toInt() else if (fillProgress > 0f) Color.WHITE else 0xFF94A3B8.toInt()
-        textPaint.textSize = 23f
-        canvas.drawText(label, (left + right) * 0.5f, (top + bottom) * 0.5f + 8f, textPaint)
+        val textColor = if (active) 0xFF091229.toInt() else if (fillProgress > 0f) Color.WHITE else 0xFF94A3B8.toInt()
+        drawCenteredText(canvas, label, (left + right) * 0.5f, (top + bottom) * 0.5f + 8f, 23f, textColor, maxWidth = right - left - 18f)
     }
 
     override fun summary(): GameSummary = GameSummary(
-        phase = if (romLoaded) (activeRom?.title ?: "Sega Genesis") else "Import a ROM",
+        phase = if (romLoaded) (activeRom?.title ?: tr("Sega Genesis", "سگا جنسیس")) else tr("Import a ROM", "رام بازی وارد کنید"),
         secondsLeft = (elapsedMs / 1000L).toInt(),
         scores = listOf(0),
         statusBadge = when {
-            lastInput.spinDashCharging -> "SPIN DASH!"
-            lastInput.jumping -> "JUMP"
-            lastInput.crouching -> "ROLL"
+            lastInput.spinDashCharging -> tr("SPIN DASH!", "چرخش سریع!")
+            lastInput.jumping -> tr("JUMP", "پرش")
+            lastInput.crouching -> tr("ROLL", "غلت")
             else -> null
         },
     )

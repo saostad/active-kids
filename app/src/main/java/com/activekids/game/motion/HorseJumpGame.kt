@@ -16,6 +16,7 @@ import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.difficultyFor
+import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.PoseLandmarks
 import com.activekids.pose.TrackedPlayer
@@ -32,7 +33,11 @@ internal class HorseJumpGame(
 ) : TimedMotionGame(settings.copy(maxPlayers = 1), sound, roundDurationMs) {
     override val kind = GameKind.HORSE_JUMP
     override val scoreSound: SoundFx.Sfx? = null
-    override val countdownCaption = "Stand tall. Jump as the fence reaches you."
+    override val countdownCaption
+        get() = tr(
+            "Stand tall. Jump as the fence reaches you.",
+            "صاف بایست. تا مانع به تو رسید بپر.",
+        )
 
     private val logic = HorseJumpLogic(
         jumpFraction = settings.runnerJumpPercent / 100f,
@@ -183,20 +188,20 @@ internal class HorseJumpGame(
                         isPerfect -> cue(SoundFx.Sfx.PERFECT)
                         else -> cue(SoundFx.Sfx.CLEAR)
                     }
-                    jumpResult = "${ev.grade?.label ?: "Cleared!"}  +${ev.points}"
+                    jumpResult = "${ev.grade?.label ?: tr("Cleared!", "رد شد!")}  +${ev.points}"
                     jumpResultUntilMs = logic.elapsedMs + fenceCueMs
                 }
                 HorseJumpEventType.MISSED -> {
-                    jumpResult = "Fence missed"
+                    jumpResult = tr("Fence missed", "مانع از دست رفت")
                     jumpResultUntilMs = logic.elapsedMs + fenceCueMs
                 }
                 HorseJumpEventType.STREAK_MILESTONE -> {
                     cue(SoundFx.Sfx.FEVER)
-                    jumpResult += "   ·   ${ev.streak} in a row"
+                    jumpResult += "   ·   ${tr("${ev.streak} in a row", "${ev.streak} تا پشت سر هم")}"
                 }
                 HorseJumpEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    jumpResult += "   ·   Heart recovered"
+                    jumpResult += "   ·   ${tr("Heart recovered", "یک قلب برگشت")}"
                 }
             }
         }
@@ -208,8 +213,14 @@ internal class HorseJumpGame(
         if (videoPlayer?.drawFrame(canvas, videoDest, bitmapPaint) != true) {
             if (!showingPracticeCourse) {
                 showingPracticeCourse = true
-                notices?.fallback("horse-course-video", "Riding footage unavailable. Showing the practice course.",
-                    "horse-jump", "draw course video", "no decoded frame", "draw practice course")
+                notices?.fallback(
+                    "horse-course-video",
+                    tr("Riding footage unavailable. Showing the practice course.", "ویدیوی سوارکاری در دسترس نیست. مسیر تمرینی نمایش داده می‌شود."),
+                    "horse-jump",
+                    "draw course video",
+                    "no decoded frame",
+                    "draw practice course",
+                )
             }
             val jumpArc = if (logic.airborne) sin(logic.jumpProgress * PI).toFloat() else 0f
             drawFallbackRideScene(canvas, jumpArc)
@@ -223,7 +234,11 @@ internal class HorseJumpGame(
 
     override fun drawTopHud(canvas: Canvas) {
         val clock = "%d:%02d".format(secondsLeft / 60, secondsLeft % 60)
-        val count = if (logic.fences.isEmpty()) "" else "    ·    ${logic.clearedCount}/${logic.fences.size} cleared"
+        val count = if (logic.fences.isEmpty()) {
+            ""
+        } else {
+            "    ·    ${tr("${logic.clearedCount}/${logic.fences.size} cleared", "${logic.clearedCount}/${logic.fences.size} رد شده")}"
+        }
         ArcadeArt.drawOutlinedText(canvas, clock + count, 44f, 64f, 30f, Color.WHITE, Paint.Align.LEFT)
     }
 
@@ -237,7 +252,7 @@ internal class HorseJumpGame(
         val airborne = logic.airborne
         val accent = if (airborne) 0xFF4ADE80.toInt() else 0xFF38BDF8.toInt()
         ArcadeArt.drawGlassPill(canvas, 28f, 836f, 276f, 1054f, 26f, 0xCC0A1526.toInt(), accent, 3f)
-        ArcadeArt.drawDisplayText(canvas, if (airborne) "AIRBORNE!" else "JUMP METER",
+        ArcadeArt.drawDisplayText(canvas, if (airborne) tr("AIRBORNE!", "در هوا!") else tr("JUMP METER", "سنجش پرش"),
             152f, 872f, 22f, accent, outlineWidth = 3f)
 
         val lift = logic.liveLiftFraction.coerceIn(0f, 1f)
@@ -258,21 +273,21 @@ internal class HorseJumpGame(
         canvas.drawRoundRect(186.5f, riderY - 10f, 193.5f, riderY + 17f, 3.5f, 3.5f, paint)
         canvas.drawRoundRect(171f, riderY - 7.5f, 209f, riderY - 0.5f, 3.5f, 3.5f, paint)
         if (!hints.exhausted("horse-jump")) {
-            ArcadeArt.drawOutlinedText(canvas, "HOP ↑", 190f, 1036f, 20f, Color.WHITE, outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, tr("HOP ↑", "بپر ↑"), 190f, 1036f, 20f, Color.WHITE, outlineWidth = 3f)
         }
     }
 
     private fun drawFenceCue(canvas: Canvas) {
         val cue = logic.activeCueFence(fenceCueMs)
         val message = when {
-            !logic.feetVisible -> "Step back until both feet are in view"
-            logic.feetPlantedHintMs > 0L -> "Lift both feet to jump"
+            !logic.feetVisible -> tr("Step back until both feet are in view", "کمی عقب برو تا هر دو پایت دیده شود")
+            logic.feetPlantedHintMs > 0L -> tr("Lift both feet to jump", "برای پرش هر دو پا را بلند کن")
             cue != null -> {
                 val teach = hints.show(if (cue.fence.isWater) "horse-splash" else "horse-jump", cue.fence)
                 when {
-                    cue.inJumpWindow && teach -> "↑  Jump now"
+                    cue.inJumpWindow && teach -> tr("↑  Jump now", "↑  الان بپر")
                     cue.inJumpWindow -> "↑  ${cue.fence.label}"
-                    teach -> "Get ready   ·   ${cue.fence.label}"
+                    teach -> tr("Get ready   ·   ${cue.fence.label}", "آماده باش   ·   ${cue.fence.label}")
                     else -> cue.fence.label
                 }
             }

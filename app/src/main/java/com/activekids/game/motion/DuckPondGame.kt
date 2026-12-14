@@ -14,6 +14,8 @@ import com.activekids.pose.TrackedPlayer
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.settings.GameDifficulty
 import com.activekids.game.difficultyFor
 import com.activekids.settings.AppSettings
@@ -120,8 +122,12 @@ internal class PondBubble(
     val radius = 22f
 }
 
-internal enum class PondHazard(val warning: String) {
-    FLOAT("Incoming float!"), GOOSE("Goose swoop!"), FROG("Incoming frog!")
+internal enum class PondHazard(private val enWarning: String, private val faWarning: String) {
+    FLOAT("Incoming float!", "شناور در حال نزدیک شدن!"),
+    GOOSE("Goose swoop!", "حمله غاز!"),
+    FROG("Incoming frog!", "قورباغه می‌آید!");
+
+    val warning: String get() = tr(enWarning, faWarning)
 }
 
 /** Earliest bubble contact with a moving ellipse during one simulation step. */
@@ -418,7 +424,11 @@ internal object MallardArt {
 internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val context: Context?) : TimedMotionGame(settings, sound) {
     override val kind = GameKind.DUCK_POND
     private val difficulty = settings.difficultyFor(kind)
-    override val countdownCaption = "Aim with one hand. Kick or bump your hips to fire!"
+    override val countdownCaption: String
+        get() = tr(
+            "Aim with one hand. Kick or bump your hips to fire!",
+            "با یک دست نشانه بگیر. با لگد یا حرکت لگن حباب بزن!",
+        )
     override val scoreSound = SoundFx.Sfx.POP
     private val background = decodeArt(R.drawable.duck_pond_marsh, "duck_pond_marsh")
     private val netFloat = decodeArt(R.drawable.duck_pond_net_float, "duck_pond_net_float")
@@ -430,8 +440,11 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
     private fun decodeArt(id: Int, name: String): Bitmap? {
         val ctx = context ?: return null
         return BitmapFactory.decodeResource(ctx.resources, id) ?: null.also {
-            (ctx.applicationContext as? ActiveKidsApp)?.notices?.fallback("duck-art-fallback-$name", "Duck Pond is using simplified artwork.",
-                "duck-pond", "load artwork", "missing or invalid bitmap", "simplified artwork", mapOf("asset" to name))
+            (ctx.applicationContext as? ActiveKidsApp)?.notices?.fallback(
+                "duck-art-fallback-$name",
+                tr("Duck Pond is using simplified artwork.", "برکه اردک‌ها از تصاویر ساده استفاده می‌کند."),
+                "duck-pond", "load artwork", "missing or invalid bitmap", "simplified artwork", mapOf("asset" to name),
+            )
         }
     }
     private val animalSrc = Rect()
@@ -477,17 +490,22 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
             fx.shake(impactShake, flight.hold)
             cue(SoundFx.Sfx.POND_IMPACT)
         }, onTrafficHit = { bubble ->
-            fx.popup("Let it pass!", bubble.x.coerceIn(150f, 1770f), bubble.y, 0xFFFFDC88.toInt(), 60f, 800L)
+            fx.popup(tr("Let it pass!", "بگذار رد شود!"), bubble.x.coerceIn(150f, 1770f), bubble.y, 0xFFFFDC88.toInt(), 60f, 800L)
             cue(SoundFx.Sfx.WARNING)
         }) { bubble, hit ->
             if (hit) {
                 scored = true
                 scores[0]++
-                fx.popup(if (bubble.move == DuckShotMove.HIP_BUMP) "Hip pop! +1" else "+1",
-                    bubble.x, bubble.y - 65f, Color.WHITE, 78f, 800L)
+                fx.popup(
+                    if (bubble.move == DuckShotMove.HIP_BUMP) tr("Hip pop! +1", "ضربه لگن! +۱") else tr("+1", "+۱"),
+                    bubble.x, bubble.y - 65f, Color.WHITE, 78f, 800L,
+                )
             } else {
-                fx.popup("MISS", bubble.x.coerceIn(120f, 1800f), bubble.y.coerceIn(225f, 880f),
-                    0xFFFFCE88.toInt(), 64f, 700L)
+                fx.popup(
+                    tr("MISS", "خطا!"),
+                    bubble.x.coerceIn(120f, 1800f), bubble.y.coerceIn(225f, 880f),
+                    0xFFFFCE88.toInt(), 64f, 700L,
+                )
             }
         }
         val cell = aim
@@ -501,7 +519,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         }
         if (flight.escaped > previousMisses && !screenHit) {
             cue(SoundFx.Sfx.WHOOSH)
-            fx.popup("Flew away", 960f, 390f, 0xFFFFE7B3.toInt(), 52f, 800L)
+            fx.popup(tr("Flew away", "پرید رفت!"), 960f, 390f, 0xFFFFE7B3.toInt(), 52f, 800L)
         }
         return scored
     }
@@ -584,7 +602,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
                 val distance = 55f + 85f * burst
                 canvas.drawCircle(x + kotlin.math.cos(angle).toFloat() * distance, y + sin(angle).toFloat() * distance, 20f - 12f * burst, paint)
             }
-            ArcadeArt.drawDisplayText(canvas, if (flight.incoming) "Deflected!" else "POP!", x, y + 15f, 46f, Color.WHITE)
+            ArcadeArt.drawDisplayText(canvas, if (flight.incoming) tr("Deflected!", "دفع شد!") else tr("POP!", "تق!"), x, y + 15f, 46f, Color.WHITE)
         }
         if (flight.trafficVisible) drawTraffic(canvas)
         val cell = aim ?: shotCell
@@ -632,18 +650,22 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
             canvas.drawCircle(bubble.x - 6f, bubble.y - 7f, 6f, paint)
         }
         val cue = when {
-            !flight.assisted && flight.ammo == 0 -> "Reload on next pass"
-            !controls.feetVisible -> "Show hips and both feet"
-            aim == null -> "Point with one hand"
-            !controls.ready -> "Stand centered to reload"
-            flight.tagged -> "Tagged!"
-            else -> "Kick or hip bump to fire"
+            !flight.assisted && flight.ammo == 0 -> tr("Reload on next pass", "در نوبت بعد پر می‌شود")
+            !controls.feetVisible -> tr("Show hips and both feet", "لگن و پاها را نشان بده")
+            aim == null -> tr("Point with one hand", "با یک دست نشانه بگیر")
+            !controls.ready -> tr("Stand centered to reload", "صاف بایست تا آماده شوی")
+            flight.tagged -> tr("Tagged!", "زدی!")
+            else -> tr("Kick or hip bump to fire", "لگد یا ضربه لگن بزن")
         }
         ArcadeArt.drawGlassPill(canvas, 48f, 934f, 665f, 1020f, 30f, 0xDD18393B.toInt(), 0xFFBEDCCA.toInt(), 2f)
         ArcadeArt.drawOutlinedText(canvas, cue, 356f, 992f, 40f, Color.WHITE)
         if (!flight.assisted) {
             ArcadeArt.drawGlassPill(canvas, 1450f, 934f, 1872f, 1020f, 30f, 0xDD18393B.toInt(), 0xFFFFC663.toInt(), 2f)
-            ArcadeArt.drawOutlinedText(canvas, "BUBBLES  ${flight.ammo} / ${flight.capacity}", 1661f, 992f, 39f, Color.WHITE)
+            ArcadeArt.drawOutlinedText(
+                canvas,
+                tr("BUBBLES  ${flight.ammo} / ${flight.capacity}", "حباب  ${AppLocale.num(flight.ammo)} / ${AppLocale.num(flight.capacity)}"),
+                1661f, 992f, 39f, Color.WHITE,
+            )
         }
         if (inForeground) drawHazard(canvas, x, y, flight.floatRadius, flight.floatRoll)
         val splash = (playTimeMs - splashAt).toFloat() / flight.hold
@@ -685,7 +707,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         if (!hints.show("duck-traffic", flight.trafficCrossing)) return
         ArcadeArt.drawGlassPill(canvas, cx - 64f, cy - 146f, cx + 64f, cy - 95f, 20f,
             0xFF77292D.toInt(), Color.WHITE, 3f)
-        ArcadeArt.drawDisplayText(canvas, "SKIP", cx, cy - 109f, 33f, Color.WHITE)
+        ArcadeArt.drawDisplayText(canvas, tr("SKIP", "نزن"), cx, cy - 109f, 33f, Color.WHITE)
     }
 
     private fun drawAnimal(canvas: Canvas, frame: Int, x: Float, y: Float, radius: Float, facing: Float) {

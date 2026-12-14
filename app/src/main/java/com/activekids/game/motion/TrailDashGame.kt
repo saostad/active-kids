@@ -23,6 +23,8 @@ import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.HeartRecoveryGame
 import com.activekids.game.ParticleStyle
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.PoseLandmarks
 import com.activekids.pose.TrackedPlayer
@@ -45,7 +47,11 @@ internal class TrailDashGame(
 ) : TimedMotionGame(settings.copy(maxPlayers = settings.maxPlayers.coerceAtMost(2)), sound, roundDurationMs), HeartRecoveryGame {
     override val kind = GameKind.TRAIL_DASH
     override val scoreSound = SoundFx.Sfx.CLEAR
-    override val countdownCaption = "Step to steer. Jump low barriers and duck high ones."
+    override val countdownCaption
+        get() = tr(
+            "Step to steer. Jump low barriers and duck high ones.",
+            "برای تغییر مسیر قدم بردار. از روی موانع کوتاه بپر و زیر موانع بلند خم شو.",
+        )
     override val showPlayerScorePills = false
 
     private val jumpDurationMs = (settings.runnerJumpSeconds * 1000f).toLong()
@@ -92,7 +98,14 @@ internal class TrailDashGame(
             val rx = trackX(r.visualLaneOffset, 1f)
             fx.shake(14f, 240L)
             fx.burst(rx, RUNNER_Y - 90f, ParticleStyle.SPARKLE, 18, 0xFFFB7185.toInt(), 380f, 15f, 650L)
-            fx.popup("P${slot + 1} OUT OF HEARTS!", rx, RUNNER_Y - 245f, 0xFFFCA5A5.toInt(), 46f, 1200L)
+            fx.popup(
+                tr("${AppLocale.playerTag(slot)} OUT OF HEARTS!", "${AppLocale.playerTag(slot)} قلب‌هاش تموم شد!"),
+                rx,
+                RUNNER_Y - 245f,
+                0xFFFCA5A5.toInt(),
+                46f,
+                1200L,
+            )
         }
     }
 
@@ -379,7 +392,7 @@ internal class TrailDashGame(
         for (ev in trail.events) {
             val evRunner = trail.runner(ev.slot)
             val rx = trackX(evRunner?.visualLaneOffset ?: ev.lane.offset, 1f)
-            val whoPrefix = if (trail.runners.size >= 2) "P${ev.slot + 1} " else ""
+            val whoPrefix = if (trail.runners.size >= 2) "${AppLocale.playerTag(ev.slot)} " else ""
             when (ev.type) {
                 TrailEventType.COIN -> {
                     cue(SoundFx.Sfx.COLLECT)
@@ -388,71 +401,91 @@ internal class TrailDashGame(
                 TrailEventType.STYLE_HOP -> {
                     scoredObstacle = true
                     fx.burst(rx, RUNNER_Y - 90f, ParticleStyle.SPARKLE, 12, 0xFF38BDF8.toInt(), 320f, 15f)
-                    fx.popup("${whoPrefix}SPIN JUMP +${ev.points}!", rx, RUNNER_Y - 245f, 0xFF7DD3FC.toInt(), 46f)
+                    fx.popup("${whoPrefix}${tr("SPIN JUMP +${ev.points}!", "پرش چرخشی +${ev.points}!")}", rx, RUNNER_Y - 245f, 0xFF7DD3FC.toInt(), 46f)
                 }
                 TrailEventType.SLIDE_CLEAR -> {
                     scoredObstacle = true
                     fx.burst(rx, RUNNER_Y - 50f, ParticleStyle.SPARKLE, 12, 0xFFFACC15.toInt(), 320f, 15f)
-                    fx.popup("${whoPrefix}POWER SLIDE +${ev.points}!", rx, RUNNER_Y - 230f, 0xFFFDE047.toInt(), 46f)
+                    fx.popup("${whoPrefix}${tr("POWER SLIDE +${ev.points}!", "سُرخوردن قوی +${ev.points}!")}", rx, RUNNER_Y - 230f, 0xFFFDE047.toInt(), 46f)
                 }
                 TrailEventType.BOOST_PAD -> {
                     scoredObstacle = true
                     cue(SoundFx.Sfx.POWERUP)
                     fx.burst(rx, RUNNER_Y - 60f, ParticleStyle.SPARKLE, 16, 0xFF38BDF8.toInt(), 380f, 16f)
-                    fx.popup("${whoPrefix}DASH BOOST! +2", rx, RUNNER_Y - 250f, 0xFF38BDF8.toInt(), 50f)
+                    fx.popup("${whoPrefix}${tr("DASH BOOST! +2", "سرعت توربو! +۲")}", rx, RUNNER_Y - 250f, 0xFF38BDF8.toInt(), 50f)
                 }
                 TrailEventType.HEART_PICKUP -> {
                     cue(SoundFx.Sfx.POWERUP)
                     fx.burst(rx, RUNNER_Y - 120f, ParticleStyle.SPARKLE, 16, 0xFFFB7185.toInt(), 320f, 15f)
-                    fx.popup("${whoPrefix}+1 HEART", rx, RUNNER_Y - 245f, 0xFFFFB6CA.toInt(), 49f)
+                    fx.popup("${whoPrefix}${tr("+1 HEART", "+۱ قلب")}", rx, RUNNER_Y - 245f, 0xFFFFB6CA.toInt(), 49f)
                 }
                 TrailEventType.POWERUP_PICKUP -> {
                     cue(SoundFx.Sfx.SPARKLE)
                     val pu = ev.powerUp
                     fx.burst(rx, RUNNER_Y - 120f, ParticleStyle.SPARKLE, 14, pu?.accentColor ?: 0xFFFACC15.toInt(), 320f, 15f)
-                    fx.popup("${whoPrefix}GOT ${pu?.label ?: "POWER-UP"}!", rx, RUNNER_Y - 245f, pu?.accentColor ?: Color.WHITE, 46f)
+                    fx.popup(
+                        "${whoPrefix}${tr("GOT ${pu?.label ?: "POWER-UP"}!", "${pu?.label ?: "قدرت ویژه"} گرفتی!")}",
+                        rx,
+                        RUNNER_Y - 245f,
+                        pu?.accentColor ?: Color.WHITE,
+                        46f,
+                    )
                 }
                 TrailEventType.POWERUP_USED -> {
                     cue(SoundFx.Sfx.FEVER)
                     val pu = ev.powerUp
                     fx.confettiShower(GameSpace.WIDTH, 18)
-                    fx.popup("${whoPrefix}${pu?.label ?: "BOOST"}!", CENTER, 295f, pu?.accentColor ?: 0xFF38BDF8.toInt(), 54f, 900L)
+                    fx.popup("${whoPrefix}${pu?.label ?: tr("BOOST", "تقویت")}!", CENTER, 295f, pu?.accentColor ?: 0xFF38BDF8.toInt(), 54f, 900L)
                 }
                 TrailEventType.ZAP_BLAST -> {
                     scoredObstacle = true
                     cue(SoundFx.Sfx.PERFECT)
                     fx.flash(0xFFFACC15.toInt(), 70, 170L)
                     fx.shake(10f, 200L)
-                    fx.popup("${whoPrefix}ZAP BLAST! +3", CENTER, 305f, 0xFFFACC15.toInt(), 54f, 1000L)
+                    fx.popup("${whoPrefix}${tr("ZAP BLAST! +3", "انفجار رعد! +۳")}", CENTER, 305f, 0xFFFACC15.toInt(), 54f, 1000L)
                 }
                 TrailEventType.SMASH -> {
                     scoredObstacle = true
                     cue(SoundFx.Sfx.BOMB)
                     fx.shake(10f, 170L)
                     fx.burst(rx, RUNNER_Y - 90f, ParticleStyle.EMBER, 16, 0xFF38BDF8.toInt(), 380f, 16f)
-                    fx.popup("${whoPrefix}SMASH! +2", rx, RUNNER_Y - 235f, 0xFF38BDF8.toInt(), 48f)
+                    fx.popup("${whoPrefix}${tr("SMASH! +2", "درهم کوبید! +۲")}", rx, RUNNER_Y - 235f, 0xFF38BDF8.toInt(), 48f)
                 }
                 TrailEventType.SHIELD_BLOCK -> {
                     cue(SoundFx.Sfx.SHIELD)
                     fx.burst(rx, RUNNER_Y - 90f, ParticleStyle.SPARKLE, 16, 0xFFC084FC.toInt(), 340f, 16f)
-                    fx.popup("${whoPrefix}SHIELD SAVED!", rx, RUNNER_Y - 235f, 0xFFD8B4FE.toInt(), 48f)
+                    fx.popup("${whoPrefix}${tr("SHIELD SAVED!", "سپر نجاتت داد!")}", rx, RUNNER_Y - 235f, 0xFFD8B4FE.toInt(), 48f)
                 }
                 TrailEventType.OVERTAKE -> {
                     scoredObstacle = true
                     cue(SoundFx.Sfx.COMBO_UP)
                     fx.confettiShower(GameSpace.WIDTH, 20)
-                    fx.popup("P${ev.slot + 1} TAKES THE LEAD! +3", CENTER, 290f, 0xFF4ADE80.toInt(), 52f, 1000L)
+                    fx.popup(
+                        tr("${AppLocale.playerTag(ev.slot)} TAKES THE LEAD! +3", "${AppLocale.playerTag(ev.slot)} جلو افتاد! +۳"),
+                        CENTER,
+                        290f,
+                        0xFF4ADE80.toInt(),
+                        52f,
+                        1000L,
+                    )
                 }
                 TrailEventType.ZONE_CHANGE -> {
                     cue(SoundFx.Sfx.UNLOCK)
                     fx.confettiShower(GameSpace.WIDTH, 28)
-                    fx.popup("ZONE ${ev.zone}: ${trail.currentZone.title}!", CENTER, 310f, 0xFFFFD166.toInt(), 54f, 1250L)
+                    fx.popup(
+                        tr("ZONE ${ev.zone}: ${trail.currentZone.title}!", "منطقه ${ev.zone}: ${trail.currentZone.title}!"),
+                        CENTER,
+                        310f,
+                        0xFFFFD166.toInt(),
+                        54f,
+                        1250L,
+                    )
                 }
                 TrailEventType.TURBO_STARTED -> {
                     scoredObstacle = true
                     cue(SoundFx.Sfx.FEVER)
                     fx.confettiShower(GameSpace.WIDTH, 22)
-                    fx.popup("${whoPrefix}SUPER STREAK ×2!", CENTER, 290f, 0xFFFFD166.toInt(), 56f, 1000L)
+                    fx.popup("${whoPrefix}${tr("SUPER STREAK ×2!", "زنجیره فوق‌العاده ×۲!")}", CENTER, 290f, 0xFFFFD166.toInt(), 56f, 1000L)
                 }
                 TrailEventType.CLEARED -> scoredObstacle = true
                 TrailEventType.HIT -> {
@@ -476,7 +509,11 @@ internal class TrailDashGame(
                             )
                         }
                     }
-                    val msg = if (ev.ringsLost > 0) "${whoPrefix}HIT! -${ev.ringsLost} COINS" else "${whoPrefix}OUCH!"
+                    val msg = if (ev.ringsLost > 0) {
+                        "${whoPrefix}${tr("HIT! -${ev.ringsLost} COINS", "برخورد! -${ev.ringsLost} سکه")}"
+                    } else {
+                        "${whoPrefix}${tr("OUCH!", "آخ!")}"
+                    }
                     fx.popup(msg, rx, RUNNER_Y - 220f, 0xFFFCA5A5.toInt(), 48f)
                 }
             }
@@ -1110,7 +1147,7 @@ internal class TrailDashGame(
                 } else if (iconBmp == null) {
                     paint.color = auraColor
                     canvas.drawCircle(x, cy, size * 0.46f, paint)
-                    ArcadeArt.drawOutlinedText(canvas, "?", x, cy + size * 0.18f, 18f + depth * 36f, Color.WHITE, outlineWidth = 3f)
+                    ArcadeArt.drawOutlinedText(canvas, tr("?", "؟"), x, cy + size * 0.18f, 18f + depth * 36f, Color.WHITE, outlineWidth = 3f)
                 }
             }
         }
@@ -1303,12 +1340,12 @@ internal class TrailDashGame(
 
         if (showPlayerTag || r.invulnerableMs > 0L) {
             val tagColor = if (isGoldP2) 0xFFFACC15.toInt() else 0xFF38BDF8.toInt()
-            val playerTag = if (isGoldP2) "P2" else "P1"
+            val playerTag = AppLocale.playerTag(r.slot)
             val protected = r.invulnerableMs > 0L
             val label = if (protected) {
                 val seconds = ceil(r.invulnerableMs / 1000.0).toInt()
                 val prefix = if (showPlayerTag) "$playerTag  " else ""
-                "${prefix}SAFE ${seconds}s"
+                "${prefix}${tr("SAFE ${seconds}s", "ایمن ${seconds}ث")}"
             } else {
                 playerTag
             }
@@ -1403,7 +1440,8 @@ internal class TrailDashGame(
         val primary = runners.firstOrNull()
 
         // 1. Top-center Zone Banner + optional P1 vs P2 Rank Chips + Final Sprint Callout
-        val zoneBanner = "${trail.wave}/${TrailZone.entries.size}  ${trail.currentZone.title} • ${trail.currentZone.subtitle.uppercase()}"
+        val zoneSubtitle = if (AppLocale.isPersian) trail.currentZone.subtitle else trail.currentZone.subtitle.uppercase()
+        val zoneBanner = "${trail.wave}/${TrailZone.entries.size}  ${trail.currentZone.title} • $zoneSubtitle"
         ArcadeArt.drawGlassPill(canvas, CENTER - 275f, 118f, CENTER + 275f, 150f, 14f, 0xC80B1424.toInt(), zoneAccent, 2f)
         ArcadeArt.drawOutlinedText(canvas, zoneBanner, CENTER, 141f, 20f, Color.WHITE, outlineWidth = 3f)
 
@@ -1413,15 +1451,15 @@ internal class TrailDashGame(
             val r1 = runners[1]
             val pop0 = if (rankPopMs > 0L && !r0.eliminated && r0.rank == 1) 1f + 0.14f * sin((rankPopMs / 460f) * PI).toFloat() else 1f
             val pop1 = if (rankPopMs > 0L && !r1.eliminated && r1.rank == 1) 1f + 0.14f * sin((rankPopMs / 460f) * PI).toFloat() else 1f
-            drawPlayerPlacePill(canvas, CENTER - 236f, 158f, CENTER - 10f, 198f, "P1", r0.rank, scores.getOrElse(r0.slot) { 0 }, 0xFF38BDF8.toInt(), pop0, r0.eliminated)
-            drawPlayerPlacePill(canvas, CENTER + 10f, 158f, CENTER + 236f, 198f, "P2", r1.rank, scores.getOrElse(r1.slot) { 0 }, 0xFFFACC15.toInt(), pop1, r1.eliminated)
+            drawPlayerPlacePill(canvas, CENTER - 236f, 158f, CENTER - 10f, 198f, AppLocale.playerTag(r0.slot), r0.rank, scores.getOrElse(r0.slot) { 0 }, 0xFF38BDF8.toInt(), pop0, r0.eliminated)
+            drawPlayerPlacePill(canvas, CENTER + 10f, 158f, CENTER + 236f, 198f, AppLocale.playerTag(r1.slot), r1.rank, scores.getOrElse(r1.slot) { 0 }, 0xFFFACC15.toInt(), pop1, r1.eliminated)
             sprintTop = 206f
         }
 
         if (secondsLeft in 1..15) {
             val flashAlpha = (150 + 100 * abs(sin(trail.elapsedMs / 180.0))).toInt().coerceIn(0, 255)
             ArcadeArt.drawGlassPill(canvas, CENTER - 110f, sprintTop, CENTER + 110f, sprintTop + 28f, 12f, 0xDD450A0A.toInt(), ColorUtils.setAlphaComponent(0xFFF43F5E.toInt(), flashAlpha), 2f)
-            ArcadeArt.drawDisplayText(canvas, "FINAL SPRINT!", CENTER, sprintTop + 21f, 19f, 0xFFFECDD3.toInt(), outlineWidth = 3f)
+            ArcadeArt.drawDisplayText(canvas, tr("FINAL SPRINT!", "شتاب آخر!"), CENTER, sprintTop + 21f, 19f, 0xFFFECDD3.toInt(), outlineWidth = 3f)
         }
 
         // 2. Top-right Brushed-Metal Ring Tachometer & Speed Gauge + MPH
@@ -1474,11 +1512,12 @@ internal class TrailDashGame(
         val doubled = activeRunners.any { it.boostMs > 0L || it.turboActive(true) }
         val mphColor = if (doubled) 0xFFFACC15.toInt() else 0xFF38BDF8.toInt()
         ArcadeArt.drawGlassPill(canvas, dialCx - 78f, 250f, dialCx + 78f, 286f, 14f, 0xCC0F172A.toInt(), mphColor, 2f)
-        ArcadeArt.drawOutlinedText(canvas, if (doubled) "$shownMph MPH ×2" else "$shownMph MPH", dialCx, 276f, 22f,
+        val speedText = if (doubled) tr("$shownMph MPH ×2", "$shownMph ک‌م ×۲") else tr("$shownMph MPH", "$shownMph ک‌م")
+        ArcadeArt.drawOutlinedText(canvas, speedText, dialCx, 276f, 22f,
             if (doubled) 0xFFFDE68A.toInt() else 0xFF7DD3FC.toInt(), outlineWidth = 3f)
         if (shownStreak >= 3) {
             val comboCol = if (anyTurbo) 0xFFFACC15.toInt() else 0xFF4ADE80.toInt()
-            val comboText = if (anyTurbo) "${shownStreak}× SUPERSONIC!" else "${shownStreak}× COMBO!"
+            val comboText = if (anyTurbo) tr("${shownStreak}× SUPERSONIC!", "${shownStreak}× فراصوت!") else tr("${shownStreak}× COMBO!", "${shownStreak}× کمبو!")
             ArcadeArt.drawGlassPill(canvas, dialCx - 86f, 294f, dialCx + 86f, 326f, 12f, 0xCC0F172A.toInt(), comboCol, 2f)
             ArcadeArt.drawOutlinedText(canvas, comboText, dialCx, 317f, 18f, comboCol, outlineWidth = 3f)
         }
@@ -1538,7 +1577,7 @@ internal class TrailDashGame(
             cx = 136f,
             cy = 928f,
             runner = p1,
-            prefix = if (twoPlayers) "P1 • " else "",
+            prefix = if (twoPlayers) "${AppLocale.playerTag(p1?.slot ?: 0)} • " else "",
             defaultBorder = 0x8838BDF8.toInt(),
         )
         if (twoPlayers) {
@@ -1548,7 +1587,7 @@ internal class TrailDashGame(
                 cx = 1712f,
                 cy = 928f,
                 runner = p2,
-                prefix = "P2 • ",
+                prefix = "${AppLocale.playerTag(p2.slot)} • ",
                 defaultBorder = 0x88FACC15.toInt(),
             )
         }
@@ -1557,10 +1596,10 @@ internal class TrailDashGame(
         if (!twoPlayers) {
             val r = primary
             val posture = when {
-                (r?.boostMs ?: trail.boostMs) > 0L -> "SUPER BOOST"
-                (r?.jumpProgress(trail.elapsedMs, jumpDurationMs) ?: trail.jumpProgress) < 1f -> "SPIN JUMP"
-                r?.ducking == true -> "POWER SLIDE"
-                else -> (r?.lane ?: trail.lane).name
+                (r?.boostMs ?: trail.boostMs) > 0L -> tr("SUPER BOOST", "سوپر سرعت")
+                (r?.jumpProgress(trail.elapsedMs, jumpDurationMs) ?: trail.jumpProgress) < 1f -> tr("SPIN JUMP", "پرش چرخشی")
+                r?.ducking == true -> tr("POWER SLIDE", "سُرخوردن")
+                else -> (r?.lane ?: trail.lane).label
             }
             val activeLane = r?.lane ?: trail.lane
             ArcadeArt.drawGlassPill(canvas, CENTER - 170f, 1018f, CENTER + 170f, 1064f, 18f, 0xC40B1424.toInt(), 0x8838BDF8.toInt(), 2f)
@@ -1573,8 +1612,10 @@ internal class TrailDashGame(
         } else {
             val r0 = runners[0]
             val r1 = runners[1]
-            val p1Text = if (r0.eliminated) "P1: OUT" else "P1: ${r0.lane.name}"
-            val p2Text = if (r1.eliminated) "P2: OUT" else "P2: ${r1.lane.name}"
+            val p1Tag = AppLocale.playerTag(r0.slot)
+            val p2Tag = AppLocale.playerTag(r1.slot)
+            val p1Text = if (r0.eliminated) tr("$p1Tag: OUT", "$p1Tag: حذف") else "$p1Tag: ${r0.lane.label}"
+            val p2Text = if (r1.eliminated) tr("$p2Tag: OUT", "$p2Tag: حذف") else "$p2Tag: ${r1.lane.label}"
             val p1Col = if (r0.eliminated) 0xFF94A3B8.toInt() else 0xFF38BDF8.toInt()
             val p2Col = if (r1.eliminated) 0xFF94A3B8.toInt() else 0xFFFACC15.toInt()
             ArcadeArt.drawGlassPill(canvas, CENTER - 245f, 1018f, CENTER + 245f, 1064f, 18f, 0xC40B1424.toInt(), zoneAccent, 2f)
@@ -1604,7 +1645,7 @@ internal class TrailDashGame(
             else -> accent
         }
         val bg = if (eliminated) 0xCC181824.toInt() else 0xD00B1424.toInt()
-        val label = if (eliminated) "$tag · $score  (OUT)" else "$tag · $score  (${ordinalLabel(rank)})"
+        val label = if (eliminated) tr("$tag · $score  (OUT)", "$tag · $score  (حذف)") else "$tag · $score  (${ordinalLabel(rank)})"
         val textCol = if (eliminated) 0xFF94A3B8.toInt() else accent
         val cx = (left + right) * 0.5f
         val cy = (top + bottom) * 0.5f
@@ -1678,18 +1719,18 @@ internal class TrailDashGame(
             rect.set(cx - ir, cy - ir, cx + ir, cy + ir)
             canvas.drawBitmap(activeIcon, null, rect, bitmapPaint)
         } else if (eliminated) {
-            ArcadeArt.drawDisplayText(canvas, "OUT", cx, cy + 16f, 40f, 0xFFFB7185.toInt(), outlineWidth = 4f)
+            ArcadeArt.drawDisplayText(canvas, tr("OUT", "حذف"), cx, cy + 16f, 40f, 0xFFFB7185.toInt(), outlineWidth = 4f)
         } else {
-            ArcadeArt.drawDisplayText(canvas, "?", cx, cy + 24f, 64f, 0xFF94A3B8.toInt(), outlineWidth = 4f)
+            ArcadeArt.drawDisplayText(canvas, tr("?", "؟"), cx, cy + 24f, 64f, 0xFF94A3B8.toInt(), outlineWidth = 4f)
         }
         // "RAISE HAND!" and "GET [?] ORB" teach the orb; after a few power-ups the orb speaks for itself.
         val orbLabel = when {
-            eliminated -> "${prefix}OUT OF HEARTS"
-            pu != null -> "${prefix}RAISE HAND!".takeIf { hints.show("trail-raise-hand", slot * 1000 + powerUpPickups[slot]) }
-            smashOn -> "${prefix}TURBO SMASH!"
-            shieldOn -> "${prefix}SHIELD ON!"
-            magnetOn -> "${prefix}COIN MAGNET!"
-            else -> "${prefix}GET [?] ORB".takeUnless { hints.exhausted("trail-raise-hand") }
+            eliminated -> "${prefix}${tr("OUT OF HEARTS", "بی‌قلب")}"
+            pu != null -> "${prefix}${tr("RAISE HAND!", "دستت بالا!")}".takeIf { hints.show("trail-raise-hand", slot * 1000 + powerUpPickups[slot]) }
+            smashOn -> "${prefix}${tr("TURBO SMASH!", "توربو کوبنده!")}"
+            shieldOn -> "${prefix}${tr("SHIELD ON!", "سپر فعال!")}"
+            magnetOn -> "${prefix}${tr("COIN MAGNET!", "آهنربای سکه!")}"
+            else -> "${prefix}${tr("GET [?] ORB", "گوی [؟] بگیر")}".takeUnless { hints.exhausted("trail-raise-hand") }
         } ?: return
         ArcadeArt.drawGlassPill(canvas, cx - 104f, 1020f, cx + 104f, 1060f, 16f, 0xDD0F172A.toInt(), orbBorder, 2f)
         ArcadeArt.drawOutlinedText(canvas, orbLabel, cx, 1048f, 20f, Color.WHITE, outlineWidth = 3f)
@@ -1739,10 +1780,10 @@ internal class TrailDashGame(
     }
 
     private fun ordinalLabel(rank: Int): String = when (rank) {
-        1 -> "1st"
-        2 -> "2nd"
-        3 -> "3rd"
-        else -> "${rank}th"
+        1 -> tr("1st", "اول")
+        2 -> tr("2nd", "دوم")
+        3 -> tr("3rd", "سوم")
+        else -> tr("${rank}th", "${rank}م")
     }
 
     private val TrailLane.offset get() = (ordinal - TrailLane.CENTER.ordinal).toFloat()

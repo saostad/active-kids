@@ -1,20 +1,28 @@
 package com.activekids.game.motion
 
+import com.activekids.i18n.tr
 import com.activekids.settings.GameDifficulty
 import kotlin.math.abs
 
 internal enum class CoasterAction(
-    val headline: String,
+    private val enHeadline: String,
+    private val faHeadline: String,
     val icon: String,
     val color: Int,
     val arrow: String,
-    val prompt: String,
-    val shortLabel: String,
+    private val enPrompt: String,
+    private val faPrompt: String,
+    private val enShortLabel: String,
+    private val faShortLabel: String,
 ) {
-    HANDS_UP("HANDS UP!", "🙌", 0xFFFACC15.toInt(), "↑", "Hands up", "Hands up"),
-    LEAN_LEFT("LEAN LEFT!", "⬅", 0xFF38BDF8.toInt(), "←", "Lean left", "Left"),
-    LEAN_RIGHT("LEAN RIGHT!", "➡", 0xFFFB923C.toInt(), "→", "Lean right", "Right"),
-    DUCK("DUCK LOW!", "⬇", 0xFFF472B6.toInt(), "↓", "Duck low", "Duck"),
+    HANDS_UP("HANDS UP!", "دست‌ها بالا!", "🙌", 0xFFFACC15.toInt(), "↑", "Hands up", "دست‌ها بالا", "Hands up", "دست بالا"),
+    LEAN_LEFT("LEAN LEFT!", "خم به چپ!", "⬅", 0xFF38BDF8.toInt(), "←", "Lean left", "خم به چپ", "Left", "چپ"),
+    LEAN_RIGHT("LEAN RIGHT!", "خم به راست!", "➡", 0xFFFB923C.toInt(), "→", "Lean right", "خم به راست", "Right", "راست"),
+    DUCK("DUCK LOW!", "خم شو!", "⬇", 0xFFF472B6.toInt(), "↓", "Duck low", "خم شو", "Duck", "خم شو");
+
+    val headline: String get() = tr(enHeadline, faHeadline)
+    val prompt: String get() = tr(enPrompt, faPrompt)
+    val shortLabel: String get() = tr(enShortLabel, faShortLabel)
 }
 
 internal enum class CoasterEventType {

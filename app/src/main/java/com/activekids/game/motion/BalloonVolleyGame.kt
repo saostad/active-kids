@@ -14,11 +14,14 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
+import com.activekids.game.DisplayFont
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.Palette
 import com.activekids.game.ParticleStyle
 import com.activekids.game.difficultyFor
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 import com.activekids.settings.LimbInputMode
 import kotlin.math.PI
@@ -36,9 +39,14 @@ internal class BalloonVolleyGame(
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val feverPillLabel: String? = null
-    override val countdownCaption = "Hit or kick the ball over the net! Don't let it touch your sand."
+    override val countdownCaption
+        get() = tr(
+            "Hit or kick the ball over the net! Don't let it touch your sand.",
+            "توپ را با دست یا پا از روی تور رد کن! نگذار به شن تو بخورد.",
+        )
 
     private val assets = BalloonVolleyAssets.load(context)
+    private val displayTypeface = assets.displayTypeface ?: Typeface.DEFAULT_BOLD
     /** Fruit Punch-style see-through beach wash so the camera picture and translucent skeletons stay crisp. */
     private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x07101C, topAlpha = 0x36, bottomAlpha = 0x7E, edgeAlpha = 0x86)
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
@@ -143,7 +151,7 @@ internal class BalloonVolleyGame(
                     val count = if (ev.impactSpeed > 780f) 16 else 9
                     fx.burst(ev.x, ev.y, ParticleStyle.SPARKLE, count, col, 300f, 11f, 360L)
                     if (ev.impactSpeed > 900f && ev.slot >= 0) {
-                        val tag = if (ev.hitPart == VolleyHitPart.FOOT) "POWER KICK!" else "SPIKE!"
+                        val tag = if (ev.hitPart == VolleyHitPart.FOOT) tr("POWER KICK!", "شوت قدرتی!") else tr("SPIKE!", "آبشار!")
                         fx.popup(tag, ev.x, ev.y - 68f, col, 40f, 650L)
                     }
                 }
@@ -165,16 +173,16 @@ internal class BalloonVolleyGame(
                     }
                     fx.burst(ev.x, ev.y, ParticleStyle.BUBBLE_DROP, 14, 0xFFFCD34D.toInt(), 260f, 12f, 440L)
                     val label = when {
-                        ev.scorerIsBot -> "CPU POINT!"
-                        logic.twoPlayerMode -> "P${ev.slot + 1} SCORES!"
-                        else -> "POINT! +1"
+                        ev.scorerIsBot -> tr("CPU POINT!", "امتیاز ربات!")
+                        logic.twoPlayerMode -> tr("P${ev.slot + 1} SCORES!", "امتیاز ${AppLocale.playerTag(ev.slot)}!")
+                        else -> tr("POINT! +1", "امتیاز! +۱")
                     }
                     val bannerCol = if (ev.side == VolleySide.LEFT) LEFT_COLOR else RIGHT_COLOR
                     fx.popup(label, CENTER_X, 270f, bannerCol, 58f, 1_150L)
                 }
                 VolleyEventType.STREAK_MILESTONE -> {
                     cue(SoundFx.Sfx.COOP_PING)
-                    fx.popup("RALLY ×${ev.rally}!", CENTER_X, 210f, 0xFFFACC15.toInt(), 48f, 880L)
+                    fx.popup(tr("RALLY ×${ev.rally}!", "رالی ×${AppLocale.num(ev.rally)}!"), CENTER_X, 210f, 0xFFFACC15.toInt(), 48f, 880L)
                 }
             }
         }
@@ -248,8 +256,16 @@ internal class BalloonVolleyGame(
         canvas.drawLine(BalloonVolleyLogic.RIGHT_WALL, BalloonVolleyLogic.CEILING_Y, BalloonVolleyLogic.RIGHT_WALL, FLOOR_Y, strokePaint)
 
         // Side ownership labels right along the court sand
-        val leftLabel = if (logic.twoPlayerMode) "P${logic.leftSlot + 1} COURT" else "YOUR COURT"
-        val rightLabel = if (logic.twoPlayerMode) "P${logic.rightSlot + 1} COURT" else "CPU COURT"
+        val leftLabel = if (logic.twoPlayerMode) {
+            tr("P${logic.leftSlot + 1} COURT", "زمین ${AppLocale.playerTag(logic.leftSlot)}")
+        } else {
+            tr("YOUR COURT", "زمین تو")
+        }
+        val rightLabel = if (logic.twoPlayerMode) {
+            tr("P${logic.rightSlot + 1} COURT", "زمین ${AppLocale.playerTag(logic.rightSlot)}")
+        } else {
+            tr("CPU COURT", "زمین ربات")
+        }
         ArcadeArt.drawOutlinedText(canvas, leftLabel, 516f, FLOOR_Y + 22f, 20f, LEFT_COLOR, outlineWidth = 3f)
         ArcadeArt.drawOutlinedText(canvas, rightLabel, 1404f, FLOOR_Y + 22f, 20f, RIGHT_COLOR, outlineWidth = 3f)
     }
@@ -343,7 +359,7 @@ internal class BalloonVolleyGame(
         rect.set(bot.x - 52f, headY - 36f, bot.x + 32f, headY - 18f)
         canvas.drawRoundRect(rect, 9f, 9f, paint)
 
-        ArcadeArt.drawOutlinedText(canvas, "CPU", bot.x, headY - 54f, 22f, RIGHT_COLOR, outlineWidth = 3.5f)
+        ArcadeArt.drawOutlinedText(canvas, tr("CPU", "ربات"), bot.x, headY - 54f, 22f, RIGHT_COLOR, outlineWidth = 3.5f)
     }
 
     private fun drawBallAndFx(canvas: Canvas) {
@@ -443,8 +459,8 @@ internal class BalloonVolleyGame(
 
     private fun drawScoreboard(canvas: Canvas) {
         // Compact top-center competition scoreboard (leaves the entire sky open for high volleys)
-        val leftName = if (logic.twoPlayerMode) "P${logic.leftSlot + 1}" else "YOU"
-        val rightName = if (logic.twoPlayerMode) "P${logic.rightSlot + 1}" else "CPU"
+        val leftName = if (logic.twoPlayerMode) AppLocale.playerTag(logic.leftSlot) else tr("YOU", "تو")
+        val rightName = if (logic.twoPlayerMode) AppLocale.playerTag(logic.rightSlot) else tr("CPU", "ربات")
         ArcadeArt.drawGlassPill(canvas, CENTER_X - 248f, 18f, CENTER_X + 248f, 94f, 28f, 0xCC0A1526.toInt(), 0x88FFFFFF.toInt(), 2.5f)
         drawDisplayText(canvas, leftName, CENTER_X - 165f, 68f, 28f, LEFT_COLOR, outlineWidth = 4f)
         drawDisplayText(canvas, "${logic.leftScore}", CENTER_X - 66f, 72f, 44f, Color.WHITE, outlineWidth = 5f)
@@ -455,7 +471,7 @@ internal class BalloonVolleyGame(
         if (logic.rallyCount >= 2 && logic.phase == VolleyPhase.RALLY) {
             ArcadeArt.drawOutlinedText(
                 canvas,
-                "RALLY ${logic.rallyCount}",
+                tr("RALLY ${logic.rallyCount}", "رالی ${AppLocale.num(logic.rallyCount)}"),
                 CENTER_X,
                 126f,
                 24f,
@@ -470,9 +486,9 @@ internal class BalloonVolleyGame(
         if (!hints.show("volley-serve", logic.serveCount)) return
         val x = if (logic.nextServeSide == VolleySide.LEFT) 520f else 1400f
         val text = if (!logic.twoPlayerMode && logic.nextServeSide == VolleySide.RIGHT) {
-            "CPU SERVE"
+            tr("CPU SERVE", "سرویس ربات")
         } else {
-            "HIT OVER THE NET!"
+            tr("HIT OVER THE NET!", "از روی تور ردش کن!")
         }
         ArcadeArt.drawOutlinedText(canvas, text, x, 260f, 30f, 0xFFFEF08A.toInt(), outlineWidth = 4.5f)
     }
@@ -493,15 +509,19 @@ internal class BalloonVolleyGame(
         outlineColor: Int = 0xFF0A1220.toInt(),
         outlineWidth: Float = 5f,
     ) {
+        val face = DisplayFont.resolve(displayTypeface, display = true)
+        val rendered = AppLocale.digits(value)
+        displayOutlinePaint.typeface = face
         displayOutlinePaint.textSize = size
         displayOutlinePaint.textAlign = align
         displayOutlinePaint.color = outlineColor
         displayOutlinePaint.strokeWidth = outlineWidth
-        canvas.drawText(value, x, y, displayOutlinePaint)
+        canvas.drawText(rendered, x, y, displayOutlinePaint)
+        displayTextPaint.typeface = face
         displayTextPaint.textSize = size
         displayTextPaint.textAlign = align
         displayTextPaint.color = color
-        canvas.drawText(value, x, y, displayTextPaint)
+        canvas.drawText(rendered, x, y, displayTextPaint)
     }
 
     private companion object {

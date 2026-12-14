@@ -1,5 +1,6 @@
 package com.activekids.game
 
+import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.Landmark
 import com.activekids.pose.PlayerTracker
@@ -219,10 +220,10 @@ internal object PlayZoneGeometry {
 
                 val torso = PlayerTracker.apparentTorsoHeight(pose, aspectRatio)
                 val reason = when {
-                    minT > 0f && torso < minT -> "TOO FAR (IGNORED)"
-                    nearEnabled && torso > maxT -> "TOO CLOSE"
-                    abs(c.first - 0.5f) > PlayerTracker.CENTER_ZONE_HALF_WIDTH -> "OUTSIDE ZONE"
-                    else -> "WAITING (SLOTS FULL)"
+                    minT > 0f && torso < minT -> tr("TOO FAR (IGNORED)", "خیلی دور (نادیده)")
+                    nearEnabled && torso > maxT -> tr("TOO CLOSE", "خیلی نزدیک")
+                    abs(c.first - 0.5f) > PlayerTracker.CENTER_ZONE_HALF_WIDTH -> tr("OUTSIDE ZONE", "خارج از ناحیه")
+                    else -> tr("WAITING (SLOTS FULL)", "در انتظار (ظرفیت پر)")
                 }
                 add(
                     UntrackedPoseMarker(
