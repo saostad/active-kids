@@ -1,5 +1,6 @@
 package com.activekids.pose
 
+import com.activekids.settings.AppSettings
 import kotlin.math.PI
 import kotlin.math.abs
 
@@ -9,7 +10,7 @@ import kotlin.math.abs
  */
 class PoseSmoother(
     private val minCutoff: Float = 1.8f,
-    private val beta: Float = 9.0f,
+    var beta: Float = AppSettings().motionResponse,
     private val dCutoff: Float = 2.0f,
     private val expireMs: Long = 650L,
 ) {
@@ -61,6 +62,7 @@ class PoseSmoother(
             val track = if (player.isCoasting) tracks[player.trackId] else {
                 tracks.getOrPut(player.trackId) { TrackState(timestampMs) }
             }
+            val interval = track?.let { timestampMs - it.lastTsMs }?.takeIf { !player.isCoasting && it > 0L }
             val filtered = if (track == null || player.isCoasting) {
                 track?.lastLandmarks ?: player.landmarks
             } else {
@@ -76,7 +78,7 @@ class PoseSmoother(
                     }
                 }.also { track.lastLandmarks = it }
             }
-            player.copy(landmarks = filtered)
+            player.copy(landmarks = filtered, sampleIntervalMs = interval)
         }
     }
 

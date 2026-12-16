@@ -17,6 +17,8 @@ internal data class Leg(val hip: Point, val knee: Point?, val ankle: Point?, val
 internal data class MotionPose(
     val left: Arm, val right: Arm, val hipCenter: Point, val torsoHeight: Float,
     val leftLeg: Leg? = null, val rightLeg: Leg? = null,
+    val sampleIntervalMs: Long? = null,
+    val measuredTorso: Boolean = true,
 )
 
 internal val MotionPose.hasFullBody get() =
@@ -92,8 +94,8 @@ internal fun TrackedPlayer.motionPose(transform: FrameTransform, visibility: Flo
     val leftLeg = Leg(leftHip, point(PoseLandmarks.LEFT_KNEE), leftAnkle, point(PoseLandmarks.LEFT_FOOT_INDEX) ?: leftAnkle)
     val rightLeg = Leg(rightHip, point(PoseLandmarks.RIGHT_KNEE), rightAnkle, point(PoseLandmarks.RIGHT_FOOT_INDEX) ?: rightAnkle)
     // Sort by screen position so gestures work with either camera mirror setting.
-    return if (leftShoulder.x <= rightShoulder.x) MotionPose(left, right, hipCenter, torsoHeight, leftLeg, rightLeg)
-    else MotionPose(right, left, hipCenter, torsoHeight, rightLeg, leftLeg)
+    return if (leftShoulder.x <= rightShoulder.x) MotionPose(left, right, hipCenter, torsoHeight, leftLeg, rightLeg, sampleIntervalMs)
+    else MotionPose(right, left, hipCenter, torsoHeight, rightLeg, leftLeg, sampleIntervalMs)
 }
 
 /**
@@ -153,8 +155,8 @@ internal fun TrackedPlayer.resilientMotionPose(
     val leftLeg = Leg(lh ?: hipCenter, pt(PoseLandmarks.LEFT_KNEE), leftAnkle, pt(PoseLandmarks.LEFT_FOOT_INDEX) ?: leftAnkle)
     val rightLeg = Leg(rh ?: hipCenter, pt(PoseLandmarks.RIGHT_KNEE), rightAnkle, pt(PoseLandmarks.RIGHT_FOOT_INDEX) ?: rightAnkle)
     return if (leftShoulder.x <= rightShoulder.x) {
-        MotionPose(left, right, hipCenter, torsoHeight, leftLeg, rightLeg)
+        MotionPose(left, right, hipCenter, torsoHeight, leftLeg, rightLeg, sampleIntervalMs, measuredTorso = false)
     } else {
-        MotionPose(right, left, hipCenter, torsoHeight, rightLeg, leftLeg)
+        MotionPose(right, left, hipCenter, torsoHeight, rightLeg, leftLeg, sampleIntervalMs, measuredTorso = false)
     }
 }

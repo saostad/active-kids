@@ -158,8 +158,10 @@ class GameEngine(
     internal var segaRomSelection: GenesisRomInfo? = null
         private set
 
-    fun allSegaRoms(): List<GenesisRomInfo> =
-        appContext?.let(::GenesisRomLibrary)?.listRoms().orEmpty()
+    // Library reads open every ROM header. Refresh on picker entry and library changes,
+    // never from the display loop or the periodic tracking status update.
+    private var segaRoms: List<GenesisRomInfo> = emptyList()
+    fun allSegaRoms(): List<GenesisRomInfo> = segaRoms
 
     internal fun offsetSegaRom(current: GenesisRomInfo?, delta: Int): GenesisRomInfo? {
         val roms = allSegaRoms()
@@ -449,7 +451,8 @@ class GameEngine(
         roundSettingsOverride = null
         segaRomPickerOpen = true
         val lib = appContext?.let(::GenesisRomLibrary)
-        val chosen = rom ?: segaRomSelection?.let { cur -> lib?.listRoms()?.firstOrNull { it.id == cur.id } } ?: lib?.selectedRom()
+        segaRoms = lib?.listRoms().orEmpty()
+        val chosen = rom ?: segaRomSelection?.let { cur -> segaRoms.firstOrNull { it.id == cur.id } } ?: lib?.selectedRom()
         segaRomSelection = chosen
         chosen?.let { lib?.selectRom(it.id) }
         menuGestures.reset()
@@ -463,7 +466,10 @@ class GameEngine(
     }
 
     internal fun selectSegaRom(rom: GenesisRomInfo) {
-        appContext?.let(::GenesisRomLibrary)?.selectRom(rom.id)
+        appContext?.let(::GenesisRomLibrary)?.let { lib ->
+            lib.selectRom(rom.id)
+            segaRoms = lib.listRoms()
+        }
         segaRomSelection = rom
         (game as? RetroSonicGame)?.loadRom(rom)
         touchInteraction()
@@ -476,6 +482,7 @@ class GameEngine(
     internal fun deleteSegaRom(romId: String) {
         val lib = appContext?.let(::GenesisRomLibrary) ?: return
         lib.deleteRom(romId)
+        segaRoms = lib.listRoms()
         if (segaRomSelection?.id == romId) {
             segaRomSelection = lib.selectedRom()
         }
@@ -630,6 +637,7 @@ class GameEngine(
 
     fun retroSonicSaveState(): Boolean {
         val ok = (game as? RetroSonicGame)?.saveQuickState() == true
+        if (ok) segaRoms = appContext?.let(::GenesisRomLibrary)?.listRoms().orEmpty()
         touchInteraction()
         return ok
     }
@@ -782,7 +790,7 @@ class GameEngine(
 
     override fun doFrame(frameTimeNanos: Long) {
         if (!running) return
-        val dtMs = if (lastFrameNanos == 0L) 16L else ((frameTimeNanos - lastFrameNanos) / 1_000_000L).coerceIn(0L, MAX_STEP_MS)
+        val dtMs = if (lastFrameNanos == 0L) 16L else frameDeltaMs(lastFrameNanos, frameTimeNanos).coerceIn(0L, MAX_STEP_MS)
         lastFrameNanos = frameTimeNanos
         val s = settings
         sound.configure(s)
@@ -833,6 +841,7 @@ class GameEngine(
                 trackSpectators = liveRound,
                 recoverableTrackIds = if (liveRound) roster.reservedTrackIds else emptySet(),
             )
+            poseSmoother.beta = s.motionResponse
             roomPlayers = if (usesLiveRoster) poseSmoother.smooth(tracked, frame.timestampMs) else tracked
             statsFrames++
         }
@@ -1017,6 +1026,7 @@ class GameEngine(
         val tuning = GridTuning(
             columnFraction = settings.menuGridColumnPercent / 100f,
             rowFraction = settings.menuGridRowPercent / 100f,
+            aimToleranceFraction = settings.menuGridAimTolerancePercent / 100f,
             holdMs = (settings.menuGridHoldSeconds * 1000).toLong(),
             gapMs = gapMs,
             neutralMs = (settings.menuGridNeutralSeconds * 1000).toLong(),
@@ -1157,6 +1167,10 @@ class GameEngine(
         const val STATS_WINDOW_MS = 500L
     }
 }
+
+/** Quantize timestamps before subtraction so fractional milliseconds carry into the next frame. */
+internal fun frameDeltaMs(previousNs: Long, currentNs: Long): Long =
+    currentNs / 1_000_000L - previousNs / 1_000_000L
 
 /** Clamps tracker slots during an active game to both the Settings limit and the game's supported capacity. */
 internal fun effectiveTrackerMaxSlots(settingsMaxPlayers: Int, activeGame: Game?): Int {

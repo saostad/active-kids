@@ -13,6 +13,10 @@ import android.graphics.Typeface
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.util.Log
+import com.activekids.BuildConfig
+import com.activekids.audio.GameAudioOutput
+import com.activekids.core.NoticeCenter
 import com.activekids.game.DisplayFont
 import com.activekids.game.Game
 import com.activekids.game.GameKind
@@ -35,6 +39,7 @@ import java.nio.ByteBuffer
  */
 internal class RetroSonicGame(
     private val context: Context?,
+    private val output: GameAudioOutput,
     private val romLibrary: GenesisRomLibrary? = context?.let(::GenesisRomLibrary),
     initialRom: GenesisRomInfo? = null,
 ) : Game {
@@ -54,16 +59,17 @@ internal class RetroSonicGame(
         crouching = false,
         spinDashCharging = false,
         startPulsing = false,
-        playerNormX = 0.5f,
-        centerNormX = 0.5f,
         calibrated = false,
     )
 
     private var activeRom: GenesisRomInfo? = resolvedInitialRom
+    private var floorSit = AppSettings().segaFloorSit
+    private var supportsSpinDash = false
     private var romLoaded = false
     private var loadError: String? = null
     private var coreFps = 60.0
     private var frameAccumulatorMs = 0.0
+    private var jumpOnLastFrame = false
     private var elapsedMs = 0L
     private var cachedTorsoHeight: Float? = null
     private var statusToast: String? = null
@@ -107,9 +113,11 @@ internal class RetroSonicGame(
     fun loadRom(rom: GenesisRomInfo): Boolean {
         stopAudio()
         activeRom = rom
+        supportsSpinDash = RetroSonicControls.supportsSpinDash(rom)
         loadError = null
         romLoaded = false
         frameAccumulatorMs = 0.0
+        jumpOnLastFrame = false
         cachedTorsoHeight = null
         controls.reset()
 
@@ -191,6 +199,7 @@ internal class RetroSonicGame(
             if (statusToastMs == 0L) statusToast = null
         }
 
+        floorSit = settings.segaFloorSit
         val p1 = players.firstOrNull()
         val pose = if (p1 != null && transform != null) {
             p1.resilientMotionPose(transform, settings.landmarkVisibility, cachedTorsoHeight)?.also {
@@ -205,10 +214,9 @@ internal class RetroSonicGame(
         lastInput = controls.update(
             dtMs = clampedDt,
             pose = pose,
-            stepFraction = settings.runnerStepPercent / 100f,
-            jumpFraction = settings.runnerJumpPercent / 100f,
+            settings = settings,
             startHoldMs = maxOf((settings.menuHoldSeconds * 1000f).toLong(), RetroSonicControls.START_HOLD_MS),
-            autoSpinDash = RetroSonicControls.supportsSpinDash(activeRom),
+            autoSpinDash = supportsSpinDash,
         )
         if (!romLoaded) return
 
@@ -219,12 +227,11 @@ internal class RetroSonicGame(
             lastVolume = vol
         }
 
-        GenesisCore.nativeSetInput(0, lastInput.buttonMask)
-
         val frameMs = 1000.0 / coreFps
         frameAccumulatorMs += clampedDt.toDouble()
         var stepped = 0
         while (frameAccumulatorMs >= frameMs && stepped < 2) {
+            GenesisCore.nativeSetInput(0, controls.buttonsForFrame(lastInput))
             GenesisCore.nativeRunFrame()
             drainAudioToTrack()
             frameAccumulatorMs -= frameMs
@@ -235,6 +242,10 @@ internal class RetroSonicGame(
         }
 
         if (stepped > 0) {
+            if (BuildConfig.DEBUG && lastInput.jumping && !jumpOnLastFrame) {
+                Log.d(NoticeCenter.TAG, "[sega] Jump B sent to emulator at ${elapsedMs}ms")
+            }
+            jumpOnLastFrame = lastInput.jumping
             pullVideoFrame()
         }
     }
@@ -258,7 +269,7 @@ internal class RetroSonicGame(
 
     private fun startAudio(sampleRate: Int) {
         stopAudio()
-        runCatching {
+        try {
             val minBuf = AudioTrack.getMinBufferSize(
                 sampleRate,
                 AudioFormat.CHANNEL_OUT_STEREO,
@@ -281,9 +292,15 @@ internal class RetroSonicGame(
                 .setBufferSizeInBytes(minBuf * 2)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
-            track.play()
             audioTrack = track
+            output.attach(track)
+            track.play()
+            output.notices.clear("sega-audio")
             lastVolume = -1f
+        } catch (e: RuntimeException) {
+            stopAudio()
+            output.notices.error("sega-audio", tr("Sega sound couldn’t start. Reopen the game to retry.",
+                "صدای سگا پخش نشد. بازی را دوباره باز کنید."), "audio", "Sega audio startup failed", e)
         }
     }
 
@@ -296,14 +313,7 @@ internal class RetroSonicGame(
     }
 
     private fun stopAudio() {
-        audioTrack?.let { track ->
-            runCatching {
-                track.pause()
-                track.flush()
-                track.stop()
-                track.release()
-            }
-        }
+        audioTrack?.let(output::release)
         audioTrack = null
     }
 
@@ -394,8 +404,8 @@ internal class RetroSonicGame(
         drawCenteredText(
             canvas,
             tr(
-                "Controls: Step Left/Right to run · Jump to jump · Squat to Spin Dash",
-                "کنترل‌ها: گام به چپ/راست برای دویدن · پرش برای پریدن · اسکات برای چرخش سریع",
+                "Step left or right to run · Jump to jump",
+                "گام به چپ و راست برای دویدن · پرش برای پریدن",
             ),
             cx, 700f, 26f, 0xFF94A3B8.toInt(), maxWidth = maxCardTextW,
         )
@@ -421,16 +431,17 @@ internal class RetroSonicGame(
         canvas.drawRoundRect(tempRect, 16f, 16f, cardPaint)
         drawCenteredText(canvas, romTitle, cx, 180f, 18f, Color.WHITE, maxWidth = maxBezelW)
 
-        val squatCue = when {
-            RetroSonicControls.supportsSpinDash(activeRom) -> tr("Squat = Spin", "اسکات = چرخش")
+        val downCue = when {
+            floorSit -> tr("Sit on floor", "روی زمین بنشین")
+            supportsSpinDash -> tr("Squat = Spin", "اسکات = چرخش")
             activeRom?.title?.contains("sonic", ignoreCase = true) == true ||
                 activeRom?.fileName?.contains("sonic", ignoreCase = true) == true -> tr("Squat = Roll", "اسکات = غلت")
             else -> tr("Squat = Duck", "اسکات = خم شدن")
         }
         val cues = listOf(
-            "◀ ▶" to tr("Lean / Step", "خم شدن / گام"),
-            "⬆" to tr("Hop / Jump", "پرش / بپر"),
-            "⬇" to squatCue,
+            "◀ ▶" to tr("Step to move", "با گام حرکت کن"),
+            "⬆" to tr("Lean in air", "در هوا خم شو"),
+            "⬇" to downCue,
             "✋" to tr("Hold Hand=Start", "دست بالا = شروع"),
         )
         var y = 270f
@@ -459,27 +470,38 @@ internal class RetroSonicGame(
         strokePaint.strokeWidth = 2f
         canvas.drawRoundRect(tempRect, 20f, 20f, strokePaint)
 
-        val rel = ((lastInput.playerNormX - lastInput.centerNormX) * 4.0f).coerceIn(-1f, 1f)
-        val markerX = cx + rel * ((right - left) * 0.42f)
+        val travel = (right - left) * 0.42f
+        val radius = travel * lastInput.centerRadius
+        cardPaint.color = 0x664ADE80
+        canvas.drawRoundRect(cx - radius, 118f, cx + radius, 158f, 12f, 12f, cardPaint)
+        val markerX = cx + lastInput.stance * travel
         cardPaint.color = when {
-            (lastInput.movingLeft || lastInput.movingRight) && lastInput.moveIntensity >= 0.99f -> 0xFF38BDF8.toInt()
+            lastInput.moveIntensity >= 1f -> 0xFF38BDF8.toInt()
             lastInput.movingLeft || lastInput.movingRight -> 0xFF7DD3FC.toInt()
             else -> 0xFF4ADE80.toInt()
         }
         canvas.drawCircle(markerX, 138f, 15f, cardPaint)
 
         // Live button indicators
-        val fullSpeed = lastInput.moveIntensity >= 0.99f
+        val fullSpeed = lastInput.moveIntensity >= 1f
         drawPadButton(
             canvas, left, 220f, right, 320f,
-            if (lastInput.movingLeft && !fullSpeed) tr("◀ WALK", "◀ راه رفتن") else tr("◀ LEFT", "◀ چپ"),
+            when {
+                lastInput.nudging && lastInput.movingLeft -> tr("◀ NUDGE", "◀ کمی چپ")
+                lastInput.movingLeft && !fullSpeed -> tr("◀ WALK", "◀ راه رفتن")
+                else -> tr("◀ LEFT", "◀ چپ")
+            },
             lastInput.movingLeft && fullSpeed, 0xFF38BDF8.toInt(),
             fillProgress = if (lastInput.movingLeft && !fullSpeed) lastInput.moveIntensity else 0f,
             fillColor = 0xAA0284C7.toInt(),
         )
         drawPadButton(
             canvas, left, 340f, right, 440f,
-            if (lastInput.movingRight && !fullSpeed) tr("WALK ▶", "راه رفتن ▶") else tr("RIGHT ▶", "راست ▶"),
+            when {
+                lastInput.nudging && lastInput.movingRight -> tr("NUDGE ▶", "کمی راست ▶")
+                lastInput.movingRight && !fullSpeed -> tr("WALK ▶", "راه رفتن ▶")
+                else -> tr("RIGHT ▶", "راست ▶")
+            },
             lastInput.movingRight && fullSpeed, 0xFF38BDF8.toInt(),
             fillProgress = if (lastInput.movingRight && !fullSpeed) lastInput.moveIntensity else 0f,
             fillColor = 0xAA0284C7.toInt(),
@@ -488,6 +510,8 @@ internal class RetroSonicGame(
         val spinLabel = when {
             lastInput.spinDashCharging -> tr("SPIN DASH!", "چرخش سریع!")
             lastInput.crouching && (lastInput.movingLeft || lastInput.movingRight) -> tr("ROLL (▼)", "غلت (▼)")
+            floorSit && !controls.floorCalibrated -> tr("SHOW FEET", "پاها دیده شوند")
+            floorSit -> tr("SIT (▼)", "نشستن (▼)")
             else -> tr("SQUAT (▼)", "اسکات (▼)")
         }
         drawPadButton(canvas, left, 580f, right, 680f, spinLabel, lastInput.crouching, 0xFFFACC15.toInt())

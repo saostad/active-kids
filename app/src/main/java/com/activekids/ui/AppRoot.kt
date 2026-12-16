@@ -929,8 +929,8 @@ private fun SegaRomCard(
             Text(tr("Sega Genesis ROMs", "رام‌های سگا جنسیس"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
                 tr(
-                    "Share any .md, .bin, .gen, .smd, .sms, .gg or .zip Sega ROM to Active Kids — or tap Import below. Step L/R to run, jump to jump, squat to Spin Dash.",
-                    "فایل‌های رام سگا (.md, .bin, .gen, .smd, .sms, .gg یا .zip) را به اکتیو کیدز بفرستید یا دکمه وارد کردن را بزنید. گام چپ/راست: دویدن، پرش: پریدن، اسکوات: چرخش سریع.",
+                    "Share any .md, .bin, .gen, .smd, .sms, .gg or .zip Sega ROM to Active Kids — or tap Import below.",
+                    "فایل‌های رام سگا (.md, .bin, .gen, .smd, .sms, .gg یا .zip) را به اکتیو کیدز بفرستید یا دکمه وارد کردن را بزنید.",
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

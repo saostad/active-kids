@@ -2,6 +2,7 @@ package com.activekids.ui
 
 import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -395,6 +396,28 @@ fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, onB
                     ) + SettingSpecs.partyGames
                     for (section in sections) {
                         if (category == SettingsCategory.GAMES) item { Section(section.title) }
+                        if (section.id == "Sega Genesis") {
+                            val (movementSpecs, downSpecs) = section.specs.partition {
+                                !it.key.startsWith("segaSquat") && !it.key.startsWith("segaSit") && !it.key.startsWith("segaFloor")
+                            }
+                            movementSpecs.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
+                            item("segaFloorSit") {
+                                SwitchRow(
+                                    tr("Sit on the floor for Down", "نشستن روی زمین برای دکمه پایین"),
+                                    s.segaFloorSit,
+                                    tr("Stand with feet in view to set the floor. Turn off to use squats.",
+                                        "برای تعیین سطح زمین، طوری بایستید که پاها دیده شوند. برای استفاده از اسکات خاموش کنید."),
+                                ) { v -> update { it.copy(segaFloorSit = v) } }
+                                AnimatedContent(s.segaFloorSit, label = "Down gesture") { floorSit ->
+                                    Column {
+                                        downSpecs.filter { it.key.startsWith("segaSquat") != floorSit }.forEach {
+                                            NumberRow(it, s, update)
+                                        }
+                                    }
+                                }
+                            }
+                            continue
+                        }
                         if (section.id == "Zombie Street") {
                             item("zombieTrackingTimeoutEnabled") {
                                 SwitchRow(
@@ -495,6 +518,13 @@ fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, onB
                     }
                     item(SettingSpecs.sceneryOpacityPercent.key) { NumberRow(SettingSpecs.sceneryOpacityPercent, s, update) }
                     item { SwitchRow(tr("Mirror picture (like a mirror)", "تصویر آینه‌ای"), s.mirrorView) { v -> update { it.copy(mirrorView = v) } } }
+                    item {
+                        SwitchRow(
+                            tr("TV sound over HDMI", "صدای تلویزیون از طریق HDMI"),
+                            s.preferHdmiAudio,
+                            tr("Turn off to use Android’s selected output.", "برای استفاده از خروجی انتخابی اندروید، این گزینه را خاموش کنید."),
+                        ) { v -> update { it.copy(preferHdmiAudio = v) } }
+                    }
                     item { SwitchRow(tr("Sound effects", "افکت‌های صوتی"), s.soundOn) { v -> update { it.copy(soundOn = v) } } }
                     item { SwitchRow(tr("Background music", "موسیقی پس‌زمینه"), s.musicOn) { v -> update { it.copy(musicOn = v) } } }
                     item {

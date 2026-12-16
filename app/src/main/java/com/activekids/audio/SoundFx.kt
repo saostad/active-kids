@@ -203,6 +203,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
 
     private val app = context.applicationContext
     private val manager = app.getSystemService(AudioManager::class.java)
+    internal val output = GameAudioOutput(manager, notices)
     private val musicAttributes = attributes(AudioAttributes.CONTENT_TYPE_MUSIC)
     private val effectsAttributes = attributes(AudioAttributes.CONTENT_TYPE_SONIFICATION)
     private val voiceAttributes = attributes(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -249,6 +250,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     private var assetTrackObservedPosMs = -1L
 
     fun configure(settings: AppSettings) {
+        output.configure(settings.preferHdmiAudio)
         val newEffectsGain = if (settings.soundOn) settings.effectsVolumePercent / 100f else 0f
         val newMusicGain = if (settings.musicOn) settings.musicVolumePercent / 100f else 0f
         val newVoiceGain = if (settings.voiceCoachOn) settings.voiceVolumePercent / 100f else 0f
@@ -334,6 +336,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         val path = cue.assetPath(AppLocale.current)
         try {
             val mp = MediaPlayer()
+            voicePlayer = mp
             mp.setAudioAttributes(voiceAttributes)
             app.assets.openFd(path).use { afd ->
                 mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
@@ -345,26 +348,34 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                     voiceSpeaking = false
                     applyMusicVolume()
                 }
-                runCatching { source.release() }
+                output.release(source)
             }
-            mp.setOnErrorListener { source, _, _ ->
+            mp.setOnErrorListener { source, what, extra ->
                 if (source === voicePlayer) {
                     voicePlayer = null
                     voiceSpeaking = false
                     applyMusicVolume()
+                    reportVoiceError("Voice playback failed $what/$extra")
                 }
-                runCatching { source.release() }
+                output.release(source)
                 true
             }
             mp.prepare()
-            voicePlayer = mp
+            output.attach(mp)
             voiceSpeaking = true
             lastVoiceAtMs = now
             applyMusicVolume()
             mp.start()
-        } catch (_: Exception) {
+            notices.clear("voice-cue")
+        } catch (e: Exception) {
             stopVoice()
+            reportVoiceError("Voice playback failed", e)
         }
+    }
+
+    private fun reportVoiceError(detail: String, error: Exception? = null) {
+        notices.error("voice-cue", tr("Voice cue unavailable. Toggle voice coach to retry.",
+            "راهنمای صوتی پخش نشد. مربی صوتی را خاموش و روشن کنید."), "audio", detail, error)
     }
 
     fun speakYogaPose(poseEnumName: String, interrupt: Boolean = true) {
@@ -376,10 +387,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         voicePlayer = null
         val wasSpeaking = voiceSpeaking
         voiceSpeaking = false
-        player?.let {
-            runCatching { if (it.isPlaying) it.stop() }
-            runCatching { it.release() }
-        }
+        player?.let(output::release)
         if (wasSpeaking) applyMusicVolume()
     }
 
@@ -397,7 +405,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
             val track = pianoTracks[key] ?: run {
                 while (pianoTracks.size >= MAX_PIANO_TRACKS) {
                     val oldest = pianoTracks.entries.iterator().next()
-                    oldest.value.release()
+                    output.release(oldest.value)
                     pianoTracks.remove(oldest.key)
                 }
                 val samples = pianoPcmCache.getOrPut(key) { PianoSynth.renderNote(midiNote, bucketMs, harmonyMidi) }
@@ -470,6 +478,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
             mp.setOnPreparedListener { source ->
                 if (source !== assetTrackPlayer) return@setOnPreparedListener
                 assetTrackPreparing = false
+                output.attach(source)
                 assetTrackPrepared = true
                 assetTrackDurationMs = runCatching { source.duration.toLong() }.getOrDefault(1L).coerceAtLeast(1L)
                 assetTrackLastVol = -1f
@@ -610,7 +619,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         assetTrackPath = null
         assetTrackFailed = false
         stopVoice()
-        cues.values.forEach(AudioTrack::release)
+        cues.values.forEach(output::release)
         cues.clear()
         failedCues.clear()
         releasePianoTracks()
@@ -619,6 +628,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
 
     fun release() {
         stopRound()
+        output.close()
         abandonFocus()
     }
 
@@ -628,7 +638,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
             if (cue.sound.animalCall != null) {
                 // Only the displayed animal should be heard. Release the previous card's native track.
                 val previous = cues.keys.firstOrNull { it != cue && it.sound.animalCall != null }
-                previous?.let { cues.remove(it)?.release() }
+                previous?.let { cues.remove(it)?.let(output::release) }
             }
             val track = cues.getOrPut(cue) { buildCue(cue) }
             stop(track)
@@ -648,6 +658,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
             val player = musicPlayer ?: checkNotNull(MediaPlayer.create(app, theme.resource, musicAttributes,
                 AudioManager.AUDIO_SESSION_ID_GENERATE)) { "Could not open background track" }.also { created ->
                 musicPlayer = created
+                output.attach(created)
                 created.isLooping = jukebox.activePlaylist.size <= 1
                 created.setOnCompletionListener { source ->
                     if (source !== musicPlayer) return@setOnCompletionListener
@@ -753,7 +764,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         val player = musicPlayer
         musicPlayer = null
         musicRunning = false
-        player?.release()
+        player?.let(output::release)
     }
 
     private fun withMusic(action: (MediaPlayer) -> Unit) {
@@ -785,7 +796,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     }
 
     private fun cueFailed(cue: Cue, error: RuntimeException) {
-        cues.remove(cue)?.release()
+        cues.remove(cue)?.let(output::release)
         failedCues += cue
         notices.error(cueKey(cue), tr("A game sound couldn't play. Toggle its audio setting to retry.", "پخش یکی از صداهای بازی ممکن نشد. تنظیم صدا را خاموش و روشن کنید."),
             "audio", "Cue ${cue.sound.name} failed", error, mapOf("channel" to cue.channel.name))
@@ -815,6 +826,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
             track.release()
             error("AudioTrack wrote $written of ${samples.size} samples")
         }
+        output.attach(track, staticFrames = samples.size)
         return track
     }
 
@@ -845,7 +857,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         assetTrackSeekStartedAtMs = 0L
         assetTrackLastSampleMs = 0L
         assetTrackObservedPosMs = -1L
-        player?.let { runCatching { it.release() } }
+        player?.let(output::release)
     }
 
     private fun stopPianoTracks() {
@@ -853,7 +865,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     }
 
     private fun releasePianoTracks() {
-        pianoTracks.values.forEach { track -> runCatching { track.release() } }
+        pianoTracks.values.forEach(output::release)
         pianoTracks.clear()
     }
 

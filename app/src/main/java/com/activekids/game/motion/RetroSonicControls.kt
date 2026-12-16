@@ -5,7 +5,10 @@ import com.activekids.settings.AppSettings
 import kotlin.math.abs
 
 internal data class RetroSonicInputState(
+    /** Requested buttons. [RetroSonicControls.buttonsForFrame] applies the pulse on a console frame. */
     val buttonMask: Int,
+    val directionDuty: Float = 0f,
+    val nudging: Boolean = false,
     val movingLeft: Boolean,
     val movingRight: Boolean,
     val moveIntensity: Float = 0f,
@@ -14,24 +17,23 @@ internal data class RetroSonicInputState(
     val spinDashCharging: Boolean,
     val startPulsing: Boolean,
     val startHoldProgress: Float = 0f,
-    val playerNormX: Float,
-    val centerNormX: Float,
+    val stance: Float = 0f,
+    val centerRadius: Float = 0f,
     val calibrated: Boolean,
 )
 
 /**
- * Translates full-body camera poses into Sega Genesis 3-button inputs using the exact
- * same torso-normalized step/lean, velocity+crouch-spring jump, and duck detection
- * tuned in [TrailDashLogic]:
- * - Step or lean left / right -> D-Pad LEFT / RIGHT (`AppSettings.runnerStepPercent`)
- * - Jump (lift, fast takeoff, or crouch-spring) -> B button (`AppSettings.runnerJumpPercent`)
- * - Duck / squat -> D-Pad DOWN (rolls while moving; auto-pulses B when stationary to charge Spin Dash)
+ * Translates full-body camera poses into Sega Genesis 3-button inputs:
+ * - Step left / right to walk or run. Lean during a jump for a small correction from the centre.
+ * - Jump (recent torso and foot lift) -> B button (`AppSettings.segaJumpRisePercent`)
+ * - Sit on the floor (or squat when selected) -> D-Pad DOWN (rolls while moving; auto-pulses B when stationary to charge Spin Dash)
  * - Raise either hand high (same check as [TrailDashLogic]) -> START button
  */
-internal class RetroSonicControls {
+internal class RetroSonicControls(private val defaults: AppSettings = AppSettings()) {
     private var elapsedMs = 0L
     private var calibrated = false
     private var startX = GameSpace.WIDTH * 0.5f
+    private var startLean = 0f
     private var baselineY = 0f
     private var baselineShoulderY = 0f
     private var baselineKneeSpan = Float.NaN
@@ -40,17 +42,16 @@ internal class RetroSonicControls {
     private var prevHipY = Float.NaN
     private var prevShoulderY = Float.NaN
     private var poseDtMs = 0L
-    private var crouchTroughY = Float.NaN
-    private var crouchTroughMs = -10_000L
+    private val jump = SegaJumpDetector()
 
     private var jumpStartedAtMs = -JUMP_HOLD_MS
     private var jumpButtonHeld = false
     private var jumpHeldDurationMs = 0L
-    private var jumpArmed = true
     private val feet = FootLiftTracker(FOOT_LIFT_FRACTION, FOOT_CONFIRM_MS)
-    private var lastBodyTakeoffMs = NO_TAKEOFF
+    val floorCalibrated: Boolean get() = calibrated && feet.standingFloorY.isFinite()
     private var lane = TrailLane.CENTER
-    private var movePulseAccum = 0f
+    private var lastDirection = 0
+    private var pulsePhase = 0f
     private var ducking = false
 
     private var crouchDurationMs = 0L
@@ -65,6 +66,7 @@ internal class RetroSonicControls {
         elapsedMs = 0L
         calibrated = false
         startX = GameSpace.WIDTH * 0.5f
+        startLean = 0f
         baselineY = 0f
         baselineShoulderY = 0f
         baselineKneeSpan = Float.NaN
@@ -72,16 +74,14 @@ internal class RetroSonicControls {
         prevHipY = Float.NaN
         prevShoulderY = Float.NaN
         poseDtMs = 0L
-        crouchTroughY = Float.NaN
-        crouchTroughMs = -10_000L
+        jump.reset()
         jumpStartedAtMs = -JUMP_HOLD_MS
         jumpButtonHeld = false
         jumpHeldDurationMs = 0L
-        jumpArmed = true
         feet.reset()
-        lastBodyTakeoffMs = NO_TAKEOFF
         lane = TrailLane.CENTER
-        movePulseAccum = 0f
+        lastDirection = 0
+        pulsePhase = 0f
         ducking = false
         crouchDurationMs = 0L
         spinDashCycleMs = 0L
@@ -99,8 +99,7 @@ internal class RetroSonicControls {
     fun update(
         dtMs: Long,
         pose: MotionPose?,
-        stepFraction: Float = AppSettings().runnerStepPercent / 100f,
-        jumpFraction: Float = AppSettings().runnerJumpPercent / 100f,
+        settings: AppSettings = defaults,
         startHoldMs: Long = START_HOLD_MS,
         autoSpinDash: Boolean = true,
     ): RetroSonicInputState {
@@ -112,8 +111,10 @@ internal class RetroSonicControls {
 
         if (pose == null) {
             lane = TrailLane.CENTER
-            movePulseAccum = 0f
+            lastDirection = 0
+            pulsePhase = 0f
             jumpButtonHeld = false
+            jumpHeldDurationMs = 0L
             ducking = false
             crouchDurationMs = 0L
             spinDashCycleMs = 0L
@@ -121,7 +122,7 @@ internal class RetroSonicControls {
             prevHipY = Float.NaN
             prevShoulderY = Float.NaN
             poseDtMs = 0L
-            lastBodyTakeoffMs = NO_TAKEOFF
+            jump.reset()
             val startActive = externalStartPulseMs > 0L || startPulseMs > 0L
             return RetroSonicInputState(
                 buttonMask = if (startActive) GenesisButtons.START else 0,
@@ -133,8 +134,6 @@ internal class RetroSonicControls {
                 spinDashCharging = false,
                 startPulsing = startActive,
                 startHoldProgress = 0f,
-                playerNormX = (startX / GameSpace.WIDTH).coerceIn(0f, 1f),
-                centerNormX = (startX / GameSpace.WIDTH).coerceIn(0f, 1f),
                 calibrated = calibrated,
             )
         }
@@ -143,8 +142,12 @@ internal class RetroSonicControls {
         val shoulderY = pose.shoulderCenter.y
         val poseTorso = pose.torsoHeight.coerceAtLeast(60f)
 
+        val reachingUp = (pose.left.hand != null && pose.left.hand.y < pose.left.shoulder.y) ||
+            (pose.right.hand != null && pose.right.hand.y < pose.right.shoulder.y)
+
         if (!calibrated) {
             startX = hipCenter.x
+            startLean = pose.lean
             baselineY = hipCenter.y
             baselineShoulderY = shoulderY
             baselineKneeSpan = Float.NaN
@@ -152,21 +155,21 @@ internal class RetroSonicControls {
             prevHipY = hipCenter.y
             prevShoulderY = shoulderY
             poseDtMs = 0L
-            jumpArmed = true
             feet.reset()
-            lastBodyTakeoffMs = NO_TAKEOFF
-            calibrated = true
+            // Reaching up to start can raise the whole body. Settle on the first relaxed pose.
+            calibrated = !reachingUp
         }
 
         val torso = torsoHeight.coerceAtLeast(1f)
-        // Accumulate dt across identical 60Hz display ticks between camera frames so velocity isn't 3x amplified.
+        // A new sample can have exactly the same coordinates as the previous one.
+        // Use camera spacing for velocity so a long standstill doesn't dilute takeoff.
         poseDtMs += dt
         val poseMoved = !prevHipY.isFinite() || !prevShoulderY.isFinite() ||
             abs(hipCenter.y - prevHipY) >= 0.01f || abs(shoulderY - prevShoulderY) >= 0.01f
         val hipUpVel: Float
         val shoulderUpVel: Float
         if (poseMoved && prevHipY.isFinite() && prevShoulderY.isFinite() && poseDtMs > 0L) {
-            val dtSec = (poseDtMs / 1000f).coerceIn(0.030f, 0.15f)
+            val dtSec = ((pose.sampleIntervalMs ?: poseDtMs) / 1000f).coerceIn(0.030f, 0.15f)
             hipUpVel = (prevHipY - hipCenter.y) / (torso * dtSec)
             shoulderUpVel = (prevShoulderY - shoulderY) / (torso * dtSec)
             prevHipY = hipCenter.y
@@ -181,87 +184,37 @@ internal class RetroSonicControls {
         // Require BOTH hips and shoulders to rise together (blocks arm waves & single-landmark hip flicker).
         val upVel = minOf(hipUpVel, shoulderUpVel)
 
-        // 1. Whole-body jump & foot-confirmed takeoff detection
+        // 1. Jump from the player's current position. Keep the standing floor for Down separate.
         val baseY = baselineY
-        if (hipCenter.y > baseY + torso * 0.05f) {
-            if (!crouchTroughY.isFinite() || hipCenter.y > crouchTroughY || elapsedMs - crouchTroughMs > 280L) {
-                crouchTroughY = hipCenter.y
-            }
-            crouchTroughMs = elapsedMs
-        } else if (crouchTroughY.isFinite() && elapsedMs - crouchTroughMs > 280L) {
-            crouchTroughY = Float.NaN
-        }
-
         val liftAboveBase = (baseY - hipCenter.y) / torso
-        val shoulderLift = (baselineShoulderY - shoulderY) / torso
-        val springFromCrouch = if (crouchTroughY.isFinite() && elapsedMs - crouchTroughMs <= 280L) {
-            (crouchTroughY - hipCenter.y) / torso
-        } else {
-            0f
-        }
-
-        val highEnough = liftAboveBase >= jumpFraction * 0.78f && shoulderLift >= jumpFraction * 0.55f
-        val fastTakeoff = upVel >= 1.20f &&
-            liftAboveBase >= minOf(jumpFraction * 0.45f, 0.11f) &&
-            shoulderLift >= minOf(jumpFraction * 0.38f, 0.09f)
-        // Require rising meaningfully above standing baseline so standing up from a Spin Dash crouch doesn't jump.
-        val crouchSpringTakeoff = upVel >= 1.35f &&
-            springFromCrouch >= 0.18f &&
-            liftAboveBase >= 0.06f &&
-            shoulderLift >= 0.05f
-        val bodyJumpDetected = highEnough || fastTakeoff || crouchSpringTakeoff
-
-        val jProg = (elapsedMs - jumpStartedAtMs).toFloat() / JUMP_HOLD_MS
-        val airborne = jumpButtonHeld
         feet.update(
             nowMs = elapsedMs,
             dtMs = dt,
             pose = pose,
             torso = torso,
-            standingStill = !airborne && !ducking && !bodyJumpDetected && abs(upVel) < 0.40f && abs(liftAboveBase) < 0.14f,
+            standingStill = !jumpButtonHeld && !ducking && !jump.airborne && abs(upVel) < 0.40f && abs(liftAboveBase) < 0.14f,
         )
-        if (bodyJumpDetected && jumpArmed && lastBodyTakeoffMs == NO_TAKEOFF) {
-            lastBodyTakeoffMs = elapsedMs
-        }
-        val bodyRoseRecently = lastBodyTakeoffMs != NO_TAKEOFF && elapsedMs - lastBodyTakeoffMs <= FOOT_CONFIRM_MS
-        if (lastBodyTakeoffMs != NO_TAKEOFF && !bodyRoseRecently) {
-            lastBodyTakeoffMs = NO_TAKEOFF
-        }
         val feetVisible = feet.feetVisible(elapsedMs)
-        val feetConfirmed = !feetVisible ||
-            feet.liftedRecently(elapsedMs) ||
-            (liftAboveBase >= jumpFraction * 1.15f && shoulderLift >= jumpFraction * 0.90f)
-        val jumpDetected = if (feetVisible) bodyRoseRecently && feetConfirmed else bodyJumpDetected
-
-        val canTriggerJump = !airborne || jProg >= 0.78f
-        if (jumpDetected && jumpArmed && canTriggerJump) {
+        val takeoff = jump.takeoff(
+            elapsedMs, pose, poseTorso,
+            aboveStanding = minOf(baseY - hipCenter.y, baselineShoulderY - shoulderY),
+            floorDrop = feet.floorDropFraction * torso,
+            buttonHeld = jumpButtonHeld, wasDucking = ducking, settings = settings,
+        )
+        if (takeoff) {
             jumpStartedAtMs = elapsedMs
             jumpButtonHeld = true
             jumpHeldDurationMs = 0L
-            jumpArmed = false
             ducking = false
-            crouchTroughY = Float.NaN
-            lastBodyTakeoffMs = NO_TAKEOFF
             feet.consumeLift()
-        } else if ((liftAboveBase < jumpFraction * 0.32f && upVel <= 0.35f) || (jProg >= 0.65f && upVel < -0.25f)) {
-            jumpArmed = true
         }
 
-        // Variable jump height: hold B for at least MIN_JUMP_HOLD_MS (crisp short hop), then keep holding
-        // up to JUMP_HOLD_MS only while the player stays elevated or rising so small hops stay short.
+        // B has to be released between hops for the console to see a new press.
         if (jumpButtonHeld) {
             val jumpElapsed = elapsedMs - jumpStartedAtMs
-            if (jumpElapsed >= JUMP_HOLD_MS) {
+            if (jumpElapsed >= JUMP_HOLD_MS || (jumpElapsed >= MIN_JUMP_HOLD_MS && !jump.airborne)) {
                 jumpButtonHeld = false
-            } else if (jumpElapsed >= MIN_JUMP_HOLD_MS) {
-                val stillAscending = upVel > 0.12f
-                val stillElevated = liftAboveBase >= jumpFraction * 0.48f ||
-                    (feetVisible && feet.liftFraction >= FOOT_LIFT_FRACTION * 0.75f)
-                if (!stillAscending && !stillElevated) {
-                    jumpButtonHeld = false
-                }
-            }
-            if (jumpButtonHeld) {
+            } else {
                 jumpHeldDurationMs = jumpElapsed
             }
         }
@@ -291,24 +244,24 @@ internal class RetroSonicControls {
             0f
         }
 
-        // 2. Multi-signal squat / duck detection with hysteresis:
-        //    - Hip drop catches classic upright squats.
-        //    - Shoulder drop (+ small hip drop) catches forward-leaning squats & ducks where hips push back.
-        //    - Two-knee compression catches perspective-foreshortened squats even when camera angle limits hip Y drop.
+        // Sitting needs a measured torso near the standing floor. Keep the floor reference
+        // when crossed legs hide the feet, but never infer sitting from shoulders alone.
         val wasDucking = ducking
-        val squatPosture = if (wasDucking) {
-            hipDrop >= SQUAT_HIP_EXIT ||
-                (shoulderDrop >= SQUAT_SHOULDER_COMBO_EXIT && hipDrop >= 0.03f) ||
-                (shoulderDrop >= SQUAT_SHOULDER_SOLO_EXIT && hipDrop >= 0f) ||
-                (bothKneesVisible && kneeCompression >= SQUAT_KNEE_EXIT && maxOf(hipDrop, shoulderDrop) >= 0.05f)
+        val bodyDrop = minOf(hipDrop, shoulderDrop) - feet.floorDropFraction
+        val downPosture = if (settings.segaFloorSit) {
+            val gap = settings.segaFloorGapPercent / 100f
+            floorCalibrated && pose.measuredTorso &&
+                bodyDrop >= settings.segaSitDropPercent / 100f &&
+                hipCenter.y >= feet.standingFloorY - torso * gap &&
+                (!bothKneesVisible || kneeSpan <= gap)
         } else {
-            hipDrop >= SQUAT_HIP_ENTER ||
-                (shoulderDrop >= SQUAT_SHOULDER_COMBO_ENTER && hipDrop >= 0.06f) ||
-                (shoulderDrop >= SQUAT_SHOULDER_SOLO_ENTER && hipDrop >= 0.02f) ||
-                (bothKneesVisible && kneeCompression >= SQUAT_KNEE_ENTER && maxOf(hipDrop, shoulderDrop) >= 0.08f)
+            val minimumDrop = settings.segaSquatMinimumPercent / 100f
+            val deepSquat = bodyDrop >= settings.segaSquatDepthPercent / 100f
+            val bentKnees = kneeCompression >= settings.segaSquatKneePercent / 100f
+            bodyDrop >= minimumDrop && (deepSquat || bentKnees || wasDucking)
         }
         val maxDuckUpVel = if (wasDucking) SQUAT_EXIT_UP_VEL else SQUAT_ENTER_UP_VEL
-        ducking = squatPosture && upVel < maxDuckUpVel && !jumpDuckGuard
+        ducking = downPosture && upVel < maxDuckUpVel && !jumpDuckGuard
 
         // Smooth standing baseline & torso adaptation when standing upright.
         // Adapt upward freely when feet are planted (standing taller / stepping back),
@@ -319,7 +272,7 @@ internal class RetroSonicControls {
         val kneesStraight = !bothKneesVisible || kneeCompression < 0.08f
         val uprightLowered = hipDrop < 0.06f && shoulderDrop < 0.08f && kneesStraight
         val steppedCloserUpright = hipDrop < 0.12f && shoulderDrop < 0.05f && kneesStraight && poseTorso >= torsoHeight * 0.96f
-        val canAdaptStanding = !airborneAfterTrigger && !ducking && abs(upVel) < 0.40f && (
+        val canAdaptStanding = !reachingUp && !airborneAfterTrigger && !ducking && abs(upVel) < 0.40f && (
             (liftAboveBase >= 0f && liftAboveBase < maxUpwardDriftAdapt && shoulderDrop < 0.08f) ||
                 uprightLowered ||
                 steppedCloserUpright
@@ -348,84 +301,41 @@ internal class RetroSonicControls {
             }
         }
 
-        // 3. Proportional step + lean steering:
-        //    - Small lean/step enters a precision walk / air-nudge zone (pulsed D-pad duty cycle)
-        //      so players can jump accurately onto nearby monitors and ledges.
-        //    - Full step/lean past `fullRun` holds LEFT/RIGHT 100% solid for full Sonic speed.
-        val hipShift = (hipCenter.x - startX) / torsoHeight.coerceAtLeast(1f)
-        val step = hipShift * 0.60f
-        // Ignore sideways torso lean while squatting so body wobble during a squat doesn't trigger LEFT/RIGHT.
-        val tilt = if (ducking) 0f else pose.lean * 0.68f
-        val shift = if (abs(step) >= abs(tilt)) step else tilt
-        val fullRun = stepFraction * 0.60f
-        val nudgeEnter = fullRun * NUDGE_ENTER_RATIO
-        val nudgeRelease = nudgeEnter * 0.68f
-        val prevLane = lane
-        lane = when (lane) {
-            TrailLane.LEFT -> if (shift > -nudgeRelease) TrailLane.CENTER else TrailLane.LEFT
-            TrailLane.RIGHT -> if (shift < nudgeRelease) TrailLane.CENTER else TrailLane.RIGHT
-            TrailLane.CENTER -> when {
-                shift <= -nudgeEnter -> TrailLane.LEFT
-                shift >= nudgeEnter -> TrailLane.RIGHT
-                else -> TrailLane.CENTER
-            }
-        }
-        val movingLeft = lane == TrailLane.LEFT
-        val movingRight = lane == TrailLane.RIGHT
-
-        val moveIntensity = if (lane == TrailLane.CENTER) {
-            0f
-        } else {
-            val mag = abs(shift)
-            if (mag >= fullRun) {
-                1f
-            } else {
-                val frac = ((mag - nudgeRelease) / (fullRun - nudgeRelease).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
-                (0.15f + frac * 0.84f).coerceIn(0.15f, 0.99f)
-            }
+        // Only steps steer on the ground. Keep the centre fixed at the relaxed starting stance,
+        // so balancing with the shoulders cannot start a run or reverse a deliberate step.
+        val stepDistance = (if (ducking) settings.runnerStepPercent else settings.segaStepPercent) / 100f
+        val stance = (hipCenter.x - startX) / (torsoHeight * stepDistance)
+        val enter = settings.segaCenterPercent / 100f
+        val release = enter * settings.segaCenterReturnPercent / 100f
+        lane = when {
+            stance <= -enter -> TrailLane.LEFT
+            stance >= enter -> TrailLane.RIGHT
+            lane == TrailLane.LEFT && stance <= -release -> TrailLane.LEFT
+            lane == TrailLane.RIGHT && stance >= release -> TrailLane.RIGHT
+            else -> TrailLane.CENTER
         }
 
-        // Convert moveIntensity into a smooth D-pad pulse duty cycle.
-        // In the air Sonic has 2x acceleration and zero air friction, so use a gentler duty curve
-        // during a jump arc than on the ground (where ground friction equals acceleration).
+        // A lean from centre sends short taps in the air. It never latches the walking direction.
         val airWindowMs = (jumpHeldDurationMs + AIR_CONTROL_TAIL_MS).coerceIn(MIN_AIR_CONTROL_MS, MAX_AIR_CONTROL_MS)
-        val inJumpArc = airborneAfterTrigger || (elapsedMs - jumpStartedAtMs) in 0L until airWindowMs
-        val duty = when {
+        val inJumpArc = airborneAfterTrigger ||
+            (jumpHeldDurationMs > 0L && elapsedMs - jumpStartedAtMs in 0L until airWindowMs)
+        val tilt = pose.lean - startLean
+        val nudging = inJumpArc && lane == TrailLane.CENTER && !ducking && pose.measuredTorso &&
+            abs(tilt) >= settings.segaJumpLeanPercent / 100f
+        val movingLeft = lane == TrailLane.LEFT || (nudging && tilt < 0f)
+        val movingRight = lane == TrailLane.RIGHT || (nudging && tilt > 0f)
+        val nudgeDuty = settings.segaJumpNudgePercent / 100f
+        val moveIntensity = when {
+            nudging -> nudgeDuty
             lane == TrailLane.CENTER -> 0f
-            moveIntensity >= 0.99f -> 1f
-            inJumpArc -> {
-                val t = ((moveIntensity - 0.15f) / 0.84f).coerceIn(0f, 1f)
-                AIR_MIN_DUTY + t * (AIR_MAX_NUDGE_DUTY - AIR_MIN_DUTY)
-            }
-            else -> {
-                val t = ((moveIntensity - 0.15f) / 0.84f).coerceIn(0f, 1f)
-                GROUND_MIN_DUTY + t * (GROUND_MAX_NUDGE_DUTY - GROUND_MIN_DUTY)
-            }
+            else -> ((abs(stance) - release) / (1f - release)).coerceIn(0f, 1f)
         }
-
-        val dpadPulseOn = when {
-            lane == TrailLane.CENTER -> {
-                movePulseAccum = 0f
-                false
-            }
-            duty >= 0.99f -> {
-                movePulseAccum = 1f
-                true
-            }
-            else -> {
-                if (lane != prevLane) {
-                    // Instant response on the first frame entering a direction.
-                    movePulseAccum = 1f
-                } else {
-                    movePulseAccum += duty * (dt / FRAME_MS_60HZ)
-                }
-                if (movePulseAccum >= 1f) {
-                    movePulseAccum = (movePulseAccum - 1f).coerceIn(0f, 0.99f)
-                    true
-                } else {
-                    false
-                }
-            }
+        // Leave more room for precise taps near centre, reaching a solid press at a full step.
+        val minimumDuty = if (inJumpArc) nudgeDuty else settings.segaWalkPercent / 100f
+        val duty = when {
+            nudging -> nudgeDuty
+            lane == TrailLane.CENTER -> 0f
+            else -> minimumDuty + (1f - minimumDuty) * moveIntensity * moveIntensity
         }
 
         // 4. Spin Dash auto-charge when ducking stationary (or lightly off-center) in ROMs that support it;
@@ -471,8 +381,8 @@ internal class RetroSonicControls {
         // Suppress LEFT/RIGHT while squatting: Sonic 1/2/3 ignore DOWN for both rolling and crouching
         // whenever LEFT or RIGHT is held simultaneously on the D-pad.
         if (!ducking) {
-            if (movingLeft && dpadPulseOn) mask = mask or GenesisButtons.LEFT
-            if (movingRight && dpadPulseOn) mask = mask or GenesisButtons.RIGHT
+            if (movingLeft) mask = mask or GenesisButtons.LEFT
+            if (movingRight) mask = mask or GenesisButtons.RIGHT
         }
         if (ducking) mask = mask or GenesisButtons.DOWN
         if (airborneAfterTrigger || spinDashTapB) mask = mask or GenesisButtons.B
@@ -480,6 +390,8 @@ internal class RetroSonicControls {
 
         return RetroSonicInputState(
             buttonMask = mask,
+            directionDuty = duty,
+            nudging = nudging,
             movingLeft = movingLeft,
             movingRight = movingRight,
             moveIntensity = moveIntensity,
@@ -488,10 +400,25 @@ internal class RetroSonicControls {
             spinDashCharging = spinDashCharging,
             startPulsing = startPulsing,
             startHoldProgress = startHoldProgress,
-            playerNormX = (hipCenter.x / GameSpace.WIDTH).coerceIn(0f, 1f),
-            centerNormX = (startX / GameSpace.WIDTH).coerceIn(0f, 1f),
+            stance = stance.coerceIn(-1f, 1f),
+            centerRadius = if (lane == TrailLane.CENTER) enter else release,
             calibrated = calibrated,
         )
+    }
+
+    /** Consume exactly one pulse per emulated frame, even when a display tick runs zero or two. */
+    fun buttonsForFrame(input: RetroSonicInputState): Int {
+        val mask = input.buttonMask
+        val direction = mask and (GenesisButtons.LEFT or GenesisButtons.RIGHT)
+        if (direction == 0 || direction != lastDirection || input.directionDuty >= 1f) {
+            lastDirection = direction
+            pulsePhase = 0f
+            return mask
+        }
+        pulsePhase += input.directionDuty
+        if (pulsePhase < 1f) return mask and direction.inv()
+        pulsePhase -= 1f
+        return mask
     }
 
     companion object {
@@ -503,14 +430,6 @@ internal class RetroSonicControls {
         const val START_HOLD_MS = 1_500L
         const val START_PULSE_MS = 180L
         const val START_COOLDOWN_MS = 2_500L
-        private const val SQUAT_HIP_ENTER = 0.14f
-        private const val SQUAT_HIP_EXIT = 0.09f
-        private const val SQUAT_SHOULDER_COMBO_ENTER = 0.20f
-        private const val SQUAT_SHOULDER_COMBO_EXIT = 0.14f
-        private const val SQUAT_SHOULDER_SOLO_ENTER = 0.26f
-        private const val SQUAT_SHOULDER_SOLO_EXIT = 0.19f
-        private const val SQUAT_KNEE_ENTER = 0.24f
-        private const val SQUAT_KNEE_EXIT = 0.15f
         private const val SQUAT_ENTER_UP_VEL = 0.70f
         private const val SQUAT_EXIT_UP_VEL = 1.35f
         private const val MIN_STANDING_KNEE_SPAN = 0.25f
@@ -519,15 +438,8 @@ internal class RetroSonicControls {
         private const val AIR_CONTROL_TAIL_MS = 340L
         private const val MIN_AIR_CONTROL_MS = 420L
         private const val MAX_AIR_CONTROL_MS = 720L
-        private const val NUDGE_ENTER_RATIO = 0.48f
-        private const val GROUND_MIN_DUTY = 0.58f
-        private const val GROUND_MAX_NUDGE_DUTY = 0.92f
-        private const val AIR_MIN_DUTY = 0.22f
-        private const val AIR_MAX_NUDGE_DUTY = 0.82f
-        private const val FRAME_MS_60HZ = 16.667f
         private const val FOOT_LIFT_FRACTION = 0.06f
         private const val FOOT_CONFIRM_MS = 240L
-        private const val NO_TAKEOFF = Long.MIN_VALUE
 
         /**
          * Returns true for Sega Sonic titles that have the DOWN + B Spin Dash move.

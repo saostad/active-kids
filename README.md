@@ -73,11 +73,18 @@ original sideloaded builds so it can update them in place. GitHub Actions uses t
 3. If the TV shows nothing, update the phone. Some builds also need a display-output toggle under
    Developer options.
 
-Stand in the middle and lower your hands to use the nine-card game picker. Point at a card and
-hold until its outline fills to open the game page. Swipe a hand left or right to move one column.
+Stand in the middle and point at a card to highlight it. Hold until its outline fills to open
+the game page. If your hand was already up, lower it first or point to a different card.
+Hold an arm straight out to the side at shoulder height to scroll.
 You can also tap a card or swipe the grid on the phone. On the game page, lower your hands and then
 raise one hand to start. At the end of a round, raise a hand to replay or reach left to see all games.
 The same menu works on the phone screen when mirroring. Settings and touch controls are on the phone.
+
+In Sega games, stand comfortably as you lower your starting hand. The green area of the stance
+meter shows where to stand still. Step just outside it to walk, or farther to run. Jump upright
+to go straight up. To land on something nearby, start in the middle and lean toward it in the air.
+Adjust **Center zone** and **Jump steering strength** in **Settings → Game rules → Sega Genesis**.
+
 The starter keeps Player 1 for the round. Additional players claim an open seat by holding one hand up.
 If the camera loses an enrolled player, that seat waits for the same player to come back into view.
 In **Settings → Camera & tracking**, increase **Player tracking loss tolerance** if short tracking gaps prompt you to raise a hand. It defaults to 2 seconds and applies across games.

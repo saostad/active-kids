@@ -296,7 +296,7 @@ enum class GameKind(
         if (this == YOGA_FLOW) return YogaFlowGame(tuned, sound, progress)
         if (this == MORNING_WORKOUT) return MorningWorkoutGame(tuned, sound, progress)
         if (this == TAEKWONDO_DOJO) return TaekwondoDojoGame(tuned, sound, progress, context)
-        if (this == RETRO_SONIC) return RetroSonicGame(context, initialRom = segaRom)
+        if (this == RETRO_SONIC) return RetroSonicGame(context, sound.output, initialRom = segaRom)
         val game = when (this) {
             BUBBLE_POP -> BubblePopGame(tuned, sound, context)
             TRAIL_DASH -> TrailDashGame(tuned, sound, context, trailCharacter, campaign, trailStartZone, playableMs)

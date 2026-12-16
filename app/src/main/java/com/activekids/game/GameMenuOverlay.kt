@@ -250,8 +250,10 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             }
             val meta = if (selected.hasSaveState) tr("$sizeText  ·  ★ Saved State Ready", "$sizeText  ·  ★ ذخیره آماده است") else sizeText
             ArcadeArt.drawOutlinedText(canvas, meta, infoCenterX, GAME_CARD.bottom - 118f, 28f, 0xFFFACC15.toInt(), outlineWidth = 3.5f)
-            ArcadeArt.drawOutlinedText(canvas, tr("Step L/R: Run  ·  Jump: Jump", "گام چپ/راست: دویدن  ·  پرش: پریدن"), infoCenterX, GAME_CARD.bottom - 72f, 24f, 0xFFCBD5E1.toInt(), outlineWidth = 3f)
-            ArcadeArt.drawOutlinedText(canvas, tr("Squat: Spin Dash  ·  Hold Hand: Start", "اسکوات: چرخش سریع  ·  دست بالا: شروع"), infoCenterX, GAME_CARD.bottom - 38f, 22f, 0xFF94A3B8.toInt(), outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, tr("Step to run  ·  Lean in the air to aim", "برای دویدن گام بردار  ·  در هوا خم شو تا جهت بگیری"), infoCenterX, GAME_CARD.bottom - 72f, 24f, 0xFFCBD5E1.toInt(), outlineWidth = 3f)
+            val controls = if (engine.settings.segaFloorSit) tr("Sit on floor for Down  ·  Hold hand up to start", "برای پایین روی زمین بنشین  ·  دست بالا برای شروع")
+            else tr("Squat for Down  ·  Hold hand up to start", "اسکات برای پایین  ·  دست بالا برای شروع")
+            ArcadeArt.drawOutlinedText(canvas, controls, infoCenterX, GAME_CARD.bottom - 38f, 22f, 0xFF94A3B8.toInt(), outlineWidth = 3f)
         }
 
         val controller = engine.players.firstOrNull { it.trackId == gestures.playerSlot }?.slot
@@ -371,8 +373,9 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         gridAnimMs = nowMs
 
         val pointer = engine.gridPointer
-        val activeScrollDir = pointer.scrollDirection.takeIf { it != 0 && pointer.armed && pointer.controller != null } ?: 0
-        val focusCell = pointer.cell?.takeIf { activeScrollDir == 0 && pointer.armed && pointer.controller != null }
+        // Show the aim immediately. Arming gates the hold timer, not the child's feedback.
+        val activeScrollDir = pointer.scrollDirection
+        val focusCell = pointer.cell
         val focusColumn = focusCell?.let { engine.gridFirstColumn + it % MenuGrid.VISIBLE_COLUMNS }
         val focusRow = focusCell?.let { it / MenuGrid.VISIBLE_COLUMNS }
         val focused = focusCell?.let { MenuGrid.gameInCell(engine.gridFirstColumn, it) }
@@ -1323,13 +1326,17 @@ internal fun gridStatusCue(
     pointing: GameKind?,
     scrollDirection: Int = 0,
 ): MainMenuCue = when {
-    playersDetected <= 0 -> MainMenuCue(
+    playersDetected <= 0 && !hasController -> MainMenuCue(
         tr("Step in front of the camera to choose a game", "برای انتخاب بازی جلوی دوربین بایستید"),
         0xFFFDE68A.toInt(), 0xFFFBBF24.toInt(),
     )
     !hasController -> MainMenuCue(
         tr("Step into the middle to choose a game", "برای انتخاب بازی وسط کادر بایستید"),
         0xFFA9E5FF.toInt(), 0xFF38BDF8.toInt(),
+    )
+    !armed && pointing != null -> MainMenuCue(
+        tr("Lower your hands or point to another game", "دست‌ها را پایین بیاورید یا به بازی دیگری اشاره کنید"),
+        0xFFFDE68A.toInt(), 0xFFFBBF24.toInt(),
     )
     !armed -> MainMenuCue(
         tr("Put your hands down, then point at a game", "دست‌ها را پایین بیاورید، سپس به یک بازی اشاره کنید"),

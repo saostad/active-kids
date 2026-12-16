@@ -10,6 +10,7 @@ data class TrackedPlayer(
     val isCoasting: Boolean = false,
     val trackId: Int = slot,
     val canEnroll: Boolean = true,
+    val sampleIntervalMs: Long? = null,
 )
 
 /**

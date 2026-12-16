@@ -79,10 +79,12 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             mirrorView = readBool(KEY_MIRROR, AppSettings().mirrorView),
             limbInputMode = loadedLimbMode,
             gameDifficulties = difficulties,
+            preferHdmiAudio = readBool(KEY_HDMI_AUDIO, AppSettings().preferHdmiAudio),
             soundOn = readBool(KEY_SOUND, AppSettings().soundOn),
             musicOn = readBool(KEY_MUSIC, AppSettings().musicOn),
             voiceCoachOn = readBool(KEY_VOICE_COACH, AppSettings().voiceCoachOn),
             exitGestureEnabled = readBool(KEY_EXIT_GESTURE_ENABLED, AppSettings().exitGestureEnabled),
+            segaFloorSit = readBool("segaFloorSit", AppSettings().segaFloorSit),
             zombieManualReload = readBool("zombieManualReload", AppSettings().zombieManualReload),
             zombieTrackingTimeoutEnabled = readBool("zombieTrackingTimeoutEnabled", AppSettings().zombieTrackingTimeoutEnabled),
             playFullRound = readBool(KEY_PLAY_FULL_ROUND, AppSettings().playFullRound),
@@ -160,10 +162,12 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             .putBoolean(KEY_USE_FEET, s.useFeet)
             .putString(KEY_LIMB_INPUT_MODE, s.limbInputMode.name)
             .putBoolean(KEY_BUTT_MODE_PROMOTED, true)
+            .putBoolean(KEY_HDMI_AUDIO, s.preferHdmiAudio)
             .putBoolean(KEY_SOUND, s.soundOn)
             .putBoolean(KEY_MUSIC, s.musicOn)
             .putBoolean(KEY_VOICE_COACH, s.voiceCoachOn)
             .putBoolean(KEY_EXIT_GESTURE_ENABLED, s.exitGestureEnabled)
+            .putBoolean("segaFloorSit", s.segaFloorSit)
             .putBoolean("zombieManualReload", s.zombieManualReload)
             .putBoolean("zombieTrackingTimeoutEnabled", s.zombieTrackingTimeoutEnabled)
             .putBoolean(KEY_PLAY_FULL_ROUND, s.playFullRound)
@@ -243,6 +247,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
         const val KEY_LIMB_INPUT_MODE = "limbInputMode"
         const val KEY_BUTT_MODE_PROMOTED = "buttModePromoted"
         const val KEY_DIFFICULTY_PREFIX = "difficulty_"
+        const val KEY_HDMI_AUDIO = "preferHdmiAudio"
         const val KEY_SOUND = "soundOn"
         const val KEY_MUSIC = "musicOn"
         const val KEY_VOICE_COACH = "voiceCoachOn"

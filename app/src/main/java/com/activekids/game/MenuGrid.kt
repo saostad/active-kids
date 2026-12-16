@@ -1,9 +1,10 @@
 package com.activekids.game
 
 import android.graphics.RectF
-import com.activekids.game.motion.DuckControls
 import com.activekids.game.motion.MotionPose
 import com.activekids.game.motion.Point
+import com.activekids.game.motion.shoulderCenter
+import com.activekids.settings.AppSettings
 import kotlin.math.abs
 import kotlin.math.floor
 
@@ -117,14 +118,12 @@ internal data class GridTuning(
     val scrollCooldownMs: Long = 450L,
     val canScrollLeft: Boolean = true,
     val canScrollRight: Boolean = true,
+    val aimToleranceFraction: Float = AppSettings().menuGridAimTolerancePercent / 100f,
 )
 
 /**
- * Hands-free control of the game grid. The player nearest the centre points at a card the way Duck Pond aims (the
- * direction of the pointing hand from its shoulder picks one of nine cells); holding the point fills a ring and opens
- * the game. Holding the left arm out scrolls left (-1) and holding the right arm out scrolls right (+1), filling a
- * ring on the matching side arrow and repeating smoothly while held. Hands must be lowered once before the first
- * action, so a hand still raised from the previous screen never opens or scrolls by accident.
+ * The player in the middle can preview a target immediately. Resting their hands or deliberately
+ * pointing to a different card enables selection. A carried-over hand cannot open a card by itself.
  */
 internal class MenuGridPointer {
     var controller: Int? = null
@@ -149,22 +148,20 @@ internal class MenuGridPointer {
     var scrollHand: Point? = null
         private set
 
-    private var controls: DuckControls? = null
-    private var controlsKey: Pair<Float, Float>? = null
     private var lastFrameMs: Long? = null
     private var controllerSeenMs = 0L
-    private var dwellCell: Int? = null
+    private var pointingLeft: Boolean? = null
+    private var entryAim: Point? = null
+    private var entryCell: Int? = null
     private var heldMs = 0L
-    private var neutralSinceMs: Long? = null
+    private var neutralHeldMs: Long? = null
     private var scrollHeldMs = 0L
-    private var scrollFlickerSinceMs: Long? = null
     private var scrollCooldownUntilMs = 0L
     private var lastScrolledDir = 0
 
     fun reset() {
         controller = null
         armed = false
-        controls = null
         lastFrameMs = null
         clearPoint()
         clearScroll(clearCooldown = true)
@@ -173,123 +170,104 @@ internal class MenuGridPointer {
     fun advance(candidates: List<GridCandidate>, frameMs: Long, tuning: GridTuning): GridCommand? {
         val last = lastFrameMs
         if (last != null && frameMs <= last) return null
-        if (last != null && frameMs - last > tuning.gapMs) reset()
-        val elapsed = lastFrameMs?.let { frameMs - it } ?: 0L
+        if (controller != null && frameMs - controllerSeenMs > tuning.gapMs) reset()
         lastFrameMs = frameMs
 
-        val inZone = candidates.filter { it.distanceFromCenter <= tuning.centerRadius }
-        val chosen = inZone.firstOrNull { it.trackId == controller } ?: inZone.minByOrNull { it.distanceFromCenter }
-        if (chosen == null) {
-            clearPoint()
-            clearScroll(clearCooldown = false)
-            if (controller != null && frameMs - controllerSeenMs > tuning.gapMs) {
-                controller = null
-                armed = false
+        // During a short tracking gap the same person keeps the ring, but earns no hold time.
+        // Never give an in-progress selection to another person walking through the centre.
+        val chosen = candidates.asSequence().filter {
+            (controller == null || it.trackId == controller) && it.distanceFromCenter <= tuning.centerRadius &&
+                (it.pose.left.hand != null || it.pose.right.hand != null)
+        }.minByOrNull { it.distanceFromCenter } ?: return null
+        val pose = chosen.pose
+        val torso = pose.torsoHeight
+        if (torso <= 0f) return null
+        val elapsed = if (controller != null && controllerSeenMs == last) frameMs - controllerSeenMs else 0L
+        controller = chosen.trackId
+        val restY = pose.hipCenter.y - tuning.rowFraction * torso
+        val left = pose.left.hand?.takeIf { it.y < restY }
+        val right = pose.right.hand?.takeIf { it.y < restY }
+        if (left == null && right == null) {
+            // One obscured pointing wrist and one relaxed wrist are not a confirmed hands-down pose.
+            if ((pointingLeft == true || scrollDirection < 0) && pose.left.hand == null ||
+                (pointingLeft == false || scrollDirection > 0) && pose.right.hand == null
+            ) return null
+            controllerSeenMs = frameMs
+            val rested = neutralHeldMs?.plus(elapsed) ?: 0L
+            neutralHeldMs = rested
+            if (rested >= tuning.neutralMs) {
+                armed = true
+                clearPoint()
                 clearScroll(clearCooldown = true)
             }
             return null
         }
-        if (chosen.trackId != controller) {
-            controller = chosen.trackId
-            armed = false
-            controls = null
-            clearPoint()
-            clearScroll(clearCooldown = true)
-        }
+
         controllerSeenMs = frameMs
-
-        val key = tuning.columnFraction to tuning.rowFraction
-        val aim = controls?.takeIf { controlsKey == key }
-            ?: DuckControls(tuning.columnFraction, tuning.rowFraction, 0f, 0f).also { controls = it; controlsKey = key }
-        aim.update(chosen.pose, aimOnly = true)
-        if (chosen.pose.left.hand == null && chosen.pose.right.hand == null) {
-            clearPoint()
-            clearScroll(clearCooldown = false)
-            return null
+        val heldDelta = if (neutralHeldMs == null) elapsed else 0L
+        neutralHeldMs = null
+        val useLeft = when {
+            left == null -> false
+            right == null -> true
+            else -> pointingLeft ?: (left.y <= right.y)
         }
+        val arm = if (useLeft) pose.left else pose.right
+        val wrist = arm.hand ?: return null
+        val sameHand = pointingLeft == useLeft
+        val previous = cell.takeIf { sameHand }
+        val dx = (wrist.x - arm.shoulder.x) / torso
+        val dy = (wrist.y - arm.shoulder.y) / torso
+        val margin = tuning.aimToleranceFraction
+        val row = band(dy, -tuning.rowFraction, tuning.rowFraction, previous?.div(MenuGrid.VISIBLE_COLUMNS), margin)
+        // The centre always includes the chest, even if the shoulders are wider than the centre band.
+        val mid = (pose.shoulderCenter.x - arm.shoulder.x) / torso
+        val column = band(
+            dx, minOf(-tuning.columnFraction, mid - margin), maxOf(tuning.columnFraction, mid + margin),
+            previous?.rem(MenuGrid.VISIBLE_COLUMNS), margin,
+        )
+        val pointed = row * MenuGrid.VISIBLE_COLUMNS + column
 
-        // Check hold-arm-left / hold-arm-right scrolling first so full horizontal arm extension scrolls reliably.
-        val sideHold = detectSideScrollHold(chosen.pose, tuning, scrollDirection)
-        if (sideHold != null) {
-            val (dir, holdHand) = sideHold
-            clearPoint()
-            if (!armed) {
-                scrollDirection = dir
-                scrollHand = holdHand
-                scrollHeldMs = 0L
-                scrollProgress = 0f
-                return null
-            }
-            if (dir != lastScrolledDir) {
-                scrollCooldownUntilMs = 0L
-                lastScrolledDir = 0
-            }
-            if (frameMs < scrollCooldownUntilMs) {
-                scrollDirection = dir
-                scrollHand = holdHand
-                scrollHeldMs = 0L
-                scrollProgress = 0f
-                return null
-            }
-            if (dir != scrollDirection) {
-                scrollDirection = dir
-                scrollHeldMs = 0L
-                scrollFlickerSinceMs = null
-            } else if (scrollFlickerSinceMs != null) {
-                scrollFlickerSinceMs = null
-            } else {
-                scrollHeldMs += elapsed
-            }
-            scrollHand = holdHand
-            scrollProgress = (scrollHeldMs.toFloat() / tuning.scrollHoldMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
-            if (scrollProgress < 1f) return null
-            lastScrolledDir = dir
-            scrollCooldownUntilMs = frameMs + tuning.scrollCooldownMs
-            scrollHeldMs = 0L
-            scrollProgress = 0f
-            return GridCommand.Scroll(dir)
+        // Only a full, level outward reach scrolls. A diagonal reach belongs to a corner card.
+        val dir = if (useLeft) -1 else 1
+        val reach = maxOf(tuning.scrollReachFraction, tuning.columnFraction + margin)
+        val alreadyScrolling = scrollDirection == dir
+        val threshold = when {
+            alreadyScrolling -> reach - margin
+            previous == pointed -> reach + margin
+            else -> reach
         }
-
-        // Relaxed wrists often sit just above the hips. This space lets a child read the cards hands down.
-        val handAtRest = aim.pointingHand?.let { hand ->
-            hand.y >= chosen.pose.hipCenter.y - tuning.rowFraction * chosen.pose.torsoHeight &&
-                abs(aim.horizontalReach ?: 0f) <= tuning.columnFraction
-        } == true
-        val pointed = aim.aim.takeUnless { handAtRest }
-
-        if (pointed == null) {
-            if (scrollDirection != 0 && armed) {
-                val since = scrollFlickerSinceMs ?: frameMs.also { scrollFlickerSinceMs = it }
-                if (frameMs - since <= minOf(SCROLL_FLICKER_GRACE_MS, tuning.gapMs)) {
-                    return null
-                }
-            }
+        val canScroll = if (useLeft) tuning.canScrollLeft else tuning.canScrollRight
+        val bothOut = left != null && right != null && pose.left.shoulder.x - left.x >= reach * torso &&
+            right.x - pose.right.shoulder.x >= reach * torso
+        if (bothOut) {
+            clearPoint()
             clearScroll(clearCooldown = true)
-            val since = neutralSinceMs ?: frameMs.also { neutralSinceMs = it }
-            // A short gap is tracking flicker: keep the hold. A real pause lowers the hands and arms the grid.
-            if (frameMs - since >= tuning.neutralMs) {
-                armed = true
-                clearPoint()
-            }
             return null
+        }
+        val level = row == 1 || (alreadyScrolling && abs(dy) <= tuning.rowFraction + margin)
+        if (canScroll && level && dx * dir >= threshold) {
+            clearPoint()
+            return scroll(dir, wrist, frameMs, heldDelta, tuning)
         }
 
         clearScroll(clearCooldown = false)
-        neutralSinceMs = null
-        cell = pointed
-        hand = aim.pointingHand
+        val wasArmed = armed
         if (!armed) {
-            dwellCell = null
-            heldMs = 0L
-            progress = 0f
-            return null
+            // A new, deliberate point also works when lowered wrists were outside the camera.
+            val origin = entryAim
+            if (!sameHand || origin == null) {
+                entryAim = Point(dx, dy)
+                entryCell = pointed
+            } else if (entryCell != pointed &&
+                (abs(dx - origin.x) >= tuning.columnFraction || abs(dy - origin.y) >= tuning.rowFraction)
+            ) {
+                armed = true
+            }
         }
-        if (pointed != dwellCell) {
-            dwellCell = pointed
-            heldMs = 0L
-        } else {
-            heldMs += elapsed
-        }
+        pointingLeft = useLeft
+        cell = pointed
+        hand = wrist
+        heldMs = if (wasArmed && previous == pointed) heldMs + heldDelta else 0L
         progress = (heldMs.toFloat() / tuning.holdMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
         if (progress < 1f) return null
         armed = false
@@ -297,55 +275,49 @@ internal class MenuGridPointer {
         return GridCommand.Pick(pointed, chosen.trackId)
     }
 
-    /**
-     * Detects a sustained sideways arm extension to scroll the game grid:
-     * left arm stretched straight out left -> -1 (previous column),
-     * right arm stretched straight out right -> +1 (next column).
-     * Requires reach beyond the normal card-pointing band and roughly shoulder-level height so pointing at
-     * top/bottom or inner cards never triggers an accidental scroll.
-     */
-    private fun detectSideScrollHold(
-        pose: MotionPose,
-        tuning: GridTuning,
-        activeDir: Int,
-    ): Pair<Int, Point>? {
-        val torso = pose.torsoHeight
-        if (torso <= 1f) return null
-        val enterReach = maxOf(tuning.scrollReachFraction, tuning.columnFraction + 0.22f) * torso
-        val leftThreshold = if (activeDir == -1) enterReach * HYSTERESIS_FACTOR else enterReach
-        val rightThreshold = if (activeDir == 1) enterReach * HYSTERESIS_FACTOR else enterReach
-        val upLimit = maxOf(tuning.rowFraction, 0.36f) * torso
-        val downLimit = maxOf(tuning.rowFraction + 0.14f, 0.48f) * torso
-        val leftUp = if (activeDir == -1) upLimit * 1.22f else upLimit
-        val leftDown = if (activeDir == -1) downLimit * 1.20f else downLimit
-        val rightUp = if (activeDir == 1) upLimit * 1.22f else upLimit
-        val rightDown = if (activeDir == 1) downLimit * 1.20f else downLimit
+    /** Stay on the highlighted side of a boundary until the hand clearly crosses it. */
+    private fun band(offset: Float, low: Float, high: Float, previous: Int?, margin: Float): Int {
+        val left = when (previous) {
+            0 -> low + margin
+            1 -> low - margin
+            else -> low
+        }
+        val right = when (previous) {
+            2 -> high - margin
+            1 -> high + margin
+            else -> high
+        }
+        return when {
+            offset < left -> 0
+            offset > right -> 2
+            else -> 1
+        }
+    }
 
-        val lh = pose.left.hand
-        val rh = pose.right.hand
-        val leftOut = lh != null &&
-            (pose.left.shoulder.x - lh.x) >= leftThreshold &&
-            lh.y >= pose.left.shoulder.y - leftUp &&
-            lh.y <= pose.left.shoulder.y + leftDown
-        val rightOut = rh != null &&
-            (rh.x - pose.right.shoulder.x) >= rightThreshold &&
-            rh.y >= pose.right.shoulder.y - rightUp &&
-            rh.y <= pose.right.shoulder.y + rightDown
-
-        // Both arms out (T-pose) is ambiguous: do not scroll.
-        if (leftOut && rightOut) return null
-        if (leftOut && tuning.canScrollLeft) return -1 to lh
-        if (rightOut && tuning.canScrollRight) return 1 to rh
-        return null
+    private fun scroll(dir: Int, wrist: Point, frameMs: Long, elapsed: Long, tuning: GridTuning): GridCommand? {
+        if (dir != lastScrolledDir) scrollCooldownUntilMs = 0L
+        val continuing = scrollDirection == dir && armed && frameMs >= scrollCooldownUntilMs
+        scrollHeldMs = if (continuing) scrollHeldMs + elapsed else 0L
+        scrollDirection = dir
+        scrollHand = wrist
+        scrollProgress = (scrollHeldMs.toFloat() / tuning.scrollHoldMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+        if (scrollProgress < 1f) return null
+        lastScrolledDir = dir
+        scrollCooldownUntilMs = frameMs + tuning.scrollCooldownMs
+        scrollHeldMs = 0L
+        scrollProgress = 0f
+        return GridCommand.Scroll(dir)
     }
 
     fun clearPoint() {
         cell = null
         hand = null
-        dwellCell = null
+        pointingLeft = null
+        entryAim = null
+        entryCell = null
         heldMs = 0L
         progress = 0f
-        neutralSinceMs = null
+        neutralHeldMs = null
     }
 
     private fun clearScroll(clearCooldown: Boolean) {
@@ -353,15 +325,9 @@ internal class MenuGridPointer {
         scrollProgress = 0f
         scrollHand = null
         scrollHeldMs = 0L
-        scrollFlickerSinceMs = null
         if (clearCooldown) {
             scrollCooldownUntilMs = 0L
             lastScrolledDir = 0
         }
-    }
-
-    companion object {
-        private const val HYSTERESIS_FACTOR = 0.78f
-        private const val SCROLL_FLICKER_GRACE_MS = 180L
     }
 }

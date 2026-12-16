@@ -9,6 +9,14 @@ import org.junit.Test
 
 class RoundPacingTest {
     @Test
+    fun oneSecondOfDisplayFramesAdvancesOneSecondOfGameTime() {
+        for (hz in listOf(60, 90, 120)) {
+            fun frame(i: Int) = i * 1_000_000_000L / hz
+            assertEquals("$hz Hz", 1000L, (1..hz).sumOf { frameDeltaMs(frame(it - 1), frame(it)) })
+        }
+    }
+
+    @Test
     fun defaultPlayFullRoundKeepsPlayingPastMinimumWinUntilTimerEnds() {
         val settings = AppSettings(roundSeconds = 75, minimumWinSeconds = 45)
         val goal = GameKind.TRAIL_DASH.roundGoal(settings)

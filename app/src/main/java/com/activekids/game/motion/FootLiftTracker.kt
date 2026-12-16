@@ -18,8 +18,15 @@ internal class FootLiftTracker(
     private var lastFeetSeenMs = Long.MIN_VALUE
     private var lastLiftMs = Long.MIN_VALUE
 
+    /** Both ankles must have been observed to establish the standing floor. */
+    val standingFloorY: Float get() = maxOf(leftBaseY, rightBaseY)
+
     /** Current jump lift as a fraction of torso height (see class docs for the two-foot rule). */
     var liftFraction = 0f
+        private set
+
+    /** Downward motion shared by both ankles, in torso heights. Excludes a single foot taking a step. */
+    var floorDropFraction = 0f
         private set
 
     /** Highest [liftFraction] since the last [resetPeak]; used for diagnostics. */
@@ -36,6 +43,7 @@ internal class FootLiftTracker(
         lastFeetSeenMs = Long.MIN_VALUE
         lastLiftMs = Long.MIN_VALUE
         liftFraction = 0f
+        floorDropFraction = 0f
     }
 
     /** True when at least one foot was seen within [confirmMs]; jumps cannot be confirmed otherwise. */
@@ -56,6 +64,7 @@ internal class FootLiftTracker(
     fun update(nowMs: Long, dtMs: Long, pose: MotionPose, torso: Float, standingStill: Boolean) {
         val leftY = pose.leftLeg?.let { it.ankle ?: it.foot }?.y
         val rightY = pose.rightLeg?.let { it.ankle ?: it.foot }?.y
+        floorDropFraction = 0f
         if (leftY == null && rightY == null) {
             liftFraction = 0f
             return
@@ -67,6 +76,9 @@ internal class FootLiftTracker(
         val t = torso.coerceAtLeast(1f)
         val leftLift = leftY?.let { (leftBaseY - it) / t }
         val rightLift = rightY?.let { (rightBaseY - it) / t }
+        if (leftLift != null && rightLift != null) {
+            floorDropFraction = minOf(-leftLift, -rightLift).coerceAtLeast(0f)
+        }
         liftFraction = when {
             leftLift != null && rightLift != null -> minOf(maxOf(leftLift, rightLift), 2f * minOf(leftLift, rightLift))
             else -> leftLift ?: rightLift ?: 0f

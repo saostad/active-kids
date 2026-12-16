@@ -115,7 +115,6 @@ class PoseTracker(
     private var yoloModel: CompiledModel? = null
     private var yoloInputs: List<TensorBuffer> = emptyList()
     private var yoloOutputs: List<TensorBuffer> = emptyList()
-    private var rawPixels = IntArray(0)
     private val inputFloats = FloatArray(YOLO_INPUT_SIZE * YOLO_INPUT_SIZE * 3)
 
     /** Rebuilds the active backend only when [config] changed. A failed config is not retried until it changes. */
@@ -403,7 +402,9 @@ class PoseTracker(
             val uprightH = if (swapped) bitmap.width else bitmap.height
             val lb = LetterboxInfo.compute(uprightW, uprightH, YOLO_INPUT_SIZE)
 
-            fillYoloInput(bitmap, rotationDegrees, lb)
+            check(YoloInput.pack(bitmap, rotationDegrees, lb.scale, lb.padX, lb.padY, inputFloats)) {
+                "Unable to prepare camera pixels for YOLO"
+            }
             yoloInputs[0].writeFloat(inputFloats)
             model.run(yoloInputs, yoloOutputs)
             val rawOut = yoloOutputs[0].readFloat()
@@ -444,49 +445,6 @@ class PoseTracker(
         onFrame(PoseFrame(bitmap, poses, timestamp, SystemClock.uptimeMillis() - timestamp, rotation, appearances))
     }
 
-    private fun fillYoloInput(bitmap: Bitmap, rotationDegrees: Int, lb: LetterboxInfo) {
-        val srcW = bitmap.width
-        val srcH = bitmap.height
-        val needed = srcW * srcH
-        if (rawPixels.size != needed) rawPixels = IntArray(needed)
-        bitmap.getPixels(rawPixels, 0, srcW, 0, 0, srcW, srcH)
-
-        inputFloats.fill(PAD_GRAY)
-        val size = lb.inputSize
-        val planeSize = size * size
-        val planeG = planeSize
-        val planeB = planeSize * 2
-        val x0 = lb.padX.toInt().coerceIn(0, size)
-        val y0 = lb.padY.toInt().coerceIn(0, size)
-        val x1 = (lb.padX + lb.uprightWidth * lb.scale).toInt().coerceIn(x0, size)
-        val y1 = (lb.padY + lb.uprightHeight * lb.scale).toInt().coerceIn(y0, size)
-        val invScale = 1f / lb.scale
-        val rot = ((rotationDegrees % 360) + 360) % 360
-        val maxRx = srcW - 1
-        val maxRy = srcH - 1
-
-        for (dy in y0 until y1) {
-            val uy = ((dy - lb.padY) * invScale).toInt().coerceIn(0, lb.uprightHeight - 1)
-            val rowBase = dy * size
-            for (dx in x0 until x1) {
-                val ux = ((dx - lb.padX) * invScale).toInt().coerceIn(0, lb.uprightWidth - 1)
-                val rx: Int
-                val ry: Int
-                when (rot) {
-                    90 -> { rx = uy.coerceIn(0, maxRx); ry = (maxRy - ux).coerceIn(0, maxRy) }
-                    180 -> { rx = (maxRx - ux).coerceIn(0, maxRx); ry = (maxRy - uy).coerceIn(0, maxRy) }
-                    270 -> { rx = (maxRx - uy).coerceIn(0, maxRx); ry = ux.coerceIn(0, maxRy) }
-                    else -> { rx = ux.coerceIn(0, maxRx); ry = uy.coerceIn(0, maxRy) }
-                }
-                val px = rawPixels[ry * srcW + rx]
-                val outIdx = rowBase + dx
-                inputFloats[outIdx] = ((px shr 16) and 0xFF) / 255f
-                inputFloats[planeG + outIdx] = ((px shr 8) and 0xFF) / 255f
-                inputFloats[planeB + outIdx] = (px and 0xFF) / 255f
-            }
-        }
-    }
-
     private fun failStart(e: Throwable, context: Map<String, Any?>) {
         notices.error(
             KEY_START,
@@ -519,7 +477,6 @@ class PoseTracker(
         private const val KEY_DETECT = "tracker-detect"
         private const val YOLO_ASSET = "yolo26n_pose.tflite"
         private const val YOLO_INPUT_SIZE = LetterboxInfo.DEFAULT_INPUT_SIZE
-        private const val PAD_GRAY = 114f / 255f
         private const val IN_FLIGHT_TIMEOUT_MS = 350L
         private const val MEDIAPIPE_MAX_INPUT_EDGE = 512
 
@@ -548,4 +505,13 @@ class PoseTracker(
         internal fun yoloConfidence(detectionConfidence: Float): Float =
             (detectionConfidence * 0.80f).coerceIn(0.20f, detectionConfidence)
     }
+}
+
+/** Loaded only by the YOLO backend. Loading and conversion errors use its detection notice. */
+private object YoloInput {
+    init { System.loadLibrary("pose_input") }
+
+    external fun pack(
+        bitmap: Bitmap, rotation: Int, scale: Float, padX: Float, padY: Float, output: FloatArray,
+    ): Boolean
 }

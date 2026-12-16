@@ -578,7 +578,7 @@ internal class TrailDashLogic(
             val hipUpVel: Float
             val shoulderUpVel: Float
             if (poseMoved && r.prevHipY.isFinite() && r.prevShoulderY.isFinite() && r.poseDtMs > 0L) {
-                val dtSec = (r.poseDtMs / 1000f).coerceIn(0.030f, 0.15f)
+                val dtSec = ((pose?.sampleIntervalMs ?: r.poseDtMs) / 1000f).coerceIn(0.030f, 0.15f)
                 hipUpVel = (r.prevHipY - hipCenter.y) / (torso * dtSec)
                 shoulderUpVel = (r.prevShoulderY - shoulderY) / (torso * dtSec)
                 r.prevHipY = hipCenter.y

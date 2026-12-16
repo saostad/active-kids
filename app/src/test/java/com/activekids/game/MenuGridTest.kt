@@ -136,6 +136,24 @@ class MenuGridTest {
     }
 
     @Test
+    fun aCarriedHandShowsItsTargetAndASlowMoveToAnotherCardStartsAFreshHold() {
+        fun point(x: Float) = pose(Point(900f, 760f), Point(x, 400f))
+        for (t in 0L..500L step 50L) assertNull(frame(t, point(1180f)))
+        assertEquals(5, pointer.cell)
+        assertTrue(!pointer.armed)
+        assertTrue(gridStatusCue(1, true, false, GameKind.DUCK_POND).text.contains("another game"))
+        assertNull(frame(550L, point(1090f)))
+        assertEquals(4, pointer.cell)
+        assertTrue(!pointer.armed)
+        assertNull(frame(600L, point(1030f)))
+        assertTrue(pointer.armed)
+        assertEquals(0f, pointer.progress)
+        for (t in 650L..1750L step 50L) assertNull(frame(t, point(1030f)))
+        assertEquals(GridCommand.Pick(4, 7), frame(1800L, point(1030f)))
+        for (t in 1850L..3500L step 50L) assertNull(frame(t, point(1030f)))
+    }
+
+    @Test
     fun aTrackingBlinkKeepsTheHoldButMovingToAnotherCardStartsOver() {
         arm()
         for (t in 350L..900L step 50L) assertNull(frame(t, pointTopRight))
@@ -172,6 +190,99 @@ class MenuGridTest {
         for (t in 0L..300L step 50L) assertNull(frame(t, handsDown, distance = 600f))
         for (t in 350L..3000L step 50L) assertNull(frame(t, pointTopRight, distance = 600f))
         assertNull(pointer.controller)
+    }
+
+    @Test
+    fun handsRelaxedOutToTheSidesArmTheGridAndNeverChooseBottomCards() {
+        val relaxed = pose(Point(745f, 730f), Point(1175f, 690f))
+        for (t in 0L..2000L step 50L) assertNull(frame(t, relaxed))
+        assertTrue(pointer.armed)
+        assertNull(pointer.cell)
+        val middle = pose(Point(745f, 730f), Point(1020f, 400f))
+        for (t in 2050L..3200L step 50L) assertNull(frame(t, middle))
+        assertEquals(GridCommand.Pick(4, 7), frame(3250L, middle))
+    }
+
+    @Test
+    fun aCenteredPointWorksWithEitherHandEvenWhenShouldersAreWide() {
+        for (useLeft in listOf(true, false)) {
+            pointer.reset()
+            arm()
+            val middle = Point(960f, 400f)
+            val pointing = handsDown.copy(
+                left = Arm(Point(825f, 400f), if (useLeft) middle else Point(825f, 760f)),
+                right = Arm(Point(1095f, 400f), if (useLeft) Point(1095f, 760f) else middle),
+            )
+            for (t in 350L..1500L step 50L) assertNull(frame(t, pointing))
+            assertEquals(GridCommand.Pick(4, 7), frame(1550L, pointing))
+        }
+    }
+
+    @Test
+    fun aWristOrPoseBlinkPausesTheRingAndCannotCompleteAHold() {
+        arm()
+        for (t in 350L..950L step 50L) assertNull(frame(t, pointTopRight))
+        assertEquals(0.5f, pointer.progress, 0.001f)
+        assertNull(frame(1000L, pose(null, null)))
+        assertNull(pointer.advance(emptyList(), 1050L, tuning))
+        assertNull(frame(1100L, pointTopRight))
+        assertEquals(0.5f, pointer.progress, 0.001f)
+        for (t in 1150L..1650L step 50L) assertNull(frame(t, pointTopRight))
+        assertEquals(GridCommand.Pick(2, 7), frame(1700L, pointTopRight))
+    }
+
+    @Test
+    fun aBystanderCannotInheritOrInterruptABrieflyMissingControllersPoint() {
+        arm()
+        for (t in 350L..950L step 50L) assertNull(frame(t, pointTopMiddle))
+        assertNull(frame(1000L, handsDown, trackId = 8))
+        assertNull(frame(1050L, pointTopRight, trackId = 8))
+        assertEquals(7, pointer.controller)
+        assertEquals(0.5f, pointer.progress, 0.001f)
+        assertNull(frame(1100L, pointTopMiddle))
+        for (t in 1150L..1650L step 50L) assertNull(frame(t, pointTopMiddle))
+        assertEquals(GridCommand.Pick(1, 7), frame(1700L, pointTopMiddle))
+        for (t in 1750L..3350L step 50L) assertNull(frame(t, pointTopMiddle, trackId = 8))
+    }
+
+    @Test
+    fun lostWristsPastTheTrackingGapCannotReuseProgressOrArmTheMenu() {
+        arm()
+        for (t in 350L..950L step 50L) assertNull(frame(t, pointTopRight))
+        for (t in 1000L..1700L step 50L) assertNull(frame(t, pose(null, null)))
+        assertNull(pointer.cell)
+        assertEquals(0f, pointer.progress)
+        for (t in 1750L..3300L step 50L) assertNull(frame(t, pointTopRight))
+    }
+
+    @Test
+    fun modestJitterAtRowColumnAndScrollBoundariesKeepsTheIntendedCard() {
+        for ((cell, first, second) in listOf(
+            Triple(4, Point(1120f, 470f), Point(1145f, 495f)),
+            Triple(5, Point(1150f, 400f), Point(1124f, 400f)),
+            Triple(5, Point(1230f, 400f), Point(1250f, 400f)),
+            Triple(3, Point(770f, 400f), Point(796f, 400f)),
+        )) {
+            pointer.reset()
+            arm()
+            fun aim(point: Point) = if (cell == 3) pose(point, Point(1020f, 740f)) else pose(Point(900f, 740f), point)
+            for (i in 0 until 24) {
+                assertNull(frame(350L + i * 50L, aim(if (i % 2 == 0) first else second)))
+                assertEquals("Unstable card $cell on frame $i", cell, pointer.cell)
+            }
+            assertEquals(GridCommand.Pick(cell, 7), frame(1550L, aim(first)))
+        }
+    }
+
+    @Test
+    fun wideDiagonalPointsOpenCornerCardsWithoutScrolling() {
+        for ((cell, point) in listOf(2 to Point(1280f, 300f), 8 to Point(1280f, 520f))) {
+            pointer.reset()
+            arm()
+            val pointing = pose(Point(900f, 740f), point)
+            for (t in 350L..1500L step 50L) assertNull(frame(t, pointing))
+            assertEquals(GridCommand.Pick(cell, 7), frame(1550L, pointing))
+        }
     }
 
     @Test
