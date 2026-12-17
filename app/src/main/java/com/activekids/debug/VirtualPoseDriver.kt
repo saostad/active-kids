@@ -29,6 +29,7 @@ import com.activekids.game.motion.MagicPianoGame
 import com.activekids.game.motion.MagicPianoLogic
 import com.activekids.game.motion.MeteorShieldGame
 import com.activekids.game.motion.MorningWorkoutGame
+import com.activekids.game.motion.JetstreamRallyGame
 import com.activekids.game.motion.PenguinParadeGame
 import com.activekids.game.motion.PianoTileState
 import com.activekids.game.motion.Point
@@ -574,6 +575,14 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                     lastDanceCx[slot] = cx
                     buildStandingPose(cx, baseHipY, torso, lh, rh, mirror)
                 }
+            }
+            is JetstreamRallyGame -> {
+                val lean = game.targetLean * torso
+                val reach = torso * if (game.spreadArms) 1.4f else .45f
+                val handY = if (game.spreadArms) baseHipY - torso else baseHipY
+                buildStandingPose(baseCx, baseHipY, torso,
+                    Point(baseCx + lean - reach, handY), Point(baseCx + lean + reach, handY),
+                    mirror, shoulderShiftX = lean)
             }
             is PenguinParadeGame -> {
                 val nextRow = game.pendingRows.firstOrNull()

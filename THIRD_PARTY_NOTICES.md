@@ -77,3 +77,17 @@ The following CC0 recordings were trimmed, level-adjusted, and converted to mono
 
 - **Vazirmatn** (`vazirmatn_regular.ttf`, `vazirmatn_semibold.ttf`, `vazirmatn_bold.ttf`): Created by Saber Rastikerdar (<https://github.com/rastikerdar/vazirmatn>), licensed under the SIL Open Font License 1.1.
 - **Lalezar** (`lalezar_regular.ttf`): Created by Borna Izadpanah (<https://github.com/BornaIz/Lalezar>), licensed under the SIL Open Font License 1.1.
+
+## Jetstream Rally materials (`app/src/main/assets/jetstream/`)
+
+[Poly Haven, CC0](https://polyhaven.com/license). The diffuse maps from
+[Aerial Ground Rock](https://polyhaven.com/a/aerial_ground_rock),
+[Cliff Side](https://polyhaven.com/a/cliff_side),
+[Sandstone Cracks](https://polyhaven.com/a/sandstone_cracks),
+[Snow 02](https://polyhaven.com/a/snow_02),
+[Mossy Rock](https://polyhaven.com/a/mossy_rock),
+[Rusty Painted Metal](https://polyhaven.com/a/rusty_painted_metal)
+are encoded as 1K WebP. The upper hemisphere of the tonemapped
+[Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky)
+is stored as `sky.webp`.
+`canopy.webp` is a transparent Blender render of [Island Tree 01](https://polyhaven.com/a/island_tree_01).

@@ -48,11 +48,12 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
     private var jumpButtonHeld = false
     private var jumpHeldDurationMs = 0L
     private val feet = FootLiftTracker(FOOT_LIFT_FRACTION, FOOT_CONFIRM_MS)
-    val floorCalibrated: Boolean get() = calibrated && feet.standingFloorY.isFinite()
+    val sitCalibrated: Boolean get() = calibrated && (feet.standingFloorY.isFinite() || baselineKneeSpan.isFinite())
     private var lane = TrailLane.CENTER
     private var lastDirection = 0
     private var pulsePhase = 0f
     private var ducking = false
+    private var sitRiseUntilMs = 0L
 
     private var crouchDurationMs = 0L
     private var spinDashCycleMs = 0L
@@ -83,6 +84,7 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
         lastDirection = 0
         pulsePhase = 0f
         ducking = false
+        sitRiseUntilMs = 0L
         crouchDurationMs = 0L
         spinDashCycleMs = 0L
         handUpMs = 0L
@@ -116,6 +118,7 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
             jumpButtonHeld = false
             jumpHeldDurationMs = 0L
             ducking = false
+            sitRiseUntilMs = 0L
             crouchDurationMs = 0L
             spinDashCycleMs = 0L
             handUpMs = 0L
@@ -195,11 +198,22 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
             standingStill = !jumpButtonHeld && !ducking && !jump.airborne && abs(upVel) < 0.40f && abs(liftAboveBase) < 0.14f,
         )
         val feetVisible = feet.feetVisible(elapsedMs)
+        // Uncrossing legs can move both ankles up in the picture. Start the jump history
+        // afresh on the first upright frame so the next real hop can fire immediately.
+        val aboveStanding = minOf(baseY - hipCenter.y, baselineShoulderY - shoulderY)
+        val floorDrop = feet.floorDropFraction * torso
+        val gettingUp = settings.segaFloorSit && (ducking || elapsedMs < sitRiseUntilMs)
+        // The player may finish standing closer to the camera. Let the guard expire
+        // after a takeoff window without upward movement even if the floor is hidden.
+        if (!gettingUp || aboveStanding + floorDrop >= -torso * settings.segaJumpRisePercent / 100f) {
+            sitRiseUntilMs = 0L
+        } else if (ducking || upVel > 0f) {
+            sitRiseUntilMs = elapsedMs + settings.segaJumpWindowMs
+        }
         val takeoff = jump.takeoff(
             elapsedMs, pose, poseTorso,
-            aboveStanding = minOf(baseY - hipCenter.y, baselineShoulderY - shoulderY),
-            floorDrop = feet.floorDropFraction * torso,
-            buttonHeld = jumpButtonHeld, wasDucking = ducking, settings = settings,
+            aboveStanding = aboveStanding, floorDrop = floorDrop,
+            buttonHeld = jumpButtonHeld, wasDucking = ducking || gettingUp, settings = settings,
         )
         if (takeoff) {
             jumpStartedAtMs = elapsedMs
@@ -224,8 +238,10 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
 
         val hipDrop = (hipCenter.y - baseY) / torso
         val shoulderDrop = (shoulderY - baselineShoulderY) / torso
-        val leftKneeSpan = pose.leftLeg?.knee?.let { (it.y - pose.leftLeg.hip.y) / torso }
-        val rightKneeSpan = pose.rightLeg?.knee?.let { (it.y - pose.rightLeg.hip.y) / torso }
+        val leftKnee = pose.leftLeg?.knee
+        val rightKnee = pose.rightLeg?.knee
+        val leftKneeSpan = leftKnee?.let { (it.y - pose.leftLeg.hip.y) / torso }
+        val rightKneeSpan = rightKnee?.let { (it.y - pose.rightLeg.hip.y) / torso }
         val bothKneesVisible = leftKneeSpan != null && rightKneeSpan != null
         // Use maxOf (the straighter leg) so lifting one knee or stepping never triggers a squat.
         val kneeSpan = if (leftKneeSpan != null && rightKneeSpan != null) {
@@ -244,24 +260,34 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
             0f
         }
 
-        // Sitting needs a measured torso near the standing floor. Keep the floor reference
-        // when crossed legs hide the feet, but never infer sitting from shoulders alone.
         val wasDucking = ducking
-        val bodyDrop = minOf(hipDrop, shoulderDrop) - feet.floorDropFraction
+        val torsoDrop = minOf(hipDrop, shoulderDrop)
         val downPosture = if (settings.segaFloorSit) {
             val gap = settings.segaFloorGapPercent / 100f
-            floorCalibrated && pose.measuredTorso &&
-                bodyDrop >= settings.segaSitDropPercent / 100f &&
-                hipCenter.y >= feet.standingFloorY - torso * gap &&
-                (!bothKneesVisible || kneeSpan <= gap)
+            // Folded legs can slide towards the camera. Only subtract shared ankle motion
+            // as camera movement when the knees cannot independently confirm the sit.
+            val folded = bothKneesVisible && kneeSpan <= gap && kneeCompression > 0f
+            val seatedDrop = if (folded) torsoDrop else torsoDrop - feet.floorDropFraction
+            val floorLimit = feet.standingFloorY - torso * gap
+            val seated = when {
+                // Crossed legs can obscure both hips. Require actual knees down at the
+                // calibrated floor as well as low shoulders, never a projected hip alone.
+                !pose.measuredHip -> folded &&
+                    minOf(leftKnee.y, rightKnee.y, shoulderY + torso) >= floorLimit
+                feet.standingFloorY.isFinite() -> hipCenter.y >= floorLimit && (!bothKneesVisible || kneeSpan <= gap)
+                else -> folded
+            }
+            sitCalibrated && seated && seatedDrop >= settings.segaSitDropPercent / 100f
         } else {
+            val bodyDrop = torsoDrop - feet.floorDropFraction
             val minimumDrop = settings.segaSquatMinimumPercent / 100f
             val deepSquat = bodyDrop >= settings.segaSquatDepthPercent / 100f
             val bentKnees = kneeCompression >= settings.segaSquatKneePercent / 100f
             bodyDrop >= minimumDrop && (deepSquat || bentKnees || wasDucking)
         }
         val maxDuckUpVel = if (wasDucking) SQUAT_EXIT_UP_VEL else SQUAT_ENTER_UP_VEL
-        ducking = downPosture && upVel < maxDuckUpVel && !jumpDuckGuard
+        // Sitting is a held position. A little upward tracking jitter is not a release.
+        ducking = downPosture && (settings.segaFloorSit || upVel < maxDuckUpVel) && !jumpDuckGuard
 
         // Smooth standing baseline & torso adaptation when standing upright.
         // Adapt upward freely when feet are planted (standing taller / stepping back),

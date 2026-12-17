@@ -8,7 +8,9 @@ import com.activekids.game.RoundResult
 import com.activekids.game.bubblepop.BubblePopConfig
 import com.activekids.game.bubblepop.BubblePopLogic
 import com.activekids.game.bubblepop.HandPoint
+import com.activekids.game.effectiveFor
 import com.activekids.game.roundGoal
+import com.activekids.settings.GameDifficulty
 import com.activekids.settings.AppSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -92,6 +94,28 @@ class PlayabilitySimulationTest {
             assertFalse(1 in winners)
             if (0 in winners) score++
             listOf(score, 0) to 0
+        }
+    }
+
+    @Test
+    fun jetstreamCanBeWonWithDelayedSteeringEvenOnTheFastestCourse() {
+        val kind = GameKind.JETSTREAM_RALLY
+        val fast = settings.copy(jetSpeedKmh = 900f, jetSpacingMeters = 400f, jetBoostPercent = 50f,
+            jetBoostSeconds = 3f, jetSteerSpeed = 2.5f, jetObstaclePercent = 55f)
+        for (course in listOf(settings, fast)) for (level in GameDifficulty.entries) {
+            val config = course.withDifficulty(kind.name, level)
+            val race = JetstreamRace(config.effectiveFor(kind), Random(5))
+            var reactAt = 0L
+            var lean = 0f
+            runToGoal(kind, config) { time, dt ->
+                val checkpoint = race.checkpoint
+                if (time - dt >= reactAt) {
+                    lean = if (race.obstacle != 0f) 0f else race.fullLean * (if (checkpoint % 4 == 1) .8f else -.8f)
+                }
+                race.advance(dt, lean, armsOut = race.obstacle != 0f)
+                if (race.checkpoint != checkpoint) reactAt = time + 450
+                listOf(race.score) to race.hits
+            }
         }
     }
 

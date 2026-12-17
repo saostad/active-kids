@@ -18,8 +18,9 @@ internal class FootLiftTracker(
     private var lastFeetSeenMs = Long.MIN_VALUE
     private var lastLiftMs = Long.MIN_VALUE
 
-    /** Both ankles must have been observed to establish the standing floor. */
-    val standingFloorY: Float get() = maxOf(leftBaseY, rightBaseY)
+    /** A foot first seen while seated must not move the standing floor. */
+    var standingFloorY: Float = Float.NaN
+        private set
 
     /** Current jump lift as a fraction of torso height (see class docs for the two-foot rule). */
     var liftFraction = 0f
@@ -40,6 +41,7 @@ internal class FootLiftTracker(
     fun reset() {
         leftBaseY = Float.NaN
         rightBaseY = Float.NaN
+        standingFloorY = Float.NaN
         lastFeetSeenMs = Long.MIN_VALUE
         lastLiftMs = Long.MIN_VALUE
         liftFraction = 0f
@@ -90,6 +92,9 @@ internal class FootLiftTracker(
             val alpha = (dtMs / 2400f).coerceIn(0f, 0.04f)
             if (leftY != null) leftBaseY += (leftY - leftBaseY) * alpha
             if (rightY != null) rightBaseY += (rightY - rightBaseY) * alpha
+            val floor = if (leftY != null && rightY != null) maxOf(leftY, rightY) else leftY ?: rightY ?: return
+            if (standingFloorY.isFinite()) standingFloorY += (floor - standingFloorY) * alpha
+            else standingFloorY = floor
         }
     }
 }

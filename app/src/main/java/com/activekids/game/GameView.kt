@@ -10,10 +10,13 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.MotionEvent
-import android.view.View
+import android.widget.FrameLayout
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import com.activekids.core.NoticeLevel
+import com.activekids.game.motion.JetstreamCourse
+import com.activekids.game.motion.JetstreamLayer
+import com.activekids.game.motion.JetstreamRallyGame
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
@@ -32,7 +35,19 @@ class GameView(
     context: Context,
     private val engine: GameEngine,
     internal val isTvPresentation: Boolean = false,
-) : View(context) {
+) : FrameLayout(context) {
+    private var rallyLayer: JetstreamLayer? = null
+
+    internal fun syncGameLayer() {
+        val rally = engine.game?.kind == GameKind.JETSTREAM_RALLY
+        if (rally && rallyLayer == null) {
+            rallyLayer = JetstreamLayer(context).also { addView(it, JetstreamCourse.WIDTH, JetstreamCourse.HEIGHT) }
+        } else if (!rally) {
+            rallyLayer?.let(::removeView)
+            rallyLayer = null
+        }
+    }
+
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val boneAura = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -217,6 +232,7 @@ class GameView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         engine.attach(this)
+        syncGameLayer()
     }
 
     override fun onDetachedFromWindow() {
@@ -224,7 +240,7 @@ class GameView(
         super.onDetachedFromWindow()
     }
 
-    override fun onDraw(canvas: Canvas) {
+    override fun dispatchDraw(canvas: Canvas) {
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
         val scale = min(width / GameSpace.WIDTH, height / GameSpace.HEIGHT)
         canvas.save()
@@ -293,7 +309,21 @@ class GameView(
         }
 
         if (!calibrationPreview) {
-            engine.game?.draw(canvas)
+            val game = engine.game
+            val rally = (game as? ObjectiveGame)?.innerGame as? JetstreamRallyGame
+            val layer = rallyLayer
+            if (rally != null && layer != null && !game.roundFinished) {
+                layer.present(rally.frame)
+                if (layer.failed) {
+                    rally.drawBackup(canvas)
+                } else {
+                    canvas.withSave {
+                        scale(GameSpace.WIDTH / JetstreamCourse.WIDTH, GameSpace.HEIGHT / JetstreamCourse.HEIGHT)
+                        super.dispatchDraw(this)
+                    }
+                }
+            }
+            game?.draw(canvas)
         }
         when {
             calibrationPreview && zoneLayout != null -> {

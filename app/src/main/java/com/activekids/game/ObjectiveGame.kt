@@ -9,6 +9,8 @@ import androidx.core.graphics.ColorUtils
 import com.activekids.audio.SoundFx
 import com.activekids.audio.VoiceCue
 import com.activekids.game.motion.HorseJumpCourse
+import com.activekids.game.motion.JetstreamRace
+import com.activekids.game.motion.JetstreamRallyGame
 import com.activekids.game.motion.MagicPianoLibrary
 import com.activekids.game.motion.TrailDashGame
 import com.activekids.game.motion.PenguinParadeLogic
@@ -152,6 +154,7 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
         GameKind.BUBBLE_POP -> ((tuned.roundSeconds - tuned.bubbleRiseSeconds / 2) * tuned.bubblesPerSecond).toInt()
         GameKind.TRAIL_DASH -> opportunities(ms(tuned.runnerApproachSeconds), ms(tuned.runnerSpacingSeconds + tuned.runnerCrossTrackExtraSeconds))
         GameKind.HORSE_JUMP -> (HorseJumpCourse.fencesWithin(duration).size * 3).coerceAtLeast(1)
+        GameKind.JETSTREAM_RALLY -> JetstreamRace.cruisePasses(tuned, duration)
         GameKind.COASTER_RUSH -> opportunities(4_200L, 3_700L) * 6
         GameKind.FRUIT_NINJA -> opportunities(900L, 820L) * 4
         GameKind.SOCCER_GOALIE -> opportunities(1_800L, 1_450L) * 4
@@ -206,7 +209,7 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
                 PianoSpeedLevel.MASTER -> -3
             }).coerceIn(3, 15)
             GameKind.TRAIL_DASH, GameKind.HORSE_JUMP,
-            GameKind.COASTER_RUSH,
+            GameKind.COASTER_RUSH, GameKind.JETSTREAM_RALLY,
             GameKind.FRUIT_NINJA, GameKind.SOCCER_GOALIE, GameKind.FLOOR_IS_LAVA, GameKind.BALLOON_VOLLEY,
             GameKind.PENGUIN_PARADE, GameKind.METEOR_SHIELD -> tuned.mistakeLimit
             GameKind.DUCK_POND, GameKind.ZOMBIE_STREET -> tuned.mistakeLimit
@@ -302,11 +305,15 @@ internal class ObjectiveGame(
             if (won) {
                 celebrationFx.confettiShower(GameSpace.WIDTH, 55)
                 if (settings.soundOn) {
-                    sound.play(if ((outcomeRecord?.starsEarned ?: 1) >= 2) SoundFx.Sfx.STAR_AWARD else SoundFx.Sfx.FINISH)
+                    sound.play(when {
+                        kind == GameKind.JETSTREAM_RALLY -> SoundFx.Sfx.JET_WIN
+                        (outcomeRecord?.starsEarned ?: 1) >= 2 -> SoundFx.Sfx.STAR_AWARD
+                        else -> SoundFx.Sfx.FINISH
+                    })
                 }
                 sound.speak(VoiceCue.VICTORY, interrupt = true)
             } else {
-                if (settings.soundOn) sound.play(SoundFx.Sfx.LOSS)
+                if (settings.soundOn) sound.play(if (kind == GameKind.JETSTREAM_RALLY) SoundFx.Sfx.JET_LOSS else SoundFx.Sfx.LOSS)
                 if (result == RoundResult.TIME_OUT) sound.speak(VoiceCue.TIMES_UP, interrupt = true)
             }
         } else {
@@ -314,7 +321,7 @@ internal class ObjectiveGame(
                 celebratedGoal = true
                 goalBannerMs = 2_400L
                 if (!firstPersonRideActive) celebrationFx.confettiShower(GameSpace.WIDTH, 32)
-                if (settings.soundOn) sound.play(SoundFx.Sfx.STAR_AWARD)
+                if (settings.soundOn && kind != GameKind.JETSTREAM_RALLY) sound.play(SoundFx.Sfx.STAR_AWARD)
                 sound.speak(VoiceCue.GOAL_REACHED, minGapMs = 2_000L)
             }
             if (newlyEliminated.isNotEmpty()) {
@@ -322,7 +329,7 @@ internal class ObjectiveGame(
                 eliminatedBannerText = tr("💔 $who OUT OF HEARTS!  KEEP GOING!", "💔 قلب‌های $who تمام شد!  ادامه بده!")
                 eliminatedBannerMs = 2_600L
                 if (settings.soundOn) sound.play(SoundFx.Sfx.LOSS)
-            } else if (heartLost && settings.soundOn) {
+            } else if (heartLost && settings.soundOn && kind != GameKind.JETSTREAM_RALLY) {
                 sound.play(SoundFx.Sfx.HIT)
             }
         }
@@ -380,6 +387,8 @@ internal class ObjectiveGame(
             if (firstPersonRideActive) {
                 val status = listOfNotNull(progressLabel, livesSummaryText).joinToString("    ·    ")
                 ArcadeArt.drawOutlinedText(canvas, status, GameSpace.WIDTH - 44f, 64f, 30f, Color.WHITE, Paint.Align.RIGHT)
+            } else if (innerGame is JetstreamRallyGame) {
+                innerGame.drawStatus(canvas, progressLabel, livesSummaryText)
             } else if (kind == GameKind.BALLOON_VOLLEY) {
                 ArcadeArt.drawOutlinedText(canvas, progressLabel, 44f, 987f, 32f, Color.WHITE, Paint.Align.LEFT)
                 livesSummaryText?.let { lives ->

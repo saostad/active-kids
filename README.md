@@ -23,6 +23,13 @@ Everything runs on the phone. Video is never saved or uploaded.
   sideways to change lanes, hop over hurdles, and duck under gates. The default course lasts
   2 minutes 56 seconds if you stay in the race. Adjust **Time per level** in Trail Dash settings.
   On the TV, reach left or right to browse runners and raise one hand to confirm.
+- **Jetstream Rally**: stand upright for the countdown, then lean left or right to steer a hovercraft
+  through sandstone, ice, jungle and wreckage. Each clean pass earns a point. Spread both arms
+  to boost. Lower them and skim a wall to recharge, or narrowly clear an obstacle for a full tank.
+  Adjust steering, speed and boost in **Settings → Game rules → Jetstream Rally**.
+  It has its own four-track electronic score. Music volume controls the score and Effects volume
+  controls the turbine, wind, boost, passing and contact sounds. Rebuild the original audio with
+  `python3 tools/audio/jetstream.py` (NumPy and ffmpeg).
 - **Freeze Dance**: dance to a synthesized beat, then hold still when the music stops. Up to four players.
 - **Penguin Parade**: lean with both feet planted to collect fish and avoid snowbanks. Solo.
 - **Meteor Shield**: block meteors with your hands. Two players each defend a side of the moon base.

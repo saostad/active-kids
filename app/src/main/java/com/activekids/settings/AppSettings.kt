@@ -202,6 +202,16 @@ data class AppSettings(
     val fruitSwipeDistance: Float = 18f,
     val fruitFlightSpeedPercent: Float = 100f,
     val freezeTrackingGraceSeconds: Float = 0.35f,
+    val jetSpeedKmh: Float = 870f,
+    val jetSpacingMeters: Float = 500f,
+    val jetBoostPercent: Float = 40f,
+    val jetBoostSeconds: Float = 4f,
+    val jetLeanPercent: Float = 40f,
+    val jetSteerSpeed: Float = 4.5f,
+    val jetObstaclePercent: Float = 40f,
+    val jetArmReachPercent: Float = 65f,
+    val jetSkimPercent: Float = 65f,
+    val jetRechargeSeconds: Float = 1.5f,
     val penguinLeanPercent: Float = 30f,
     val penguinTravelSeconds: Float = 2.8f,
     val penguinSteerSpeed: Float = 1.5f,
@@ -369,6 +379,8 @@ class NumberSpec(
             " ms" -> " میلی‌ثانیه"
             " min" -> " دقیقه"
             " px" -> " پیکسل"
+            " km/h" -> " کیلومتر/ساعت"
+            " m" -> " متر"
             " m/s" -> " متر/ث"
             " lanes/s" -> " لاین/ث"
             " breaks" -> " استراحت"
@@ -836,6 +848,38 @@ object SettingSpecs {
             gameNumber("freezeTrackingGraceSeconds", "Tracking grace", "Brief gaps in hand tracking that still count as holding still.",
                 "مهلت خطای ردیابی", "وقفه‌های کوتاه در ردیابی دست که همچنان بی‌حرکت محسوب می‌شوند.",
                 0f..0.8f, 0.05f, " s", { it.freezeTrackingGraceSeconds }, { s, v -> s.copy(freezeTrackingGraceSeconds = v) }),
+        )),
+        SettingSectionSpec("Jetstream Rally", "Jetstream Rally", "رالی جت", listOf(
+            gameNumber("jetSpeedKmh", "Cruising speed", "Flight speed between boosts.",
+                "سرعت پرواز", "سرعت عادی پرواز بدون شتاب.",
+                480f..900f, 30f, " km/h", { it.jetSpeedKmh }, { s, v -> s.copy(jetSpeedKmh = v) }),
+            gameNumber("jetSpacingMeters", "Obstacle spacing", "More distance gives you longer to steer.",
+                "فاصله موانع", "فاصله بیشتر برای تغییر مسیر فرصت بیشتری می‌دهد.",
+                400f..800f, 25f, " m", { it.jetSpacingMeters }, { s, v -> s.copy(jetSpacingMeters = v) }),
+            gameNumber("jetBoostPercent", "Speed boost", "Extra speed while flying with both arms out.",
+                "افزایش سرعت", "سرعت اضافه هنگام باز کردن هر دو دست.",
+                10f..50f, 5f, " %", { it.jetBoostPercent }, { s, v -> s.copy(jetBoostPercent = v) }),
+            gameNumber("jetBoostSeconds", "Boost duration", "Flight time on a full tank.",
+                "مدت شتاب", "مدت زمان حفظ سرعت اضافه.",
+                1f..10f, 0.5f, " s", { it.jetBoostSeconds }, { s, v -> s.copy(jetBoostSeconds = v) }),
+            gameNumber("jetLeanPercent", "Full steering lean", "Shoulder shift relative to torso height to reach the edge.",
+                "خم شدن کامل", "جابه‌جایی شانه‌ها نسبت به قد بالاتنه برای رسیدن به لبه مسیر.",
+                20f..65f, 5f, " %", { it.jetLeanPercent }, { s, v -> s.copy(jetLeanPercent = v) }),
+            gameNumber("jetSteerSpeed", "Steering speed", "How quickly the craft follows your lean.",
+                "سرعت فرمان", "سرعت تغییر مسیر جت هنگام خم شدن.",
+                2.5f..6f, 0.5f, " /s", { it.jetSteerSpeed }, { s, v -> s.copy(jetSteerSpeed = v) }),
+            gameNumber("jetObstaclePercent", "Obstacle width", "Share of the flight path blocked by each obstacle.",
+                "عرض مانع", "درصدی از مسیر پرواز که با مانع بسته می‌شود.",
+                30f..55f, 5f, " %", { it.jetObstaclePercent }, { s, v -> s.copy(jetObstaclePercent = v) }),
+            gameNumber("jetArmReachPercent", "Boost arm reach", "How far each hand extends past the shoulder, relative to torso height.",
+                "گستره دست برای شتاب", "فاصله هر دست از شانه به نسبت قد بالاتنه.",
+                35f..95f, 5f, " %", { it.jetArmReachPercent }, { s, v -> s.copy(jetArmReachPercent = v) }),
+            gameNumber("jetSkimPercent", "Wall skim zone", "How far from the center you need to fly to recharge.",
+                "محدوده شارژ", "فاصله لازم از مرکز مسیر برای شارژ شدن.",
+                55f..85f, 5f, " %", { it.jetSkimPercent }, { s, v -> s.copy(jetSkimPercent = v) }),
+            gameNumber("jetRechargeSeconds", "Refill time", "Time beside the wall with arms down to fill an empty tank.",
+                "زمان شارژ", "مدت پرواز نزدیک دیوار با دست‌های پایین برای شارژ کامل.",
+                0.5f..5f, 0.5f, " s", { it.jetRechargeSeconds }, { s, v -> s.copy(jetRechargeSeconds = v) }),
         )),
         SettingSectionSpec("Penguin Parade", "Penguin Parade", "رژه پنگوئن‌ها", listOf(
             gameNumber("penguinLeanPercent", "Full steering lean", "Amount of lean needed for maximum steering.",

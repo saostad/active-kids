@@ -12,8 +12,8 @@ import kotlin.random.Random
 class MusicJukeboxTest {
     @Test
     fun allMusicTracksHaveTitlesDistinctResourcesAndGamesHaveMultiTrackPlaylists() {
-        assertEquals(20, SoundFx.Music.entries.size)
-        assertEquals(20, SoundFx.Music.entries.map { it.resource }.toSet().size)
+        assertEquals(24, SoundFx.Music.entries.size)
+        assertEquals(24, SoundFx.Music.entries.map { it.resource }.toSet().size)
         assertTrue(SoundFx.Music.entries.all { it.title.isNotBlank() })
 
         for (kind in GameKind.entries) {
@@ -25,6 +25,16 @@ class MusicJukeboxTest {
                 assertTrue(kind.backgroundPlaylist.isEmpty())
             }
         }
+    }
+
+    @Test
+    fun rallyOnlyDrawsFromItsOwnScore() {
+        val tracks = GameKind.JETSTREAM_RALLY.backgroundPlaylist
+        assertEquals(SoundFx.Music.JETSTREAM_PLAYLIST, tracks)
+        assertTrue(tracks.none { it in SoundFx.Music.RUNNER_PLAYLIST })
+        assertTrue(GameKind.entries.filter { it != GameKind.JETSTREAM_RALLY }.none { kind ->
+            kind.backgroundPlaylist.any { it in tracks }
+        })
     }
 
     @Test

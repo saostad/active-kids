@@ -418,6 +418,113 @@ class RetroSonicTest {
     }
 
     @Test
+    fun `one visible standing foot is enough for Down with crossed legs and a hidden hip`() {
+        val controls = RetroSonicControls()
+        val transform = FrameTransform(1920f, 1080f, 1920f, 1080f, true)
+        fun frame(seated: Boolean, showHip: Boolean = true): Int {
+            val marks = MutableList(33) { Landmark(0f, 0f, 0f) }
+            for (side in 0..1) {
+                val x = if (side == 0) 0.46f else 0.54f
+                marks[PoseLandmarks.LEFT_SHOULDER + side] = Landmark(x, if (seated) 0.61f else 0.36f, 1f)
+                if (!seated || (showHip && side == 0)) {
+                    marks[PoseLandmarks.LEFT_HIP + side] = Landmark(x, if (seated) 0.77f else 0.52f, 1f)
+                }
+            }
+            if (!seated) marks[PoseLandmarks.LEFT_ANKLE] = Landmark(0.46f, 0.8f, 1f)
+            val pose = TrackedPlayer(0, marks).resilientMotionPose(transform, 0.5f, 0.16f * 1080f)
+            val input = controls.update(33L, pose, autoSpinDash = false)
+            return controls.buttonsForFrame(input)
+        }
+        assertEquals(0, frame(false))
+        assertEquals(0, frame(true, showHip = false))
+        repeat(12) { assertEquals(GenesisButtons.DOWN, frame(true)) }
+        assertEquals(0, controls.buttonsForFrame(controls.update(33L, null)))
+        assertEquals(0, frame(false))
+    }
+
+    @Test
+    fun `small tracking jitter while cross-legged keeps Down held and Spin Dash charging`() {
+        val controls = RetroSonicControls()
+        controls.update(33L, fullPose())
+        repeat(15) {
+            val jitter = if (it % 2 == 0) 6f else -6f
+            val pose = fullPose(hipY = 840f + jitter, shoulderY = 620f + jitter, leftKneeY = 805f, rightKneeY = 810f)
+            val state = controls.update(33L, pose)
+            assertEquals(GenesisButtons.DOWN, controls.buttonsForFrame(state) and GenesisButtons.DOWN)
+            if (it > 5) assertTrue(state.spinDashCharging)
+        }
+        assertStanding(controls, fullPose())
+    }
+
+    @Test
+    fun `crossed legs hiding both hips need both knees by the floor and low shoulders`() {
+        val controls = RetroSonicControls()
+        controls.update(33L, fullPose())
+        val transform = FrameTransform(1920f, 1080f, 1920f, 1080f, false)
+        fun frame(shoulder: Float, knee: Float?): Int {
+            val marks = MutableList(33) { Landmark(0f, 0f, 0f) }
+            for (side in 0..1) {
+                val x = if (side == 0) 0.43f else 0.57f
+                marks[PoseLandmarks.LEFT_SHOULDER + side] = Landmark(x, shoulder / 1080f, 1f)
+                if (knee != null) marks[PoseLandmarks.LEFT_KNEE + side] = Landmark(x, knee / 1080f, 1f)
+            }
+            val pose = TrackedPlayer(0, marks).resilientMotionPose(transform, 0.5f, 220f)
+            return controls.buttonsForFrame(controls.update(33L, pose, autoSpinDash = false))
+        }
+        assertEquals(0, frame(620f, null))
+        assertEquals(0, frame(620f, 750f))
+        repeat(10) { assertEquals(GenesisButtons.DOWN, frame(620f, 815f)) }
+        assertEquals(0, frame(360f, 815f))
+    }
+
+    @Test
+    fun `feet sliding toward the camera while sitting are not a camera shift`() {
+        val controls = RetroSonicControls()
+        controls.update(33L, fullPose())
+        val seated = fullPose(hipY = 830f, shoulderY = 610f, leftKneeY = 800f, rightKneeY = 800f, ankleY = 990f)
+        repeat(12) {
+            val state = controls.update(33L, seated, autoSpinDash = false)
+            assertTrue(state.crouching)
+            assertEquals(GenesisButtons.DOWN, controls.buttonsForFrame(state))
+        }
+        for (rise in 1..5) {
+            val pose = fullPose(hipY = 830f - rise * 50f, shoulderY = 610f - rise * 50f, ankleY = 990f - rise * 22f)
+            assertEquals(0, controls.buttonsForFrame(controls.update(33L, pose)))
+        }
+        assertTrue(controls.update(33L, hopPose(0f, 30f)).jumping)
+    }
+
+    @Test
+    fun `standing closer after sitting with only one foot in view still allows the next jump`() {
+        val controls = RetroSonicControls()
+        controls.update(33L, fullPose())
+        val seated = fullPose(hipY = 835f, shoulderY = 615f, leftKneeY = 800f, rightKneeY = 810f)
+        repeat(8) { assertTrue(controls.update(33L, seated).crouching) }
+        val standing = hopPose(55f).copy(rightLeg = null)
+        repeat(10) { assertEquals(0, controls.update(33L, standing).buttonMask) }
+        val hop = hopPose(55f, 30f).copy(rightLeg = null)
+        assertEquals(GenesisButtons.B, controls.update(33L, hop).buttonMask)
+    }
+
+    @Test
+    fun `both folded knees confirm sitting when standing ankles are cropped`() {
+        val controls = RetroSonicControls()
+        fun MotionPose.cropFeet() = copy(
+            leftLeg = leftLeg?.copy(ankle = null, foot = null),
+            rightLeg = rightLeg?.copy(ankle = null, foot = null),
+        )
+        controls.update(33L, fullPose().cropFeet())
+        val seated = fullPose(hipY = 830f, shoulderY = 610f, leftKneeY = 790f, rightKneeY = 810f)
+        val oneStraight = seated.copy(rightLeg = seated.rightLeg?.copy(knee = Point(990f, 1000f)))
+        assertStanding(controls, oneStraight.cropFeet())
+        repeat(10) {
+            val state = controls.update(33L, seated.cropFeet(), autoSpinDash = false)
+            assertEquals(GenesisButtons.DOWN, controls.buttonsForFrame(state))
+        }
+        assertStanding(controls, fullPose().cropFeet())
+    }
+
+    @Test
     fun `one seated player keeps the enrolled seat and standing releases Down without jumping`() {
         val tracker = PlayerTracker()
         val roster = GameRoster()

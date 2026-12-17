@@ -507,14 +507,13 @@ internal class RetroSonicGame(
             fillColor = 0xAA0284C7.toInt(),
         )
         drawPadButton(canvas, left, 460f, right, 560f, tr("JUMP (B)", "پرش (B)"), lastInput.jumping, 0xFF4ADE80.toInt())
-        val spinLabel = when {
-            lastInput.spinDashCharging -> tr("SPIN DASH!", "چرخش سریع!")
-            lastInput.crouching && (lastInput.movingLeft || lastInput.movingRight) -> tr("ROLL (▼)", "غلت (▼)")
-            floorSit && !controls.floorCalibrated -> tr("SHOW FEET", "پاها دیده شوند")
-            floorSit -> tr("SIT (▼)", "نشستن (▼)")
-            else -> tr("SQUAT (▼)", "اسکات (▼)")
+        val downPressed = (lastInput.buttonMask and GenesisButtons.DOWN) != 0
+        val downLabel = when {
+            lastInput.spinDashCharging -> tr("DOWN + B", "پایین + B")
+            !downPressed && floorSit && !controls.sitCalibrated -> tr("SHOW FEET", "پاها دیده شوند")
+            else -> tr("DOWN (▼)", "پایین (▼)")
         }
-        drawPadButton(canvas, left, 580f, right, 680f, spinLabel, lastInput.crouching, 0xFFFACC15.toInt())
+        drawPadButton(canvas, left, 580f, right, 680f, downLabel, downPressed, 0xFFFACC15.toInt())
         drawPadButton(
             canvas, left, 700f, right, 780f,
             if (lastInput.startHoldProgress > 0f && !lastInput.startPulsing) tr("HOLD START…", "نگه دار…") else tr("START", "شروع"),

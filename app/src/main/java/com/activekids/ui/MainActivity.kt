@@ -44,6 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -110,8 +111,12 @@ class MainActivity : ComponentActivity() {
         // The camera (re)binds whenever permission is granted or camera settings change.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(permission, app.settings.settings) { p, s -> p to s }.collect { (p, s) ->
-                    if (p == CameraPermission.GRANTED && hasCameraPermission()) camera.bind(s.camera, s.resolution)
+                // A simulated race needs neither camera frames nor a competing pose inference workload.
+                combine(permission, app.settings.settings, simDriver?.running ?: flowOf(false)) { p, s, sim ->
+                    Triple(p, s, sim)
+                }.collect { (p, s, sim) ->
+                    if (sim) camera.unbind()
+                    else if (p == CameraPermission.GRANTED && hasCameraPermission()) camera.bind(s.camera, s.resolution)
                 }
             }
         }

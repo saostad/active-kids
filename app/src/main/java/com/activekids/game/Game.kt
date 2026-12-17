@@ -14,6 +14,7 @@ import com.activekids.game.motion.FruitNinjaGame
 import com.activekids.game.motion.GenesisRomInfo
 import com.activekids.game.motion.HorseJumpCourse
 import com.activekids.game.motion.HorseJumpGame
+import com.activekids.game.motion.JetstreamRallyGame
 import com.activekids.game.motion.MagicPianoGame
 import com.activekids.game.motion.MeteorShieldGame
 import com.activekids.game.motion.MorningWorkoutGame
@@ -114,6 +115,12 @@ enum class GameKind(
         "Ride a real cross-country horse trail! Watch over the horse's ears and jump at every fence & water splash before losing your hearts!",
         "در یک مسیر واقعی سوارکاری بتاز! به روبه‌رو نگاه کن و روی هر مانع و آب‌گذر به موقع بپر پیش از آن‌که قلب‌هایت تمام شود!",
         "RIDING", "سوارکاری", 1, 0xFF4ADE80.toInt(), 0xFFFBBF24.toInt(),
+    ),
+    JETSTREAM_RALLY(
+        "Jetstream Rally", "رالی جت",
+        "Lean to dodge obstacles. Skim the walls to recharge, then spread both arms to boost!",
+        "با خم شدن از موانع دوری کن. نزدیک دیوار پرواز کن تا شارژ شوی و برای شتاب گرفتن دست‌هایت را باز کن!",
+        "RACING", "مسابقه", 1, 0xFF35E6FF.toInt(), 0xFFFF9642.toInt(),
     ),
     COASTER_RUSH(
         "Coaster Rush", "ترن هوایی",
@@ -244,6 +251,7 @@ enum class GameKind(
         get() = when (this) {
             BUBBLE_POP, METEOR_SHIELD, FRUIT_NINJA, DUCK_POND -> SoundFx.Music.ARCADE
             TRAIL_DASH, HORSE_JUMP, COASTER_RUSH, PENGUIN_PARADE, SOCCER_GOALIE, FLOOR_IS_LAVA -> SoundFx.Music.TRAIL
+            JETSTREAM_RALLY -> SoundFx.Music.REDSHIFT
             BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.DREAM
             YOGA_TRAINER, YOGA_FLOW -> SoundFx.Music.YOGA_ZEN
             TAEKWONDO_DOJO -> SoundFx.Music.DOJO_PULSE
@@ -256,6 +264,7 @@ enum class GameKind(
         get() = when (this) {
             BUBBLE_POP, METEOR_SHIELD, FRUIT_NINJA, DUCK_POND -> SoundFx.Music.ARCADE_PLAYLIST
             TRAIL_DASH, HORSE_JUMP, COASTER_RUSH, PENGUIN_PARADE, SOCCER_GOALIE, FLOOR_IS_LAVA -> SoundFx.Music.RUNNER_PLAYLIST
+            JETSTREAM_RALLY -> SoundFx.Music.JETSTREAM_PLAYLIST
             BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.PARTY_PLAYLIST
             YOGA_TRAINER, YOGA_FLOW -> SoundFx.Music.ZEN_PLAYLIST
             TAEKWONDO_DOJO -> SoundFx.Music.GROOVE_PLAYLIST
@@ -301,6 +310,7 @@ enum class GameKind(
             BUBBLE_POP -> BubblePopGame(tuned, sound, context)
             TRAIL_DASH -> TrailDashGame(tuned, sound, context, trailCharacter, campaign, trailStartZone, playableMs)
             HORSE_JUMP -> HorseJumpGame(tuned, sound, context, playableMs)
+            JETSTREAM_RALLY -> JetstreamRallyGame(tuned, sound, context)
             COASTER_RUSH -> CoasterRushGame(tuned, sound, context)
             FRUIT_NINJA -> FruitNinjaGame(tuned, sound, context)
             SOCCER_GOALIE -> SoccerGoalieGame(tuned, sound, context)
@@ -366,6 +376,12 @@ fun AppSettings.effectiveFor(kind: GameKind): AppSettings {
         )
         GameKind.HORSE_JUMP -> copy(
             runnerJumpPercent = sScale("runnerJumpPercent", 0.80f, 1.15f),
+            mistakeLimit = sShift("mistakeLimit", 2f, -3f).roundToInt(),
+        )
+        GameKind.JETSTREAM_RALLY -> copy(
+            jetSpeedKmh = sScale("jetSpeedKmh", .83f, 1.25f),
+            jetLeanPercent = sShift("jetLeanPercent", -5f, 5f),
+            jetObstaclePercent = sShift("jetObstaclePercent", -5f, 5f),
             mistakeLimit = sShift("mistakeLimit", 2f, -3f).roundToInt(),
         )
         GameKind.COASTER_RUSH,

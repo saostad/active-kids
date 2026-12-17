@@ -78,13 +78,17 @@ class CameraController(
     }
 
     fun unbind() {
+        if (bound == null) return
         bound = null
         _status.value = Status(active = false, label = tr("Camera stopped", "دوربین متوقف شد"))
         val future = ProcessCameraProvider.getInstance(activity)
         future.addListener({
             try {
                 future.get().unbindAll()
-            } catch (_: Exception) {
+                notices.clear("camera-stop")
+            } catch (e: Exception) {
+                notices.error("camera-stop", tr("Camera could not stop. Close Active Kids and reopen it.",
+                    "دوربین متوقف نشد. برنامه را ببندید و دوباره باز کنید."), "camera", "unbindAll failed", e)
             }
         }, ContextCompat.getMainExecutor(activity))
     }

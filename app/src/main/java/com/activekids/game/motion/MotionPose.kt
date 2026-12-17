@@ -19,6 +19,8 @@ internal data class MotionPose(
     val leftLeg: Leg? = null, val rightLeg: Leg? = null,
     val sampleIntervalMs: Long? = null,
     val measuredTorso: Boolean = true,
+    /** At least one hip contributed to hipCenter, even if the other is occluded. */
+    val measuredHip: Boolean = measuredTorso,
 )
 
 internal val MotionPose.hasFullBody get() =
@@ -127,23 +129,23 @@ internal fun TrackedPlayer.resilientMotionPose(
 
     val lh = pt(PoseLandmarks.LEFT_HIP)
     val rh = pt(PoseLandmarks.RIGHT_HIP)
-    val (hipCenter, torsoHeight) = when {
+    val (hipCenter, torsoHeight, measuredHip) = when {
         lh != null && rh != null && ((lh.y + rh.y) * 0.5f) - shoulderMidY > 20f -> {
             val hy = (lh.y + rh.y) * 0.5f
-            Point((lh.x + rh.x) * 0.5f, hy) to (hy - shoulderMidY)
+            Triple(Point((lh.x + rh.x) * 0.5f, hy), hy - shoulderMidY, true)
         }
         lh != null && lh.y - shoulderMidY > 20f -> {
-            Point(shoulderMidX, lh.y) to (lh.y - shoulderMidY)
+            Triple(Point(shoulderMidX, lh.y), lh.y - shoulderMidY, true)
         }
         rh != null && rh.y - shoulderMidY > 20f -> {
-            Point(shoulderMidX, rh.y) to (rh.y - shoulderMidY)
+            Triple(Point(shoulderMidX, rh.y), rh.y - shoulderMidY, true)
         }
         cachedTorsoHeight != null && cachedTorsoHeight > 20f -> {
-            Point(shoulderMidX, shoulderMidY + cachedTorsoHeight) to cachedTorsoHeight
+            Triple(Point(shoulderMidX, shoulderMidY + cachedTorsoHeight), cachedTorsoHeight, false)
         }
         shoulderWidth >= 30f -> {
             val inferred = shoulderWidth * 1.55f
-            Point(shoulderMidX, shoulderMidY + inferred) to inferred
+            Triple(Point(shoulderMidX, shoulderMidY + inferred), inferred, false)
         }
         else -> return null
     }
@@ -155,8 +157,8 @@ internal fun TrackedPlayer.resilientMotionPose(
     val leftLeg = Leg(lh ?: hipCenter, pt(PoseLandmarks.LEFT_KNEE), leftAnkle, pt(PoseLandmarks.LEFT_FOOT_INDEX) ?: leftAnkle)
     val rightLeg = Leg(rh ?: hipCenter, pt(PoseLandmarks.RIGHT_KNEE), rightAnkle, pt(PoseLandmarks.RIGHT_FOOT_INDEX) ?: rightAnkle)
     return if (leftShoulder.x <= rightShoulder.x) {
-        MotionPose(left, right, hipCenter, torsoHeight, leftLeg, rightLeg, sampleIntervalMs, measuredTorso = false)
+        MotionPose(left, right, hipCenter, torsoHeight, leftLeg, rightLeg, sampleIntervalMs, measuredTorso = false, measuredHip = measuredHip)
     } else {
-        MotionPose(right, left, hipCenter, torsoHeight, rightLeg, leftLeg, sampleIntervalMs, measuredTorso = false)
+        MotionPose(right, left, hipCenter, torsoHeight, rightLeg, leftLeg, sampleIntervalMs, measuredTorso = false, measuredHip = measuredHip)
     }
 }

@@ -140,6 +140,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         SAFARI_DUCK("duck"), SAFARI_HORSE("horse"), SAFARI_COW("cow"),
         SAFARI_DOG("dog"), SAFARI_PARROT("parrot"), SAFARI_CHICKEN("chicken"),
         COASTER_THRILL, COASTER_DOUBLE, COASTER_MISS,
+        JET_START, JET_LAUNCH, JET_WIN, JET_LOSS,
         TAEKWONDO_PADDLE, TAEKWONDO_BOARD_CRACK, TAEKWONDO_BLOCK, TAEKWONDO_DRUM,
         PIANO_TAP, PIANO_MISS,
     }
@@ -151,6 +152,10 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         LAST_LANTERN(R.raw.music_zombie_4, "Last Lantern"),
         ARCADE(R.raw.music_arcade, "Arcade"),
         TRAIL(R.raw.music_trail, "Trail"),
+        REDSHIFT(R.raw.music_redshift, "Redshift"),
+        AFTERIMAGE(R.raw.music_afterimage, "Afterimage"),
+        OVERRUN(R.raw.music_overrun, "Overrun"),
+        TERMINAL_ARC(R.raw.music_terminal_arc, "Terminal Arc"),
         DREAM(R.raw.music_dream, "Dream"),
         YOGA_ZEN(R.raw.music_yoga_zen, "Zen Garden"),
         STUDIO_GROOVE(R.raw.music_studio_groove, "Studio Groove"),
@@ -171,6 +176,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
             val FREEZE_DANCE_PLAYLIST = listOf(
                 DANCE_DISCO, DANCE_POP, DANCE_TROPICAL, DANCE_ROBOT, DANCE_FIESTA,
             )
+            val JETSTREAM_PLAYLIST = listOf(REDSHIFT, AFTERIMAGE, OVERRUN, TERMINAL_ARC)
             val RUNNER_PLAYLIST = listOf(
                 TURBO_RUSH, SKY_GLIDER, TRAIL, DANCE_POP, DANCE_ROBOT, PIXEL_BOUNCE, DANCE_DISCO,
             )
@@ -232,6 +238,8 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     private var lastVoiceAtMs = 0L
     private val jukebox = MusicJukebox()
     private var musicPlayer: MediaPlayer? = null
+    private var flightAudio: JetstreamAudio? = null
+    private var flightFailed = false
     private var musicRunning = false
     private var musicFailed = false
     private var musicPausedByGuard = false
@@ -261,6 +269,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
             pianoFailed = false
             assetTrackFailed = false
         }
+        if (newEffectsGain == 0f) flightAudio?.pause()
         effectsGain = newEffectsGain
         musicGain = newMusicGain
         voiceGain = newVoiceGain
@@ -305,6 +314,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         if (!active) {
             pauseMusic()
             pauseAssetTrack()
+            flightAudio?.pause()
             stopCues()
             stopPianoTracks()
             stopVoice()
@@ -429,6 +439,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         if (paused) {
             pauseMusic()
             pauseAssetTrack()
+            flightAudio?.pause()
             stopPianoTracks()
         } else {
             refreshMusic()
@@ -612,7 +623,41 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
 
     fun setBackgroundMusic(theme: Music?) = setBackgroundPlaylist(theme?.let(::listOf).orEmpty())
 
+    internal fun prepareFlight() {
+        if (effectsGain <= 0f || flightAudio != null || flightFailed) return
+        try {
+            val mixer = FlightMixer { name -> readPcm("jetstream/$name.pcm") }
+            flightAudio = JetstreamAudio(output, effectsAttributes, mixer) { source, error ->
+                if (flightAudio === source) flightError(error)
+            }
+            notices.clear("jetstream-audio")
+        } catch (e: IOException) {
+            flightError(e)
+        } catch (e: RuntimeException) {
+            flightError(e)
+        }
+    }
+
+    internal fun updateFlight(state: FlightAudio) {
+        if (effectsGain <= 0f || musicPausedByGuard || !ensureFocus()) return
+        prepareFlight()
+        flightAudio?.update(state, if (audioDucked) effectsGain * .30f else effectsGain)
+    }
+
+    private fun flightError(error: Exception) {
+        flightAudio?.close()
+        flightAudio = null
+        flightFailed = true
+        notices.error("jetstream-audio",
+            tr("Flight effects are unavailable. Restart Jetstream Rally to retry.",
+                "صدای پرواز پخش نشد. رالی جت را دوباره اجرا کنید."),
+            "audio", "mix jetstream effects", error)
+    }
+
     fun stopRound() {
+        flightAudio?.close()
+        flightAudio = null
+        flightFailed = false
         musicPausedByGuard = false
         setBackgroundMusic(null)
         disposeAssetTrack()
@@ -723,6 +768,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                 audioDucked = false
                 pauseMusic()
                 pauseAssetTrack()
+                flightAudio?.pause()
                 stopCues()
                 stopPianoTracks()
                 stopVoice()
@@ -887,6 +933,10 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         Sfx.COOP_PING -> "balloon_volley/sfx_coop.pcm"
         Sfx.SAFARI_SNAP -> "animal_safari/sfx_snap.pcm"
         Sfx.SAFARI_MASTER -> "animal_safari/sfx_master.pcm"
+        Sfx.JET_START -> "jetstream/start.pcm"
+        Sfx.JET_LAUNCH -> "jetstream/launch.pcm"
+        Sfx.JET_WIN -> "jetstream/win.pcm"
+        Sfx.JET_LOSS -> "jetstream/loss.pcm"
         Sfx.COASTER_THRILL -> "coaster_rush/sfx_thrill.pcm"
         Sfx.COASTER_DOUBLE -> "coaster_rush/sfx_double_thrill.pcm"
         Sfx.COASTER_MISS -> "coaster_rush/sfx_miss.pcm"
@@ -897,15 +947,17 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         else -> sfx.animalCall?.let { "animal_safari/call_$it.pcm" }
     }
 
+    private fun readPcm(path: String): ShortArray = app.assets.open(path).use { stream ->
+        val bytes = stream.readBytes()
+        val count = bytes.size / Short.SIZE_BYTES
+        if (count <= 0 || bytes.size % Short.SIZE_BYTES != 0) throw IOException("Invalid PCM length")
+        val out = ShortArray(count)
+        ByteBuffer.wrap(bytes, 0, count * Short.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(out)
+        out
+    }
+
     private fun loadAssetPcm(path: String): ShortArray? = try {
-        app.assets.open(path).use { stream ->
-            val bytes = stream.readBytes()
-            val count = bytes.size / Short.SIZE_BYTES
-            if (count <= 0 || bytes.size % Short.SIZE_BYTES != 0) throw IOException("Invalid PCM length")
-            val out = ShortArray(count)
-            ByteBuffer.wrap(bytes, 0, count * Short.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(out)
-            out
-        }
+        readPcm(path)
     } catch (error: IOException) {
         notices.fallback("audio-asset-$path", tr("A game sound is using a simpler effect. Reinstall Active Kids to restore it.", "یکی از صداهای بازی از افکت ساده‌تری استفاده می‌کند. برای بازگردانی، برنامه را دوباره نصب کنید."),
             "audio", "Read $path", error.toString(), "synthesized cue")
@@ -943,6 +995,10 @@ internal object SoundSamples {
         SoundFx.Sfx.STREET_PLAYER_IMPACT -> streetImpact(hoofbeat(240), snare(215))
         SoundFx.Sfx.BUBBLE_SHOT -> chirp(920.0, 82.0, 175)
         SoundFx.Sfx.POP -> chirp(1240.0, 310.0, 140)
+        SoundFx.Sfx.JET_START -> chirp(570.0, 550.0, 170)
+        SoundFx.Sfx.JET_LAUNCH -> chirp(880.0, 1140.0, 350)
+        SoundFx.Sfx.JET_WIN -> chirp(120.0, 480.0, 480)
+        SoundFx.Sfx.JET_LOSS -> chirp(180.0, 60.0, 640)
         SoundFx.Sfx.TICK -> chord(125, 740.0, 1480.0)
         SoundFx.Sfx.GO -> sequence(659.25 to 95, 830.61 to 95, 1108.73 to 240)
         SoundFx.Sfx.FINISH -> sequence(523.25 to 110, 659.25 to 110, 783.99 to 110, 1046.50 to 420)

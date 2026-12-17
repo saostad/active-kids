@@ -124,7 +124,10 @@ class GameEngine(
     internal var rosterToastMs: Long = 0L
         private set
     var game: Game? = null
-        private set
+        private set(value) {
+            field = value
+            views.forEach { it.syncGameLayer() }
+        }
     internal var selectedGame = GameKind.BUBBLE_POP
         private set
     internal val menuGestures = MenuGestures()

@@ -873,6 +873,11 @@ internal class GameMenuOverlay(private val context: Context? = null) {
                 GameDifficulty.MEDIUM -> tr("Standard freeze check", "سنجش استاندارد بی‌حرکتی")
                 GameDifficulty.HARD -> tr("Strict statue freeze", "مجسمه شدن دقیق و سخت")
             }
+            GameKind.JETSTREAM_RALLY -> when (level) {
+                GameDifficulty.EASY -> tr("Slower flight · Smaller rocks", "پرواز آرام · موانع کوچک")
+                GameDifficulty.MEDIUM -> tr("Standard race pace", "سرعت معمولی مسابقه")
+                GameDifficulty.HARD -> tr("Fast flight · Wider obstacles", "پرواز سریع · موانع پهن")
+            }
             GameKind.PENGUIN_PARADE -> when (level) {
                 GameDifficulty.EASY -> tr("Slower slide · Gentle lean", "سرخوردن آرام · خم شدن ملایم")
                 GameDifficulty.MEDIUM -> tr("Standard ice course", "مسیر یخی استاندارد")

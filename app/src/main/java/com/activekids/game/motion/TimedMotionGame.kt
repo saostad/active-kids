@@ -88,7 +88,7 @@ internal abstract class TimedMotionGame(
         if (countdown) {
             val tick = seconds(countdownMs - elapsedMs)
             if (tick != lastTick) {
-                if (settings.soundOn) sound.play(SoundFx.Sfx.TICK)
+                if (settings.soundOn) sound.play(countdownSound)
                 VoiceCue.forCountdown(tick)?.let { sound.speak(it, interrupt = true) }
             }
             lastTick = tick
@@ -97,7 +97,7 @@ internal abstract class TimedMotionGame(
 
         if (!hasPlayed) {
             hasPlayed = true
-            cue(SoundFx.Sfx.GO)
+            cue(launchSound)
             sound.speak(VoiceCue.COUNT_GO, interrupt = true)
         }
         val playDt = elapsedMs - countdownMs - previousPlayMs
@@ -123,6 +123,8 @@ internal abstract class TimedMotionGame(
     protected open fun readyToPlay(poses: Map<Int, MotionPose>, dtMs: Long): Boolean = readyToPlay(poses)
     protected open val waitingCaption: String get() = tr("Keep your shoulders and hips visible", "شانه‌ها و لگن خود را داخل کادر نگه دارید")
     protected open val waitingTitle: String get() = tr("Step into view", "وارد کادر دوربین شوید")
+    protected open val countdownSound = SoundFx.Sfx.TICK
+    protected open val launchSound = SoundFx.Sfx.GO
     protected open val scoreSound: SoundFx.Sfx? = SoundFx.Sfx.POP
     protected open val mistakes: Int get() = 0
     protected open val playerMistakes: Map<Int, Int> get() = emptyMap()

@@ -134,6 +134,15 @@ internal object GameMenuArt {
                 canvas.drawLine(cx - radius * 0.13f, hy - radius * 0.02f, cx + radius * 0.13f, hy - radius * 0.02f, stroke)
                 ArcadeArt.drawStar(canvas, cx - radius * 0.38f, cy - radius * 0.32f - bob * 0.5f, radius * 0.13f, radius * 0.06f, 0xFFFFD166.toInt())
             }
+            GameKind.JETSTREAM_RALLY -> {
+                val ship = MenuIconAssets.icon(context, kind)
+                if (ship != null) {
+                    spriteRect.set(cx - radius, cy + bob - radius / 2, cx + radius, cy + bob + radius / 2)
+                    canvas.drawBitmap(ship, null, spriteRect, bitmapPaint)
+                } else {
+                    ArcadeArt.drawStar(canvas, cx, cy + bob, radius * .8f, radius * .4f, kind.accentColor)
+                }
+            }
             GameKind.COASTER_RUSH -> {
                 val coasterAssets = CoasterRushAssets.load(context)
                 val coasterBmp = coasterAssets.coaster
