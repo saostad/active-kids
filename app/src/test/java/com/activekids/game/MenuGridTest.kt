@@ -71,9 +71,10 @@ class MenuGridTest {
         assertEquals(1, MenuGrid.firstColumnShowing(MenuGrid.gameAt(3, 0)!!, 1))
         assertEquals(2, MenuGrid.firstColumnShowing(MenuGrid.gameAt(4, 2)!!, 1))
         assertEquals(1, MenuGrid.firstColumnShowing(MenuGrid.gameAt(1, 1)!!, 1))
-        // From column 4 (showing 4, 5, 6), column 0 is 1 step right (5) rather than 4 steps left.
-        assertEquals(5, MenuGrid.firstColumnShowing(GameKind.entries.first(), 4))
-        assertEquals(GameKind.entries.first(), MenuGrid.gameInCell(5, 2))
+        // From the last non-wrapping window (showing cols-3, cols-2, cols-1), column 0 is 1 step right.
+        val lastWindow = MenuGrid.columnCount() - MenuGrid.VISIBLE_COLUMNS
+        assertEquals(lastWindow + 1, MenuGrid.firstColumnShowing(GameKind.entries.first(), lastWindow))
+        assertEquals(GameKind.entries.first(), MenuGrid.gameInCell(lastWindow + 1, 2))
         // Already visible across a negative wrap stays put.
         assertEquals(-1, MenuGrid.firstColumnShowing(last, -1))
         assertEquals(-1, MenuGrid.firstColumnShowing(GameKind.entries.first(), -1))

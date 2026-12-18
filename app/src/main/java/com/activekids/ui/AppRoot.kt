@@ -85,8 +85,6 @@ import com.activekids.settings.LimbInputMode
 import com.activekids.settings.PianoSpeedLevel
 import com.activekids.settings.PianoTrack
 import com.activekids.settings.TaekwondoBelt
-import com.activekids.settings.WorkoutDuration
-import com.activekids.settings.YogaDuration
 import com.activekids.settings.YouTubeImportState
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
@@ -286,10 +284,6 @@ private fun HomeScreen(
                         ?: allTracks.first()
                     GameCard(
                         engine, engine.selectedGame,
-                        yogaDuration = currentSettings.yogaSessionDuration,
-                        onYogaDurationChange = { dur -> app.settings.update { it.copy(yogaSessionDuration = dur) } },
-                        workoutDuration = currentSettings.workoutDuration,
-                        onWorkoutDurationChange = { dur -> app.settings.update { it.copy(workoutDuration = dur) } },
                         taekwondoBelt = currentSettings.taekwondoBelt,
                         onTaekwondoBeltChange = { belt -> app.settings.update { it.copy(taekwondoBelt = belt) } },
                         pianoTracks = allTracks,
@@ -498,10 +492,6 @@ private fun StatusLine(label: String, value: String, ok: Boolean) {
 private fun GameCard(
     engine: EngineStatus,
     selected: GameKind,
-    yogaDuration: YogaDuration,
-    onYogaDurationChange: (YogaDuration) -> Unit,
-    workoutDuration: WorkoutDuration,
-    onWorkoutDurationChange: (WorkoutDuration) -> Unit,
     taekwondoBelt: TaekwondoBelt,
     onTaekwondoBeltChange: (TaekwondoBelt) -> Unit,
     pianoTracks: List<PianoTrack>,
@@ -590,26 +580,6 @@ private fun GameCard(
                     isSelected = { it == limbInputMode },
                     optionLabel = { it.label },
                     onSelect = onLimbInputModeChange,
-                )
-            }
-            if (selected == GameKind.YOGA_FLOW) {
-                SettingDropdownRow(
-                    label = tr("Duration", "مدت"),
-                    options = YogaDuration.entries,
-                    selectedLabel = yogaDuration.label,
-                    isSelected = { it == yogaDuration },
-                    optionLabel = { it.label },
-                    onSelect = onYogaDurationChange,
-                )
-            }
-            if (selected == GameKind.MORNING_WORKOUT) {
-                SettingDropdownRow(
-                    label = tr("Duration", "مدت"),
-                    options = WorkoutDuration.entries,
-                    selectedLabel = workoutDuration.label,
-                    isSelected = { it == workoutDuration },
-                    optionLabel = { it.label },
-                    onSelect = onWorkoutDurationChange,
                 )
             }
             if (selected == GameKind.TAEKWONDO_DOJO) {

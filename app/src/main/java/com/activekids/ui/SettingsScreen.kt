@@ -68,8 +68,6 @@ import com.activekids.settings.SettingSpecs
 import com.activekids.settings.SettingsRepository
 import com.activekids.settings.StatsPeriod
 import com.activekids.settings.TaekwondoBelt
-import com.activekids.settings.WorkoutDuration
-import com.activekids.settings.YogaDuration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -476,14 +474,6 @@ fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, onB
                     }
                 }
                 if (category == SettingsCategory.GAMES) {
-                    item { Section(tr("Yoga sessions", "جلسات یوگا")) }
-                    item { ChoiceRow(tr("Yoga Flow duration", "مدت یوگا فلو"), YogaDuration.entries, s.yogaSessionDuration, { it.label }) { v -> update { it.copy(yogaSessionDuration = v) } } }
-                    SettingSpecs.yogaSessions.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
-
-                    item { Section(tr("Morning Workout", "ورزش صبحگاهی")) }
-                    item { ChoiceRow(tr("Workout duration", "مدت ورزش"), WorkoutDuration.entries, s.workoutDuration, { it.label }) { v -> update { it.copy(workoutDuration = v) } } }
-                    SettingSpecs.morningWorkout.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
-
                     item { Section(tr("Taekwondo Dojo", "دوجوی تکواندو")) }
                     item { ChoiceRow(tr("Belt curriculum", "سطح کمربند"), TaekwondoBelt.entries, s.taekwondoBelt, { it.label }) { v -> update { it.copy(taekwondoBelt = v) } } }
                     SettingSpecs.taekwondo.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }

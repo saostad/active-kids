@@ -122,8 +122,8 @@ class MenuGesturesTest {
 
     @Test
     fun circularRotationWrapsEndlesslyAcrossMultipleLaps() {
-        assertEquals(GameKind.YOGA_TRAINER, GameKind.METEOR_SHIELD.next)
-        assertEquals(GameKind.METEOR_SHIELD, GameKind.YOGA_TRAINER.previous)
+        assertEquals(GameKind.TAEKWONDO_DOJO, GameKind.METEOR_SHIELD.next)
+        assertEquals(GameKind.METEOR_SHIELD, GameKind.TAEKWONDO_DOJO.previous)
         val total = GameKind.entries.size
         var cur = GameKind.entries.first()
         repeat(total * 2 + 5) { cur = cur.offset(1) }

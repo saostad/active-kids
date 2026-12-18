@@ -10,7 +10,6 @@ import com.activekids.audio.YouTubeSongImporter
 import com.activekids.core.NoticeCenter
 import com.activekids.game.motion.GenesisRomInfo
 import com.activekids.game.motion.GenesisRomLibrary
-import com.activekids.game.motion.MorningWorkoutGame
 import com.activekids.game.motion.RetroSonicGame
 import com.activekids.game.motion.TaekwondoDojoGame
 import com.activekids.game.motion.TrailCharacter
@@ -35,7 +34,6 @@ import com.activekids.settings.PianoTrack
 import com.activekids.settings.PlayStatsRepository
 import com.activekids.settings.PoseBackend
 import com.activekids.settings.SettingsRepository
-import com.activekids.settings.YogaDuration
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.concurrent.atomic.AtomicReference
@@ -516,7 +514,6 @@ class GameEngine(
         roundSecondsOverride: Int? = null,
         countdownOverride: Int? = null,
         maxPlayersOverride: Int? = null,
-        yogaDurationOverride: YogaDuration? = null,
         difficultyOverride: GameDifficulty? = null,
         limbModeOverride: LimbInputMode? = null,
         zombieIndoors: Boolean = false,
@@ -526,7 +523,6 @@ class GameEngine(
             roundSeconds = roundSecondsOverride ?: base.roundSeconds,
             countdownSeconds = countdownOverride ?: base.countdownSeconds,
             maxPlayers = maxPlayersOverride?.coerceIn(1, base.maxPlayers) ?: base.maxPlayers,
-            yogaSessionDuration = yogaDurationOverride ?: base.yogaSessionDuration,
             limbInputMode = limbModeOverride ?: base.limbInputMode,
         )
         if (difficultyOverride != null) {
@@ -540,10 +536,6 @@ class GameEngine(
             horseFullCourse = roundSecondsOverride == null,
             zombieStartIndoors = kind == GameKind.ZOMBIE_STREET && zombieIndoors,
         )
-    }
-
-    internal fun debugJumpMorningWorkout(exerciseName: String?, restStage: Boolean) {
-        (game as? MorningWorkoutGame)?.debugJumpTo(exerciseName, restStage)
     }
 
     internal fun debugJumpTaekwondo(moveName: String?, stageName: String?) {

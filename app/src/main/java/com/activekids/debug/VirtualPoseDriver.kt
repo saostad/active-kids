@@ -28,7 +28,6 @@ import com.activekids.game.motion.LavaPhase
 import com.activekids.game.motion.MagicPianoGame
 import com.activekids.game.motion.MagicPianoLogic
 import com.activekids.game.motion.MeteorShieldGame
-import com.activekids.game.motion.MorningWorkoutGame
 import com.activekids.game.motion.JetstreamRallyGame
 import com.activekids.game.motion.PenguinParadeGame
 import com.activekids.game.motion.PianoTileState
@@ -40,8 +39,6 @@ import com.activekids.game.motion.TaekwondoDojoGame
 import com.activekids.game.motion.TrailDashGame
 import com.activekids.game.motion.TrailLane
 import com.activekids.game.motion.TrailObstacleKind
-import com.activekids.game.motion.YogaFlowGame
-import com.activekids.game.motion.YogaTrainerGame
 import com.activekids.pose.Landmark
 import com.activekids.pose.PoseFrame
 import com.activekids.pose.PoseLandmarks
@@ -269,15 +266,6 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 buildStandingPose(baseCx + bump, baseHipY - jump, torso, leftHand, rightHand, mirror,
                     leftFootTarget = Point(baseCx - torso * 0.28f - 18f, footY - kickLift - jump),
                     rightFootTarget = Point(baseCx + torso * 0.28f + 18f, footY - jump))
-            }
-            is YogaTrainerGame -> {
-                buildPoseFromGuide(baseCx, baseHipY, torso, game.currentYogaPose.guide, mirror)
-            }
-            is YogaFlowGame -> {
-                buildPoseFromGuide(baseCx, baseHipY, torso, game.currentYogaPose.guide, mirror)
-            }
-            is MorningWorkoutGame -> {
-                buildPoseFromGuide(baseCx, baseHipY, torso, game.activeGuide, mirror)
             }
             is TaekwondoDojoGame -> {
                 buildPoseFromGuide(baseCx, baseHipY, torso, game.activeGuide, mirror)

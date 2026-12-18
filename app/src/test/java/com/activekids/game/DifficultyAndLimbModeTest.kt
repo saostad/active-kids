@@ -97,7 +97,6 @@ class DifficultyAndLimbModeTest {
             ),
             supported,
         )
-        assertFalse(GameKind.MORNING_WORKOUT.supportsLimbMode)
         assertFalse(GameKind.TAEKWONDO_DOJO.supportsLimbMode)
     }
 

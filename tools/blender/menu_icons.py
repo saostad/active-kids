@@ -129,9 +129,6 @@ def bubble_reach(j):
 ICONS = {
     "bubble_pop": ("dash", bubble_reach),
     "freeze_dance": ("dash", freeze_dance),
-    "yoga_trainer": ("nova", tree_pose),
-    "yoga_flow": ("volt", warrior_pose),
-    "morning_workout": ("blaze", jumping_jack),
 }
 
 

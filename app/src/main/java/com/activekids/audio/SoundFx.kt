@@ -157,7 +157,6 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         OVERRUN(R.raw.music_overrun, "Overrun"),
         TERMINAL_ARC(R.raw.music_terminal_arc, "Terminal Arc"),
         DREAM(R.raw.music_dream, "Dream"),
-        YOGA_ZEN(R.raw.music_yoga_zen, "Zen Garden"),
         STUDIO_GROOVE(R.raw.music_studio_groove, "Studio Groove"),
         DANCE_DISCO(R.raw.music_dance_disco, "Disco Boogie"),
         DANCE_POP(R.raw.music_dance_pop, "Bubblegum Pop"),
@@ -168,8 +167,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         SKY_GLIDER(R.raw.music_sky_glider, "Sky Glider"),
         PIXEL_BOUNCE(R.raw.music_pixel_bounce, "Pixel Bounce"),
         STARLIGHT_HOP(R.raw.music_starlight_hop, "Starlight Hop"),
-        DOJO_PULSE(R.raw.music_dojo_pulse, "Dojo Pulse"),
-        ZEN_BREEZE(R.raw.music_zen_breeze, "Zen Breeze");
+        DOJO_PULSE(R.raw.music_dojo_pulse, "Dojo Pulse");
 
         companion object {
             val MIDNIGHT_PLAYLIST = listOf(MIDNIGHT_ROAD, ALLEY_ECHO, FOG_SIGNAL, LAST_LANTERN)
@@ -188,18 +186,6 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
             )
             val GROOVE_PLAYLIST = listOf(
                 DOJO_PULSE, STUDIO_GROOVE, TURBO_RUSH, DANCE_ROBOT, DANCE_DISCO, DANCE_FIESTA,
-            )
-            val ZEN_PLAYLIST = listOf(
-                YOGA_ZEN, ZEN_BREEZE, STARLIGHT_HOP, DREAM,
-            )
-            val WORKOUT_WARMUP_PLAYLIST = listOf(
-                DANCE_TROPICAL, PIXEL_BOUNCE, DANCE_FIESTA, SKY_GLIDER,
-            )
-            val WORKOUT_CARDIO_PLAYLIST = listOf(
-                TURBO_RUSH, DANCE_POP, DANCE_DISCO, DANCE_ROBOT, TRAIL,
-            )
-            val WORKOUT_STRENGTH_PLAYLIST = listOf(
-                DOJO_PULSE, STUDIO_GROOVE, TURBO_RUSH, DANCE_ROBOT,
             )
         }
     }
@@ -386,10 +372,6 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     private fun reportVoiceError(detail: String, error: Exception? = null) {
         notices.error("voice-cue", tr("Voice cue unavailable. Toggle voice coach to retry.",
             "راهنمای صوتی پخش نشد. مربی صوتی را خاموش و روشن کنید."), "audio", detail, error)
-    }
-
-    fun speakYogaPose(poseEnumName: String, interrupt: Boolean = true) {
-        VoiceCue.forYogaPoseName(poseEnumName)?.let { speak(it, interrupt = interrupt) }
     }
 
     fun stopVoice() {

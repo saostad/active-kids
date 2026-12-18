@@ -442,69 +442,6 @@ internal object GameMenuArt {
             GameKind.ZOMBIE_STREET -> com.activekids.game.motion.StreetZombieArt.STREET.draw(
                 canvas, context, cx, cy + radius + bob, radius * 2f, 1, SystemClock.uptimeMillis())
             GameKind.DUCK_POND -> com.activekids.game.motion.MallardArt.draw(canvas, context, cx, cy + bob, radius, ((SystemClock.uptimeMillis() / 90) % 8).toInt())
-            GameKind.YOGA_TRAINER -> {
-                stroke.color = 0xFF2DD4BF.toInt()
-                stroke.strokeWidth = 7f
-                canvas.drawCircle(cx, cy, radius * 0.66f, stroke)
-                if (drawFigure(canvas, context, kind, cx, cy, radius, bob)) return
-                // Lotus + balanced tree pose icon
-                fill.color = 0xFF99F6E4.toInt()
-                canvas.drawCircle(cx, cy - radius * 0.42f + bob * 0.6f, radius * 0.13f, fill)
-                stroke.color = 0xFF34D399.toInt()
-                stroke.strokeWidth = 10f
-                canvas.drawLine(cx, cy - radius * 0.26f, cx, cy + radius * 0.14f, stroke)
-                canvas.drawLine(cx, cy - radius * 0.16f, cx - radius * 0.36f, cy - radius * 0.45f, stroke)
-                canvas.drawLine(cx, cy - radius * 0.16f, cx + radius * 0.36f, cy - radius * 0.45f, stroke)
-                canvas.drawLine(cx, cy + radius * 0.14f, cx, cy + radius * 0.54f, stroke)
-                canvas.drawLine(cx, cy + radius * 0.14f, cx - radius * 0.26f, cy + radius * 0.30f, stroke)
-                canvas.drawLine(cx - radius * 0.26f, cy + radius * 0.30f, cx, cy + radius * 0.38f, stroke)
-            }
-            GameKind.YOGA_FLOW -> {
-                stroke.color = 0x66818CF8
-                stroke.strokeWidth = 10f
-                canvas.drawCircle(cx, cy, radius * 0.66f, stroke)
-                stroke.color = 0xFF38BDF8.toInt()
-                stroke.strokeWidth = 10f
-                rect.set(cx - radius * 0.66f, cy - radius * 0.66f, cx + radius * 0.66f, cy + radius * 0.66f)
-                canvas.drawArc(rect, -90f, 240f, false, stroke)
-                if (drawFigure(canvas, context, kind, cx, cy, radius, bob)) return
-                // Lotus petals inside clock ring
-                fill.color = 0xFF99F6E4.toInt()
-                canvas.drawOval(RectF(cx - radius * 0.14f, cy - radius * 0.42f + bob, cx + radius * 0.14f, cy + radius * 0.25f + bob), fill)
-                fill.color = 0xAA6EE7B7.toInt()
-                canvas.drawOval(RectF(cx - radius * 0.38f, cy - radius * 0.18f + bob, cx - radius * 0.04f, cy + radius * 0.32f + bob), fill)
-                canvas.drawOval(RectF(cx + radius * 0.04f, cy - radius * 0.18f + bob, cx + radius * 0.38f, cy + radius * 0.32f + bob), fill)
-            }
-            GameKind.MORNING_WORKOUT -> {
-                // Warm rising sunrise + rays
-                fill.color = 0x55FB923C
-                canvas.drawCircle(cx, cy - radius * 0.05f + bob * 0.4f, radius * 0.52f, fill)
-                fill.color = 0xFFFBBF24.toInt()
-                canvas.drawCircle(cx, cy - radius * 0.05f + bob * 0.4f, radius * 0.34f, fill)
-                stroke.color = 0xFFFDE68A.toInt()
-                stroke.strokeWidth = 6f
-                for (i in 0 until 7) {
-                    val a = (-160f + i * (140f / 6f)) * PI.toFloat() / 180f
-                    val r0 = radius * 0.44f
-                    val r1 = radius * 0.66f
-                    canvas.drawLine(
-                        cx + cos(a) * r0, cy - radius * 0.05f + sin(a) * r0 + bob * 0.4f,
-                        cx + cos(a) * r1, cy - radius * 0.05f + sin(a) * r1 + bob * 0.4f,
-                        stroke,
-                    )
-                }
-                if (drawFigure(canvas, context, kind, cx, cy, radius, bob)) return
-                // Energetic stretching silhouette over horizon
-                fill.color = 0xFFFFFFFF.toInt()
-                canvas.drawCircle(cx, cy - radius * 0.16f, radius * 0.11f, fill)
-                stroke.color = Color.WHITE
-                stroke.strokeWidth = 9f
-                canvas.drawLine(cx, cy - radius * 0.04f, cx, cy + radius * 0.28f, stroke)
-                canvas.drawLine(cx, cy + radius * 0.05f, cx - radius * 0.34f, cy - radius * 0.26f, stroke)
-                canvas.drawLine(cx, cy + radius * 0.05f, cx + radius * 0.34f, cy - radius * 0.26f, stroke)
-                canvas.drawLine(cx, cy + radius * 0.28f, cx - radius * 0.22f, cy + radius * 0.58f, stroke)
-                canvas.drawLine(cx, cy + radius * 0.28f, cx + radius * 0.22f, cy + radius * 0.58f, stroke)
-            }
             GameKind.TAEKWONDO_DOJO -> {
                 val tkdAssets = TaekwondoDojoAssets.load(context)
                 val pRed = tkdAssets.paddleRed

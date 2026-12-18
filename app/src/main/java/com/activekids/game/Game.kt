@@ -17,7 +17,6 @@ import com.activekids.game.motion.HorseJumpGame
 import com.activekids.game.motion.JetstreamRallyGame
 import com.activekids.game.motion.MagicPianoGame
 import com.activekids.game.motion.MeteorShieldGame
-import com.activekids.game.motion.MorningWorkoutGame
 import com.activekids.game.motion.PenguinParadeGame
 import com.activekids.game.motion.RetroSonicGame
 import com.activekids.game.motion.SoccerGoalieGame
@@ -25,8 +24,6 @@ import com.activekids.game.motion.TaekwondoDojoGame
 import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.TrailDashGame
 import com.activekids.game.motion.TrailZone
-import com.activekids.game.motion.YogaFlowGame
-import com.activekids.game.motion.YogaTrainerGame
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
@@ -176,24 +173,6 @@ enum class GameKind(
         "با سپرهای پلاسمای دست و پا از پایگاه ماه در برابر برخورد شهاب‌سنگ‌ها دفاع کن!",
         "DEFENSE", "دفاعی", 2, 0xFFFB923C.toInt(), 0xFF818CF8.toInt(),
     ),
-    YOGA_TRAINER(
-        "Yoga Trainer", "مربی یوگا",
-        "Full guided pose-by-pose yoga workout with live form coaching & mastery holds.",
-        "تمرین کامل یوگا حرکت‌به‌حرکت با راهنمای زنده فرم بدن و نگه‌داشتن دقیق حرکات.",
-        "YOGA", "یوگا", 4, 0xFF2DD4BF.toInt(), 0xFF34D399.toInt(),
-    ),
-    YOGA_FLOW(
-        "Yoga Flow", "یوگا فلو",
-        "Complete 15, 20, or 30-minute yoga class flowing from warm-up to deep stretch.",
-        "کلاس کامل ۱۵، ۲۰ یا ۳۰ دقیقه‌ای یوگا از گرم‌کردن تا کشش عمیق و آرامش.",
-        "YOGA", "یوگا", 4, 0xFF38BDF8.toInt(), 0xFF818CF8.toInt(),
-    ),
-    MORNING_WORKOUT(
-        "Morning Workout", "ورزش صبحگاهی",
-        "10, 15, 20, or 30-minute morning workout: warm-up, cardio, strength & cool-down stretches!",
-        "ورزش صبحگاهی ۱۰، ۱۵، ۲۰ یا ۳۰ دقیقه‌ای: گرم‌کردن، هوازی، قدرتی و کشش سرد کردن!",
-        "FITNESS", "تناسب اندام", 4, 0xFFFB923C.toInt(), 0xFFFBBF24.toInt(),
-    ),
     TAEKWONDO_DOJO(
         "Taekwondo Dojo", "دوجوی تکواندو",
         "Train in a Korean dojang with kicking paddles, reactive blocks, velocity power scoring & pine board breaking!",
@@ -253,9 +232,7 @@ enum class GameKind(
             TRAIL_DASH, HORSE_JUMP, COASTER_RUSH, PENGUIN_PARADE, SOCCER_GOALIE, FLOOR_IS_LAVA -> SoundFx.Music.TRAIL
             JETSTREAM_RALLY -> SoundFx.Music.REDSHIFT
             BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.DREAM
-            YOGA_TRAINER, YOGA_FLOW -> SoundFx.Music.YOGA_ZEN
             TAEKWONDO_DOJO -> SoundFx.Music.DOJO_PULSE
-            MORNING_WORKOUT -> SoundFx.Music.DANCE_TROPICAL
             ZOMBIE_STREET -> SoundFx.Music.MIDNIGHT_ROAD
             FREEZE_DANCE, MAGIC_PIANO, RETRO_SONIC -> null
         }
@@ -266,9 +243,7 @@ enum class GameKind(
             TRAIL_DASH, HORSE_JUMP, COASTER_RUSH, PENGUIN_PARADE, SOCCER_GOALIE, FLOOR_IS_LAVA -> SoundFx.Music.RUNNER_PLAYLIST
             JETSTREAM_RALLY -> SoundFx.Music.JETSTREAM_PLAYLIST
             BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.PARTY_PLAYLIST
-            YOGA_TRAINER, YOGA_FLOW -> SoundFx.Music.ZEN_PLAYLIST
             TAEKWONDO_DOJO -> SoundFx.Music.GROOVE_PLAYLIST
-            MORNING_WORKOUT -> SoundFx.Music.WORKOUT_WARMUP_PLAYLIST
             ZOMBIE_STREET -> SoundFx.Music.MIDNIGHT_PLAYLIST
             FREEZE_DANCE, MAGIC_PIANO, RETRO_SONIC -> emptyList()
         }
@@ -301,9 +276,6 @@ enum class GameKind(
         val playableMs = if (horseCourse) HorseJumpCourse.PLAY_DURATION_MS else fullDurationMs - checkpointMs
         val limitedRound = round.copy(maxPlayers = playerLimit(round.maxPlayers))
         val tuned = limitedRound.effectiveFor(this)
-        if (this == YOGA_TRAINER) return YogaTrainerGame(tuned, sound, progress)
-        if (this == YOGA_FLOW) return YogaFlowGame(tuned, sound, progress)
-        if (this == MORNING_WORKOUT) return MorningWorkoutGame(tuned, sound, progress)
         if (this == TAEKWONDO_DOJO) return TaekwondoDojoGame(tuned, sound, progress, context)
         if (this == RETRO_SONIC) return RetroSonicGame(context, sound.output, initialRom = segaRom)
         val game = when (this) {
@@ -323,7 +295,7 @@ enum class GameKind(
             ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = zombieStartIndoors)
             DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound, context)
             MAGIC_PIANO -> MagicPianoGame(tuned, sound, pianoTrack, pianoSpeedLevel, playableMs)
-            YOGA_TRAINER, YOGA_FLOW, MORNING_WORKOUT, TAEKWONDO_DOJO, RETRO_SONIC -> error("Handled above")
+            TAEKWONDO_DOJO, RETRO_SONIC -> error("Handled above")
         }
         if (this == ZOMBIE_STREET) {
             val buildingSettings = limitedRound.copy(playFullRound = true)
@@ -420,20 +392,6 @@ fun AppSettings.effectiveFor(kind: GameKind): AppSettings {
         GameKind.DUCK_POND -> copy(
             duckFlightSeconds = sScale("duckFlightSeconds", 1.25f, 0.75f),
             duckHoldSeconds = sScale("duckHoldSeconds", 0.75f, 1.25f),
-        )
-        GameKind.YOGA_TRAINER -> copy(
-            yogaTrainerHoldSeconds = sScale("yogaTrainerHoldSeconds", 0.67f, 1.50f),
-            poseTolerancePercent = sShift("poseTolerancePercent", 10f, -8f),
-        )
-        GameKind.YOGA_FLOW -> copy(
-            yogaFlowHoldSeconds = sScale("yogaFlowHoldSeconds", 0.75f, 1.30f).roundToInt(),
-            yogaFlowRestSeconds = sShift("yogaFlowRestSeconds", 4f, -2f).roundToInt(),
-            poseTolerancePercent = sShift("poseTolerancePercent", 10f, -8f),
-        )
-        GameKind.MORNING_WORKOUT -> copy(
-            workoutWorkSeconds = sScale("workoutWorkSeconds", 0.80f, 1.25f).roundToInt(),
-            workoutRestSeconds = sShift("workoutRestSeconds", 5f, -5f).roundToInt(),
-            poseTolerancePercent = sShift("poseTolerancePercent", 8f, -6f),
         )
         GameKind.TAEKWONDO_DOJO -> copy(
             taekwondoRepsPerMove = sShift("taekwondoRepsPerMove", -1f, 2f).roundToInt(),

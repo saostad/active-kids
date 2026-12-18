@@ -64,8 +64,6 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             poseBackend = readEnum(KEY_POSE_BACKEND, AppSettings().poseBackend),
             model = readEnum(KEY_MODEL, AppSettings().model),
             processor = readEnum(KEY_PROCESSOR, AppSettings().processor),
-            yogaSessionDuration = readEnum(KEY_YOGA_DURATION, AppSettings().yogaSessionDuration),
-            workoutDuration = readEnum(KEY_WORKOUT_DURATION, AppSettings().workoutDuration),
             taekwondoBelt = readEnum(KEY_TAEKWONDO_BELT, AppSettings().taekwondoBelt),
             pianoSong = readEnum(KEY_PIANO_SONG, AppSettings().pianoSong),
             pianoSpeedLevel = readEnum(KEY_PIANO_SPEED_LEVEL, AppSettings().pianoSpeedLevel),
@@ -146,8 +144,6 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             .putString(KEY_POSE_BACKEND, s.poseBackend.name)
             .putString(KEY_MODEL, s.model.name)
             .putString(KEY_PROCESSOR, s.processor.name)
-            .putString(KEY_YOGA_DURATION, s.yogaSessionDuration.name)
-            .putString(KEY_WORKOUT_DURATION, s.workoutDuration.name)
             .putString(KEY_TAEKWONDO_BELT, s.taekwondoBelt.name)
             .putString(KEY_PIANO_SONG, s.pianoSong.name)
             .putString(KEY_PIANO_SPEED_LEVEL, s.pianoSpeedLevel.name)
@@ -230,8 +226,6 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
         const val KEY_POSE_BACKEND = "poseBackend"
         const val KEY_MODEL = "model"
         const val KEY_PROCESSOR = "processor"
-        const val KEY_YOGA_DURATION = "yogaSessionDuration"
-        const val KEY_WORKOUT_DURATION = "workoutDuration"
         const val KEY_TAEKWONDO_BELT = "taekwondoBelt"
         const val KEY_PIANO_SONG = "pianoSong"
         const val KEY_PIANO_SPEED_LEVEL = "pianoSpeedLevel"

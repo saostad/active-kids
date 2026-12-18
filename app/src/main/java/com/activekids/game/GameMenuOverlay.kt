@@ -898,16 +898,6 @@ internal class GameMenuOverlay(private val context: Context? = null) {
                 GameDifficulty.MEDIUM -> tr("Standard pond flights", "پروازهای استاندارد برکه")
                 GameDifficulty.HARD -> tr("Fast birds · Precision aim", "پرندگان سریع · نشانه‌گیری دقیق")
             }
-            GameKind.YOGA_TRAINER, GameKind.YOGA_FLOW -> when (level) {
-                GameDifficulty.EASY -> tr("Shorter holds · Wider tolerance", "نگه‌داشتن کوتاه‌تر · انعطاف بیشتر")
-                GameDifficulty.MEDIUM -> tr("Standard guided yoga", "یوگای راهنمای استاندارد")
-                GameDifficulty.HARD -> tr("Longer holds · Strict form", "نگه‌داشتن طولانی‌تر · فرم دقیق")
-            }
-            GameKind.MORNING_WORKOUT -> when (level) {
-                GameDifficulty.EASY -> tr("Shorter sets · Longer rest", "تمرین کوتاه‌تر · استراحت بیشتر")
-                GameDifficulty.MEDIUM -> tr("Balanced workout intervals", "بازه‌های ورزشی متعادل")
-                GameDifficulty.HARD -> tr("Longer sets · Quick rest", "تمرین طولانی‌تر · استراحت کوتاه")
-            }
             GameKind.TAEKWONDO_DOJO -> when (level) {
                 GameDifficulty.EASY -> tr("Fewer reps · Wider tolerance", "تکرار کمتر · انعطاف بیشتر")
                 GameDifficulty.MEDIUM -> tr("Standard dojo training", "تمرین استاندارد باشگاه")

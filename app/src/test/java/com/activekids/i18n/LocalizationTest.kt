@@ -8,7 +8,6 @@ import com.activekids.game.motion.FruitKind
 import com.activekids.game.motion.HorseJumpCourse
 import com.activekids.game.motion.HorseJumpGrade
 import com.activekids.game.motion.LavaGemTier
-import com.activekids.game.motion.MorningExercise
 import com.activekids.game.motion.PianoHitGrade
 import com.activekids.game.motion.SafariAnimal
 import com.activekids.game.motion.TaekwondoMove
@@ -17,7 +16,6 @@ import com.activekids.game.motion.TrailLane
 import com.activekids.game.motion.TrailObstacleKind
 import com.activekids.game.motion.TrailPowerUp
 import com.activekids.game.motion.TrailZone
-import com.activekids.game.motion.YogaPose
 import com.activekids.settings.AnalysisResolution
 import com.activekids.settings.AppSettings
 import com.activekids.settings.CameraChoice
@@ -31,8 +29,6 @@ import com.activekids.settings.Processor
 import com.activekids.settings.SettingSpecs
 import com.activekids.settings.StatsPeriod
 import com.activekids.settings.TaekwondoBelt
-import com.activekids.settings.WorkoutDuration
-import com.activekids.settings.YogaDuration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -99,8 +95,6 @@ class LocalizationTest {
         AnalysisResolution.entries.forEach { assertTrue(hasPersianScript(it.label)) }
         PoseModel.entries.forEach { assertTrue(hasPersianScript(it.label)) }
         Processor.entries.forEach { assertTrue(hasPersianScript(it.label)) }
-        YogaDuration.entries.forEach { assertTrue(hasPersianScript(it.label)) }
-        WorkoutDuration.entries.forEach { assertTrue(hasPersianScript(it.label)) }
         TaekwondoBelt.entries.forEach {
             assertTrue(hasPersianScript(it.label))
             assertTrue(hasPersianScript(it.shortLabel))
@@ -153,14 +147,6 @@ class LocalizationTest {
         LavaGemTier.entries.forEach { assertTrue(hasPersianScript(it.label)) }
         PianoHitGrade.entries.forEach { assertTrue(hasPersianScript(it.label)) }
 
-        YogaPose.entries.forEach {
-            assertTrue("Yoga title: ${it.name}", hasPersianScript(it.title))
-            assertTrue("Yoga cue: ${it.name}", hasPersianScript(it.cue))
-        }
-        MorningExercise.entries.forEach {
-            assertTrue("Workout title: ${it.name}", hasPersianScript(it.title))
-            assertTrue("Workout cue: ${it.name}", hasPersianScript(it.cue))
-        }
         TaekwondoMove.entries.forEach {
             assertTrue("TKD title: ${it.name}", hasPersianScript(it.title))
             assertTrue("TKD step1: ${it.name}", hasPersianScript(it.step1))
@@ -178,7 +164,7 @@ class LocalizationTest {
     }
 
     @Test
-    fun allVoiceCuesExistInBothEnglishAndPersianAssetsAndCoverEveryYogaPose() {
+    fun allVoiceCuesExistInBothEnglishAndPersianAssets() {
         val assetsRoot = java.io.File("src/main/assets")
         assertTrue("Assets root missing: ${assetsRoot.absolutePath}", assetsRoot.isDirectory)
         for (cue in VoiceCue.entries) {
@@ -186,10 +172,6 @@ class LocalizationTest {
                 val clip = java.io.File(assetsRoot, cue.assetPath(lang))
                 assertTrue("Missing voice asset: ${clip.path}", clip.isFile && clip.length() > 500L)
             }
-        }
-        for (pose in YogaPose.entries) {
-            val cue = VoiceCue.forYogaPoseName(pose.name)
-            assertTrue("Missing VoiceCue for YogaPose.${pose.name}", cue != null)
         }
         assertEquals(VoiceCue.COUNT_3, VoiceCue.forCountdown(3))
         assertEquals(VoiceCue.COUNT_2, VoiceCue.forCountdown(2))

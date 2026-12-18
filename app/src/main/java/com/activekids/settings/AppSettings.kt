@@ -44,23 +44,6 @@ enum class Processor(private val enLabel: String, private val faLabel: String) {
     val label: String get() = tr(enLabel, faLabel)
 }
 
-enum class YogaDuration(private val enLabel: String, private val faLabel: String, val minutes: Int) {
-    MIN_15("15 min", "۱۵ دقیقه", 15),
-    MIN_20("20 min", "۲۰ دقیقه", 20),
-    MIN_30("30 min", "۳۰ دقیقه", 30);
-
-    val label: String get() = tr(enLabel, faLabel)
-}
-
-enum class WorkoutDuration(private val enLabel: String, private val faLabel: String, val minutes: Int) {
-    MIN_10("10 min", "۱۰ دقیقه", 10),
-    MIN_15("15 min", "۱۵ دقیقه", 15),
-    MIN_20("20 min", "۲۰ دقیقه", 20),
-    MIN_30("30 min", "۳۰ دقیقه", 30);
-
-    val label: String get() = tr(enLabel, faLabel)
-}
-
 enum class TaekwondoBelt(
     private val enLabel: String,
     private val faLabel: String,
@@ -148,13 +131,6 @@ data class AppSettings(
     val handRadiusPercent: Float = 5f,
     val bubbleRiseSeconds: Float = 6f,
     val poseTolerancePercent: Float = 30f,
-    val yogaSessionDuration: YogaDuration = YogaDuration.MIN_15,
-    val yogaFlowHoldSeconds: Int = 25,
-    val yogaFlowRestSeconds: Int = 6,
-    val yogaTrainerHoldSeconds: Float = 6f,
-    val workoutDuration: WorkoutDuration = WorkoutDuration.MIN_15,
-    val workoutWorkSeconds: Int = 35,
-    val workoutRestSeconds: Int = 15,
     val taekwondoBelt: TaekwondoBelt = TaekwondoBelt.ALL_BELTS,
     val pianoSong: PianoSong = PianoSong.NO_BATIDAO,
     val pianoSpeedLevel: PianoSpeedLevel = PianoSpeedLevel.NORMAL,
@@ -1042,8 +1018,8 @@ object SettingSpecs {
         gameNumber("effectsVolumePercent", "Effects volume", "Countdown, actions, and win or loss sounds.",
             "صدای افکت‌ها", "صدای شمارش معکوس، حرکات، برد و باخت.",
             0f..100f, 5f, " %", { it.effectsVolumePercent }, { s, v -> s.copy(effectsVolumePercent = v) }),
-        gameNumber("voiceVolumePercent", "Voice coach volume", "Spoken Persian & English coaching for yoga breathing, workouts, countdowns, and safety alerts.",
-            "صدای مربی و گوینده", "صدای فارسی و انگلیسی مربی برای تنفس یوگا، ورزش، شمارش معکوس و هشدارهای ایمنی.",
+        gameNumber("voiceVolumePercent", "Voice coach volume", "Spoken Persian & English cues for countdowns, game feedback, and safety alerts.",
+            "صدای گوینده", "صدای فارسی و انگلیسی برای شمارش معکوس، راهنمای بازی‌ها و هشدارهای ایمنی.",
             0f..100f, 5f, " %", { it.voiceVolumePercent }, { s, v -> s.copy(voiceVolumePercent = v) }),
     )
     val menuLeftReach = gameNumber(
@@ -1142,57 +1118,8 @@ object SettingSpecs {
             write = { s, v -> s.copy(playerReturnSeconds = v.roundToInt()) },
         ),
     ) + GoalSetting.entries.map { it.spec }
-    val yogaSessions = listOf(
-        poseTolerancePercent,
-        NumberSpec(
-            "yogaFlowHoldSeconds",
-            "Flow pose hold time",
-            "How long you hold each pose during a 15, 20, or 30-minute Yoga Flow class.",
-            15f, 45f, 5f, enUnit = " s",
-            faLabel = "مدت نگه‌داشتن هر حرکت یوگا فلو",
-            faHelp = "مدت ماندن در هر حرکت در کلاس‌های ۱۵، ۲۰ یا ۳۰ دقیقه‌ای یوگا فلو.",
-            read = { it.yogaFlowHoldSeconds.toFloat() }, write = { s, v -> s.copy(yogaFlowHoldSeconds = v.roundToInt()) },
-        ),
-        NumberSpec(
-            "yogaFlowRestSeconds",
-            "Transition breath time",
-            "Time to step into the next pose between Yoga Flow holds.",
-            4f, 12f, 2f, enUnit = " s",
-            faLabel = "زمان تنفس و تغییر حرکت",
-            faHelp = "فرصت آماده‌سازی برای حرکت بعدی بین حرکات یوگا فلو.",
-            read = { it.yogaFlowRestSeconds.toFloat() }, write = { s, v -> s.copy(yogaFlowRestSeconds = v.roundToInt()) },
-        ),
-        NumberSpec(
-            "yogaTrainerHoldSeconds",
-            "Trainer mastery hold",
-            "How long to hold good form to master each pose in Yoga Trainer.",
-            3f, 12f, 1f, enUnit = " s",
-            faLabel = "زمان تسلط بر حرکت مربی یوگا",
-            faHelp = "مدت حفظ فرم درست برای تکمیل هر حرکت در مربی یوگا.",
-            read = { it.yogaTrainerHoldSeconds }, write = { s, v -> s.copy(yogaTrainerHoldSeconds = v) },
-        ),
-    )
-    val morningWorkout = listOf(
-        NumberSpec(
-            "workoutWorkSeconds",
-            "Exercise interval",
-            "Seconds of active exercise per station in Morning Workout.",
-            20f, 60f, 5f, enUnit = " s",
-            faLabel = "مدت هر تمرین",
-            faHelp = "مدت انجام هر حرکت ورزشی در ورزش صبحگاهی.",
-            read = { it.workoutWorkSeconds.toFloat() }, write = { s, v -> s.copy(workoutWorkSeconds = v.roundToInt()) },
-        ),
-        NumberSpec(
-            "workoutRestSeconds",
-            "Rest between exercises",
-            "Seconds to catch your breath and preview the next exercise.",
-            5f, 30f, 5f, enUnit = " s",
-            faLabel = "استراحت بین تمرین‌ها",
-            faHelp = "فرصت نفس‌گیری و مشاهده حرکت بعدی.",
-            read = { it.workoutRestSeconds.toFloat() }, write = { s, v -> s.copy(workoutRestSeconds = v.roundToInt()) },
-        ),
-    )
     val taekwondo = listOf(
+        poseTolerancePercent,
         NumberSpec(
             "taekwondoRepsPerMove",
             "Strikes per move",
@@ -1223,7 +1150,7 @@ object SettingSpecs {
         write = { s, v -> s.copy(idleAutoCloseMinutes = v.roundToInt()) },
     )
     val power = listOf(idleAutoCloseMinutes)
-    val all = playZone + playerLossTolerance + tracking + round + bubblePop + yogaSessions + morningWorkout + taekwondo + trailDash + partyGames.flatMap { it.specs } + goals + gestureMenu + display + audio + power
+    val all = playZone + playerLossTolerance + tracking + round + bubblePop + taekwondo + trailDash + partyGames.flatMap { it.specs } + goals + gestureMenu + display + audio + power
 }
 
 /** All validation problems, or an empty list when the settings are usable. */

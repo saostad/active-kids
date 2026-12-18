@@ -49,7 +49,6 @@ internal class MenuPreviewAssets(private val app: ActiveKidsApp) {
                 GameKind.METEOR_SHIELD -> asset("meteor_shield/meteor.webp")
                 GameKind.TAEKWONDO_DOJO -> asset("taekwondo_dojo/real_paddle_red.webp")
                 GameKind.BUBBLE_POP, GameKind.HORSE_JUMP, GameKind.FREEZE_DANCE,
-                GameKind.MORNING_WORKOUT, GameKind.YOGA_FLOW, GameKind.YOGA_TRAINER,
                 GameKind.MAGIC_PIANO, GameKind.JETSTREAM_RALLY -> asset("menu/${kind.name.lowercase()}.webp")
                 GameKind.RETRO_SONIC -> null
             }

@@ -16,9 +16,6 @@ internal object MenuIconAssets {
         GameKind.JETSTREAM_RALLY to "jetstream_rally.webp",
         GameKind.HORSE_JUMP to "horse_jump.webp",
         GameKind.FREEZE_DANCE to "freeze_dance.webp",
-        GameKind.YOGA_TRAINER to "yoga_trainer.webp",
-        GameKind.YOGA_FLOW to "yoga_flow.webp",
-        GameKind.MORNING_WORKOUT to "morning_workout.webp",
     )
     private var cachedContext: Context? = null
     private var cached: Map<GameKind, Bitmap> = emptyMap()

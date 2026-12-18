@@ -39,7 +39,6 @@ import com.activekids.pose.CameraController
 import com.activekids.pose.PoseTracker
 import com.activekids.settings.GameDifficulty
 import com.activekids.settings.LimbInputMode
-import com.activekids.settings.YogaDuration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -306,20 +305,12 @@ class MainActivity : ComponentActivity() {
                     val roundOverride = if (intent.hasExtra("sim_round_seconds")) intent.getIntExtra("sim_round_seconds", 120) else null
                     val countdownOverride = if (intent.hasExtra("sim_countdown")) intent.getIntExtra("sim_countdown", 3) else null
                     val playersOverride = if (intent.hasExtra("sim_count")) intent.getIntExtra("sim_count", 1) else null
-                    val yogaMinutes = if (intent.hasExtra("sim_yoga_minutes")) intent.getIntExtra("sim_yoga_minutes", 15) else null
-                    val yogaDuration = yogaMinutes?.let { mins -> YogaDuration.entries.firstOrNull { it.minutes == mins } }
-                    app.engine.startDebugGame(kind, roundOverride, countdownOverride, playersOverride, yogaDuration, simDiff, simLimbMode,
+                    app.engine.startDebugGame(kind, roundOverride, countdownOverride, playersOverride, simDiff, simLimbMode,
                         zombieIndoors = intent.getBooleanExtra("sim_zombie_indoors", false))
                 }
             }
         }
 
-        if (intent.hasExtra("sim_workout_jump") || intent.hasExtra("sim_workout_rest")) {
-            app.engine.debugJumpMorningWorkout(
-                intent.getStringExtra("sim_workout_jump"),
-                intent.getBooleanExtra("sim_workout_rest", false),
-            )
-        }
         if (intent.hasExtra("sim_tkd_move") || intent.hasExtra("sim_tkd_stage")) {
             app.engine.debugJumpTaekwondo(
                 intent.getStringExtra("sim_tkd_move"),
