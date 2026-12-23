@@ -30,6 +30,14 @@ class AppSettingsTest {
     }
 
     @Test
+    fun everyNumberSettingIsSaved() {
+        val declared = SettingSpecs::class.java.methods.filter { it.returnType == NumberSpec::class.java && it.parameterCount == 0 }
+            .map { it.invoke(SettingSpecs) as NumberSpec }
+        assertTrue(declared.size > 20)
+        assertEquals(emptyList<String>(), declared.map { it.key } - SettingSpecs.all.map { it.key }.toSet())
+    }
+
+    @Test
     fun snapRoundsToStepAndClamps() {
         assertEquals(1.2f, SettingSpecs.bubblesPerSecond.snap(1.23f), 1e-4f)
         assertEquals(300f, SettingSpecs.roundSeconds.snap(999f), 1e-4f)

@@ -279,7 +279,6 @@ fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, onB
                     item { Section(tr("Camera", "دوربین")) }
                     item { ChoiceRow(tr("Camera", "دوربین"), CameraChoice.entries, s.camera, { it.label }) { v -> update { it.copy(camera = v) } } }
                     item { ChoiceRow(tr("Resolution", "وضوح تصویر"), AnalysisResolution.entries, s.resolution, { it.label }) { v -> update { it.copy(resolution = v) } } }
-                    item(SettingSpecs.cameraFps.key) { NumberRow(SettingSpecs.cameraFps, s, update) }
                     SettingSpecs.power.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
 
                     item { Section(tr("Play zone & eye safety", "ناحیه بازی و ایمنی چشم")) }

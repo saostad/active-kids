@@ -1176,7 +1176,7 @@ object SettingSpecs {
         read = { it.idleAutoCloseMinutes.toFloat() },
         write = { s, v -> s.copy(idleAutoCloseMinutes = v.roundToInt()) },
     )
-    val power = listOf(idleAutoCloseMinutes)
+    val power = listOf(cameraFps, idleAutoCloseMinutes)
     val all = playZone + playerLossTolerance + tracking + round + bubblePop + taekwondo + trailDash + partyGames.flatMap { it.specs } + goals + gestureMenu + display + audio + power
 }
 
