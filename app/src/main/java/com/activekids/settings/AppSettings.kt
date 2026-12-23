@@ -104,6 +104,7 @@ data class AppSettings(
     val camera: CameraChoice = CameraChoice.REAR_WIDEST,
     val resolution: AnalysisResolution = AnalysisResolution.HD,
     val cameraFps: Int = 60,
+    val cameraDarkIso: Int = 1600,
     val poseBackend: PoseBackend = PoseBackend.MEDIAPIPE,
     val model: PoseModel = PoseModel.FULL,
     val processor: Processor = Processor.GPU,
@@ -453,6 +454,15 @@ object SettingSpecs {
         faLabel = "سرعت تصویر دوربین",
         faHelp = "مقدار بیشتر پرش و نشستن را زودتر ثبت می‌کند. اگر گوشی داغ می‌شود آن را کم کنید.",
         read = { it.cameraFps.toFloat() }, write = { s, v -> s.copy(cameraFps = v.roundToInt()) },
+    )
+    val cameraDarkIso = NumberSpec(
+        "cameraDarkIso",
+        "Dark room limit",
+        "When the camera needs more light gain (ISO) than this, it slows down for a clearer picture. Lower it if tracking struggles in the evening.",
+        200f, 6400f, 200f, enUnit = " ISO",
+        faLabel = "حد تاریکی اتاق",
+        faHelp = "اگر دوربین به حساسیت نوری (ISO) بیشتری نیاز داشته باشد، برای تصویر واضح‌تر کندتر می‌شود. اگر ردیابی در شب ضعیف است آن را کم کنید.",
+        read = { it.cameraDarkIso.toFloat() }, write = { s, v -> s.copy(cameraDarkIso = v.roundToInt()) },
     )
     val motionLead = NumberSpec(
         "motionLeadMs",
@@ -1176,7 +1186,7 @@ object SettingSpecs {
         read = { it.idleAutoCloseMinutes.toFloat() },
         write = { s, v -> s.copy(idleAutoCloseMinutes = v.roundToInt()) },
     )
-    val power = listOf(cameraFps, idleAutoCloseMinutes)
+    val power = listOf(cameraFps, cameraDarkIso, idleAutoCloseMinutes)
     val all = playZone + playerLossTolerance + tracking + round + bubblePop + taekwondo + trailDash + partyGames.flatMap { it.specs } + goals + gestureMenu + display + audio + power
 }
 

@@ -54,6 +54,8 @@ Fruit Punch is the reference for how a game looks around the player. Horse Jump,
 - **Never compare the body with a saved picture position alone.** Sitting, ducking and takeoff go through the shared `BodyMotion`, which measures the hips against the player's own ankles, knees and learned standing height and takes the middle of the three. That keeps working for any height, distance and camera position, including a camera moved mid-round. A pixel baseline or a fixed drop breaks as soon as someone moves the phone.
 - **React before the movement ends.** `BodyMotion.takeoff` fires during the push-off, and sitting looks ahead by **Movement look-ahead**. Foot lift stays only as a backup.
 - **`BodyMotionTest` plays children and adults in front of cameras at six heights, angles and distances.** Any change to sit or jump detection must keep it and `RetroSonicTest` passing. Add a camera or a body there when a real case is missed; don't tune a threshold for one room.
+- **Check changes against both trackers.** MediaPipe and YOLO26 place the hips and knees differently; the game phone runs YOLO26 on the GPU. Footage that works on one can fail on the other.
+- **Hold the camera's frame rate; don't offer it a range.** Given a range, the Pixel picks 30 fps and 33 ms exposures even in a lit room, adding about 30 ms to every movement. `CameraSpeed.LightWatch` allows slower frames only when the room is really dark.
 - **Never drop camera frames while tracking is busy.** `PoseTracker` keeps the picture open until its result arrives, so CameraX hands over the newest one at once. Frames carry their capture time, and speeds are measured from it.
 
 ## 9. Language

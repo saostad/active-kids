@@ -80,7 +80,9 @@ class MainActivity : ComponentActivity() {
         analysisExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "camera-analysis") }
         tracker = PoseTracker(this, app.notices, app.engine::submitFrame)
         // Runs on the analysis thread: (re)configure the tracker from current settings, then track.
-        camera = CameraController(this, app.notices, analysisExecutor) { picture ->
+        camera = CameraController(
+            this, app.notices, analysisExecutor, darkIso = { app.settings.settings.value.cameraDarkIso },
+        ) { picture ->
             tracker.ensureConfigured(PoseTracker.Config.from(app.settings.settings.value))
             tracker.process(picture)
         }

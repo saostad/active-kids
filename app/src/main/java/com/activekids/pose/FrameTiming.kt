@@ -44,9 +44,41 @@ internal object CaptureClock {
 }
 
 internal object CameraSpeed {
+    /**
+     * The range that holds [wantedFps] best. Left a choice, cameras slow down indoors for a cleaner picture:
+     * the Pixel used 30 fps and 33 ms exposures in a room with light to spare, which delayed every movement by 30 ms.
+     */
+    fun steady(ranges: List<Pair<Int, Int>>, wantedFps: Int): Pair<Int, Int>? =
+        ranges.filter { it.second <= wantedFps }.maxWithOrNull(compareBy({ it.second }, { it.first }))
+
     /** The fastest range up to [wantedFps]. Its low end lets a dark room keep longer, brighter exposures. */
-    fun pick(ranges: List<Pair<Int, Int>>, wantedFps: Int): Pair<Int, Int>? =
+    fun darkRoom(ranges: List<Pair<Int, Int>>, wantedFps: Int): Pair<Int, Int>? =
         ranges.filter { it.second <= wantedFps }.maxWithOrNull(compareBy({ it.second }, { -it.first }))
+
+    /** Decides when a room is too dark for short exposures. Slow to change so a passing shadow does nothing. */
+    class LightWatch(private val fastFrameNs: Long) {
+        var dark = false
+            private set
+        private var sinceMs = 0L
+
+        /** Returns true when [dark] just changed. [isoLimit] is the highest gain that still tracks well. */
+        fun update(iso: Int, exposureNs: Long, isoLimit: Int, nowMs: Long): Boolean {
+            // The gain a short exposure needs for the same brightness.
+            val needed = iso.toDouble() * exposureNs / fastFrameNs
+            val change = if (dark) needed <= isoLimit * 0.7 else needed >= isoLimit * 0.95
+            if (!change) {
+                sinceMs = 0L
+                return false
+            }
+            if (sinceMs == 0L) sinceMs = nowMs
+            if (nowMs - sinceMs < SETTLE_MS) return false
+            sinceMs = 0L
+            dark = !dark
+            return true
+        }
+    }
+
+    private const val SETTLE_MS = 2_000L
 
     fun rangesOf(characteristics: CameraCharacteristics): List<Pair<Int, Int>> =
         characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)

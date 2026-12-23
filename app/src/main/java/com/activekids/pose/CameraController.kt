@@ -2,7 +2,10 @@ package com.activekids.pose
 
 import android.graphics.Bitmap
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
 import android.os.SystemClock
 import android.util.Log
 import android.util.Range
@@ -10,7 +13,9 @@ import android.util.Size
 import android.view.Surface
 import androidx.activity.ComponentActivity
 import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraInfo
@@ -39,6 +44,8 @@ class CameraController(
     private val activity: ComponentActivity,
     private val notices: NoticeCenter,
     private val analysisExecutor: Executor,
+    /** Read for every picture, so a changed setting applies at once. */
+    private val darkIso: () -> Int,
     private val onPicture: (CameraPicture) -> Unit,
 ) {
     data class Status(
@@ -48,6 +55,8 @@ class CameraController(
         val resolution: String? = null,
         /** Highest frame rate requested from the camera. */
         val framesPerSecond: Int? = null,
+        /** The room is too dark for the full frame rate, so the camera slows down for a clearer picture. */
+        val darkRoom: Boolean = false,
     )
 
     private val _status = MutableStateFlow(Status())
@@ -56,6 +65,7 @@ class CameraController(
     private var bound: Triple<CameraChoice, AnalysisResolution, Int>? = null
     private var frameErrorReported = false
     private var clockReported = false
+    private var boundCamera: Camera? = null
     // Ring of reusable RGBA bitmaps touched strictly on analysisExecutor to avoid 3.7 MB LOS allocations per frame.
     private val bitmapRing = arrayOfNulls<Bitmap>(BITMAP_RING_SIZE)
     private var ringIndex = 0
@@ -97,6 +107,7 @@ class CameraController(
         val future = ProcessCameraProvider.getInstance(activity)
         future.addListener({
             try {
+                boundCamera = null
                 future.get().unbindAll()
                 notices.clear("camera-stop")
             } catch (e: Exception) {
@@ -111,9 +122,9 @@ class CameraController(
         provider: ProcessCameraProvider, choice: CameraChoice, resolution: AnalysisResolution, framesPerSecond: Int,
     ) {
         val (selector, label) = chooseCamera(provider, choice)
-        val speed = CameraSpeed.pick(
-            CameraSpeed.rangesOf(Camera2Interop.getCameraCharacteristics(provider.getCameraInfo(selector))), framesPerSecond,
-        )
+        val ranges = CameraSpeed.rangesOf(Camera2Interop.getCameraCharacteristics(provider.getCameraInfo(selector)))
+        val speed = CameraSpeed.steady(ranges, framesPerSecond)
+        val darkSpeed = CameraSpeed.darkRoom(ranges, framesPerSecond)
         if (speed == null || speed.second < framesPerSecond) {
             // The camera line on the home screen shows the frame rate in use.
             Log.w(TAG, "fallback=true attempted=${framesPerSecond}fps reason=unsupported fallback=${speed ?: "camera default"}")
@@ -136,15 +147,55 @@ class CameraController(
         if (speed != null) {
             Camera2Interop.Extender(builder)
                 .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(speed.first, speed.second))
+                .apply { if (darkSpeed != null && darkSpeed != speed) setSessionCaptureCallback(watchLight(speed, darkSpeed)) }
         }
         val analysis = builder.build()
         analysis.setAnalyzer(analysisExecutor, ::analyze)
 
         provider.unbindAll()
         val camera = provider.bindToLifecycle(activity, selector, analysis)
+        boundCamera = camera
         val actual = analysis.resolutionInfo?.resolution?.let { "${it.width}×${it.height}" }
         _status.value = Status(active = true, label = label, resolution = actual, framesPerSecond = speed?.second)
         if (choice == CameraChoice.REAR_WIDEST) zoomOutFully(camera)
+    }
+
+    /** Keeps the fast frame rate while there is light for it, and follows the light when that changes. */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun watchLight(fast: Pair<Int, Int>, dark: Pair<Int, Int>) = object : CameraCaptureSession.CaptureCallback() {
+        private val light = CameraSpeed.LightWatch(fastFrameNs = 1_000_000_000L / fast.second)
+
+        override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+            val iso = result.get(CaptureResult.SENSOR_SENSITIVITY) ?: return
+            val exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: return
+            if (!light.update(iso, exposure, darkIso(), SystemClock.uptimeMillis())) return
+            val isDark = light.dark
+            ContextCompat.getMainExecutor(activity).execute { applySpeed(if (isDark) dark else fast, isDark, iso) }
+        }
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun applySpeed(speed: Pair<Int, Int>, isDark: Boolean, iso: Int) {
+        val camera = boundCamera ?: return
+        val done = Camera2CameraControl.from(camera.cameraControl).setCaptureRequestOptions(
+            CaptureRequestOptions.Builder()
+                .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(speed.first, speed.second)).build(),
+        )
+        done.addListener({
+            try {
+                done.get()
+                // The camera line on the home screen shows that the room is dark.
+                if (isDark) Log.w(TAG, "fallback=true attempted=steady ${speed.second}fps reason=dark room, iso $iso fallback=$speed")
+                _status.value = _status.value.copy(darkRoom = isDark)
+            } catch (e: Exception) {
+                if (camera !== boundCamera) return@addListener
+                notices.fallback(
+                    KEY_SPEED,
+                    tr("The camera couldn't adjust to the light in the room.", "دوربین نتوانست خود را با نور اتاق تنظیم کند."),
+                    "camera", "frame rate $speed", e.javaClass.simpleName + ": " + e.message, "previous frame rate",
+                )
+            }
+        }, ContextCompat.getMainExecutor(activity))
     }
 
     /** Picks the camera; for "widest", the rear camera with the shortest focal length. */
@@ -299,6 +350,7 @@ class CameraController(
         const val KEY_CHOICE = "camera-choice"
         const val KEY_ZOOM = "camera-zoom"
         const val KEY_FRAME = "camera-frame"
+        const val KEY_SPEED = "camera-speed"
         const val KEY_CLOCK = "camera-clock"
         const val TAG = "CameraController"
         const val BITMAP_RING_SIZE = 5

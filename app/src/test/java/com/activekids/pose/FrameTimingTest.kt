@@ -42,11 +42,35 @@ class FrameTimingTest {
     }
 
     @Test
-    fun `the fast camera range keeps its low end for dark rooms`() {
+    fun `the camera holds its frame rate and keeps a slower range for dark rooms`() {
         val pixel = listOf(15 to 15, 15 to 24, 24 to 24, 15 to 30, 24 to 30, 30 to 30, 15 to 60, 60 to 60)
-        assertEquals(15 to 60, CameraSpeed.pick(pixel, 60))
-        assertEquals(15 to 30, CameraSpeed.pick(pixel, 30))
-        assertEquals(10 to 30, CameraSpeed.pick(listOf(10 to 30, 15 to 30), 60))
-        assertNull(CameraSpeed.pick(emptyList(), 60))
+        assertEquals(60 to 60, CameraSpeed.steady(pixel, 60))
+        assertEquals(30 to 30, CameraSpeed.steady(pixel, 30))
+        assertEquals(15 to 60, CameraSpeed.darkRoom(pixel, 60))
+        assertEquals(15 to 30, CameraSpeed.darkRoom(pixel, 30))
+        assertEquals(15 to 30, CameraSpeed.steady(listOf(10 to 30, 15 to 30), 60))
+        assertNull(CameraSpeed.steady(emptyList(), 60))
+    }
+
+    @Test
+    fun `the camera slows down only in a room that stays dark`() {
+        val watch = CameraSpeed.LightWatch(fastFrameNs = 16_000_000L)
+        var now = 0L
+        fun hold(iso: Int, exposureMs: Long, ms: Long): Int {
+            var changes = 0
+            repeat((ms / 16).toInt()) {
+                now += 16
+                if (watch.update(iso, exposureMs * 1_000_000L, isoLimit = 1600, nowMs = now)) changes++
+            }
+            return changes
+        }
+        assertEquals("Lit room", 0, hold(iso = 200, exposureMs = 12, ms = 10_000))
+        assertEquals("Shadow", 0, hold(iso = 1600, exposureMs = 16, ms = 1_000))
+        assertEquals(0, hold(iso = 300, exposureMs = 16, ms = 100))
+        assertEquals(1, hold(iso = 1600, exposureMs = 16, ms = 3_000))
+        assertTrue(watch.dark)
+        assertEquals("Slower exposures halve the gain without meaning more light", 0, hold(iso = 800, exposureMs = 32, ms = 10_000))
+        assertEquals("Lights on", 1, hold(iso = 200, exposureMs = 32, ms = 3_000))
+        assertFalse(watch.dark)
     }
 }

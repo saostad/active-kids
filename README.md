@@ -95,7 +95,8 @@ Adjust **Center zone** and **Jump steering strength** in **Settings → Game rul
 Sit on the floor for Down. Sitting and jumping are measured against the player's own legs, so the phone can
 stand high, low or tilted, and can be moved during a round. The whole body should be in view. If moves
 register before they happen, lower **Movement look-ahead** in **Settings → Camera & tracking**; if the phone
-gets hot, set **Camera frame rate** there to 30.
+gets hot, set **Camera frame rate** there to 30. In a dark room the camera slows down by itself for a clearer
+picture; **Dark room limit** sets when.
 
 The app opens in Persian. Switch to English in Settings.
 

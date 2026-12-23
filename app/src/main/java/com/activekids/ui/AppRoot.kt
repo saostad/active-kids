@@ -454,7 +454,8 @@ private fun StatusCard(tv: TvState, cam: CameraController.Status, trk: PoseTrack
             StatusLine(
                 tr("Camera", "دوربین"),
                 cam.label + zoom + (cam.resolution?.let { " · ${AppLocale.digits(it)}" } ?: "") +
-                    (cam.framesPerSecond?.let { tr(" · $it fps", " · ${AppLocale.num(it)} فریم") } ?: ""),
+                    (cam.framesPerSecond?.let { tr(" · $it fps", " · ${AppLocale.num(it)} فریم") } ?: "") +
+                    if (cam.darkRoom) tr(" · slower in the dark", " · کندتر به خاطر تاریکی") else "",
                 ok = cam.active,
             )
             val tracking = when {
