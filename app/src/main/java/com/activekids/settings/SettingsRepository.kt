@@ -51,11 +51,11 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
                 }
             }
         }
-        val initialLanguage = if (prefs.contains(KEY_LANGUAGE)) {
-            readEnum(KEY_LANGUAGE, AppLanguage.systemDefault())
-        } else {
-            AppLanguage.systemDefault()
-        }
+        val initialLanguage = AppLanguage.atStartup(
+            saved = if (prefs.contains(KEY_LANGUAGE)) readEnum(KEY_LANGUAGE, AppLanguage.DEFAULT) else null,
+            choiceIsCurrent = prefs.getBoolean(KEY_PERSIAN_DEFAULT_APPLIED, false),
+        )
+        prefs.edit().putString(KEY_LANGUAGE, initialLanguage.name).putBoolean(KEY_PERSIAN_DEFAULT_APPLIED, true).apply()
         AppLocale.set(initialLanguage)
         var s = AppSettings(
             language = initialLanguage,
@@ -82,7 +82,6 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             musicOn = readBool(KEY_MUSIC, AppSettings().musicOn),
             voiceCoachOn = readBool(KEY_VOICE_COACH, AppSettings().voiceCoachOn),
             exitGestureEnabled = readBool(KEY_EXIT_GESTURE_ENABLED, AppSettings().exitGestureEnabled),
-            segaFloorSit = readBool("segaFloorSit", AppSettings().segaFloorSit),
             zombieManualReload = readBool("zombieManualReload", AppSettings().zombieManualReload),
             zombieTrackingTimeoutEnabled = readBool("zombieTrackingTimeoutEnabled", AppSettings().zombieTrackingTimeoutEnabled),
             playFullRound = readBool(KEY_PLAY_FULL_ROUND, AppSettings().playFullRound),
@@ -163,7 +162,6 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             .putBoolean(KEY_MUSIC, s.musicOn)
             .putBoolean(KEY_VOICE_COACH, s.voiceCoachOn)
             .putBoolean(KEY_EXIT_GESTURE_ENABLED, s.exitGestureEnabled)
-            .putBoolean("segaFloorSit", s.segaFloorSit)
             .putBoolean("zombieManualReload", s.zombieManualReload)
             .putBoolean("zombieTrackingTimeoutEnabled", s.zombieTrackingTimeoutEnabled)
             .putBoolean(KEY_PLAY_FULL_ROUND, s.playFullRound)
@@ -221,6 +219,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
         )
         const val PREFS = "active_kids_settings"
         const val KEY_LANGUAGE = "language"
+        const val KEY_PERSIAN_DEFAULT_APPLIED = "persianDefaultApplied"
         const val KEY_CAMERA = "camera"
         const val KEY_RESOLUTION = "resolution"
         const val KEY_POSE_BACKEND = "poseBackend"

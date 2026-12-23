@@ -92,6 +92,13 @@ meter shows where to stand still. Step just outside it to walk, or farther to ru
 to go straight up. To land on something nearby, start in the middle and lean toward it in the air.
 Adjust **Center zone** and **Jump steering strength** in **Settings → Game rules → Sega Genesis**.
 
+Sit on the floor for Down. Sitting and jumping are measured against the player's own legs, so the phone can
+stand high, low or tilted, and can be moved during a round. The whole body should be in view. If moves
+register before they happen, lower **Movement look-ahead** in **Settings → Camera & tracking**; if the phone
+gets hot, set **Camera frame rate** there to 30.
+
+The app opens in Persian. Switch to English in Settings.
+
 The starter keeps Player 1 for the round. Additional players claim an open seat by holding one hand up.
 If the camera loses an enrolled player, that seat waits for the same player to come back into view.
 In **Settings → Camera & tracking**, increase **Player tracking loss tolerance** if short tracking gaps prompt you to raise a hand. It defaults to 2 seconds and applies across games.

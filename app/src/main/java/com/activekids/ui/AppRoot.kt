@@ -453,7 +453,8 @@ private fun StatusCard(tv: TvState, cam: CameraController.Status, trk: PoseTrack
             val zoom = cam.zoomRatio?.let { " · ${AppLocale.decimal(it, 2)}×" } ?: ""
             StatusLine(
                 tr("Camera", "دوربین"),
-                cam.label + zoom + (cam.resolution?.let { " · ${AppLocale.digits(it)}" } ?: ""),
+                cam.label + zoom + (cam.resolution?.let { " · ${AppLocale.digits(it)}" } ?: "") +
+                    (cam.framesPerSecond?.let { tr(" · $it fps", " · ${AppLocale.num(it)} فریم") } ?: ""),
                 ok = cam.active,
             )
             val tracking = when {

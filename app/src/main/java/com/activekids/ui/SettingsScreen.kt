@@ -2,7 +2,6 @@ package com.activekids.ui
 
 import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -280,6 +279,7 @@ fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, onB
                     item { Section(tr("Camera", "دوربین")) }
                     item { ChoiceRow(tr("Camera", "دوربین"), CameraChoice.entries, s.camera, { it.label }) { v -> update { it.copy(camera = v) } } }
                     item { ChoiceRow(tr("Resolution", "وضوح تصویر"), AnalysisResolution.entries, s.resolution, { it.label }) { v -> update { it.copy(resolution = v) } } }
+                    item(SettingSpecs.cameraFps.key) { NumberRow(SettingSpecs.cameraFps, s, update) }
                     SettingSpecs.power.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
 
                     item { Section(tr("Play zone & eye safety", "ناحیه بازی و ایمنی چشم")) }
@@ -394,28 +394,6 @@ fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, onB
                     ) + SettingSpecs.partyGames
                     for (section in sections) {
                         if (category == SettingsCategory.GAMES) item { Section(section.title) }
-                        if (section.id == "Sega Genesis") {
-                            val (movementSpecs, downSpecs) = section.specs.partition {
-                                !it.key.startsWith("segaSquat") && !it.key.startsWith("segaSit") && !it.key.startsWith("segaFloor")
-                            }
-                            movementSpecs.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
-                            item("segaFloorSit") {
-                                SwitchRow(
-                                    tr("Sit on the floor for Down", "نشستن روی زمین برای دکمه پایین"),
-                                    s.segaFloorSit,
-                                    tr("Stand with feet in view to set the floor. Turn off to use squats.",
-                                        "برای تعیین سطح زمین، طوری بایستید که پاها دیده شوند. برای استفاده از اسکات خاموش کنید."),
-                                ) { v -> update { it.copy(segaFloorSit = v) } }
-                                AnimatedContent(s.segaFloorSit, label = "Down gesture") { floorSit ->
-                                    Column {
-                                        downSpecs.filter { it.key.startsWith("segaSquat") != floorSit }.forEach {
-                                            NumberRow(it, s, update)
-                                        }
-                                    }
-                                }
-                            }
-                            continue
-                        }
                         if (section.id == "Zombie Street") {
                             item("zombieTrackingTimeoutEnabled") {
                                 SwitchRow(

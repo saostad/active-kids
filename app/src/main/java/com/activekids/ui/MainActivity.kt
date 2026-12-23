@@ -80,9 +80,9 @@ class MainActivity : ComponentActivity() {
         analysisExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "camera-analysis") }
         tracker = PoseTracker(this, app.notices, app.engine::submitFrame)
         // Runs on the analysis thread: (re)configure the tracker from current settings, then track.
-        camera = CameraController(this, app.notices, analysisExecutor, shouldProcess = { !tracker.isBusy() }) { bitmap, rotationDegrees ->
+        camera = CameraController(this, app.notices, analysisExecutor) { picture ->
             tracker.ensureConfigured(PoseTracker.Config.from(app.settings.settings.value))
-            tracker.process(bitmap, rotationDegrees)
+            tracker.process(picture)
         }
         tv = TvDisplayController(this, app.engine, app.notices)
         val simDriver = if (BuildConfig.DEBUG) VirtualPoseDriver(app.engine).also { virtualPose = it } else null
@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
                     Triple(p, s, sim)
                 }.collect { (p, s, sim) ->
                     if (sim) camera.unbind()
-                    else if (p == CameraPermission.GRANTED && hasCameraPermission()) camera.bind(s.camera, s.resolution)
+                    else if (p == CameraPermission.GRANTED && hasCameraPermission()) camera.bind(s.camera, s.resolution, s.cameraFps)
                 }
             }
         }

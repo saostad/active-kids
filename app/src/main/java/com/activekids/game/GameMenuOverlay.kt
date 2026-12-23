@@ -251,8 +251,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             val meta = if (selected.hasSaveState) tr("$sizeText  ·  ★ Saved State Ready", "$sizeText  ·  ★ ذخیره آماده است") else sizeText
             ArcadeArt.drawOutlinedText(canvas, meta, infoCenterX, GAME_CARD.bottom - 118f, 28f, 0xFFFACC15.toInt(), outlineWidth = 3.5f)
             ArcadeArt.drawOutlinedText(canvas, tr("Step to run  ·  Lean in the air to aim", "برای دویدن گام بردار  ·  در هوا خم شو تا جهت بگیری"), infoCenterX, GAME_CARD.bottom - 72f, 24f, 0xFFCBD5E1.toInt(), outlineWidth = 3f)
-            val controls = if (engine.settings.segaFloorSit) tr("Sit on floor for Down  ·  Hold hand up to start", "برای پایین روی زمین بنشین  ·  دست بالا برای شروع")
-            else tr("Squat for Down  ·  Hold hand up to start", "اسکات برای پایین  ·  دست بالا برای شروع")
+            val controls = tr("Sit for Down  ·  Hold hand up to start", "برای پایین بنشین  ·  دست بالا برای شروع")
             ArcadeArt.drawOutlinedText(canvas, controls, infoCenterX, GAME_CARD.bottom - 38f, 22f, 0xFF94A3B8.toInt(), outlineWidth = 3f)
         }
 

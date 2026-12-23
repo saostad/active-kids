@@ -74,6 +74,8 @@ internal class TrailDashGame(
         obstacleCueMs = (settings.runnerObstacleCueSeconds * 1000f).toLong(),
         campaignDurationMs = if (campaign) settings.roundSeconds * 1000L else null,
         startZone = startZone,
+        duckFraction = settings.runnerDuckPercent / 100f,
+        motionTuning = settings.bodyMotionTuning,
     )
     val retryZone: TrailZone?
         get() = trail.currentZone.takeIf { campaign && it != TrailZone.EMERALD_COAST }

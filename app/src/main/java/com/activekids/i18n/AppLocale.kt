@@ -14,14 +14,20 @@ enum class AppLanguage(val code: String, val nativeName: String) {
         get() = if (this == PERSIAN) Locale.forLanguageTag("fa") else Locale.ENGLISH
 
     companion object {
-        fun systemDefault(): AppLanguage =
-            if (Locale.getDefault().language.equals("fa", ignoreCase = true)) PERSIAN else ENGLISH
+        val DEFAULT = PERSIAN
+
+        /**
+         * The language to open the app in. Installs from before Persian became the default saved English without
+         * anyone choosing it, so they switch once ([choiceIsCurrent] false). After that the saved choice stays.
+         */
+        fun atStartup(saved: AppLanguage?, choiceIsCurrent: Boolean): AppLanguage =
+            if (saved == null || !choiceIsCurrent) DEFAULT else saved
     }
 }
 
 /**
  * Process-wide localization state shared between Compose UI, Android Canvas games, and JVM unit tests.
- * Defaults to English so unit tests remain deterministic; [SettingsRepository] syncs it on startup and update.
+ * Starts in English so unit tests remain deterministic; [SettingsRepository] syncs it on startup and update.
  */
 object AppLocale {
     private val _language = MutableStateFlow(AppLanguage.ENGLISH)

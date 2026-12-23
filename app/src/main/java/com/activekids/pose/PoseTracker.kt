@@ -5,7 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import com.activekids.core.NoticeCenter
 import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
@@ -28,29 +31,6 @@ import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarkerResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
-
-/** Tracks whether an async MediaPipe LIVE_STREAM request is currently in flight, auto-recovering after [timeoutMs]. */
-internal class InFlightGate(private val timeoutMs: Long = 350L) {
-    private val activeTs = AtomicLong(0L)
-
-    fun isBusy(nowMs: Long): Boolean {
-        val ts = activeTs.get()
-        return ts != 0L && (nowMs - ts) in 0L until timeoutMs
-    }
-
-    fun markStarted(ts: Long) {
-        activeTs.set(ts)
-    }
-
-    fun markFinished(ts: Long) {
-        activeTs.compareAndSet(ts, 0L)
-    }
-
-    fun reset() {
-        activeTs.set(0L)
-    }
-}
 
 /**
  * Dual-engine pose tracker running either MediaPipe BlazePose (tasks-vision 1.2+ on LiteRT GPU/NPU/CPU)
@@ -98,7 +78,14 @@ class PoseTracker(
     // MediaPipe BlazePose backend state
     private var landmarker: PoseLandmarker? = null
     private val pendingFrames = ConcurrentHashMap<Long, PendingFrame>()
-    private val mediaPipeGate = InFlightGate(IN_FLIGHT_TIMEOUT_MS)
+    private val inFlight = FrameHold()
+    @Volatile private var inFlightTs = 0L
+    private val watchdog = Handler(Looper.getMainLooper())
+    private val onTimeout = Runnable {
+        if (inFlight.finish(inFlightTs)) {
+            Log.w(TAG, "fallback=true attempted=pose result reason=none after $IN_FLIGHT_TIMEOUT_MS ms fallback=next frame")
+        }
+    }
     private val mpInputBitmaps = arrayOfNulls<Bitmap>(2)
     private val mpInputCanvases = arrayOfNulls<Canvas>(2)
     private var mpInputIndex = 0
@@ -106,9 +93,6 @@ class PoseTracker(
     private val mpDstRect = Rect()
     @Volatile
     private var lastRotationDegrees = 0
-
-    fun isBusy(): Boolean = activeConfig?.backend == PoseBackend.MEDIAPIPE &&
-        mediaPipeGate.isBusy(SystemClock.uptimeMillis())
 
     // YOLO26-Pose LiteRT backend state
     private var yoloEnv: Environment? = null
@@ -128,15 +112,21 @@ class PoseTracker(
         }
     }
 
-    fun process(bitmap: Bitmap, rotationDegrees: Int = 0) {
-        val cfg = activeConfig ?: return
-        var ts = SystemClock.uptimeMillis()
+    /** Finds the bodies in [picture] and marks it done as soon as the next one can be used. */
+    fun process(picture: CameraPicture) {
+        val cfg = activeConfig ?: return picture.done()
+        // Movement speed depends on when pictures were taken, not on when they got here.
+        var ts = picture.capturedAtMs
         if (ts <= lastTimestampMs) ts = lastTimestampMs + 1
         lastTimestampMs = ts
 
         when (cfg.backend) {
-            PoseBackend.MEDIAPIPE -> processMediaPipe(bitmap, rotationDegrees, ts)
-            PoseBackend.YOLO26_LITERT -> processYolo(bitmap, rotationDegrees, ts, cfg)
+            PoseBackend.MEDIAPIPE -> processMediaPipe(picture, ts)
+            PoseBackend.YOLO26_LITERT -> try {
+                processYolo(picture.bitmap, picture.rotationDegrees, ts, cfg)
+            } finally {
+                picture.done()
+            }
         }
     }
 
@@ -152,7 +142,8 @@ class PoseTracker(
         }
         landmarker = null
         pendingFrames.clear()
-        mediaPipeGate.reset()
+        watchdog.removeCallbacks(onTimeout)
+        inFlight.releaseAll()
         mpInputBitmaps.fill(null)
         mpInputCanvases.fill(null)
 
@@ -237,7 +228,7 @@ class PoseTracker(
             .setMinTrackingConfidence(mediaPipeTrackingConfidence(config.trackingConfidence))
             .setResultListener(::onMediaPipeResult)
             .setErrorListener { e ->
-                mediaPipeGate.reset()
+                inFlight.releaseAll()
                 reportDetectError("result listener error", e)
             }
             .build()
@@ -261,13 +252,18 @@ class PoseTracker(
         return dst
     }
 
-    private fun processMediaPipe(bitmap: Bitmap, rotationDegrees: Int, ts: Long) {
-        val lm = landmarker ?: return
+    private fun processMediaPipe(picture: CameraPicture, ts: Long) {
+        val lm = landmarker ?: return picture.done()
+        val bitmap = picture.bitmap
+        val rotationDegrees = picture.rotationDegrees
         lastRotationDegrees = rotationDegrees
         if (pendingFrames.size > 4) {
             pendingFrames.entries.removeIf { ts - it.key > 1500L }
         }
-        mediaPipeGate.markStarted(ts)
+        inFlight.hold(ts, picture.done)
+        // The native runtime can drop a frame without calling back. Never freeze tracking over it.
+        inFlightTs = ts
+        watchdog.postDelayed(onTimeout, IN_FLIGHT_TIMEOUT_MS)
         pendingFrames[ts] = PendingFrame(rotationDegrees, bitmap)
         try {
             val inferBitmap = prepareMediaPipeInput(bitmap)
@@ -277,13 +273,18 @@ class PoseTracker(
             lm.detectAsync(BitmapImageBuilder(inferBitmap).build(), imageOptions, ts)
         } catch (e: RuntimeException) {
             pendingFrames.remove(ts)
-            mediaPipeGate.markFinished(ts)
+            finishInFlight(ts)
             reportDetectError("detectAsync threw", e)
         }
     }
 
+    private fun finishInFlight(ts: Long) {
+        if (ts == inFlightTs) watchdog.removeCallbacks(onTimeout)
+        inFlight.finish(ts)
+    }
+
     private fun onMediaPipeResult(result: PoseLandmarkerResult, input: MPImage) {
-        mediaPipeGate.markFinished(result.timestampMs())
+        finishInFlight(result.timestampMs())
         val pending = pendingFrames.remove(result.timestampMs())
         val rot = pending?.rotationDegrees ?: lastRotationDegrees
         val bitmap = pending?.bitmap ?: try {
@@ -472,6 +473,7 @@ class PoseTracker(
     }
 
     companion object {
+        private const val TAG = "PoseTracker"
         private const val KEY_PROCESSOR = "tracker-processor"
         private const val KEY_START = "tracker-start"
         private const val KEY_DETECT = "tracker-detect"

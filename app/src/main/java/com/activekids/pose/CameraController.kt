@@ -2,10 +2,16 @@ package com.activekids.pose
 
 import android.graphics.Bitmap
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CaptureRequest
+import android.os.SystemClock
+import android.util.Log
+import android.util.Range
 import android.util.Size
 import android.view.Surface
 import androidx.activity.ComponentActivity
+import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
@@ -23,41 +29,48 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.nio.ByteBuffer
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
 
-/** Opens the chosen camera with CameraX and hands RGBA bitmaps + rotationDegrees to [onBitmap] on [analysisExecutor]. */
+/** One camera picture. Call [done] once, from any thread, to receive the newest picture taken since. */
+class CameraPicture(val bitmap: Bitmap, val rotationDegrees: Int, val capturedAtMs: Long, val done: () -> Unit)
+
+/** Opens the chosen camera with CameraX and hands RGBA pictures to [onPicture] on [analysisExecutor]. */
 class CameraController(
     private val activity: ComponentActivity,
     private val notices: NoticeCenter,
     private val analysisExecutor: Executor,
-    private val shouldProcess: () -> Boolean = { true },
-    private val onBitmap: (Bitmap, Int) -> Unit,
+    private val onPicture: (CameraPicture) -> Unit,
 ) {
     data class Status(
         val active: Boolean = false,
         val label: String = "Camera not started",
         val zoomRatio: Float? = null,
         val resolution: String? = null,
+        /** Highest frame rate requested from the camera. */
+        val framesPerSecond: Int? = null,
     )
 
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status
 
-    private var bound: Pair<CameraChoice, AnalysisResolution>? = null
+    private var bound: Triple<CameraChoice, AnalysisResolution, Int>? = null
     private var frameErrorReported = false
+    private var clockReported = false
     // Ring of reusable RGBA bitmaps touched strictly on analysisExecutor to avoid 3.7 MB LOS allocations per frame.
     private val bitmapRing = arrayOfNulls<Bitmap>(BITMAP_RING_SIZE)
     private var ringIndex = 0
     private var tightRowBuffer: ByteBuffer? = null
     private var rowScratch = ByteArray(0)
 
-    fun bind(choice: CameraChoice, resolution: AnalysisResolution) {
-        if (bound == choice to resolution) return
-        bound = choice to resolution
+    fun bind(choice: CameraChoice, resolution: AnalysisResolution, framesPerSecond: Int) {
+        val wanted = Triple(choice, resolution, framesPerSecond)
+        if (bound == wanted) return
+        bound = wanted
         _status.value = Status(label = tr("Starting camera…", "در حال روشن کردن دوربین…"))
         val future = ProcessCameraProvider.getInstance(activity)
         future.addListener({
             try {
-                bindWith(future.get(), choice, resolution)
+                bindWith(future.get(), choice, resolution, framesPerSecond)
                 notices.clear(KEY_START)
             } catch (e: Exception) {
                 bound = null
@@ -93,10 +106,20 @@ class CameraController(
         }, ContextCompat.getMainExecutor(activity))
     }
 
-    private fun bindWith(provider: ProcessCameraProvider, choice: CameraChoice, resolution: AnalysisResolution) {
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun bindWith(
+        provider: ProcessCameraProvider, choice: CameraChoice, resolution: AnalysisResolution, framesPerSecond: Int,
+    ) {
         val (selector, label) = chooseCamera(provider, choice)
+        val speed = CameraSpeed.pick(
+            CameraSpeed.rangesOf(Camera2Interop.getCameraCharacteristics(provider.getCameraInfo(selector))), framesPerSecond,
+        )
+        if (speed == null || speed.second < framesPerSecond) {
+            // The camera line on the home screen shows the frame rate in use.
+            Log.w(TAG, "fallback=true attempted=${framesPerSecond}fps reason=unsupported fallback=${speed ?: "camera default"}")
+        }
 
-        val analysis = ImageAnalysis.Builder()
+        val builder = ImageAnalysis.Builder()
             .setResolutionSelector(
                 ResolutionSelector.Builder()
                     .setResolutionStrategy(
@@ -110,14 +133,18 @@ class CameraController(
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
             .setTargetRotation(activity.display?.rotation ?: Surface.ROTATION_90)
-            .build()
+        if (speed != null) {
+            Camera2Interop.Extender(builder)
+                .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(speed.first, speed.second))
+        }
+        val analysis = builder.build()
         analysis.setAnalyzer(analysisExecutor, ::analyze)
 
         provider.unbindAll()
         val camera = provider.bindToLifecycle(activity, selector, analysis)
         val actual = analysis.resolutionInfo?.resolution?.let { "${it.width}×${it.height}" }
-        _status.value = Status(active = true, label = label, resolution = actual)
-        if (choice == CameraChoice.REAR_WIDEST) zoomOutFully(camera, label, actual)
+        _status.value = Status(active = true, label = label, resolution = actual, framesPerSecond = speed?.second)
+        if (choice == CameraChoice.REAR_WIDEST) zoomOutFully(camera)
     }
 
     /** Picks the camera; for "widest", the rear camera with the shortest focal length. */
@@ -149,7 +176,7 @@ class CameraController(
     }
 
     /** On Pixels the ultrawide is reached through zoom below 1×. If that's not offered, say so. */
-    private fun zoomOutFully(camera: Camera, label: String, resolution: String?) {
+    private fun zoomOutFully(camera: Camera) {
         val minZoom = camera.cameraInfo.zoomState.value?.minZoomRatio ?: 1f
         if (minZoom >= 0.99f) {
             notices.fallback(
@@ -160,7 +187,7 @@ class CameraController(
                 ),
                 "camera", "zoom below 1x", "minZoomRatio=$minZoom", "zoom 1x",
             )
-            _status.value = Status(active = true, label = label, zoomRatio = 1f, resolution = resolution)
+            _status.value = _status.value.copy(zoomRatio = 1f)
             return
         }
         val zoomFuture = camera.cameraControl.setZoomRatio(minZoom)
@@ -168,7 +195,7 @@ class CameraController(
             try {
                 zoomFuture.get()
                 notices.clear(KEY_ZOOM)
-                _status.value = Status(active = true, label = label, zoomRatio = minZoom, resolution = resolution)
+                _status.value = _status.value.copy(zoomRatio = minZoom)
             } catch (e: Exception) {
                 notices.fallback(
                     KEY_ZOOM,
@@ -178,19 +205,23 @@ class CameraController(
                     ),
                     "camera", "setZoomRatio($minZoom)", e.javaClass.simpleName + ": " + e.message, "zoom 1x",
                 )
-                _status.value = Status(active = true, label = label, zoomRatio = 1f, resolution = resolution)
+                _status.value = _status.value.copy(zoomRatio = 1f)
             }
         }, ContextCompat.getMainExecutor(activity))
     }
 
     private fun analyze(proxy: ImageProxy) {
+        // Only the handed-over picture decides when CameraX may send the next one.
+        var handedOver = false
         try {
-            if (!shouldProcess()) return
+            val captured = capturedAtMs(proxy.imageInfo.timestamp)
             val raw = copyToReusableBitmap(proxy)
-            val degrees = proxy.imageInfo.rotationDegrees
+            val open = AtomicBoolean(true)
             frameErrorReported = false
-            onBitmap(raw, degrees)
+            handedOver = true
+            onPicture(CameraPicture(raw, proxy.imageInfo.rotationDegrees, captured) { if (open.getAndSet(false)) proxy.close() })
         } catch (e: Exception) {
+            if (handedOver) proxy.close()
             if (!frameErrorReported) {
                 frameErrorReported = true
                 notices.error(
@@ -200,8 +231,22 @@ class CameraController(
                 )
             }
         } finally {
-            proxy.close()
+            if (!handedOver) proxy.close()
         }
+    }
+
+    private fun capturedAtMs(sensorNs: Long): Long {
+        CaptureClock.toUptimeMs(sensorNs, System.nanoTime(), SystemClock.elapsedRealtimeNanos())?.let { return it }
+        if (!clockReported) {
+            clockReported = true
+            notices.fallback(
+                KEY_CLOCK,
+                tr("This camera doesn't report when pictures are taken, so jumps may register a little late.",
+                    "این دوربین زمان گرفتن تصویر را گزارش نمی‌کند؛ ممکن است پرش‌ها کمی دیرتر ثبت شوند."),
+                "camera", "sensor timestamp", "timestamp fits no clock", "arrival time",
+            )
+        }
+        return SystemClock.uptimeMillis()
     }
 
     private fun copyToReusableBitmap(proxy: ImageProxy): Bitmap {
@@ -254,6 +299,8 @@ class CameraController(
         const val KEY_CHOICE = "camera-choice"
         const val KEY_ZOOM = "camera-zoom"
         const val KEY_FRAME = "camera-frame"
+        const val KEY_CLOCK = "camera-clock"
+        const val TAG = "CameraController"
         const val BITMAP_RING_SIZE = 5
     }
 }

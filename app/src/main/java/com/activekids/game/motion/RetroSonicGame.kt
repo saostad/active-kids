@@ -63,7 +63,6 @@ internal class RetroSonicGame(
     )
 
     private var activeRom: GenesisRomInfo? = resolvedInitialRom
-    private var floorSit = AppSettings().segaFloorSit
     private var supportsSpinDash = false
     private var romLoaded = false
     private var loadError: String? = null
@@ -199,7 +198,6 @@ internal class RetroSonicGame(
             if (statusToastMs == 0L) statusToast = null
         }
 
-        floorSit = settings.segaFloorSit
         val p1 = players.firstOrNull()
         val pose = if (p1 != null && transform != null) {
             p1.resilientMotionPose(transform, settings.landmarkVisibility, cachedTorsoHeight)?.also {
@@ -432,11 +430,10 @@ internal class RetroSonicGame(
         drawCenteredText(canvas, romTitle, cx, 180f, 18f, Color.WHITE, maxWidth = maxBezelW)
 
         val downCue = when {
-            floorSit -> tr("Sit on floor", "روی زمین بنشین")
-            supportsSpinDash -> tr("Squat = Spin", "اسکات = چرخش")
+            supportsSpinDash -> tr("Sit = Spin", "نشستن = چرخش")
             activeRom?.title?.contains("sonic", ignoreCase = true) == true ||
-                activeRom?.fileName?.contains("sonic", ignoreCase = true) == true -> tr("Squat = Roll", "اسکات = غلت")
-            else -> tr("Squat = Duck", "اسکات = خم شدن")
+                activeRom?.fileName?.contains("sonic", ignoreCase = true) == true -> tr("Sit = Roll", "نشستن = غلت")
+            else -> tr("Sit = Duck", "نشستن = خم شدن")
         }
         val cues = listOf(
             "◀ ▶" to tr("Step to move", "با گام حرکت کن"),
@@ -510,7 +507,6 @@ internal class RetroSonicGame(
         val downPressed = (lastInput.buttonMask and GenesisButtons.DOWN) != 0
         val downLabel = when {
             lastInput.spinDashCharging -> tr("DOWN + B", "پایین + B")
-            !downPressed && floorSit && !controls.sitCalibrated -> tr("SHOW FEET", "پاها دیده شوند")
             else -> tr("DOWN (▼)", "پایین (▼)")
         }
         drawPadButton(canvas, left, 580f, right, 680f, downLabel, downPressed, 0xFFFACC15.toInt())

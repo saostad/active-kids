@@ -49,6 +49,7 @@ internal class HorseJumpGame(
         footLiftFraction = settings.horseFootLiftPercent / 100f,
         footConfirmMs = (settings.horseFootConfirmSeconds * 1000f).toLong(),
         playbackSpeed = HorseJumpCourse.PLAYBACK_SPEED,
+        motionTuning = settings.bodyMotionTuning,
     )
     private val notices = (context?.applicationContext as? ActiveKidsApp)?.notices
     private var showingPracticeCourse = false

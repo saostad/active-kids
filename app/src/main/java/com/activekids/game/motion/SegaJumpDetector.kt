@@ -3,11 +3,13 @@ package com.activekids.game.motion
 import com.activekids.settings.AppSettings
 
 /**
+ * Accepts a push-off seen by [BodyMotion], and otherwise confirms a hop from the lifted feet.
+ *
  * Look back from the current pose so a hop can register on its first camera frame, even
  * after the player has moved to a different part of the floor. All times are game times.
  */
 internal class SegaJumpDetector {
-    private class Sample(val timeMs: Long, pose: MotionPose, val floorDrop: Float) {
+    private class Sample(val timeMs: Long, pose: MotionPose) {
         val hip = pose.hipCenter.y
         val shoulder = pose.shoulderCenter.y
         val left = pose.leftLeg?.let { it.ankle ?: it.foot }?.y
@@ -43,14 +45,21 @@ internal class SegaJumpDetector {
         pose: MotionPose,
         torso: Float,
         aboveStanding: Float,
-        floorDrop: Float,
         buttonHeld: Boolean,
-        wasDucking: Boolean,
+        gettingUp: Boolean,
+        pushingOff: Boolean,
+        /** Just back on the feet after a sit, when legs unfolding look like lifted feet. */
+        settling: Boolean,
         settings: AppSettings,
     ): Boolean {
         // If tracking missed the descent, the end of the button hold also ends that hop.
-        if (wasDucking || (airborne && !buttonHeld)) reset()
-        val now = Sample(nowMs, pose, floorDrop)
+        if (gettingUp || (airborne && !buttonHeld)) reset()
+        val now = Sample(nowMs, pose)
+        if (pushingOff && !airborne && !buttonHeld) {
+            peak = now
+            recent.clear()
+            return true
+        }
         val rise = torso * settings.segaJumpRisePercent / 100f
         val footLift = torso * settings.segaJumpFootPercent / 100f
         peak?.let { high ->
@@ -71,6 +80,7 @@ internal class SegaJumpDetector {
             for (before in recent) {
                 val bodyRise = before.riseTo(now)
                 if (bodyRise < rise) continue
+                if (settling && (aboveStanding < rise || bodyRise < torso * settings.jumpTakeoffSpeed * (nowMs - before.timeMs) / 1000f)) continue
                 val lift = before.footLiftTo(now)
                 val jumped = if (lift != null) {
                     lift >= footLift
@@ -78,7 +88,7 @@ internal class SegaJumpDetector {
                     // Motion blur can hide both feet. Check for a stronger, measured torso rise
                     // above standing height, accounting for a step closer before takeoff.
                     now.left == null && now.right == null && before.measured && now.measured &&
-                        bodyRise >= rise + footLift && aboveStanding + before.floorDrop >= rise
+                        bodyRise >= rise + footLift && aboveStanding >= rise
                 }
                 if (jumped) {
                     peak = now

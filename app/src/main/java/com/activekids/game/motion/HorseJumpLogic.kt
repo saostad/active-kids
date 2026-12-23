@@ -97,9 +97,10 @@ internal class HorseJumpLogic(
     private val jumpMs: Long = 620L,
     difficulty: GameDifficulty = GameDifficulty.MEDIUM,
     val fences: List<HorseFence> = HorseJumpCourse.FENCES,
-    footLiftFraction: Float = 0.10f,
+    private val footLiftFraction: Float = 0.10f,
     private val footConfirmMs: Long = 300L,
     playbackSpeed: Float = 1f,
+    private val motionTuning: BodyMotionTuning = DEFAULT_BODY_MOTION_TUNING,
 ) {
     private val speed = playbackSpeed.coerceAtLeast(0.25f)
     private var courseRemainder = 0.0
@@ -127,6 +128,7 @@ internal class HorseJumpLogic(
     private var lastClearedJumpStartMs = Long.MIN_VALUE
     private var jumpArmed = true
     private val feet = FootLiftTracker(footLiftFraction, footConfirmMs)
+    private val motion = BodyMotion()
     private var lastBodyTakeoffMs = NO_TAKEOFF
     private var feetHintMs = 0L
     private var cleanStreakForHeal = 0
@@ -188,6 +190,7 @@ internal class HorseJumpLogic(
             crouchTroughMs = -10_000L
             jumpArmed = true
             feet.reset()
+            motion.reset()
             lastBodyTakeoffMs = NO_TAKEOFF
         }
     }
@@ -256,6 +259,7 @@ internal class HorseJumpLogic(
             elapsedMs, clampedDt, pose, torso,
             standingStill = !wasAirborne && !jumpDetected && abs(upVel) < 0.38f && abs(liftAboveBase) < 0.14f,
         )
+        motion.update(clampedDt, pose, motionTuning, airborne = wasAirborne)
         if (jumpDetected && jumpArmed && lastBodyTakeoffMs == NO_TAKEOFF) {
             lastBodyTakeoffMs = elapsedMs
             feet.resetPeak()
@@ -271,7 +275,11 @@ internal class HorseJumpLogic(
 
         val jProg = jumpProgress
         val canTriggerJump = jProg >= 0.72f
-        if (bodyRoseRecently && feet.liftedRecently(elapsedMs) && jumpArmed && canTriggerJump) {
+        val feetLeft = bodyRoseRecently && feet.liftedRecently(elapsedMs)
+        // A push-off this fast has to leave the floor, so there is no need to wait for the feet. Any higher
+        // than this the feet must be up already: pumping arms raise the body estimate and leave them behind.
+        val pushOff = motion.takeoff && feetVisible && motion.aboveStanding(pose) <= torso * footLiftFraction
+        if ((feetLeft || pushOff) && jumpArmed && canTriggerJump) {
             jumpStartedAtMs = elapsedMs
             jumpArmed = false
             didJumpThisStep = true

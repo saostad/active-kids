@@ -49,7 +49,18 @@ Fruit Punch is the reference for how a game looks around the player. Horse Jump,
 - **A clear centre and the game's own HUD.** Hide the generic top pills (`showWavePill = false`, `feverPillLabel = null`) when the game already shows that information in its own themed card, and keep the middle of the screen for the player and the objects.
 - **Telegraphs.** Warn where the next object will come from (edge arrows, a shadow, a pulse) before it arrives.
 
-## 8. Architecture & verification for every game
+## 8. Sitting and jumping come from the player's own body
+
+- **Never compare the body with a saved picture position alone.** Sitting, ducking and takeoff go through the shared `BodyMotion`, which measures the hips against the player's own ankles, knees and learned standing height and takes the middle of the three. That keeps working for any height, distance and camera position, including a camera moved mid-round. A pixel baseline or a fixed drop breaks as soon as someone moves the phone.
+- **React before the movement ends.** `BodyMotion.takeoff` fires during the push-off, and sitting looks ahead by **Movement look-ahead**. Foot lift stays only as a backup.
+- **`BodyMotionTest` plays children and adults in front of cameras at six heights, angles and distances.** Any change to sit or jump detection must keep it and `RetroSonicTest` passing. Add a camera or a body there when a real case is missed; don't tune a threshold for one room.
+- **Never drop camera frames while tracking is busy.** `PoseTracker` keeps the picture open until its result arrives, so CameraX hands over the newest one at once. Frames carry their capture time, and speeds are measured from it.
+
+## 9. Language
+
+- The app opens in Persian (`AppLanguage.DEFAULT`); English is a choice in Settings. Every new text needs both through `tr(en, fa)`.
+
+## 10. Architecture & verification for every game
 
 - **Advance gameplay strictly inside `Game.update(dtMs, players, ...)` using `dtMs`**: never advance round timers, obstacle spawns, or POV video timestamps from wall-clock time (`System.currentTimeMillis` / `SystemClock.uptimeMillis`), so engine-level pauses (player exit, proximity guard, menu overlay) freeze the game cleanly with zero time drift.
 - **Use `GameKind.roundGoal(settings)`**: do not hardcode custom absence-timeout losses; `roundGoal` automatically disables `returnMs` when `pauseWhenPlayerLeaves` is enabled.

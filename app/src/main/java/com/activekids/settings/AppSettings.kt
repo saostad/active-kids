@@ -100,9 +100,10 @@ enum class LimbInputMode(
 
 /** Every tunable that changes how the app behaves. Defaults live here; the Settings screen edits them. */
 data class AppSettings(
-    val language: AppLanguage = AppLanguage.ENGLISH,
+    val language: AppLanguage = AppLanguage.DEFAULT,
     val camera: CameraChoice = CameraChoice.REAR_WIDEST,
     val resolution: AnalysisResolution = AnalysisResolution.HD,
+    val cameraFps: Int = 60,
     val poseBackend: PoseBackend = PoseBackend.MEDIAPIPE,
     val model: PoseModel = PoseModel.FULL,
     val processor: Processor = Processor.GPU,
@@ -118,6 +119,8 @@ data class AppSettings(
     val detectionConfidence: Float = 0.5f,
     val trackingConfidence: Float = 0.5f,
     val motionResponse: Float = 85f,
+    val motionLeadMs: Int = 80,
+    val jumpTakeoffSpeed: Float = 2f,
     val landmarkVisibility: Float = 0.5f,
     val playerLockPercent: Int = 75,
     val playerSignalGapSeconds: Float = 0.35f,
@@ -146,6 +149,7 @@ data class AppSettings(
     val runnerCenterHoldMs: Int = 120,
     val runnerHeartIntervalSeconds: Int = 22,
     val runnerJumpPercent: Float = 25f,
+    val runnerDuckPercent: Float = 16f,
     val runnerJumpSeconds: Float = 0.6f,
     val segaStepPercent: Float = 45f,
     val segaCenterPercent: Float = 55f,
@@ -156,12 +160,8 @@ data class AppSettings(
     val segaJumpRisePercent: Float = 8f,
     val segaJumpFootPercent: Float = 4f,
     val segaJumpWindowMs: Int = 140,
-    val segaFloorSit: Boolean = true,
-    val segaSitDropPercent: Float = 85f,
-    val segaFloorGapPercent: Float = 35f,
-    val segaSquatDepthPercent: Float = 34f,
-    val segaSquatKneePercent: Float = 24f,
-    val segaSquatMinimumPercent: Float = 24f,
+    val segaSitDepthPercent: Float = 50f,
+    val segaSpinDashDelayMs: Int = 200,
     val horseFenceCueSeconds: Float = 2.6f,
     val horseFootLiftPercent: Float = 10f,
     val horseFootConfirmSeconds: Float = 0.4f,
@@ -445,6 +445,33 @@ object SettingSpecs {
         faHelp = "مقدار بیشتر حرکت سریع را زودتر دنبال می‌کند. مقدار کمتر لرزش را کاهش می‌دهد.",
         read = { it.motionResponse }, write = { s, v -> s.copy(motionResponse = v) },
     )
+    val cameraFps = NumberSpec(
+        "cameraFps",
+        "Camera frame rate",
+        "Higher registers jumps and sits sooner. Lower it if the phone gets hot.",
+        30f, 60f, 30f, enUnit = " fps",
+        faLabel = "سرعت تصویر دوربین",
+        faHelp = "مقدار بیشتر پرش و نشستن را زودتر ثبت می‌کند. اگر گوشی داغ می‌شود آن را کم کنید.",
+        read = { it.cameraFps.toFloat() }, write = { s, v -> s.copy(cameraFps = v.roundToInt()) },
+    )
+    val motionLead = NumberSpec(
+        "motionLeadMs",
+        "Movement look-ahead",
+        "Reacts to where a jump or sit is heading, to make up for camera delay. Lower it if moves register before they happen.",
+        0f, 160f, 10f, enUnit = " ms",
+        faLabel = "پیش‌بینی حرکت",
+        faHelp = "به مسیر پرش یا نشستن زودتر واکنش می‌دهد تا تأخیر دوربین جبران شود. اگر حرکت‌ها زودتر از موعد ثبت می‌شوند، آن را کم کنید.",
+        read = { it.motionLeadMs.toFloat() }, write = { s, v -> s.copy(motionLeadMs = v.roundToInt()) },
+    )
+    val jumpTakeoffSpeed = NumberSpec(
+        "jumpTakeoffSpeed",
+        "Jump push-off speed",
+        "How fast the body must rise to count as a jump before the feet leave the floor, in torso heights per second. Raise it if standing up triggers jumps.",
+        1.2f, 4f, 0.1f, decimals = 1,
+        faLabel = "سرعت شروع پرش",
+        faHelp = "سرعت بالا رفتن بدن (قد بالاتنه در ثانیه) برای ثبت پرش پیش از جدا شدن پاها از زمین. اگر بلند شدن پرش حساب می‌شود، آن را بیشتر کنید.",
+        read = { it.jumpTakeoffSpeed }, write = { s, v -> s.copy(jumpTakeoffSpeed = v) },
+    )
     val landmarkVisibility = NumberSpec(
         "landmarkVisibility",
         "Body-point visibility",
@@ -563,6 +590,15 @@ object SettingSpecs {
         faHelp = "میزان بالا رفتن لگن نسبت به قد بالاتنه برای ثبت پرش.",
         read = { it.runnerJumpPercent }, write = { s, v -> s.copy(runnerJumpPercent = v) },
     )
+    val runnerDuckPercent = NumberSpec(
+        "runnerDuckPercent",
+        "Duck depth",
+        "How far your hips must drop to duck, relative to torso height.",
+        10f, 40f, 2f, enUnit = " %",
+        faLabel = "عمق خم شدن",
+        faHelp = "میزان پایین آمدن لگن نسبت به قد بالاتنه برای ثبت خم شدن.",
+        read = { it.runnerDuckPercent }, write = { s, v -> s.copy(runnerDuckPercent = v) },
+    )
     val runnerJumpSeconds = NumberSpec(
         "runnerJumpSeconds",
         "In-game jump time",
@@ -621,7 +657,7 @@ object SettingSpecs {
         faHelp = "مدتی که بازی هنگام انتظار برای فریم جدید از آخرین حالت تأییدشده استفاده می‌کند. خیابان زامبی تنظیم جداگانه دارد.",
         read = { it.playerSignalGapSeconds }, write = { s, v -> s.copy(playerSignalGapSeconds = v) },
     )
-    val tracking = listOf(maxPlayers, motionResponse, detectionConfidence, trackingConfidence, landmarkVisibility, playerLock, playerSignalGap)
+    val tracking = listOf(maxPlayers, motionResponse, motionLead, jumpTakeoffSpeed, detectionConfidence, trackingConfidence, landmarkVisibility, playerLock, playerSignalGap)
     val minimumWinSeconds = NumberSpec(
         "minimumWinSeconds",
         "Earliest win",
@@ -704,7 +740,7 @@ object SettingSpecs {
     val trailDash = listOf(
         runnerHeartIntervalSeconds, runnerZoneSeconds, runnerApproachSeconds,
         runnerSpacingSeconds, runnerCrossTrackExtraSeconds, runnerObstacleCueSeconds, runnerStepPercent,
-        runnerCenterHoldMs, runnerJumpPercent, runnerJumpSeconds, runnerStrideSeconds,
+        runnerCenterHoldMs, runnerJumpPercent, runnerJumpSeconds, runnerDuckPercent, runnerStrideSeconds,
     )
     private fun gameNumber(
         key: String,
@@ -751,21 +787,12 @@ object SettingSpecs {
             gameNumber("segaJumpWindowMs", "Takeoff window", "How far back to compare body and foot movement. Increase for slower takeoffs.",
                 "بازه شروع پرش", "مدت زمانی که حرکت بدن و پاها در آن مقایسه می‌شود. برای پرش‌های آهسته‌تر این مقدار را بیشتر کنید.",
                 80f..260f, 20f, " ms", { it.segaJumpWindowMs.toFloat() }, { s, v -> s.copy(segaJumpWindowMs = v.roundToInt()) }),
-            gameNumber("segaSitDropPercent", "Seated drop", "Minimum drop of both hips and shoulders, as a percentage of standing torso height.",
-                "عمق نشستن", "حداقل پایین رفتن لگن و شانه‌ها به درصدی از قد بالاتنه در حالت ایستاده.",
-                60f..120f, 5f, " %", { it.segaSitDropPercent }, { s, v -> s.copy(segaSitDropPercent = v) }),
-            gameNumber("segaFloorGapPercent", "Distance from floor", "How close the hips must be to standing ankle height, relative to torso height. Lower for stricter detection.",
-                "فاصله از زمین", "حداکثر فاصله لگن از سطح مچ پا در حالت ایستاده، نسبت به قد بالاتنه. مقدار کمتر تشخیص را سخت‌گیرانه‌تر می‌کند.",
-                15f..60f, 5f, " %", { it.segaFloorGapPercent }, { s, v -> s.copy(segaFloorGapPercent = v) }),
-            gameNumber("segaSquatDepthPercent", "Squat depth", "How far your hips and shoulders must drop relative to torso height when knee bend is unclear. Increase if standing still triggers a squat.",
-                "عمق اسکات", "میزان پایین رفتن لگن و شانه‌ها نسبت به قد بالاتنه وقتی خم شدن زانوها مشخص نیست. اگر هنگام ایستادن اسکات ثبت می‌شود، عدد را بیشتر کنید.",
-                20f..50f, 2f, " %", { it.segaSquatDepthPercent }, { s, v -> s.copy(segaSquatDepthPercent = v) }),
-            gameNumber("segaSquatKneePercent", "Knee bend for a squat", "How much the vertical distance from hip to knee must shrink on both legs to recognize a shallow squat.",
-                "خم شدن زانو برای اسکات", "میزان کاهش فاصله عمودی بین لگن و زانو در هر دو پا برای تشخیص اسکات کم‌عمق.",
-                20f..50f, 2f, " %", { it.segaSquatKneePercent }, { s, v -> s.copy(segaSquatKneePercent = v) }),
-            gameNumber("segaSquatMinimumPercent", "Minimum squat movement", "How far both hips and shoulders must lower relative to torso height, even with bent knees. Increase to filter out small movements.",
-                "حداقل حرکت برای اسکات", "حداقل میزان پایین رفتن لگن و شانه‌ها نسبت به قد بالاتنه حتی با زانوهای خمیده. برای حذف حرکت‌های کوچک عدد را بیشتر کنید.",
-                5f..40f, 1f, " %", { it.segaSquatMinimumPercent }, { s, v -> s.copy(segaSquatMinimumPercent = v) }),
+            gameNumber("segaSitDepthPercent", "How low to sit", "How far down from standing to the floor presses Down. Lower reacts sooner; higher ignores half squats.",
+                "عمق نشستن", "چند درصد از فاصله ایستادن تا زمین باید پایین برود تا دکمه پایین زده شود. مقدار کمتر زودتر واکنش می‌دهد و مقدار بیشتر نیم‌خیز را نادیده می‌گیرد.",
+                30f..80f, 5f, " %", { it.segaSitDepthPercent }, { s, v -> s.copy(segaSitDepthPercent = v) }),
+            gameNumber("segaSpinDashDelayMs", "Spin Dash delay", "How long to sit before Spin Dash starts charging. Lower charges sooner.",
+                "تأخیر چرخش سریع", "مدت نشستن پیش از شروع شارژ چرخش سریع سونیک. مقدار کمتر زودتر شارژ می‌کند.",
+                100f..600f, 50f, " ms", { it.segaSpinDashDelayMs.toFloat() }, { s, v -> s.copy(segaSpinDashDelayMs = v.roundToInt()) }),
         )),
         SettingSectionSpec("Horse Jump", "Horse Jump", "پرش با اسب", listOf(
             gameNumber("horseFenceCueSeconds", "Fence cue time", "How long the fence cue appears before takeoff and the result stays after a jump.",

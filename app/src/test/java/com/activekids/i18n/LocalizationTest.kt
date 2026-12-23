@@ -113,7 +113,15 @@ class LocalizationTest {
             assertTrue(hasPersianScript(it.shortLabel))
         }
         GoalSetting.entries.forEach { assertTrue(hasPersianScript(it.title)) }
-        assertEquals(AppLanguage.ENGLISH, AppSettings().language)
+        assertEquals(AppLanguage.PERSIAN, AppSettings().language)
+    }
+
+    @Test
+    fun appOpensInPersianAndKeepsALaterChoiceOfEnglish() {
+        assertEquals(AppLanguage.PERSIAN, AppLanguage.atStartup(saved = null, choiceIsCurrent = false))
+        assertEquals(AppLanguage.PERSIAN, AppLanguage.atStartup(saved = AppLanguage.ENGLISH, choiceIsCurrent = false))
+        assertEquals(AppLanguage.ENGLISH, AppLanguage.atStartup(saved = AppLanguage.ENGLISH, choiceIsCurrent = true))
+        assertEquals(AppLanguage.PERSIAN, AppLanguage.atStartup(saved = AppLanguage.PERSIAN, choiceIsCurrent = true))
     }
 
     @Test

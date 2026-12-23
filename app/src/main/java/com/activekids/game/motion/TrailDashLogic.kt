@@ -115,6 +115,7 @@ internal class TrailRunner(val slot: Int, jumpMs: Long) {
     internal var wasRaised = false
     internal var jumpArmed = true
     internal val feet = FootLiftTracker(minLiftFraction = 0.06f, confirmMs = 240L)
+    internal val motion = BodyMotion()
     internal var lastBodyTakeoffMs = Long.MIN_VALUE
     internal var wasHandRaised = false
 
@@ -207,6 +208,8 @@ internal class TrailDashLogic(
     private val crossTrackExtraMs: Long = (AppSettings().runnerCrossTrackExtraSeconds * 1000f).toLong(),
     private val obstacleCueMs: Long = (AppSettings().runnerObstacleCueSeconds * 1000f).toLong(),
     startZone: TrailZone = TrailZone.EMERALD_COAST,
+    private val duckFraction: Float = AppSettings().runnerDuckPercent / 100f,
+    private val motionTuning: BodyMotionTuning = DEFAULT_BODY_MOTION_TUNING,
 ) {
     private val visualApproachMs: Long = if (enableAdvancedFeatures) (approachMs * 1.45f).toLong() else approachMs
     private val startMs = campaignDurationMs?.let(startZone::startMs) ?: 0L
@@ -348,6 +351,7 @@ internal class TrailDashLogic(
             r.crouchTroughMs = -10_000L
             r.jumpArmed = true
             r.feet.reset()
+            r.motion.reset()
             r.lastBodyTakeoffMs = Long.MIN_VALUE
         }
     }
@@ -620,6 +624,7 @@ internal class TrailDashLogic(
             val bodyJumpDetected = highEnough || fastTakeoff || crouchSpringTakeoff
 
             if (pose != null) {
+                r.motion.update(dtMs, pose, motionTuning, airborne = airborne)
                 r.feet.update(
                     nowMs = elapsedMs,
                     dtMs = dtMs,
@@ -639,7 +644,8 @@ internal class TrailDashLogic(
             val feetConfirmed = !feetVisible ||
                 r.feet.liftedRecently(elapsedMs) ||
                 (liftAboveBase >= jumpFraction * 1.15f && shoulderLift >= jumpFraction * 0.90f)
-            val jumpDetected = if (feetVisible) bodyRoseRecently && feetConfirmed else bodyJumpDetected
+            // A push-off this fast has to leave the floor, so there is no need to wait for the feet.
+            val jumpDetected = r.motion.takeoff || if (feetVisible) bodyRoseRecently && feetConfirmed else bodyJumpDetected
 
             val jProg = r.jumpProgress(elapsedMs, jumpMs)
             val canTriggerJump = !airborne || jProg >= 0.78f
@@ -656,7 +662,11 @@ internal class TrailDashLogic(
             r.wasRaised = jumpDetected
 
             val airborneAfterTrigger = r.jumpProgress(elapsedMs, jumpMs) < 1f
-            r.ducking = (hipCenter.y - baseY >= torso * 0.16f) && upVel < 0.70f && !airborneAfterTrigger
+            // A moved camera shifts the whole picture, so when the legs are in view they have to look bent too.
+            val droppedLow = hipCenter.y - baseY >= torso * duckFraction
+            val low = if (pose == null || !r.motion.legsSeen) droppedLow
+            else r.motion.lowered >= duckFraction * if (droppedLow) 0.3f else 1.25f
+            r.ducking = low && upVel < 0.70f && !airborneAfterTrigger
 
             val feetPlanted = feetVisible && !r.feet.liftedRecently(elapsedMs)
             val maxDriftAdapt = if (feetPlanted) 0.35f else 0.14f

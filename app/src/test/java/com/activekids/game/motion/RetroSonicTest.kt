@@ -22,7 +22,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class RetroSonicTest {
-    private val squatMode = AppSettings(segaFloorSit = false)
+    private val shallowSit = AppSettings(segaSitDepthPercent = 30f)
 
     @get:Rule
     val tempFolder = TemporaryFolder()
@@ -314,32 +314,36 @@ class RetroSonicTest {
     }
 
     @Test
-    fun `jump sensitivity and takeoff window are applied in both Down modes`() {
-        for (floorSit in listOf(false, true)) {
-            val settings = AppSettings(segaFloorSit = floorSit, segaJumpRisePercent = 14f, segaJumpFootPercent = 8f)
-            val controls = RetroSonicControls(settings)
-            controls.update(33L, fullPose())
-            assertFalse(controls.update(33L, hopPose(0f, 24f, 20f)).jumping)
-            assertFalse(controls.update(33L, hopPose(0f, 36f, 12f)).jumping)
-            assertTrue(controls.update(33L, hopPose(0f, 36f, 20f)).jumping)
+    fun `jump sensitivity and takeoff window tune the hop confirmed by the feet`() {
+        // Slow enough that only the feet, not the push-off speed, can confirm the hop.
+        fun hop(lift: Float, footLift: Float) = hopPose(0f, lift, footLift).copy(sampleIntervalMs = 100L)
+        val controls = RetroSonicControls(AppSettings(segaJumpRisePercent = 14f, segaJumpFootPercent = 8f))
+        fun step(lift: Float, footLift: Float) = controls.update(100L, hop(lift, footLift)).jumping
+        fun stand() {
             controls.reset()
-            controls.update(33L, fullPose())
-            repeat(5) { assertFalse(controls.update(33L, hopPose(0f, 36f, 0f)).jumping) }
-            assertFalse(controls.update(33L, hopPose(0f, 36f, 20f)).jumping)
+            repeat(3) { assertFalse(step(0f, 0f)) }
         }
+        stand()
+        assertFalse("Body rose too little", step(24f, 20f))
+        stand()
+        assertFalse("Feet rose too little", step(36f, 12f))
+        stand()
+        assertTrue(step(36f, 20f))
+        stand()
+        repeat(5) { assertFalse(step(36f, 0f)) }
+        assertFalse("The rise was too long ago", step(36f, 20f))
     }
 
     @Test
     fun `delayed ankle lift can confirm a hop but a planted foot or stale pose cannot`() {
         val controls = RetroSonicControls()
-        val standing = hopPose(65f)
-        controls.update(33L, fullPose())
-        repeat(10) { controls.update(33L, standing) }
-        val up = hopPose(65f, lift = 30f)
-        assertFalse(controls.update(33L, up.copy(leftLeg = standing.leftLeg)).jumping)
-        assertTrue(controls.update(33L, up).jumping)
+        // Slower than a push-off, so the feet decide.
+        fun slow(lift: Float) = hopPose(65f, lift).copy(sampleIntervalMs = 100L)
+        repeat(10) { controls.update(100L, slow(0f)) }
+        assertFalse(controls.update(100L, slow(30f).copy(leftLeg = slow(0f).leftLeg)).jumping)
+        assertTrue(controls.update(33L, slow(30f).copy(sampleIntervalMs = 33L)).jumping)
         assertEquals(0, controls.update(33L, null).buttonMask)
-        repeat(12) { assertFalse(controls.update(33L, up).jumping) }
+        repeat(12) { assertFalse(controls.update(33L, slow(30f)).jumping) }
     }
 
     @Test
@@ -354,6 +358,23 @@ class RetroSonicTest {
         assertTrue(controls.update(33L, top).jumping)
     }
 
+    /** Moves between two poses at the speed of a person instead of teleporting. */
+    private fun move(controls: RetroSonicControls, from: MotionPose, to: MotionPose, ms: Long, each: (RetroSonicInputState) -> Unit = {}) {
+        fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
+        fun mix(a: Point, b: Point, t: Float) = Point(mix(a.x, b.x, t), mix(a.y, b.y, t))
+        fun mix(a: Leg, b: Leg, t: Float) = Leg(mix(a.hip, b.hip, t), mix(a.knee!!, b.knee!!, t), mix(a.ankle!!, b.ankle!!, t))
+        val steps = (ms / 33L).toInt()
+        for (i in 1..steps) {
+            val t = i / steps.toFloat()
+            each(controls.update(33L, to.copy(
+                hipCenter = mix(from.hipCenter, to.hipCenter, t), torsoHeight = mix(from.torsoHeight, to.torsoHeight, t),
+                left = Arm(mix(from.left.shoulder, to.left.shoulder, t), to.left.hand),
+                right = Arm(mix(from.right.shoulder, to.right.shoulder, t), to.right.hand),
+                leftLeg = mix(from.leftLeg!!, to.leftLeg!!, t), rightLeg = mix(from.rightLeg!!, to.rightLeg!!, t),
+            )))
+        }
+    }
+
     private fun assertStanding(controls: RetroSonicControls, pose: MotionPose) {
         repeat(150) {
             val state = controls.update(20L, pose)
@@ -365,12 +386,12 @@ class RetroSonicTest {
 
     @Test
     fun `lowering the starting hand establishes a relaxed standing height before a real squat`() {
-        val controls = RetroSonicControls(squatMode)
+        val controls = RetroSonicControls(shallowSit)
         repeat(10) { controls.update(20L, makePose(shoulderY = 290f, leftHandY = 120f)) }
         // The wrist crosses the START threshold before the player has relaxed.
         controls.update(20L, makePose(shoulderY = 290f, leftHandY = 260f))
         assertStanding(controls, makePose())
-        val squat = makePose(shoulderY = 440f)
+        val squat = makePose(shoulderY = 510f)
         repeat(150) { assertTrue(controls.update(20L, squat).crouching) }
         assertStanding(controls, makePose())
     }
@@ -387,38 +408,43 @@ class RetroSonicTest {
     fun `small hip dips with larger shoulder movements never hold Down or charge Spin Dash`() {
         // Rounded controller displacements at the smaller torso scale seen on the Pixel.
         // Exercise both a modest change in knee span and a large tracking error.
-        val controls = RetroSonicControls(squatMode)
+        val controls = RetroSonicControls(shallowSit)
         controls.update(20L, fullPose(hipY = 570f, shoulderY = 425f, leftKneeY = 679f, rightKneeY = 679f))
         val lean = fullPose(hipY = 585f, shoulderY = 460f, leftKneeY = 680f, rightKneeY = 680f)
         val dip = fullPose(hipY = 597f, shoulderY = 465f, leftKneeY = 665f, rightKneeY = 665f)
         assertStanding(controls, lean)
         assertStanding(controls, dip)
-        val squat = fullPose(hipY = 626f, shoulderY = 481f, leftKneeY = 679f, rightKneeY = 679f)
+        val squat = fullPose(hipY = 700f, shoulderY = 555f, leftKneeY = 750f, rightKneeY = 750f)
         repeat(50) { assertTrue(controls.update(20L, squat).crouching) }
         assertStanding(controls, dip)
     }
 
     @Test
-    fun `Down requires sitting by the floor and releases while getting up`() {
+    fun `Down requires sitting and a half squat does not hold it`() {
         val controls = RetroSonicControls()
-        controls.update(20L, fullPose())
-        val halfSeated = fullPose(hipY = 720f, shoulderY = 510f, leftKneeY = 740f, rightKneeY = 740f)
-        assertStanding(controls, halfSeated)
+        repeat(5) { controls.update(33L, fullPose()) }
+        val halfSquat = fullPose(hipY = 705f, shoulderY = 495f, leftKneeY = 750f, rightKneeY = 750f)
+        for (ms in listOf(260L, 600L, 1200L)) {
+            move(controls, fullPose(), halfSquat, ms)
+            // Dropping this fast may tap Down for a moment, but it must not stay pressed.
+            repeat(4) { controls.update(33L, halfSquat) }
+            assertStanding(controls, halfSquat)
+            move(controls, halfSquat, fullPose(), maxOf(ms, 400L)) { assertFalse(it.jumping) }
+            assertStanding(controls, fullPose())
+        }
         val seated = fullPose(hipY = 850f, shoulderY = 640f, leftKneeY = 795f, rightKneeY = 795f)
+        move(controls, fullPose(), seated, 500L)
         repeat(20) {
             val state = controls.update(20L, seated)
             assertEquals(GenesisButtons.DOWN, state.buttonMask and GenesisButtons.DOWN)
             if (it > 10) assertTrue(state.spinDashCharging)
         }
-        assertStanding(controls, halfSeated)
+        move(controls, seated, fullPose(), 700L) { assertFalse(it.jumping) }
         assertStanding(controls, fullPose())
-        controls.reset()
-        controls.update(20L, makePose())
-        assertStanding(controls, makePose(shoulderY = 640f))
     }
 
     @Test
-    fun `one visible standing foot is enough for Down with crossed legs and a hidden hip`() {
+    fun `Down stays held with crossed legs and hidden hips`() {
         val controls = RetroSonicControls()
         val transform = FrameTransform(1920f, 1080f, 1920f, 1080f, true)
         fun frame(seated: Boolean, showHip: Boolean = true): Int {
@@ -436,8 +462,7 @@ class RetroSonicTest {
             return controls.buttonsForFrame(input)
         }
         assertEquals(0, frame(false))
-        assertEquals(0, frame(true, showHip = false))
-        repeat(12) { assertEquals(GenesisButtons.DOWN, frame(true)) }
+        repeat(12) { assertEquals(GenesisButtons.DOWN, frame(true, showHip = it % 3 != 0)) }
         assertEquals(0, controls.buttonsForFrame(controls.update(33L, null)))
         assertEquals(0, frame(false))
     }
@@ -457,7 +482,7 @@ class RetroSonicTest {
     }
 
     @Test
-    fun `crossed legs hiding both hips need both knees by the floor and low shoulders`() {
+    fun `crossed legs hiding both hips count as sitting once the shoulders are low`() {
         val controls = RetroSonicControls()
         controls.update(33L, fullPose())
         val transform = FrameTransform(1920f, 1080f, 1920f, 1080f, false)
@@ -471,9 +496,10 @@ class RetroSonicTest {
             val pose = TrackedPlayer(0, marks).resilientMotionPose(transform, 0.5f, 220f)
             return controls.buttonsForFrame(controls.update(33L, pose, autoSpinDash = false))
         }
-        assertEquals(0, frame(620f, null))
-        assertEquals(0, frame(620f, 750f))
+        repeat(20) { assertEquals(0, frame(360f + it * 5f, 750f)) }
+        repeat(10) { assertEquals(0, frame(460f, null)) }
         repeat(10) { assertEquals(GenesisButtons.DOWN, frame(620f, 815f)) }
+        repeat(10) { assertEquals(GenesisButtons.DOWN, frame(620f, null)) }
         assertEquals(0, frame(360f, 815f))
     }
 
@@ -482,15 +508,13 @@ class RetroSonicTest {
         val controls = RetroSonicControls()
         controls.update(33L, fullPose())
         val seated = fullPose(hipY = 830f, shoulderY = 610f, leftKneeY = 800f, rightKneeY = 800f, ankleY = 990f)
-        repeat(12) {
+        repeat(16) {
             val state = controls.update(33L, seated, autoSpinDash = false)
             assertTrue(state.crouching)
             assertEquals(GenesisButtons.DOWN, controls.buttonsForFrame(state))
         }
-        for (rise in 1..5) {
-            val pose = fullPose(hipY = 830f - rise * 50f, shoulderY = 610f - rise * 50f, ankleY = 990f - rise * 22f)
-            assertEquals(0, controls.buttonsForFrame(controls.update(33L, pose)))
-        }
+        move(controls, seated, fullPose(), 700L) { assertFalse(it.jumping) }
+        assertStanding(controls, fullPose())
         assertTrue(controls.update(33L, hopPose(0f, 30f)).jumping)
     }
 
@@ -515,13 +539,13 @@ class RetroSonicTest {
         )
         controls.update(33L, fullPose().cropFeet())
         val seated = fullPose(hipY = 830f, shoulderY = 610f, leftKneeY = 790f, rightKneeY = 810f)
-        val oneStraight = seated.copy(rightLeg = seated.rightLeg?.copy(knee = Point(990f, 1000f)))
-        assertStanding(controls, oneStraight.cropFeet())
         repeat(10) {
             val state = controls.update(33L, seated.cropFeet(), autoSpinDash = false)
             assertEquals(GenesisButtons.DOWN, controls.buttonsForFrame(state))
         }
         assertStanding(controls, fullPose().cropFeet())
+        val oneStraight = seated.copy(rightLeg = seated.rightLeg?.copy(knee = Point(990f, 1000f)))
+        assertStanding(controls, oneStraight.cropFeet())
     }
 
     @Test
@@ -552,8 +576,8 @@ class RetroSonicTest {
             return controls.update(33L, player.motionPose(transform, 0.5f))
         }
         repeat(5) { assertFalse(frame(0f).crouching) }
-        for (i in 1..15) assertFalse(frame(i / 100f).crouching)
-        for (i in 16..25) frame(i / 100f)
+        for (i in 1..11) assertFalse(frame(i / 100f).crouching)
+        for (i in 12..25) frame(i / 100f)
         repeat(10) { assertTrue(frame(0.25f).crouching) }
         for (i in 24 downTo 0) assertFalse(frame(i / 100f).jumping)
         assertEquals(0, frame(0f).buttonMask)
@@ -569,7 +593,7 @@ class RetroSonicTest {
 
     @Test
     fun `upright shifts do not press Down or keep it held after a squat`() {
-        val controls = RetroSonicControls(squatMode)
+        val controls = RetroSonicControls(shallowSit)
         controls.update(20L, fullPose())
         val shifted = fullPose(hipY = 625f, shoulderY = 405f, leftKneeY = 795f, rightKneeY = 795f, ankleY = 925f)
         assertStanding(controls, shifted)
@@ -579,7 +603,7 @@ class RetroSonicTest {
 
     @Test
     fun `a whole frame shift moves the feet too and is not a squat`() {
-        val controls = RetroSonicControls(squatMode)
+        val controls = RetroSonicControls(shallowSit)
         controls.update(20L, fullPose())
         val standing = fullPose(hipY = 660f, shoulderY = 440f, leftKneeY = 830f, rightKneeY = 830f, ankleY = 960f)
         assertStanding(controls, standing)
@@ -589,22 +613,20 @@ class RetroSonicTest {
     }
 
     @Test
-    fun `Sega squat settings control the depth and knee assisted gestures independently`() {
-        fun crouches(pose: MotionPose, settings: AppSettings): Boolean {
-            val controls = RetroSonicControls()
-            controls.update(20L, fullPose(), settings)
-            return controls.update(20L, pose, settings).crouching
+    fun `how low to sit is one setting that follows the player's own legs`() {
+        fun sits(drop: Float, depth: Float): Boolean {
+            val controls = RetroSonicControls(AppSettings(segaSitDepthPercent = depth))
+            controls.update(33L, fullPose())
+            // Legs span 300 px while standing; the knees fold as the hips come down.
+            val pose = fullPose(hipY = 580f + drop, shoulderY = 360f + drop, leftKneeY = 750f + drop * 0.2f, rightKneeY = 750f + drop * 0.2f)
+            move(controls, fullPose(), pose, 1200L)
+            repeat(10) { controls.update(33L, pose) }
+            return controls.update(33L, pose).crouching
         }
-        val defaults = squatMode
-        val deep = makePose(shoulderY = 440f)
-        val shallow = fullPose(hipY = 602f, shoulderY = 382f, leftKneeY = 710f, rightKneeY = 712f)
-        assertTrue(crouches(deep, defaults))
-        assertFalse(crouches(deep, defaults.copy(segaSquatDepthPercent = 40f)))
-        assertFalse(crouches(shallow, defaults))
-        val sensitive = defaults.copy(segaSquatMinimumPercent = 8f)
-        assertTrue(crouches(shallow, sensitive))
-        assertFalse(crouches(shallow, sensitive.copy(segaSquatKneePercent = 40f)))
-        assertFalse(crouches(shallow, sensitive.copy(segaSquatMinimumPercent = 12f)))
+        assertTrue(sits(drop = 165f, depth = 50f))
+        assertFalse(sits(drop = 135f, depth = 50f))
+        assertTrue(sits(drop = 135f, depth = 40f))
+        assertFalse(sits(drop = 165f, depth = 60f))
     }
 
     @Test
@@ -619,13 +641,13 @@ class RetroSonicTest {
 
     @Test
     fun `squatting while stationary holds DOWN and auto-pulses B for Spin Dash`() {
-        val controls = RetroSonicControls(squatMode)
+        val controls = RetroSonicControls(shallowSit)
         controls.update(16L, makePose(hipX = 960f, shoulderY = 360f))
 
-        // Squat down by 80px, just over a third of torso height.
+        // Go down by 150px, half of the leg length.
         var sawSpinDashPulse = false
         for (i in 0 until 20) {
-            val state = controls.update(20L, makePose(hipX = 960f, shoulderY = 440f))
+            val state = controls.update(20L, makePose(hipX = 960f, shoulderY = 510f))
             assertTrue(state.crouching)
             assertTrue((state.buttonMask and GenesisButtons.DOWN) != 0)
             if (state.spinDashCharging && (state.buttonMask and GenesisButtons.B) != 0) {
@@ -642,11 +664,11 @@ class RetroSonicTest {
 
     @Test
     fun `squatting while running rolls without Spin Dash B pulses`() {
-        val controls = RetroSonicControls(squatMode)
+        val controls = RetroSonicControls(shallowSit)
         controls.update(16L, makePose(hipX = 960f, shoulderY = 360f))
 
         for (i in 0 until 20) {
-            val state = controls.update(20L, makePose(hipX = 1120f, shoulderY = 440f))
+            val state = controls.update(20L, makePose(hipX = 1120f, shoulderY = 510f))
             assertTrue(state.movingRight)
             assertTrue(state.crouching)
             assertFalse(state.spinDashCharging)
@@ -658,11 +680,11 @@ class RetroSonicTest {
 
     @Test
     fun `squatting in Sonic 1 or non-Spin-Dash games holds DOWN without pulsing B`() {
-        val controls = RetroSonicControls(squatMode)
+        val controls = RetroSonicControls(shallowSit)
         controls.update(16L, makePose(hipX = 960f, shoulderY = 360f))
 
         for (i in 0 until 25) {
-            val state = controls.update(20L, makePose(hipX = 960f, shoulderY = 440f), autoSpinDash = false)
+            val state = controls.update(20L, makePose(hipX = 960f, shoulderY = 510f), autoSpinDash = false)
             assertTrue(state.crouching)
             assertFalse(state.spinDashCharging)
             assertTrue((state.buttonMask and GenesisButtons.DOWN) != 0)
@@ -672,7 +694,7 @@ class RetroSonicTest {
 
     @Test
     fun `slow squat is not swallowed by baseline drift and stays steady with hysteresis`() {
-        val controls = RetroSonicControls(squatMode)
+        val controls = RetroSonicControls(shallowSit)
         fun fullPose(hipY: Float, shoulderY: Float, kneeY: Float, ankleY: Float = 860f): MotionPose {
             val hipX = 960f
             return MotionPose(
@@ -694,16 +716,16 @@ class RetroSonicTest {
         var enteredAtFrame = -1
         for (i in 1..70) {
             val frac = i / 70f
-            val hipY = 580f + 76f * frac
-            val shoulderY = 360f + 76f * frac
-            val kneeY = 740f - 10f * frac
+            val hipY = 580f + 110f * frac
+            val shoulderY = 360f + 110f * frac
+            val kneeY = 740f + 20f * frac
             val s = controls.update(20L, fullPose(hipY = hipY, shoulderY = shoulderY, kneeY = kneeY))
             if (s.crouching && enteredAtFrame < 0) enteredAtFrame = i
         }
         assertTrue("Slow squat must trigger crouching instead of being swallowed by baseline drift", enteredAtFrame in 1..70)
 
         // Bounce back above the entry depth while knee tracking briefly looks straight.
-        for (hipY in listOf(650f, 644f, 638f)) {
+        for (hipY in listOf(684f, 678f, 672f)) {
             val held = controls.update(33L, fullPose(hipY = hipY, shoulderY = hipY - 220f, kneeY = hipY + 160f))
             assertTrue("Hysteresis should keep crouch steady through slight landmark jitter (hipY=$hipY)", held.crouching)
         }
@@ -711,7 +733,7 @@ class RetroSonicTest {
 
     @Test
     fun `forward-leaning squat and two-knee squat register while lifting one knee does not`() {
-        val controls = RetroSonicControls(squatMode)
+        val controls = RetroSonicControls(shallowSit)
         // Calibrate standing
         repeat(5) {
             assertFalse(controls.update(20L, fullPose()).crouching)
@@ -728,20 +750,20 @@ class RetroSonicTest {
 
         // 2. A lean alone is ambiguous. A deliberate forward squat also lowers the hips.
         assertFalse(controls.update(20L, fullPose(hipY = 600f, shoulderY = 412f)).crouching)
-        val forwardSquat = controls.update(20L, fullPose(hipY = 640f, shoulderY = 450f))
+        val forwardSquat = controls.update(20L, fullPose(hipY = 690f, shoulderY = 500f))
         assertTrue("Forward-leaning squat should trigger crouching", forwardSquat.crouching)
         assertTrue((forwardSquat.buttonMask and GenesisButtons.DOWN) != 0)
         repeat(5) { controls.update(20L, fullPose()) }
 
         // 3. Both bent knees allow a squat before reaching the full depth.
-        val kneeSquat = controls.update(20L, fullPose(hipY = 640f, shoulderY = 420f))
+        val kneeSquat = controls.update(20L, fullPose(hipY = 690f, shoulderY = 470f))
         assertTrue("Two-knee bent squat should trigger crouching even with modest hip pixel drop", kneeSquat.crouching)
         assertTrue((kneeSquat.buttonMask and GenesisButtons.DOWN) != 0)
 
         // 4. Slight sideways lean/drift while squatting in Sonic 2 still sends clean DOWN and charges Spin Dash!
         var sawSpinDash = false
         for (i in 0 until 20) {
-            val s = controls.update(20L, fullPose(hipX = 960f + 60f, hipY = 640f, shoulderXOffset = 55f, shoulderY = 420f))
+            val s = controls.update(20L, fullPose(hipX = 960f + 60f, hipY = 690f, shoulderXOffset = 55f, shoulderY = 470f))
             assertTrue(s.crouching)
             assertEquals("LEFT/RIGHT must stay suppressed while squatting", 0, s.buttonMask and (GenesisButtons.LEFT or GenesisButtons.RIGHT))
             if (s.spinDashCharging && (s.buttonMask and GenesisButtons.B) != 0) sawSpinDash = true
@@ -844,7 +866,7 @@ class RetroSonicTest {
 
     @Test
     fun `standing still with jitter, arm raises, or Spin Dash standup does not false jump while real hop jumps`() {
-        val controls = RetroSonicControls(squatMode)
+        val controls = RetroSonicControls(shallowSit)
         fun poseWithFeet(
             hipY: Float = 580f,
             shoulderY: Float = 360f,
@@ -885,10 +907,12 @@ class RetroSonicTest {
         repeat(10) {
             assertTrue(controls.update(20L, poseWithFeet(hipY = 660f, shoulderY = 440f, ankleY = 860f)).crouching)
         }
-        assertFalse(
-            "Standing up from Spin Dash crouch must not trigger a false jump",
-            controls.update(33L, poseWithFeet(hipY = 578f, shoulderY = 358f, ankleY = 860f)).jumping,
-        )
+        for (step in 1..8) {
+            assertFalse(
+                "Standing up from Spin Dash crouch must not trigger a false jump",
+                controls.update(33L, poseWithFeet(hipY = 660f - 10.25f * step, shoulderY = 440f - 10.25f * step, ankleY = 860f)).jumping,
+            )
+        }
 
         // 4. Real hop (hips, shoulders, AND ankles all lift off floor!) -> JUMPS immediately!
         val hopped = controls.update(33L, poseWithFeet(hipY = 525f, shoulderY = 305f, ankleY = 820f))
