@@ -121,6 +121,7 @@ android {
         targetSdk = 37
         versionCode = appVersionCode.get()
         versionName = appVersionName.get()
+        testInstrumentationRunner = "com.activekids.game.motion.TrailPictureTime"
         // Pixel devices (and modern phones) are arm64; emulatorBuild switches to x86_64 for local AVD testing.
         ndk {
             abiFilters += if (emulatorBuild.get()) "x86_64" else "arm64-v8a"
@@ -138,6 +139,8 @@ android {
         }
     }
 
+    // The picture times of a debug build say nothing.
+    if (measureBuild.get()) testBuildType = "release"
     buildTypes {
         release {
             isMinifyEnabled = false

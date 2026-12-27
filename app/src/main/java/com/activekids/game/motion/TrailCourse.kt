@@ -10,10 +10,10 @@ import kotlin.random.Random
  *
  * Everything on the road is placed by its distance along it, its offset to the side and its height above it.
  * Each node holds the road's own frame and the frame of the land beside it. The land takes the straight way
- * under a loop. Coordinates are x right, y up and z forward at the start; distances are metres.
+ * under a loop. Where the road splits, the [TrailPlan] says how far each road is from this one. Coordinates are x right, y up and z forward at the start; distances are metres.
  */
-internal class TrailCourse(private val random: Random, private val loops: TrailLoops) {
-    private var nodes = FloatArray(NODE_FLOATS * 1024)
+internal class TrailCourse(private val random: Random, val plan: TrailPlan) {
+    private var nodes = FloatArray(STORED * 1024)
     private var count = 0
     private var firstNode = 0
 
@@ -48,34 +48,43 @@ internal class TrailCourse(private val random: Random, private val loops: TrailL
     fun copyNodes(first: Int, out: FloatArray) {
         require(first >= firstNode) { "The road before node $firstNode is gone, asked for $first" }
         while (firstNode + count < first + NODES) extend()
-        nodes.copyInto(out, 0, (first - firstNode) * NODE_FLOATS, (first - firstNode + NODES) * NODE_FLOATS)
+        for (i in 0 until NODES) {
+            val from = (first - firstNode + i) * STORED
+            val to = i * NODE_FLOATS
+            nodes.copyInto(out, to, from, from + STORED)
+            val s = (first + i) * STEP
+            plan.ribbons(s, out, to + RIBBONS)
+            val here = plan.at(s)
+            out[to + SPREAD] = here?.spread(s) ?: 0f
+            out[to + GORGE] = here?.gorge(s) ?: 0f
+        }
     }
 
     /** Drops the road far behind when the next [more] nodes would not fit. Only the stretch around the runner is ever used again. */
     private fun makeRoom(more: Int) {
-        if ((count + more) * NODE_FLOATS <= nodes.size) return
+        if ((count + more) * STORED <= nodes.size) return
         val drop = count - 2 * NODES
-        nodes.copyInto(nodes, 0, drop * NODE_FLOATS, count * NODE_FLOATS)
+        nodes.copyInto(nodes, 0, drop * STORED, count * STORED)
         firstNode += drop
         count -= drop
     }
 
-    fun loopAt(distance: Float) = loops.near(distance, 6f, 6f) != null
-
     private fun extend() {
-        makeRoom((loops.length / STEP).toInt() + 1)
+        makeRoom((TrailSection.CORKSCREW_LENGTH / STEP).toInt() + 1)
         val s = (firstNode + count) * STEP
-        val loop = loops.startingIn(s, STEP)
-        if (loop != null) return appendLoop()
+        val stunt = plan.near(s, STEP, 0f)?.takeIf { it.start >= s }
+        if (stunt?.kind == TrailSpecial.LOOP) return appendLoop(stunt)
+        if (stunt?.kind == TrailSpecial.CORKSCREW) return appendCorkscrew(stunt)
 
-        // Bends and hills end before a loop begins, so its frame starts level.
-        val room = loops.nextStart(s) - s
+        // Bends and hills end before a stunt begins, so its frame starts level. A flight keeps straight on.
+        val flight = plan.at(s)?.takeIf { it.kind == TrailSpecial.BIG_JUMP }
+        val room = if (flight != null) 0f else (plan.after(s) { !it.splits }?.start ?: Float.MAX_VALUE) - s
         if (s >= bendStart + bendLength) {
             bendStart = s
             bendLength = 170f + random.nextFloat() * 130f
             bendAngle = (random.nextFloat() * 2f - 1f).let { if (it < 0f) it - 0.35f else it + 0.35f } * bendLength * MAX_BEND * 0.37f
             if (bendLength > room) bendAngle = 0f
-            if (bendLength > room) bendLength = room.coerceAtLeast(STEP)
+            if (bendLength > room) bendLength = (if (flight != null) flight.end - s else room).coerceAtLeast(STEP)
         }
         if (s >= hillStart + hillLength) {
             y = hillBase
@@ -83,7 +92,7 @@ internal class TrailCourse(private val random: Random, private val loops: TrailL
             hillLength = 90f + random.nextFloat() * 110f
             hillHeight = if (random.nextFloat() < 0.65f) 4f + random.nextFloat() * 6f else -3f
             if (hillLength > room) hillHeight = 0f
-            if (hillLength > room) hillLength = room.coerceAtLeast(STEP)
+            if (hillLength > room) hillLength = (if (flight != null) flight.end - s else room).coerceAtLeast(STEP)
         }
         val turn = bendAngle / bendLength * (1f - cos(TWO_PI * (s - bendStart) / bendLength))
         val along = (s - hillStart) / hillLength
@@ -93,7 +102,8 @@ internal class TrailCourse(private val random: Random, private val loops: TrailL
         val sinH = sin(heading)
         val cosH = cos(heading)
         // Leaning into the bend, like a race track.
-        val roll = turn * BANKING
+        // Roads beside this one would rise and sink with it, so a fork is level.
+        val roll = turn * BANKING * (1f - ((plan.near(s, 0f, 0f)?.spread(s) ?: 0f) / 6f).coerceAtMost(1f))
         val sinR = sin(roll)
         val cosR = cos(roll)
         val ux = -slope * flat * sinH
@@ -110,8 +120,8 @@ internal class TrailCourse(private val random: Random, private val loops: TrailL
     }
 
     /** A full circle upward that also moves sideways, so the way out passes the way in. */
-    private fun appendLoop() {
-        val steps = (loops.length / STEP).toInt()
+    private fun appendLoop(loop: TrailSection) {
+        val steps = (loop.length / STEP).toInt()
         val fx = sin(heading)
         val fz = cos(heading)
         val start = count
@@ -132,8 +142,41 @@ internal class TrailCourse(private val random: Random, private val loops: TrailL
             z += cosA * fz * STEP - fx * aside
             angle += TWO_PI * curve / steps
         }
+        levelOut(start, steps, startX, startY, startZ)
+    }
+
+    /** The road rolls once around a line above it, like the inside of a screw. */
+    private fun appendCorkscrew(screw: TrailSection) {
+        val steps = (screw.length / STEP).toInt()
+        val fx = sin(heading)
+        val fz = cos(heading)
+        val start = count
+        val startX = x
+        val startY = y
+        val startZ = z
+        var ahead = 0f
         for (i in 0 until steps) {
-            val at = (start + i) * NODE_FLOATS + GROUND
+            val angle = TWO_PI * TrailSection.smooth(i / steps.toFloat())
+            val sinA = sin(angle)
+            val cosA = cos(angle)
+            // Sideways and up from the line in the middle.
+            val aside = -sinA * SCREW_RADIUS
+            append(
+                startX + fx * ahead + fz * aside, startY + SCREW_RADIUS * (1f - cosA), startZ + fz * ahead - fx * aside,
+                cosA * fz, -sinA, -cosA * fx, sinA * fz, cosA, -sinA * fx, 0f, startY, 0f, fz, -fx,
+            )
+            val turn = (TWO_PI * TrailSection.smooth((i + 1) / steps.toFloat()) - angle) * SCREW_RADIUS
+            ahead += kotlin.math.sqrt(STEP * STEP - turn * turn)
+        }
+        x = startX + fx * ahead
+        z = startZ + fz * ahead
+        levelOut(start, steps, startX, startY, startZ)
+    }
+
+    /** Lays the land straight below a stunt and goes on level after it. */
+    private fun levelOut(start: Int, steps: Int, startX: Float, startY: Float, startZ: Float) {
+        for (i in 0 until steps) {
+            val at = (start + i) * STORED + GROUND
             val t = i / steps.toFloat()
             nodes[at] = startX + (x - startX) * t
             nodes[at + 2] = startZ + (z - startZ) * t
@@ -151,7 +194,7 @@ internal class TrailCourse(private val random: Random, private val loops: TrailL
         px: Float, py: Float, pz: Float, rx: Float, ry: Float, rz: Float, ux: Float, uy: Float, uz: Float,
         gx: Float, gy: Float, gz: Float, grx: Float, grz: Float,
     ) {
-        var at = count * NODE_FLOATS
+        var at = count * STORED
         fun put(a: Float, b: Float, c: Float) {
             nodes[at] = a
             nodes[at + 1] = b
@@ -172,29 +215,21 @@ internal class TrailCourse(private val random: Random, private val loops: TrailL
         const val NODES = 128
         const val KEEP_BEHIND = 16
         /** Road position, right and up, then land position and right, each as a vec4. */
-        const val NODE_FLOATS = 20
+        private const val STORED = 20
         const val GROUND = 12
+        /** How far the roads spread and how deep the gorge is, in the spare fourths of the land's two. */
+        const val SPREAD = 15
+        const val GORGE = 19
+        /** Then a vec4 for each of the three roads. */
+        const val RIBBONS = STORED
+        const val NODE_FLOATS = STORED + TrailPlan.RIBBON_FLOATS
         const val BASE_HEIGHT = 7f
         /** The land folds over itself in bends tighter than this, per metre. */
         const val MAX_BEND = 1f / 210f
         const val LOOP_ASIDE = 12f
         const val LOOP_EASE = 0.2f
+        const val SCREW_RADIUS = 4.5f
         const val BANKING = 34f
         private const val TWO_PI = 2f * PI.toFloat()
-    }
-}
-
-/** Loops at fixed places on the road: the first [first] metres in, then one [every] metres. None when [every] is 0. */
-internal class TrailLoops(val first: Float, val every: Float, val length: Float) {
-    fun nextStart(s: Float): Float =
-        if (every <= 0f) Float.MAX_VALUE else if (s <= first) first else first + every * kotlin.math.ceil((s - first) / every)
-
-    fun startingIn(s: Float, step: Float): Float? = nextStart(s).takeIf { it < s + step }
-
-    /** The loop that covers [s] or begins within [before] metres of it, or ended less than [after] metres ago. */
-    fun near(s: Float, before: Float, after: Float): Float? {
-        if (every <= 0f) return null
-        val start = nextStart(s - length - after)
-        return start.takeIf { it <= s + before }
     }
 }

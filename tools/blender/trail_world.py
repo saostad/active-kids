@@ -1,8 +1,8 @@
-"""Build every mesh of the 3D Trail Dash world: track objects, scenery for eight zones and the four runners.
+"""Build every mesh of the 3D Trail Dash world: scenery for eight zones, everything on the road and the four runners.
 
     blender -b --factory-startup --python-exit-code 1 -P tools/blender/trail_world.py -- app/src/main/assets/trail_dash/world.bin
 
-The scenery is plain Python geometry. The runners are the hedgehogs of hedgehog_runner.py: their parts keep
+The scenery is plain Python geometry; animals, obstacles and pickups are in trail_creatures.py. The runners are the hedgehogs of hedgehog_runner.py: their parts keep
 their joints, and every running frame is stored as one matrix per joint.
 
 Track space: x to the right, y up, z forward along the road, in metres. Little endian file:
@@ -18,6 +18,8 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import trail_creatures  # noqa: E402
 
 TAU = 2 * math.pi
 
@@ -47,8 +49,11 @@ class Mesh:
 
     def __init__(self):
         self.verts, self.index, self.seen = [], [], {}
+        self.joint = None
 
     def vert(self, p, n, color, gloss=.2, glow=0.0, joint=0):
+        if self.joint:
+            joint = self.joint(p)
         key = (tuple(round(v, 4) for v in p), tuple(round(v, 2) for v in n), tuple(round(v, 3) for v in color), gloss, glow, joint)
         if key not in self.seen:
             self.seen[key] = len(self.verts)
@@ -229,6 +234,15 @@ class Mesh:
                         high = (mid[1] - c[1]) / r[1] * .5 + .5
                         self.face(f, mul(color, .62 + .42 * high + rng.random() * .1), gloss, away=sub(mid, c))
 
+    def join(self, other, at, size=1.0):
+        first = len(self.verts)
+        self.verts += [(add(mul(v[0], size), at), *v[1:]) for v in other.verts]
+        self.index += [first + i for i in other.index]
+
+    def sized(self, size):
+        self.verts = [(mul(v[0], size), *v[1:]) for v in self.verts]
+        return self
+
     def shade(self, low=.55, height=2.0):
         """Darkens the foot, where less sky is seen."""
         out = []
@@ -257,68 +271,6 @@ def ring():
     return m
 
 
-def hurdle():
-    """Low barrier: a red and white bar with steel spikes on top. Jump it."""
-    m = Mesh()
-    red, steel = rgb("f0252f"), rgb("c9d4e4")
-    for x in (-.93, .93):
-        m.box((x, .3, 0), (.2, .6, .5), rgb("2c3a5e"), bevel=.05, gloss=.5)
-        m.box((x, .06, 0), (.34, .12, .9), rgb("1c2744"), bevel=.04)
-        m.ball((x, .72, 0), .11, rgb("ffd23c"), gloss=.8, glow=.8, seg=(10, 6))
-    for i in range(8):
-        m.box((-.7 + i * .2, .4, 0), (.2, .34, .2), WHITE if i % 2 else red, bevel=.02, gloss=.7)
-    for i in range(7):
-        x = -.6 + i * .2
-        m.tube([(x, .56, 0), (x, .64, 0), (x, .93, 0)], [.085, .08, .002], steel, 8, 1.0)
-    return m
-
-
-def blocker():
-    """A guard robot as wide as the lane. Step around it."""
-    m = Mesh()
-    shell, dark, trim = rgb("e23b2e"), rgb("33394f"), rgb("ffc638")
-    m.ball((0, 1.12, 0), (.86, .8, .7), lambda t, a: mix(mul(shell, .55), shell, min(1, t * 1.6)), (22, 14), .85)
-    m.tube([(0, 1.02, 0), (0, 1.2, 0)], [.93, .93], trim, 26, .9, caps=True)
-    # It faces the player, who comes from behind it on the road: -z.
-    m.ball((0, 1.42, -.42), (.52, .3, .36), INK, (16, 9), 1.0)
-    for s in (-1, 1):
-        m.ball((s * .22, 1.45, -.72), (.12, .13, .07), rgb("fff36b"), (10, 7), .4, 1.0)
-        m.box((s * .24, 1.66, -.66), (.34, .07, .12), dark, turn=0, bevel=.02)
-        m.tube([(s * .78, 1.1, 0), (s * 1.02, 1.0, -.25), (s * 1.0, .82, -.55)], [.13, .12, .1], dark, 10, .6)
-        m.ball((s * 1.0, .76, -.68), .24, trim, (12, 8), .9)
-        for d in (-.12, .12):
-            m.tube([(s * 1.0 + d, .74, -.84), (s * 1.0 + d * .5, .7, -1.08)], [.075, .005], WHITE, 7, .9)
-        m.tube([(s * .4, .5, 0), (s * .5, .16, 0)], [.16, .13], dark, 10, .5)
-        m.ball((s * .5, .14, -.1), (.27, .15, .4), mul(shell, .8), (12, 7), .6)
-        m.tube([(s * .42, 1.78, 0), (s * .62, 2.2, .05)], [.13, .004], WHITE, 8, .9)
-    m.tube([(0, 1.86, 0), (0, 2.12, 0)], [.05, .035], dark, 8, .5)
-    m.ball((0, 2.2, 0), .11, rgb("ff5141"), (10, 7), .6, 1.0)
-    m.box((0, .84, -.62), (.5, .06, .1), trim, bevel=.02, gloss=.8)
-    return m.shade(.7, 1.2)
-
-
-def gate():
-    """Two posts and an electric beam at head height. Slide below it."""
-    m = Mesh()
-    steel, hot = rgb("39466c"), rgb("ff5ad0")
-    for s in (-1, 1):
-        m.box((s * 1.02, 1.25, 0), (.2, 2.5, .34), steel, bevel=.05, gloss=.7)
-        m.box((s * 1.02, .1, 0), (.42, .2, .8), rgb("232c4a"), bevel=.05)
-        for y in (.45, .75, 1.05):
-            m.box((s * 1.02, y, -.18), (.12, .1, .03), rgb("57f0ff"), bevel=.01, glow=1.0)
-        m.ball((s * .9, 1.65, 0), .16, hot, (10, 7), .4, 1.0)
-    m.box((0, 2.3, 0), (2.2, .42, .42), steel, bevel=.08, gloss=.7)
-    for i in range(5):
-        x = -.72 + i * .36
-        m.hull([[(x - .13, 2.2, -.22), (x + .13, 2.2, -.22), (x, 2.4, -.22)]], rgb("ffd23c"), .3, .9, center=(x, 2.3, 0))
-    # Blades that hang down so low that only a slide fits.
-    for i in range(6):
-        x = -.75 + i * .3
-        m.tube([(x, 2.12, 0), (x, 1.5, 0), (x, 1.3, 0)], [.1, .1, .004], WHITE, 6, .9, flat=True)
-    m.tube([(-.92, 1.65, 0), (.92, 1.65, 0)], [.05, .05], mix(hot, WHITE, .5), 8, .2, 1.0)
-    return m
-
-
 def pad():
     """Boost plate: arrows that light up."""
     m = Mesh()
@@ -330,20 +282,6 @@ def pad():
         for s in (-1, 1):
             m.face([(0, .095, z + .55), (0, .095, z + .2), (s * .7, .095, z - .2), (s * .7, .095, z + .15)],
                    rgb("4bf4ff"), .2, 1.0, away=(0, 1, 0))
-    return m
-
-
-def item_box():
-    m = Mesh()
-    m.box((0, .82, 0), (1.05, 1.0, .9), rgb("3254c8"), bevel=.1, gloss=.8)
-    m.box((0, .82, -.44), (.82, .76, .1), rgb("0b1330"), bevel=.04, gloss=1.0)
-    m.box((0, .18, 0), (.78, .3, .7), rgb("8b97b8"), bevel=.06, gloss=.6)
-    m.box((0, 1.36, 0), (.7, .14, .6), rgb("ffc21f"), bevel=.05, gloss=.9)
-    # A bolt on the screen.
-    bolt = [(.12, 1.12), (-.2, .8), (-.02, .8), (-.12, .52), (.2, .88), (.02, .88)]
-    pts = [(x, y, -.505) for x, y in bolt]
-    m.face([pts[0], pts[1], pts[2], pts[5]], rgb("ffe95a"), .2, 1.0, away=(0, 0, -1))
-    m.face([pts[5], pts[2], pts[3], pts[4]], rgb("ffe95a"), .2, 1.0, away=(0, 0, -1))
     return m
 
 
@@ -775,8 +713,9 @@ def scenery():
     red, sand, plum = rgb("c4482a"), rgb("f0a45c"), rgb("7f2f3c")
     grass, earth, soil = rgb("4fc43c"), rgb("d9853b"), rgb("94501f")
     return {
-        "ring": ring(), "hurdle": hurdle(), "blocker": blocker(), "gate": gate(), "pad": pad(), "box": item_box(), "heart": heart(),
-        "arch": arch(rgb("e9eef8"), GOLD),
+        "ring": ring(), "pad": pad(), "heart": heart(),
+        "arch": arch(rgb("e9eef8"), GOLD), "goal": arch(rgb("e8322e"), rgb("fff3b0")),
+        **trail_creatures.build(Mesh, rgb, mix, add, sub, mul, unit, GOLD, WHITE, INK),
         "z1a": palm(3, 7.5), "z1b": palm(8, 5.6), "z1c": sunflower(), "z1d": totem(), "z1e": cliff(grass, earth, soil, 2), "z1f": tuft(rgb("2fae3a"), rgb("c5f05e")),
         "z2a": column(), "z2b": column(3.6, True), "z2c": temple(), "z2d": cloud(), "z2e": cliff(rgb("7ad069"), rgb("d8cdbb"), rgb("a39788"), 5, (8, 6, 8)), "z2f": tuft(rgb("58b85a"), rgb("ffd4ee")),
         "z3a": jungle_tree(2, 8.5), "z3b": mushroom(rgb("a94bff"), 2.6), "z3c": idol(), "z3d": jungle_tree(6, 6.4), "z3e": mushroom(rgb("22c8d8"), 1.5), "z3f": tuft(rgb("1b8a6b"), rgb("7dffc9")),

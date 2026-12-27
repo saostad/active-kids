@@ -1,6 +1,8 @@
 in vec3 vPosition;
 in vec3 vNormal;
 in vec3 vRoad;
+flat in int vRibbon;
+uniform vec2 uPlace; // the road the runner is on, or will take, and the place on it
 uniform float uStart; // distance of the first node, repeating every 96 m
 out vec4 color;
 
@@ -48,7 +50,7 @@ void main() {
         float lanes = line(abs(x), 1.15, 0.045) * step(0.35, fract(s / 4.0) + blur);
         base = mix(base, vec3(1.0), lanes * 0.8);
         float arrow = fract((s - abs(fract((x + 3.45) / 2.3) - 0.5) * 1.7) / 12.0 - uEye.w * 0.9);
-        float mine = 1.0 - smoothstep(0.95, 1.2, abs(x - uRunner.y));
+        float mine = (1.0 - smoothstep(0.95, 1.2, abs(x - uPlace.y))) * step(abs(float(vRibbon) - uPlace.x), 0.5);
         float sweep = smoothstep(0.90, 0.97, arrow) * step(arrow, 0.985);
         glow += sweep * mine * (0.10 + 0.55 * uRunner.w);
         glow += line(abs(x), 3.42, 0.06) * 0.85;

@@ -67,6 +67,8 @@ import com.activekids.BuildConfig
 import com.activekids.core.Notice
 import com.activekids.core.NoticeLevel
 import com.activekids.display.TvDisplayController.TvState
+import com.activekids.game.motion.TrailStage
+import com.activekids.game.motion.trailStartLabel
 import com.activekids.game.ArcadePage
 import com.activekids.game.EngineStatus
 import com.activekids.game.GameKind
@@ -234,6 +236,7 @@ private fun HomeScreen(
                     TextButton(onClick = app.engine::cancelDifficultySelection) { Text(tr("Back", "بازگشت")) }
                 } else if (character != null) {
                     Text(tr("Trail Dash runner", "دونده مسیر دویدن"), style = MaterialTheme.typography.titleMedium)
+                    TrailStageRow(engine, app.engine::selectTrailStage)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { app.engine.browseGames(-1) }) { Text(tr("Previous", "قبلی")) }
                         OutlinedButton(onClick = { app.engine.browseGames(1) }) { Text(tr("Next", "بعدی")) }
@@ -310,7 +313,8 @@ private fun HomeScreen(
                         },
                         onSelect = app.engine::selectGame,
                         onStart = app.engine::startGame, onStop = app.engine::stopGame,
-                        onRestartTrail = app.engine::restartTrailFromBeginning,
+                        onRestartTrail = app.engine::restartTrailAct,
+                        onTrailStage = app.engine::selectTrailStage,
                     )
                     if (engine.selectedGame == GameKind.MAGIC_PIANO && engine.game == null) {
                         YouTubeSongImporterCard(
@@ -534,6 +538,7 @@ private fun GameCard(
     onStart: (GameKind) -> Unit,
     onStop: () -> Unit,
     onRestartTrail: () -> Unit,
+    onTrailStage: (TrailStage) -> Unit,
 ) {
     val running = engine.game
     if (running != null) {
@@ -565,19 +570,19 @@ private fun GameCard(
                     Text(summary.scores.mapIndexed { i, s -> "${AppLocale.playerTag(i)}: ${AppLocale.num(s)}" }.joinToString("   "))
                     summary.goal?.let { Text(AppLocale.digits(it), style = MaterialTheme.typography.bodyMedium) }
                 }
-                val retryZone = engine.retryTrailZone
+                val nextTrail = engine.nextTrailStart
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { onStart(running) }) {
                         Text(when {
-                            retryZone != null -> tr("Retry zone ${retryZone.ordinal + 1}", "تکرار مرحله ${AppLocale.num(retryZone.ordinal + 1)}")
+                            nextTrail != null -> trailStartLabel(nextTrail)
                             engine.retryZombieBuilding -> tr("Retry building", "تکرار ساختمان")
                             else -> tr("Play again", "بازی مجدد")
                         })
                     }
                     OutlinedButton(onClick = onStop) { Text(tr("Games", "بازی‌ها")) }
                 }
-                if (retryZone != null) {
-                    TextButton(onClick = onRestartTrail) { Text(tr("Restart run", "شروع از ابتدا")) }
+                if (nextTrail?.checkpoint == true) {
+                    TextButton(onClick = onRestartTrail) { Text(tr("Restart stage", "شروع از ابتدا")) }
                 }
             }
         }
@@ -596,6 +601,7 @@ private fun GameCard(
                 optionLabel = { it.label },
                 onSelect = onDifficultyChange,
             )
+            if (selected == GameKind.TRAIL_DASH) TrailStageRow(engine, onTrailStage)
             if (selected.supportsLimbMode) {
                 SettingDropdownRow(
                     label = tr("Play with", "بازی با"),
@@ -1093,3 +1099,14 @@ private fun NoticeList(notices: List<Notice>, onDismiss: (String) -> Unit) {
         }
     }
 }
+
+/** Every act that has been reached can be played again. */
+@Composable
+private fun TrailStageRow(engine: EngineStatus, onSelect: (TrailStage) -> Unit) = SettingDropdownRow(
+    label = tr("Stage", "مرحله"),
+    options = List(engine.trailReached.index + 1, TrailStage::at),
+    selectedLabel = engine.trailStart.stage.title,
+    isSelected = { it == engine.trailStart.stage },
+    optionLabel = { "${it.title} · ${it.mission.title}" },
+    onSelect = onSelect,
+)

@@ -15,7 +15,8 @@ import com.activekids.game.motion.RetroSonicGame
 import com.activekids.game.motion.TaekwondoDojoGame
 import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.TrailDashGame
-import com.activekids.game.motion.TrailZone
+import com.activekids.game.motion.TrailStage
+import com.activekids.game.motion.TrailStart
 import com.activekids.game.motion.shoulderCenter
 import com.activekids.display.PictureLimit
 import com.activekids.i18n.AppLocale
@@ -68,7 +69,10 @@ data class EngineStatus(
     val segaRomSelection: GenesisRomInfo? = null,
     val segaRomCount: Int = 0,
     val difficultySelection: GameDifficulty? = null,
-    val retryTrailZone: TrailZone? = null,
+    /** Where Trail Dash goes on after the round on screen, or where the next one would begin. */
+    val nextTrailStart: TrailStart? = null,
+    val trailStart: TrailStart = TrailStart(TrailStage.FIRST),
+    val trailReached: TrailStage = TrailStage.FIRST,
     val retryZombieBuilding: Boolean = false,
     val menuPage: ArcadePage = ArcadePage.GAMES,
     val canGoBackInMenu: Boolean = false,
@@ -200,7 +204,7 @@ class GameEngine(
         private set
     internal val retryZombieBuilding get() = selectedGame == GameKind.ZOMBIE_STREET &&
         (game as? ZombieStreetCampaign)?.retryBuilding == true
-    internal val retryTrailZone get() = (game as? ObjectiveGame)?.retryTrailZone
+    internal val nextTrailStart get() = (game as? ObjectiveGame)?.nextTrailStart
     internal var menuPage = ArcadePage.GAMES
         private set
     internal val menuSuspended get() = menuPage == ArcadePage.SETTINGS
@@ -260,20 +264,27 @@ class GameEngine(
         requestStart(kind)
     }
 
-    internal fun restartTrailFromBeginning() {
-        if (retryTrailZone == null) return
+    /** Plays the act from its start instead of going on at the checkpoint. */
+    internal fun restartTrailAct() {
+        val next = nextTrailStart?.takeIf { it.checkpoint } ?: return
+        progress.saveTrailStart(TrailStart(next.stage))
         roundSettingsOverride = null
-        requestStart(GameKind.TRAIL_DASH, retryCheckpoint = false)
+        startGameInternal(GameKind.TRAIL_DASH, settings)
     }
 
-    private fun requestStart(kind: GameKind, starterTrackId: Int? = null, retryCheckpoint: Boolean = true) {
-        if (kind == GameKind.TRAIL_DASH && retryCheckpoint) {
-            retryTrailZone?.let { zone ->
-                startGameInternal(kind, settings, starterTrackId, trailStartZone = zone)
-                return
-            }
+    internal fun selectTrailStage(stage: TrailStage) {
+        progress.saveTrailStart(TrailStart(stage))
+        touchInteraction()
+        publishStatus(_status.value.trackingFps)
+    }
+
+    private fun requestStart(kind: GameKind, starterTrackId: Int? = null) {
+        // From act to act the runner and the difficulty stay the same.
+        if (kind == GameKind.TRAIL_DASH && nextTrailStart != null) {
+            startGameInternal(kind, settings, starterTrackId)
+            return
         }
-        val zombieRetry = kind == GameKind.ZOMBIE_STREET && retryCheckpoint && retryZombieBuilding
+        val zombieRetry = kind == GameKind.ZOMBIE_STREET && retryZombieBuilding
         if (zombieRetry) {
             startGameInternal(kind, settings, starterTrackId, zombieStartIndoors = true)
             return
@@ -532,6 +543,7 @@ class GameEngine(
         difficultyOverride: GameDifficulty? = null,
         limbModeOverride: LimbInputMode? = null,
         zombieIndoors: Boolean = false,
+        trailStart: TrailStart = progress.trailStart,
     ) {
         val base = settingsRepo.settings.value
         var overridden = base.copy(
@@ -547,7 +559,7 @@ class GameEngine(
         startGameInternal(
             kind,
             overridden,
-            trailCampaign = roundSecondsOverride == null,
+            trailStart = trailStart.takeIf { roundSecondsOverride == null },
             horseFullCourse = roundSecondsOverride == null,
             zombieStartIndoors = kind == GameKind.ZOMBIE_STREET && zombieIndoors,
         )
@@ -563,8 +575,7 @@ class GameEngine(
     }
 
     private fun startGameInternal(
-        kind: GameKind, effectiveSettings: AppSettings, starterTrackId: Int? = null, trailCampaign: Boolean = true,
-        trailStartZone: TrailZone = TrailZone.EMERALD_COAST, horseFullCourse: Boolean = true,
+        kind: GameKind, effectiveSettings: AppSettings, starterTrackId: Int? = null, trailStart: TrailStart? = progress.trailStart, horseFullCourse: Boolean = true,
         zombieStartIndoors: Boolean = false,
     ) {
         game?.release()
@@ -580,7 +591,8 @@ class GameEngine(
         }
         val next = try {
             kind.create(
-                runSettings, sound, progress, appContext, character, trailCampaign, trailStartZone,
+                // What a simulated player does is not the child's progress.
+                runSettings, sound, progress.takeUnless { simulatedInputActive }, appContext, character, trailStart,
                 horseFullCourse, zombieStartIndoors, chosenPianoSong, chosenPianoSpeed, chosenPianoTrack,
                 segaRom = segaRomSelection,
             )
@@ -1150,7 +1162,9 @@ class GameEngine(
             segaRomSelection = segaRomSelection,
             segaRomCount = allSegaRoms().size,
             difficultySelection = difficultySelection,
-            retryTrailZone = retryTrailZone,
+            nextTrailStart = nextTrailStart,
+            trailStart = progress.trailStart,
+            trailReached = progress.trailReached,
             retryZombieBuilding = retryZombieBuilding,
             menuPage = menuPage,
             canGoBackInMenu = menuVisible && (menuView == MenuView.DETAIL || trailCharacterSelection != null ||

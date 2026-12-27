@@ -144,6 +144,7 @@ internal abstract class TimedMotionGame(
     protected open val wave: Int get() = 1
     protected open val feverActive: Boolean get() = false
     protected open val statusBadge: String? get() = null
+    protected open val objective: Int? get() = null
     protected open val showWavePill: Boolean get() = wave > 1
     protected open val showPlayerScorePills: Boolean get() = true
     protected open val feverPillLabel: String? get() = if (feverActive) tr("FEVER ×2", "داغ ×۲") else null
@@ -176,6 +177,7 @@ internal abstract class TimedMotionGame(
         wave = wave,
         feverActive = feverActive,
         statusBadge = statusBadge,
+        objective = objective,
     )
 
     final override fun draw(canvas: Canvas) {

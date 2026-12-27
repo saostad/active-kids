@@ -278,7 +278,7 @@ class GameView(
             return true
         }
         when {
-            engine.retryTrailZone != null && GameMenuOverlay.RESTART_CTRL.contains(gx, gy) -> engine.restartTrailFromBeginning()
+            engine.nextTrailStart?.checkpoint == true && GameMenuOverlay.RESTART_CTRL.contains(gx, gy) -> engine.restartTrailAct()
             GameMenuOverlay.DETAIL_BACK_CTRL.contains(gx, gy) -> engine.showAllGames()
             GameMenuOverlay.DETAIL_START_CTRL.contains(gx, gy) ||
                 (engine.game == null && GameMenuOverlay.DETAIL_PREVIEW.contains(gx, gy)) -> engine.startGame(engine.selectedGame)

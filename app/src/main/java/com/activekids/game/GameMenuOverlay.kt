@@ -29,6 +29,8 @@ import com.activekids.game.motion.Point
 import com.activekids.game.motion.SegaCoverArt
 import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.TrailDashAssets
+import com.activekids.game.motion.TrailStage
+import com.activekids.game.motion.trailStartLabel
 import com.activekids.i18n.AppLanguage
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
@@ -125,7 +127,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         gridScroll = Float.NaN
         val selected = engine.selectedGame
         val replay = engine.game?.roundFinished == true
-        val retryZone = engine.retryTrailZone
+        val nextTrail = engine.nextTrailStart
         val gestures = engine.menuGestures
 
         val slideOffsetX = detailSlide(selected)
@@ -137,7 +139,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         val cue = mainMenuStatusCue(engine.players.size, controller, gestures.armed)
         ArcadeArt.drawOutlinedText(canvas, cue.text, 960f, 828f, 32f, cue.textColor, outlineWidth = 4f)
         val startLabel = when {
-            retryZone != null -> tr("Retry zone ${retryZone.ordinal + 1}", "تکرار مرحله ${AppLocale.num(retryZone.ordinal + 1)}")
+            nextTrail != null -> trailStartLabel(nextTrail)
             engine.retryZombieBuilding -> tr("Retry building", "تکرار ساختمان")
             replay -> tr("Play again", "بازی مجدد")
             selected == GameKind.MAGIC_PIANO -> tr("Pick Song ›", "انتخاب آهنگ ›")
@@ -145,8 +147,8 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             selected == GameKind.RETRO_SONIC -> tr("Pick Sega Game ›", "انتخاب بازی سگا ›")
             else -> tr("Pick Difficulty ›", "انتخاب سختی ›")
         }
-        if (retryZone != null) {
-            navButton(canvas, RESTART_CTRL, tr("Restart run", "شروع از ابتدا"))
+        if (nextTrail?.checkpoint == true) {
+            navButton(canvas, RESTART_CTRL, tr("Restart stage", "شروع از ابتدا"))
         }
         control(canvas, DETAIL_BACK_CTRL, tr("‹  All games", "‹  همه بازی‌ها"), tr("Left arm out", "دست چپ به کنار"), MenuGesture.PREVIOUS, gestures, engine.menuSuspended)
         control(canvas, DETAIL_START_CTRL, startLabel, tr("Raise one hand", "یک دست را بالا ببر"), MenuGesture.CONFIRM, gestures, engine.menuSuspended)
@@ -725,7 +727,22 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         val suspended = engine.menuSuspended
         paint.color = 0xB40A1427.toInt()
         canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
-        ArcadeArt.drawOutlinedText(canvas, tr("STEP 1 · Choose your Trail Dash runner", "مرحله ۱ · دونده مسیر دویدن را انتخاب کن"), 960f, 153f, 64f, Color.WHITE, outlineWidth = 5f)
+        ArcadeArt.drawOutlinedText(canvas, tr("STEP 1 · Choose your Trail Dash runner", "گام ۱ · دونده مسیر دویدن را انتخاب کن"), 960f, 104f, 58f, Color.WHITE, outlineWidth = 5f)
+        val start = engine.progress.trailStart
+        ArcadeArt.drawDisplayText(canvas, start.stage.title, 960f, 160f, 42f, 0xFFFFE066.toInt(), outlineWidth = 5f)
+        // One dot per act, three to a level: gold with all stars, white when finished, dark when still closed.
+        for (i in 0 until TrailStage.COUNT) {
+            val stage = TrailStage.at(i)
+            val x = 960f + (i - (TrailStage.COUNT - 1) / 2f) * 26f + (stage.zone.ordinal - 3.5f) * 22f
+            val stars = engine.progress.trailStars(stage)
+            paint.color = when {
+                stars == 3 -> 0xFFFFD166.toInt()
+                stars > 0 -> Color.WHITE
+                i <= engine.progress.trailReached.index -> accent
+                else -> 0xFF33425F.toInt()
+            }
+            canvas.drawCircle(x, 187f, if (stage == start.stage) 11f else 7f, paint)
+        }
         ArcadeArt.drawGlassPill(canvas, BACK_CTRL.left, BACK_CTRL.top, BACK_CTRL.right, BACK_CTRL.bottom,
             16f, 0xFF15243D.toInt(), accent, 2f)
         ArcadeArt.drawOutlinedText(canvas, tr("‹ Back", "‹ بازگشت"), 132f, 105f, 34f, Color.WHITE, outlineWidth = 3f)
@@ -777,7 +794,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
 
         val fromTrail = selectedGame == GameKind.TRAIL_DASH && engine.trailCharacterSelection != null
-        val headerTitle = if (fromTrail) tr("STEP 2 · PICK DIFFICULTY", "مرحله ۲ · انتخاب درجه سختی") else tr("PICK DIFFICULTY", "انتخاب درجه سختی")
+        val headerTitle = if (fromTrail) tr("STEP 2 · PICK DIFFICULTY", "گام ۲ · انتخاب درجه سختی") else tr("PICK DIFFICULTY", "انتخاب درجه سختی")
         ArcadeArt.drawDisplayText(canvas, headerTitle, 960f, 96f, 60f, selectedDifficulty.accentColor, outlineWidth = 7f)
         val subtitle = if (fromTrail) {
             tr(

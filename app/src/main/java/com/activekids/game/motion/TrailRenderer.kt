@@ -118,9 +118,8 @@ internal class TrailRenderer(private val assets: AssetManager) {
             glVertexAttribPointer(0, 4, GL_SHORT, true, 16, 0)
             glVertexAttribPointer(1, 4, GL_BYTE, true, 16, 8)
             glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, true, 16, 12)
-            for (i in 0..4) glEnableVertexAttribArray(i)
-            glVertexAttribDivisor(3, 1)
-            glVertexAttribDivisor(4, 1)
+            for (i in 0..5) glEnableVertexAttribArray(i)
+            for (i in 3..5) glVertexAttribDivisor(i, 1)
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffer())
             glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices * 2, take(indices * 2), GL_STATIC_DRAW)
             glBindVertexArray(0)
@@ -305,7 +304,8 @@ internal class TrailRenderer(private val assets: AssetManager) {
         road.use(frame)
         glUniform1f(road.at("uStart"), frame.roadStart)
         glBindVertexArray(roadMesh.vao)
-        glDrawElements(GL_TRIANGLES, roadMesh.indices, GL_UNSIGNED_SHORT, 0)
+        glUniform2f(road.at("uPlace"), frame.road.ordinal.toFloat(), frame.lane)
+        glDrawElementsInstanced(GL_TRIANGLES, roadMesh.indices, GL_UNSIGNED_SHORT, 0, TrailRoad.entries.size)
         land.use(frame)
         // Handed over on their own: some drivers read zeros from the block in a vertex shader.
         for (i in 0..1) {
@@ -350,8 +350,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
     private fun drawThings(mesh: Mesh, first: Int, count: Int) {
         glBindVertexArray(mesh.vao)
         val offset = first * TrailWorld.THING_FLOATS * 4
-        glVertexAttribPointer(3, 4, GL_FLOAT, false, 32, offset)
-        glVertexAttribPointer(4, 4, GL_FLOAT, false, 32, offset + 16)
+        for (i in 0..2) glVertexAttribPointer(3 + i, 4, GL_FLOAT, false, TrailWorld.THING_FLOATS * 4, offset + i * 16)
         glUniform1f(thing.at("uScale"), mesh.scale)
         glDrawElementsInstanced(GL_TRIANGLES, mesh.indices, GL_UNSIGNED_SHORT, 0, count)
     }

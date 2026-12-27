@@ -12,6 +12,12 @@ void main() {
     vLand = s < uAhead.w ? 0 : 1;
     vec3 shape = s < uAhead.w ? uShape[0] : uShape[1];
     float side = sign(aSpot.x) * (4.4 + pow(abs(aSpot.x), 2.1) * 170.0);
+    int i; float t;
+    node(s, i, t);
+    float spread = mix(texelFetch(uPath, ivec2(3, i), 0).w, texelFetch(uPath, ivec2(3, i + 1), 0).w, t);
+    float gorge = mix(texelFetch(uPath, ivec2(4, i), 0).w, texelFetch(uPath, ivec2(4, i + 1), 0).w, t);
+    // Leaves no slit in the middle where the land lies open.
+    if (abs(aSpot.x) < 0.05) side *= 1.0 - 0.99 * min(1.0, spread + gorge);
     vec3 p = at + right * side;
     vec2 q = p.xz * 0.0011;
     float hills = textureLod(uNoise, q, 0.0).r * 0.62 + textureLod(uNoise, q * 2.9, 0.0).g * 0.27 + textureLod(uNoise, q * 9.0, 0.0).b * 0.11;
@@ -19,8 +25,8 @@ void main() {
     float tilt = textureLod(uNoise, vec2(0.37, dot(p.xz, vec2(0.00017, 0.00023))), 0.0).a - 0.5;
     float height = (hills - 0.42 + tilt * sign(aSpot.x) * 0.7) * shape.x * (0.55 + 0.9 * smoothstep(20.0, 130.0, abs(side)));
     float bank = shape.y;
-    vNear = 1.0 - smoothstep(bank * 0.45, bank, abs(side));
-    p.y = mix(height, at.y - 0.75, vNear);
+    vNear = 1.0 - smoothstep(bank * 0.45 + spread, bank + spread, abs(side));
+    p.y = mix(height - gorge * 0.6, at.y - 0.75 - gorge, vNear);
     vHeight = p.y - shape.z;
     p.y = max(p.y, shape.z);
     vPosition = p;

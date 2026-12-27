@@ -39,6 +39,7 @@ import com.activekids.game.motion.TaekwondoDojoGame
 import com.activekids.game.motion.TrailDashGame
 import com.activekids.game.motion.TrailLane
 import com.activekids.game.motion.TrailObstacleKind
+import com.activekids.game.motion.TrailSpecial
 import com.activekids.pose.Landmark
 import com.activekids.pose.PoseFrame
 import com.activekids.pose.PoseLandmarks
@@ -339,8 +340,9 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 var hipY = baseHipY
                 val laneNow = game.currentLane(slot)
                 val powerUpNow = game.heldPowerUp(slot)
-                val approaching = game.activeObstacles.filter { game.debugObstacleProgress(it) in 0.36f..0.96f }
-                val blockingHere = approaching.firstOrNull { it.lane == laneNow }
+                val approaching = game.activeObstacles.filter { game.debugObstacleProgress(it) in 0.36f..0.96f && game.debugOnPath(it.road, it.arrivesAtMs) }
+                val blockingHere = approaching.firstOrNull { it.blocks(laneNow) }
+                val fork = game.debugFork
                 val laneX = { targetLane: TrailLane ->
                     when (targetLane) {
                         TrailLane.LEFT -> baseCx - torso * 0.74f
@@ -351,7 +353,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 if (blockingHere != null) {
                     val prog = game.debugObstacleProgress(blockingHere)
                     when (blockingHere.kind) {
-                        TrailObstacleKind.LOG -> if (prog in 0.66f..0.95f) hipY -= torso * 0.34f
+                        TrailObstacleKind.LOG, TrailObstacleKind.GAP -> if (prog in 0.66f..0.95f) hipY -= torso * 0.34f
                         TrailObstacleKind.VINE -> if (prog > 0.66f) hipY += torso * 0.24f
                         TrailObstacleKind.BOULDER -> {
                             val open = TrailLane.entries.firstOrNull { cand ->
@@ -360,13 +362,19 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                             cx = laneX(open)
                         }
                     }
+                } else if (fork != null) {
+                    // A different road at every fork.
+                    val (section, metres) = fork
+                    val pick = (section.start / 100f).toInt()
+                    if (section.kind == TrailSpecial.HIGH_ROAD) { if (metres < 8f) hipY -= torso * 0.34f }
+                    else cx = laneX(if (section.kind == TrailSpecial.FORK) (if (pick % 2 == 0) TrailLane.LEFT else TrailLane.RIGHT) else TrailLane.entries[pick % 3])
                 } else {
                     val safeItem = game.activeTrackItems.firstOrNull { item ->
-                        game.debugItemProgress(item) in 0.35f..0.90f &&
+                        game.debugItemProgress(item) in 0.35f..0.90f && game.debugOnPath(item.road, item.arrivesAtMs) &&
                             approaching.none { it.lane == item.lane && it.kind != TrailObstacleKind.LOG }
                     }
                     val safeRing = game.activeCoins.firstOrNull { coin ->
-                        !coin.elevated && approaching.none { it.lane == coin.lane }
+                        !coin.elevated && game.debugOnPath(coin.road, coin.arrivesAtMs) && approaching.none { it.lane == coin.lane }
                     }
                     when {
                         safeItem != null -> cx = laneX(safeItem.lane)

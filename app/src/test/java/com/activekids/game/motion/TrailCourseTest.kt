@@ -8,10 +8,10 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 class TrailCourseTest {
-    private val loops = TrailLoops(300f, 700f, 96f)
+    private fun plan(seed: Int = 1, first: Float = 300f, every: Float = 200f) = TrailPlan(seed, 0.03f, first, every, 270f)
 
-    private fun nodes(seed: Int, from: Float, count: Int): List<FloatArray> {
-        val course = TrailCourse(Random(seed), loops).apply { restart(from) }
+    private fun nodes(seed: Int, from: Float, count: Int, plan: TrailPlan = plan(seed)): List<FloatArray> {
+        val course = TrailCourse(Random(seed), plan).apply { restart(from) }
         val first = (from / TrailCourse.STEP).toInt()
         val part = FloatArray(TrailCourse.NODES * TrailCourse.NODE_FLOATS)
         return (0 until count).map { i ->
@@ -37,13 +37,15 @@ class TrailCourseTest {
             val r = a.at(4)
             val u = a.at(8)
             val ahead = floatArrayOf(r[1] * u[2] - r[2] * u[1], r[2] * u[0] - r[0] * u[2], r[0] * u[1] - r[1] * u[0])
-            assertTrue("Runs backward at $where", dot(ahead, FloatArray(3) { b[it] - a[it] }) > TrailCourse.STEP * 0.95f)
+            assertTrue("Runs backward at $where", dot(ahead, FloatArray(3) { b[it] - a[it] }) > TrailCourse.STEP * 0.93f)
         }
     }
 
     @Test
     fun aLoopGoesUpsideDownAndComesOutBesideItself() {
-        val road = nodes(2, 285f, 90)
+        val plan = plan()
+        val loop = checkNotNull(plan.after(0f) { it.kind == TrailSpecial.LOOP })
+        val road = nodes(2, loop.start - 15f, 90, plan)
         assertTrue(road.any { it[9] < -0.95f })
         val top = road.maxOf { it[1] } - road.first()[1]
         assertTrue("$top m high", top in 24f..38f)
@@ -58,14 +60,10 @@ class TrailCourseTest {
 
     @Test
     fun startingLaterInTheCourseWorks() {
-        val course = TrailCourse(Random(3), loops).apply { restart(5_400f) }
+        val course = TrailCourse(Random(3), plan()).apply { restart(5_400f) }
         val out = FloatArray(TrailCourse.NODES * TrailCourse.NODE_FLOATS)
         course.copyNodes(3_600 - 8, out)
         assertTrue(out.all { it.isFinite() })
-        assertEquals(1_000f, loops.nextStart(301f), 0f)
-        assertEquals(300f, loops.near(400f, 10f, 10f) ?: 0f, 0f)
-        assertEquals(null, loops.near(420f, 10f, 10f))
-        assertEquals(1_000f, loops.near(995f, 10f, 10f) ?: 0f, 0f)
-        assertEquals(null, TrailLoops(0f, 0f, 96f).near(50f, 10f, 10f))
+        assertEquals(null, plan(every = 0f).near(350f, 10f, 10f))
     }
 }

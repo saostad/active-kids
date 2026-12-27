@@ -140,7 +140,10 @@ data class AppSettings(
     val pianoSpeedLevel: PianoSpeedLevel = PianoSpeedLevel.NORMAL,
     val taekwondoRepsPerMove: Int = 4,
     val taekwondoDemoSeconds: Int = 5,
-    val runnerZoneSeconds: Int = 22,
+    val runnerZoneMinutes: Int = 12,
+    val runnerCoinGoal: Int = 90,
+    val runnerFriendSeconds: Int = 8,
+    val runnerBossHits: Int = 6,
     val runnerStrideSeconds: Float = 0.40f,
     val runnerApproachSeconds: Float = 3f,
     val runnerSpacingSeconds: Float = 1.8f,
@@ -150,7 +153,10 @@ data class AppSettings(
     val runnerSteerLeadMs: Int = 120,
     val runnerSpeedKmh: Int = 110,
     val runnerSpeedGainPercent: Int = 60,
-    val runnerLoopSeconds: Int = 24,
+    val runnerSpecialSeconds: Int = 7,
+    val runnerBranchSeconds: Int = 9,
+    val runnerNearMissMs: Int = 550,
+    val runnerTurboCharge: Int = 80,
     val trailDetailLines: Int = 1080,
     val maxPictureFps: Int = 120,
     val tvPreviewFps: Int = 15,
@@ -363,6 +369,7 @@ class NumberSpec(
             " ms" -> " میلی‌ثانیه"
             " min" -> " دقیقه"
             " px" -> " پیکسل"
+            " /min" -> " در دقیقه"
             " km/h" -> " کیلومتر/ساعت"
             " m" -> " متر"
             " fps" -> " فریم/ث"
@@ -707,15 +714,41 @@ object SettingSpecs {
         faHelp = "زمان دو گام انیمیشن در سرعت عادی دویدن.",
         read = { it.runnerStrideSeconds }, write = { s, v -> s.copy(runnerStrideSeconds = v) },
     )
-    val runnerZoneSeconds = NumberSpec(
-        "runnerZoneSeconds",
-        "Time per level",
-        "Trail Dash runs through eight levels. This is the minimum time in each.",
-        12f, 36f, 1f, enUnit = " s",
-        faLabel = "زمان هر مرحله",
-        faHelp = "مسیر دویدن هشت مرحله دارد. این حداقل زمان حضور در هر مرحله است.",
-        read = { it.runnerZoneSeconds.toFloat() },
-        write = { s, v -> s.copy(runnerZoneSeconds = v.roundToInt()) },
+    val runnerZoneMinutes = NumberSpec(
+        "runnerZoneMinutes",
+        "Length of a level",
+        "Playing time of one level. It has three acts, each with a checkpoint in the middle.",
+        3f, 24f, 3f, enUnit = " min",
+        faLabel = "مدت هر مرحله",
+        faHelp = "زمان بازی یک مرحله. هر مرحله سه پرده دارد و وسط هر پرده یک ایستگاه است.",
+        read = { it.runnerZoneMinutes.toFloat() }, write = { s, v -> s.copy(runnerZoneMinutes = v.roundToInt()) },
+    )
+    val runnerCoinGoal = NumberSpec(
+        "runnerCoinGoal",
+        "Coins to collect",
+        "Coins per minute that the first act of a level asks for.",
+        20f, 200f, 10f, enUnit = " /min",
+        faLabel = "هدف سکه",
+        faHelp = "پردهٔ اول هر مرحله برای هر دقیقه چند سکه می‌خواهد.",
+        read = { it.runnerCoinGoal.toFloat() }, write = { s, v -> s.copy(runnerCoinGoal = v.roundToInt()) },
+    )
+    val runnerFriendSeconds = NumberSpec(
+        "runnerFriendSeconds",
+        "Time between animals",
+        "How often an animal to free appears in the second act.",
+        4f, 20f, 1f, enUnit = " s",
+        faLabel = "فاصله حیوان‌ها",
+        faHelp = "در پردهٔ دوم هر چند ثانیه یک حیوان برای آزاد کردن ظاهر شود.",
+        read = { it.runnerFriendSeconds.toFloat() }, write = { s, v -> s.copy(runnerFriendSeconds = v.roundToInt()) },
+    )
+    val runnerBossHits = NumberSpec(
+        "runnerBossHits",
+        "Hits to beat the boss",
+        "How often the boss of the third act has to be hit.",
+        2f, 12f, 1f,
+        faLabel = "تعداد ضربه به غول",
+        faHelp = "غول پردهٔ سوم با چند ضربه شکست بخورد.",
+        read = { it.runnerBossHits.toFloat() }, write = { s, v -> s.copy(runnerBossHits = v.roundToInt()) },
     )
     val runnerSteerLeadMs = NumberSpec(
         "runnerSteerLeadMs",
@@ -745,14 +778,41 @@ object SettingSpecs {
         faHelp = "توربو، سکه‌ها و مرحله‌های بعدی چقدر دویدن را سریع‌تر کنند.",
         read = { it.runnerSpeedGainPercent.toFloat() }, write = { s, v -> s.copy(runnerSpeedGainPercent = v.roundToInt()) },
     )
-    val runnerLoopSeconds = NumberSpec(
-        "runnerLoopSeconds",
-        "Time between loops",
-        "How often the road turns a full circle.",
-        15f, 60f, 1f, enUnit = " s",
-        faLabel = "فاصله حلقه‌ها",
-        faHelp = "هر چند ثانیه یک بار مسیر یک دور کامل بزند.",
-        read = { it.runnerLoopSeconds.toFloat() }, write = { s, v -> s.copy(runnerLoopSeconds = v.roundToInt()) },
+    val runnerSpecialSeconds = NumberSpec(
+        "runnerSpecialSeconds",
+        "Road between surprises",
+        "Plain road between two forks, jumps or loops.",
+        4f, 30f, 1f, enUnit = " s",
+        faLabel = "فاصله بخش‌های ویژه",
+        faHelp = "بین دو چندراهی، پرش بزرگ یا حلقه چند ثانیه راه ساده باشد.",
+        read = { it.runnerSpecialSeconds.toFloat() }, write = { s, v -> s.copy(runnerSpecialSeconds = v.roundToInt()) },
+    )
+    val runnerBranchSeconds = NumberSpec(
+        "runnerBranchSeconds",
+        "Length of side roads",
+        "How long the roads of a fork stay apart.",
+        7f, 16f, 1f, enUnit = " s",
+        faLabel = "طول راه‌های فرعی",
+        faHelp = "راه‌های یک چندراهی چند ثانیه از هم جدا بمانند.",
+        read = { it.runnerBranchSeconds.toFloat() }, write = { s, v -> s.copy(runnerBranchSeconds = v.roundToInt()) },
+    )
+    val runnerNearMissMs = NumberSpec(
+        "runnerNearMissMs",
+        "Near miss window",
+        "Leaving a lane this shortly before its obstacle arrives earns extra points. 0 turns it off.",
+        0f, 1000f, 50f, enUnit = " ms",
+        faLabel = "مهلت رد شدن مویی",
+        faHelp = "اگر این‌قدر مانده به مانع از لاین آن بیرون بروید امتیاز اضافه می‌گیرید. صفر یعنی خاموش.",
+        read = { it.runnerNearMissMs.toFloat() }, write = { s, v -> s.copy(runnerNearMissMs = v.roundToInt()) },
+    )
+    val runnerTurboCharge = NumberSpec(
+        "runnerTurboCharge",
+        "Style for a free turbo",
+        "Coins, tricks and near misses fill the charge. Bigger takes longer; 0 turns it off.",
+        0f, 200f, 10f,
+        faLabel = "شارژ توربوی رایگان",
+        faHelp = "سکه، حرکت نمایشی و رد شدن مویی شارژ را پر می‌کند. عدد بزرگ‌تر دیرتر پر می‌شود؛ صفر یعنی خاموش.",
+        read = { it.runnerTurboCharge.toFloat() }, write = { s, v -> s.copy(runnerTurboCharge = v.roundToInt()) },
     )
     val trailDetailLines = NumberSpec(
         "trailDetailLines",
@@ -810,8 +870,9 @@ object SettingSpecs {
         read = { it.runnerObstacleCueSeconds }, write = { s, v -> s.copy(runnerObstacleCueSeconds = v) },
     )
     val trailDash = listOf(
-        runnerSpeedKmh, runnerSpeedGainPercent, runnerLoopSeconds,
-        runnerHeartIntervalSeconds, runnerZoneSeconds, runnerApproachSeconds,
+        runnerZoneMinutes, runnerCoinGoal, runnerFriendSeconds, runnerBossHits,
+        runnerSpeedKmh, runnerSpeedGainPercent, runnerSpecialSeconds, runnerBranchSeconds,
+        runnerNearMissMs, runnerTurboCharge, runnerHeartIntervalSeconds, runnerApproachSeconds,
         runnerSpacingSeconds, runnerCrossTrackExtraSeconds, runnerObstacleCueSeconds, runnerStepPercent,
         runnerSteerLeadMs, runnerJumpPercent, runnerJumpSeconds, runnerDuckPercent, runnerStrideSeconds,
     )

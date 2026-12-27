@@ -19,11 +19,14 @@ Everything runs on the phone. Video is never saved or uploaded.
   full screen on the phone when using it by itself or mirroring it. Tap **Phone controls** for Settings.
 - **Bubble Pop**: a countdown, then bubbles float up for players to pop with their hands. Per-player
   scores, a timer, a results screen and synthesized sound effects.
-- **Trail Dash**: choose Sonic, Volt, Nova, or Blaze, then race through eight levels. Lean or step
-  sideways to change lanes, hop over hurdles, and duck under gates. The world is 3D, with hills,
-  bends and loops, and the course speeds up with boosts and coins. The default course lasts
-  2 minutes 56 seconds if you stay in the race. Adjust **Time per level**, **Running speed** and
-  **Steering look-ahead** in Trail Dash settings, and **3D picture detail** in **Camera & tracking**.
+- **Trail Dash**: choose Sonic, Volt, Nova, or Blaze, then run through eight levels of three acts
+  each. Lean or step sideways to change lanes, hop over hurdles and holes, and duck under birds. The
+  road splits: your side picks the coin road, the turbo road or the cave, and a jump at the right spot
+  leads to the road in the sky. There are flights over gorges, loops, springs, pots, and animals to
+  free. The first act of a level collects coins, the second frees animals, and the third ends with a
+  boss. Every act has a checkpoint in the middle, and the game goes on from there next time. One level
+  takes 12 minutes; adjust **Length of a level**, the goals, **Running speed** and **Steering
+  look-ahead** in Trail Dash settings, and **3D picture detail** in **Camera & tracking**.
   Rebuild the world with `tools/blender/trail_world.py`; its first lines give the command.
   On the TV, reach left or right to browse runners and raise one hand to confirm.
 - **Jetstream Rally**: stand upright for the countdown, then lean left or right to steer a hovercraft

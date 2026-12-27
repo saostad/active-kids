@@ -28,6 +28,8 @@ import com.activekids.core.Notice
 import com.activekids.core.NoticeLevel
 import com.activekids.debug.VirtualPoseDriver
 import com.activekids.display.TvDisplayController
+import com.activekids.game.motion.TrailStage
+import com.activekids.game.motion.TrailStart
 import com.activekids.game.GameKind
 import com.activekids.game.IdleTimeoutTracker
 import com.activekids.game.motion.GenesisRomInfo
@@ -309,7 +311,10 @@ class MainActivity : ComponentActivity() {
                     val countdownOverride = if (intent.hasExtra("sim_countdown")) intent.getIntExtra("sim_countdown", 3) else null
                     val playersOverride = if (intent.hasExtra("sim_count")) intent.getIntExtra("sim_count", 1) else null
                     app.engine.startDebugGame(kind, roundOverride, countdownOverride, playersOverride, simDiff, simLimbMode,
-                        zombieIndoors = intent.getBooleanExtra("sim_zombie_indoors", false))
+                        zombieIndoors = intent.getBooleanExtra("sim_zombie_indoors", false),
+                        trailStart = if (intent.hasExtra("sim_trail_stage"))
+                            TrailStart(TrailStage.at(intent.getIntExtra("sim_trail_stage", 1) - 1), intent.getBooleanExtra("sim_trail_checkpoint", false))
+                        else app.progress.trailStart)
                 }
             }
         }

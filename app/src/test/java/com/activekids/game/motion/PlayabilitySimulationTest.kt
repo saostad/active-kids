@@ -79,11 +79,11 @@ class PlayabilitySimulationTest {
     fun trailDashStaysPlayableAtItsFastest() {
         val fast = settings.copy(runnerSpeedGainPercent = 100)
         for (zone in TrailZone.entries) {
-            val loops = TrailLoops(zone.startMs(180_000L) + 9_000f, 24_000f, 3_100f)
+            val plan = TrailPlan(7, 0.03f, 270f, 210f, 270f)
             val trail = TrailDashLogic(
                 ms(fast.runnerApproachSeconds), ms(fast.runnerSpacingSeconds), fast.runnerStepPercent / 100f,
                 fast.runnerJumpPercent / 100f, ms(fast.runnerJumpSeconds), Random(7), enableAdvancedFeatures = true,
-                campaignDurationMs = 180_000L, startZone = zone, speedGain = fast.runnerSpeedGainPercent / 100f, loops = loops,
+                stage = TrailStage(zone, 1), actMs = 240_000L, speedGain = fast.runnerSpeedGainPercent / 100f, plan = plan,
             )
             val center = Point(950f, 690f)
             trail.calibrate(center, 240f)
@@ -92,15 +92,17 @@ class PlayabilitySimulationTest {
             var row = -1L
             var decideAt = 0L
             var rows = 0
+            var hits = 0
             var time = 0L
             while (time < 22_000L) {
                 time += 16L
-                val next = trail.obstacles.firstOrNull { it.arrivesAtMs > trail.courseMs }
+                val next = trail.obstacles.firstOrNull { it.arrivesAtMs > trail.courseMs && trail.onPath(it.road, it.arrivesAtMs) }
                 if (next != null && next.arrivesAtMs != row) {
                     row = next.arrivesAtMs
                     decideAt = time + 500L
                     rows++
-                    assertTrue("$zone: an obstacle stands in a loop", loops.near(row.toFloat(), 0f, 0f) == null)
+                    val special = plan.at(row * plan.metresPerMs)
+                    assertTrue("$zone: an obstacle stands in a stunt", special == null || special.splits)
                 }
                 if (next != null && time >= decideAt) {
                     val blocked = trail.obstacles.filter { it.arrivesAtMs == row }.map { it.lane }
@@ -109,9 +111,11 @@ class PlayabilitySimulationTest {
                 }
                 x += (goal - x).coerceIn(-16f / 400f, 16f / 400f)
                 trail.advance(16L, center.copy(x = center.x + x * 240f))
+                // This player only steps aside. Holes have to be jumped.
+                hits += trail.events.count { it.type == TrailEventType.HIT && it.obstacle != TrailObstacleKind.GAP }
             }
             assertTrue("$zone: only $rows rows", rows >= 8)
-            assertTrue("$zone: ${trail.collisions} hits in $rows rows", trail.collisions <= 1)
+            assertTrue("$zone: $hits hits in $rows rows", hits <= 1)
             assertTrue("$zone: the course is ${trail.courseRate}x", trail.courseRate in 1f..2.4f)
         }
     }

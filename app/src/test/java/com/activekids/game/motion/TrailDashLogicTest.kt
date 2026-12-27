@@ -125,11 +125,11 @@ class TrailDashLogicTest {
         val trail = TrailDashLogic(
             approachMs = 3000L, spacingMs = 1250L, stepFraction = 0.55f,
             jumpFraction = 0.25f, jumpMs = 600L, random = Random(99), enableAdvancedFeatures = true,
-            campaignDurationMs = 288_000L, startZone = TrailZone.STARLIGHT_CIRCUIT, crossTrackExtraMs = 800L,
+            stage = TrailStage(TrailZone.STARLIGHT_CIRCUIT, 1), actMs = 240_000L, crossTrackExtraMs = 800L,
         )
         trail.calibrate(center, 200f)
         val rows = linkedMapOf<Long, Set<TrailLane>>()
-        repeat(130) {
+        repeat(480) {
             trail.advance(250L, center)
             trail.obstacles.groupBy { it.arrivesAtMs }.forEach { (arrival, obstacles) ->
                 rows[arrival] = TrailLane.entries.toSet() - obstacles.map { it.lane }.toSet()
@@ -167,81 +167,6 @@ class TrailDashLogicTest {
         assertEquals("↔ DODGE", trail.obstacleCue(log.copy(kind = TrailObstacleKind.BOULDER)))
         trail.advance(2000L, center)
         assertEquals(null, trail.obstacleCue(log))
-    }
-
-    @Test
-    fun retryStartsTheChosenZoneWithAFullApproachAndAReachableGoal() {
-        val settings = AppSettings(roundSeconds = 176, hazardPracticeSeconds = 0)
-        val fullMs = settings.roundSeconds * 1000L
-        val retryZone = TrailZone.CRYSTAL_CAVERNS
-        val zoneStart = retryZone.startMs(fullMs)
-        val remainingMs = fullMs - zoneStart
-        val trail = TrailDashLogic(
-            3000L, 1800L, 0.55f, 0.25f, 600L, random = Random(8),
-            enableAdvancedFeatures = true, campaignDurationMs = fullMs, startZone = retryZone,
-        )
-        trail.calibrate(left, 200f)
-        trail.calibrate(center, 200f)
-        assertEquals(zoneStart, trail.elapsedMs)
-        assertEquals(retryZone, trail.currentZone)
-        val goal = GameKind.TRAIL_DASH.roundGoal(settings, remainingMs)
-        assertTrue(goal.target < GameKind.TRAIL_DASH.roundGoal(settings).target)
-        val objective = ObjectiveLogic(goal)
-        val visited = linkedSetOf(trail.currentZone)
-        var total = 0
-        repeat((remainingMs / 100L).toInt()) { index ->
-            val arrival = trail.obstacles.firstOrNull()?.arrivesAtMs
-            val blocked = trail.obstacles.filter { it.arrivesAtMs == arrival }.map { it.lane }
-            val position = when (TrailLane.entries.first { it !in blocked }) {
-                TrailLane.LEFT -> left
-                TrailLane.CENTER -> center
-                TrailLane.RIGHT -> right
-            }
-            total += trail.advance(100L, position)
-            if (index == 0) {
-                assertEquals(zoneStart + 3000L, trail.obstacles.first().arrivesAtMs)
-                assertEquals(TrailLane.LEFT, trail.lane)
-            }
-            visited += trail.currentZone
-            val secondsLeft = ((fullMs - trail.elapsedMs + 999L) / 1000L).toInt()
-            objective.advance(GameSummary(
-                if (secondsLeft == 0) "Finished" else "Playing", secondsLeft, listOf(total),
-                mistakes = trail.collisions, playerMistakes = mapOf(0 to trail.collisions),
-            ), 100L)
-            if (index == 0) assertEquals(goal.mistakeLimit, objective.playerRemainingMistakes[0])
-        }
-        assertEquals(listOf(retryZone, TrailZone.STARLIGHT_CIRCUIT), visited.toList())
-        assertEquals(0, trail.collisions)
-        assertEquals(RoundResult.WON, objective.result)
-    }
-
-    @Test
-    fun campaignRunsThroughAllEightZonesInOrder() {
-        val trail = TrailDashLogic(3000, 1800, 0.55f, 0.25f, 600,
-            random = Random(8), enableAdvancedFeatures = true, campaignDurationMs = 176_000)
-        trail.calibrate(center, 200f)
-        val visited = linkedSetOf(trail.currentZone)
-        val objective = ObjectiveLogic(GameKind.TRAIL_DASH.roundGoal(AppSettings(roundSeconds = 176, playFullRound = true)))
-        var score = 0
-        repeat(1760) { index ->
-            val upcoming = trail.obstacles.firstOrNull()?.arrivesAtMs
-            val blocked = trail.obstacles.filter { it.arrivesAtMs == upcoming }.map { it.lane }
-            val position = when (TrailLane.entries.first { it !in blocked }) {
-                TrailLane.LEFT -> left
-                TrailLane.CENTER -> center
-                TrailLane.RIGHT -> right
-            }
-            score += trail.advance(100, position)
-            visited += trail.currentZone
-            val timeLeft = (1759 - index + 9) / 10
-            objective.advance(GameSummary(if (timeLeft == 0) "Finished" else "Playing", timeLeft, listOf(score),
-                mistakes = trail.collisions), 100)
-            if (timeLeft > 0) assertEquals(null, objective.result)
-        }
-        assertEquals(TrailZone.entries.toList(), visited.toList())
-        assertEquals(TrailZone.STARLIGHT_CIRCUIT, trail.currentZone)
-        assertEquals(0, trail.collisions)
-        assertEquals(RoundResult.WON, objective.result)
     }
 
     @Test

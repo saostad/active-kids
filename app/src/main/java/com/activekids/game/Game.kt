@@ -23,6 +23,8 @@ import com.activekids.game.motion.SoccerGoalieGame
 import com.activekids.game.motion.TaekwondoDojoGame
 import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.TrailDashGame
+import com.activekids.game.motion.TrailStage
+import com.activekids.game.motion.TrailStart
 import com.activekids.game.motion.TrailZone
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
@@ -55,6 +57,8 @@ data class GameSummary(
     val wave: Int = 1,
     val feverActive: Boolean = false,
     val statusBadge: String? = null,
+    /** What counts towards the goal when that is not the score. */
+    val objective: Int? = null,
 )
 
 internal interface EliminationAwareGame {
@@ -103,8 +107,8 @@ enum class GameKind(
     ),
     TRAIL_DASH(
         "Trail Dash", "مسیر دویدن",
-        "Race through ${TrailZone.entries.size} zones solo or with a friend! Lean or step, jump, slide, grab star coins & boost pads, and raise a hand for power-ups!",
-        "در ۸ مرحله متنوع تنهایی یا با دوستت مسابقه بده! به چپ و راست برو، بپر، سر بخور، سکه‌های ستاره‌ای جمع کن و با بالا بردن دست قدرت ویژه بزن!",
+        "Run through ${TrailZone.entries.size} worlds, alone or with a friend! Pick a road at every fork, fly over gorges, free the animals and beat a boss at the end of each world.",
+        "تنها یا با دوستت در ۸ دنیا بدو! سر هر دوراهی راهت را انتخاب کن، از روی دره‌ها بپر، حیوان‌ها را آزاد کن و آخر هر دنیا غولش را شکست بده.",
         "RUNNER", "دوندگی", 2, 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(),
     ),
     HORSE_JUMP(
@@ -250,19 +254,20 @@ enum class GameKind(
 
     fun create(
         settings: AppSettings, sound: SoundFx, progress: GameProgressRepository? = null, context: Context? = null,
-        trailCharacter: TrailCharacter = TrailCharacter.DASH, trailCampaign: Boolean = true,
-        trailStartZone: TrailZone = TrailZone.EMERALD_COAST,
+        trailCharacter: TrailCharacter = TrailCharacter.DASH,
+        /** The act of Trail Dash to play, or null for one short round of the length in the settings. */
+        trailStart: TrailStart? = TrailStart(TrailStage.FIRST),
         horseFullCourse: Boolean = true, zombieStartIndoors: Boolean = false,
         pianoSong: PianoSong = settings.pianoSong,
         pianoSpeedLevel: PianoSpeedLevel = settings.pianoSpeedLevel,
         pianoTrack: PianoTrack = PianoTrack.fromBuiltIn(pianoSong),
         segaRom: GenesisRomInfo? = null,
     ): Game {
-        val campaign = this == TRAIL_DASH && trailCampaign
+        val trailAct = trailStart.takeIf { this == TRAIL_DASH }
         val horseCourse = this == HORSE_JUMP && horseFullCourse
         val round = when {
-            campaign -> settings.copy(
-                roundSeconds = maxOf(settings.roundSeconds, settings.runnerZoneSeconds * TrailZone.entries.size),
+            trailAct != null -> settings.copy(
+                roundSeconds = TrailStage.actSeconds(settings),
                 playFullRound = true,
             )
             horseCourse -> settings.copy(
@@ -272,15 +277,14 @@ enum class GameKind(
             else -> settings
         }
         val fullDurationMs = round.roundSeconds * 1000L
-        val checkpointMs = if (campaign) trailStartZone.startMs(fullDurationMs) else 0L
-        val playableMs = if (horseCourse) HorseJumpCourse.PLAY_DURATION_MS else fullDurationMs - checkpointMs
+        val playableMs = if (horseCourse) HorseJumpCourse.PLAY_DURATION_MS else trailAct?.playMs(settings) ?: fullDurationMs
         val limitedRound = round.copy(maxPlayers = playerLimit(round.maxPlayers))
         val tuned = limitedRound.effectiveFor(this)
         if (this == TAEKWONDO_DOJO) return TaekwondoDojoGame(tuned, sound, progress, context)
         if (this == RETRO_SONIC) return RetroSonicGame(context, sound.output, initialRom = segaRom)
         val game = when (this) {
             BUBBLE_POP -> BubblePopGame(tuned, sound, context)
-            TRAIL_DASH -> TrailDashGame(tuned, sound, context, trailCharacter, campaign, trailStartZone, playableMs)
+            TRAIL_DASH -> TrailDashGame(tuned, sound, context, trailCharacter, trailAct, playableMs)
             HORSE_JUMP -> HorseJumpGame(tuned, sound, context, playableMs)
             JETSTREAM_RALLY -> JetstreamRallyGame(tuned, sound, context)
             COASTER_RUSH -> CoasterRushGame(tuned, sound, context)
@@ -307,7 +311,7 @@ enum class GameKind(
                 else ObjectiveGame(game, limitedRound, sound)
             return ZombieStreetCampaign(first, building, zombieStartIndoors)
         }
-        return ObjectiveGame(game, limitedRound, sound, progress.takeIf { checkpointMs == 0L }, playableMs)
+        return ObjectiveGame(game, limitedRound, sound, progress, playableMs)
     }
 }
 

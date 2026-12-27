@@ -22,7 +22,7 @@ internal class TrailFrame(
     /** Meshes to draw and, for each, how many of the [things] belong to it. */
     val meshes: List<String>,
     val counts: IntArray,
-    /** Eight floats each: side, height, distance, size, yaw, kind of ground, glow, forward spin. */
+    /** Twelve floats each: side, height, distance, size, yaw, kind of ground, glow, forward spin, wings, stride, sway, stretch. */
     val things: FloatArray,
     val runners: List<Body>,
     /** Eight floats each: side, height, distance, size, colour, strength. Shadows come first. */
@@ -30,15 +30,21 @@ internal class TrailFrame(
     val shadows: Int,
     /** Twelve floats each: two ends with half widths, colour and strength. */
     val streaks: FloatArray,
+    /** The road the runners are on and the place on it that lights up ahead of them. */
+    val road: TrailRoad,
+    val lane: Float,
 ) {
     class Body(val mesh: String, val character: Int, val place: FloatArray, val pose: Float, val tint: FloatArray)
 
-    /** Where a spot on the road is on the screen in game space, with pixels per metre in z. Null behind the camera. */
-    fun project(side: Float, height: Float, ahead: Float): FloatArray? {
+    /** Where a spot on a road is on the screen in game space, with pixels per metre in z. Null behind the camera. */
+    fun project(onSide: Float, onHeight: Float, ahead: Float, road: TrailRoad = this.road): FloatArray? {
         val n = (ahead / TrailCourse.STEP).coerceIn(0f, TrailCourse.NODES - 1.001f)
         val a = n.toInt() * TrailCourse.NODE_FLOATS
         val b = a + TrailCourse.NODE_FLOATS
         val t = n - n.toInt()
+        val ribbon = TrailCourse.RIBBONS + road.ordinal * 4
+        val side = onSide + path[a + ribbon] * (1 - t) + path[b + ribbon] * t
+        val height = onHeight + path[a + ribbon + 1] * (1 - t) + path[b + ribbon + 1] * t
         val p = FloatArray(3) { k ->
             fun at(part: Int) = path[a + part + k] * (1 - t) + path[b + part + k] * t
             at(0) + at(4) * side + at(8) * height - view[k]
@@ -68,18 +74,47 @@ internal class TrailLook(
     private val shade = linear(ambient)
     private val far = linear(ridge)
 
-    val sky: FloatArray = run {
-        val flat = cos(sunHeight)
-        floatArrayOf(
-            high[0], high[1], high[2], stars, low[0], low[1], low[2], clouds,
-            light[0] * sunPower, light[1] * sunPower, light[2] * sunPower, sunSize,
-            sin(sunAngle) * flat, sin(sunHeight), cos(sunAngle) * flat, ridgeHeight,
-            shade[0], shade[1], shade[2], aurora, far[0], far[1], far[2], ridgeJag,
+    /** The sky at each [Light]. */
+    private val skies = Light.entries.map(::paint)
+
+    fun sky(at: Light): FloatArray = skies[at.ordinal]
+
+    private fun paint(at: Light): FloatArray {
+        // Levels that are dark by day keep their light and only change their mood.
+        val dark = (low[0] + low[1] + low[2]) / 3f < DARK
+        val dim = if (dark) 0.45f + 0.55f * at.power else at.power
+        // An orange evening turns a night sky brown, so there the evening is violet.
+        val tint = linear(if (dark && at == Light.DUSK) 0x9A4FD0 else at.tint)
+        fun tinted(c: FloatArray, share: Float, power: Float) = FloatArray(3) { (c[it] * (1f - share) + tint[it] * share) * power }
+        val h = tinted(high, at.share * 0.5f, dim)
+        val l = tinted(low, at.share, dim)
+        val s = tinted(light, at.share * 0.7f, sunPower * (0.35f + 0.65f * dim))
+        val a = tinted(shade, at.share * 0.5f, 0.45f + 0.55f * dim)
+        val f = tinted(far, at.share * 0.6f, dim)
+        val up = (sunHeight * at.sunHeight).coerceAtLeast(0.10f)
+        val flat = cos(up)
+        return floatArrayOf(
+            h[0], h[1], h[2], max(stars, at.stars), l[0], l[1], l[2], clouds,
+            s[0], s[1], s[2], max(sunSize, at.sunSize).takeIf { sunSize > 0f } ?: 0f,
+            sin(sunAngle) * flat, sin(up), cos(sunAngle) * flat, ridgeHeight,
+            a[0], a[1], a[2], max(aurora, at.aurora), f[0], f[1], f[2], ridgeJag,
         )
+    }
+
+    /** Time passes within a level: every half of an act has a light of its own. */
+    enum class Light(
+        val power: Float, val tint: Long, val share: Float, val sunHeight: Float, val stars: Float, val aurora: Float, val sunSize: Float,
+    ) {
+        DAY(1f, 0xFFFFFF, 0f, 1f, 0f, 0f, 0f),
+        DUSK(0.85f, 0xFF9A5C, 0.45f, 0.34f, 0.1f, 0f, 0.0050f),
+        NIGHT(0.30f, 0x3C5FC8, 0.35f, 0.8f, 0.95f, 0.25f, 0.0030f),
+        /** The boss is near. */
+        STORM(0.42f, 0xB03A5A, 0.40f, 0.45f, 0.3f, 0.55f, 0.0040f),
     }
 
     companion object {
         const val LAND_FLOATS = 32
+        private const val DARK = 0.15f
 
         fun channels(rgb: Long) = FloatArray(3) { (rgb shr (16 - it * 8) and 0xFF) / 255f }
         fun linear(rgb: Long) = channels(rgb).also { c -> for (i in c.indices) c[i] *= c[i] }
@@ -144,19 +179,22 @@ internal class TrailLook(
 internal class TrailSparks(private val random: Random) {
     private class Spark(
         var x: Float, var y: Float, var s: Float, val vx: Float, var vy: Float, val vs: Float,
-        val size: Float, val color: FloatArray, val lifeMs: Float, val gravity: Float,
+        val size: Float, val color: FloatArray, val lifeMs: Float, val gravity: Float, val road: TrailRoad,
     ) {
         var ageMs = 0f
     }
 
     private val sparks = ArrayDeque<Spark>()
 
+    /** The road new sparks fly over. */
+    var road = TrailRoad.MAIN
+
     fun burst(count: Int, x: Float, y: Float, s: Float, color: Long, speed: Float, size: Float, lifeMs: Float, along: Float = 0f, gravity: Float = 9f) {
         val rgb = TrailLook.linear(color)
         repeat(count) {
             val a = random.nextFloat() * 2f * PI.toFloat()
             val v = speed * (0.35f + 0.65f * random.nextFloat())
-            sparks.addLast(Spark(x, y, s, cos(a) * v, abs(sin(a)) * v * 1.1f, along + (random.nextFloat() - 0.5f) * v, size * (0.6f + 0.7f * random.nextFloat()), rgb, lifeMs * (0.6f + 0.4f * random.nextFloat()), gravity))
+            sparks.addLast(Spark(x, y, s, cos(a) * v, abs(sin(a)) * v * 1.1f, along + (random.nextFloat() - 0.5f) * v, size * (0.6f + 0.7f * random.nextFloat()), rgb, lifeMs * (0.6f + 0.4f * random.nextFloat()), gravity, road))
         }
         while (sparks.size > MAX) sparks.removeFirst()
     }
@@ -182,9 +220,9 @@ internal class TrailSparks(private val random: Random) {
         }
     }
 
-    fun draw(base: Float, out: Floats) = sparks.forEach {
+    fun draw(plan: TrailPlan, base: Float, out: Floats) = sparks.forEach {
         val left = 1f - it.ageMs / it.lifeMs
-        out.add(it.x, it.y, it.s - base, it.size * (0.4f + 0.6f * left), it.color[0], it.color[1], it.color[2], left * 1.4f)
+        out.add(it.x + plan.offset(it.road, it.s), it.y + plan.height(it.road, it.s), it.s - base, it.size * (0.4f + 0.6f * left), it.color[0], it.color[1], it.color[2], left * 1.4f)
     }
 
     private companion object {
@@ -212,7 +250,15 @@ internal class Floats(capacity: Int) {
         size = i
     }
 
-    fun add(vararg v: Float) {
+    fun add(a: Float, b: Float, c: Float, d: Float) {
+        if (size + 4 > values.size) values = values.copyOf(values.size * 2)
+        values[size++] = a
+        values[size++] = b
+        values[size++] = c
+        values[size++] = d
+    }
+
+    fun append(v: FloatArray) {
         if (size + v.size > values.size) values = values.copyOf(max(values.size * 2, size + v.size))
         v.copyInto(values, size)
         size += v.size
@@ -222,52 +268,87 @@ internal class Floats(capacity: Int) {
 }
 
 /** Collects what one picture is made of. */
-private class Scene {
+internal class Scene {
     val byMesh = LinkedHashMap<String, Floats>()
     val glows = Floats(1024)
 
-    fun put(mesh: String, side: Float, height: Float, s: Float, size: Float, yaw: Float, ground: Float, glow: Float, spin: Float) =
-        byMesh.getOrPut(mesh) { Floats(128) }.add(side, height, s, size, yaw, ground, glow, spin)
+    fun put(
+        mesh: String, side: Float, height: Float, s: Float, size: Float = 1f, yaw: Float = 0f, ground: Float = ROAD, glow: Float = 0f, spin: Float = 0f,
+        wing: Float = 0f, stride: Float = 0f, sway: Float = 0f, stretch: Float = 0f,
+    ) {
+        val to = byMesh.getOrPut(mesh) { Floats(144) }
+        to.add(side, height, s, size, yaw, ground, glow, spin)
+        to.add(wing, stride, sway, stretch)
+    }
 
     fun halo(side: Float, height: Float, s: Float, size: Float, color: Long, strength: Float) {
         val c = TrailLook.linear(color)
         glows.add(side, height, s, size, c[0], c[1], c[2], strength)
     }
+
+    companion object {
+        /** What a thing stands on, see thing.vert: the main road, the land beside it, or the land measured from the sea. */
+        const val ROAD = 0f
+        const val LAND = 1f
+        const val SEA = 2f
+        fun on(road: TrailRoad) = 3f + road.ordinal
+    }
 }
 
 /** Turns the state of a run into [TrailFrame]s: the camera, the scenery of each level and everything on the road. */
 internal class TrailWorld(private val course: TrailCourse, private val seed: Int) {
+    private val plan get() = course.plan
+    private val sights = TrailSights(plan, seed)
+
     class RunnerView(
-        val character: TrailCharacter, val side: Float, val behind: Float, val hop: Float, val airborne: Boolean, val ducking: Boolean, val landing: Boolean,
+        val character: TrailCharacter, val road: TrailRoad, val side: Float, val behind: Float, val hop: Float, val airborne: Boolean, val ducking: Boolean, val landing: Boolean,
         val boosting: Boolean, val stride: Float, val bank: Float, val shield: Long?, val blink: Boolean, val accent: Long, val spin: Float,
     )
 
-    /** A thing with a place on the road, [at] metres from the start of the course. */
-    class Item(val mesh: String, val side: Float, val height: Float, val at: Float, val size: Float = 1f, val yaw: Float = 0f, val spin: Float = 0f, val glow: Float = 0f, val halo: Long? = null, val haloSize: Float = 0f)
+    /** A thing with a place on a road, [at] metres from the start of the course. The last four bend its moving parts, see thing.vert. */
+    class Item(
+        val mesh: String, val side: Float, val height: Float, val at: Float, val size: Float = 1f, val yaw: Float = 0f, val spin: Float = 0f, val glow: Float = 0f,
+        val halo: Long? = null, val haloSize: Float = 0f, val road: TrailRoad = TrailRoad.MAIN, val shadow: Float = 1.15f, val bubble: Boolean = false,
+        val wing: Float = 0f, val stride: Float = 0f, val sway: Float = 0f, val stretch: Float = 0f,
+    ) {
+        fun moved(
+            side: Float = this.side, height: Float = this.height, at: Float = this.at, size: Float = this.size, spin: Float = this.spin,
+            wing: Float = this.wing, stretch: Float = this.stretch, glow: Float = this.glow,
+        ) = Item(mesh, side, height, at, size, yaw, spin, glow, halo, haloSize, road, shadow, bubble, wing, stride, sway, stretch)
+    }
+
+    /** A level at one time of day. */
+    private data class Place(val zone: TrailZone, val light: TrailLook.Light)
 
     private var cameraSide = 0f
     private var cameraRoll = 0f
+    private var cameraLift = 0f
+    /** Where the camera is beside and above the main road. */
+    private var cameraX = 0f
+    private var cameraY = 0f
+    /** How much the camera follows each road. */
+    private val follows = floatArrayOf(0f, 1f, 0f)
     private var boost = 0f
     private val wake = Array(2) { ArrayDeque<FloatArray>() }
 
-    /** The level the scenery shows up to [borderAt] metres, and the one that follows. */
-    private var here = TrailZone.EMERALD_COAST
-    private var next: TrailZone? = null
+    /** What the scenery shows up to [borderAt] metres, and what follows. */
+    private var here = Place(TrailZone.EMERALD_COAST, TrailLook.Light.DAY)
+    private var next: Place? = null
     private var borderAt = Float.MAX_VALUE
 
-    fun start(zone: TrailZone, distance: Float) {
+    fun start(zone: TrailZone, light: TrailLook.Light, distance: Float) {
         course.restart(distance)
-        here = zone
+        here = Place(zone, light)
         next = null
         borderAt = Float.MAX_VALUE
         wake.forEach { it.clear() }
     }
 
-    /**
-     * Follows the runners. [zone] is the current level and [msToNext] the time until the next one, if any,
-     * so its arch and its scenery stand exactly where the level will begin.
-     */
-    fun advance(dtMs: Long, distance: Float, metresPerMs: Float, zone: TrailZone, msToNext: Long?, runners: List<RunnerView>, boosting: Boolean) {
+    /** Follows the runners. An arch stands at [checkpointAt], and behind it [after] is the light. */
+    fun advance(
+        dtMs: Long, distance: Float, zone: TrailZone, light: TrailLook.Light, checkpointAt: Float?, after: TrailLook.Light,
+        road: TrailRoad, runners: List<RunnerView>, boosting: Boolean,
+    ) {
         val border = next
         if (border != null && distance > borderAt + 30f) {
             here = border
@@ -275,29 +356,36 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             borderAt = Float.MAX_VALUE
         }
         if (next == null) {
-            val after = TrailZone.entries.getOrNull(zone.ordinal + 1)
-            if (zone != here) {
-                next = zone
+            if (zone != here.zone) {
+                next = Place(zone, light)
                 borderAt = distance + VIEW_AHEAD
-            } else if (after != null && msToNext != null && msToNext * metresPerMs < VIEW_AHEAD) {
-                next = after
-                borderAt = distance + msToNext * metresPerMs
+            } else if (checkpointAt != null && checkpointAt > distance) {
+                next = Place(zone, after)
+                borderAt = checkpointAt
             }
         }
         val follow = dtMs / (dtMs + 90f)
         val middle = if (runners.isEmpty()) 0f else runners.map { it.side }.average().toFloat()
         cameraSide += (middle * CAMERA_FOLLOW - cameraSide) * follow
         cameraRoll += ((runners.singleOrNull()?.bank ?: 0f) * 0.035f - cameraRoll) * follow
+        // An ordinary jump leaves the camera alone; a spring takes it along.
+        val lift = ((runners.maxOfOrNull { it.hop } ?: 0f) - 2.2f).coerceAtLeast(0f) * 0.75f
+        cameraLift += (lift - cameraLift) * follow
+        for (i in follows.indices) follows[i] += ((if (i == road.ordinal) 1f else 0f) - follows[i]) * (dtMs / (dtMs + 160f))
         boost += ((if (boosting) 1f else 0f) - boost) * (dtMs / (dtMs + 220f))
         runners.forEachIndexed { i, r ->
             val trail = wake[i]
-            trail.addLast(floatArrayOf(r.side, r.hop + if (r.ducking) 0.35f else 0.62f, distance - r.behind))
+            val s = distance - r.behind
+            trail.addLast(floatArrayOf(r.side + plan.offset(r.road, s), r.hop + plan.height(r.road, s) + if (r.ducking) 0.35f else 0.62f, s))
             while (trail.size > WAKE_POINTS) trail.removeFirst()
         }
         for (i in runners.size until wake.size) wake[i].clear()
     }
 
-    fun frame(distance: Float, timeMs: Long, speed: Float, items: List<Item>, runners: List<RunnerView>, sparks: TrailSparks, shake: Pair<Float, Float>): TrailFrame {
+    fun frame(
+        distance: Float, timeMs: Long, speed: Float, items: List<Item>, runners: List<RunnerView>, sparks: TrailSparks, shake: Pair<Float, Float>,
+        road: TrailRoad = TrailRoad.MAIN, lane: Float = 0f, aim: Pair<TrailSection, TrailRoad>? = null, finishAt: Float? = null,
+    ): TrailFrame {
         val firstNode = floor((distance - VIEW_BEHIND) / TrailCourse.STEP).toInt()
         val base = firstNode * TrailCourse.STEP
         val path = FloatArray(TrailCourse.NODES * TrailCourse.NODE_FLOATS)
@@ -307,38 +395,55 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         view[3] = timeMs / 1000f
         view[15] = if (next == null) 1e6f else borderAt - base
         view[16] = at
-        view[17] = runners.firstOrNull()?.side ?: 0f
+        view[17] = (runners.firstOrNull()?.side ?: 0f) + plan.offset(road, distance)
         view[18] = speed
         view[19] = boost
+        cameraX = follow { plan.offset(it, distance) }
+        cameraY = follow { plan.height(it, distance) } + cameraLift
 
         val scene = Scene()
         val byMesh = scene.byMesh
         val glows = scene.glows
         val shadows = Floats(256)
         val streaks = Floats(1024)
+        fun shadow(on: TrailRoad, side: Float, s: Float, size: Float, strength: Float) {
+            val there = plan.at(base + s)
+            if (there?.paved(on, base + s) == false) return
+            shadows.add(side + (there?.offset(on, base + s) ?: 0f), 0.04f + (there?.height(on, base + s) ?: 0f), s, size, 0f, 0f, 0f, strength)
+        }
         scenery(base, distance, scene)
+        sights.draw(scene, base, distance, timeMs, ::zoneAt, aim)
+        if (finishAt != null && finishAt - base in 1f..LAST) scene.put("goal", 0f, 0f, finishAt - base, grown(finishAt - base))
         for (item in items) {
             val s = item.at - base
             if (s < 1f || s > LAST) continue
             // Things rise out of the distance instead of popping up.
-            val grown = ((LAST - s) / 14f).coerceIn(0f, 1f)
-            scene.put(item.mesh, item.side, item.height, s, item.size * grown, item.yaw, 0f, item.glow, item.spin)
-            if (s < 90f) shadows.add(item.side, 0.035f, s, item.size * if (item.mesh == "ring") 0.45f else 1.15f, 0f, 0f, 0f, -0.45f / (1f + item.height))
-            item.halo?.let { scene.halo(item.side, item.height + item.haloSize * 0.6f, s, item.haloSize * grown, it, 0.30f) }
+            val size = item.size * grown(s)
+            scene.put(item.mesh, item.side, item.height, s, size, item.yaw, Scene.on(item.road), item.glow, item.spin, item.wing, item.stride, item.sway, item.stretch)
+            if (s < 90f && item.shadow > 0f) shadow(item.road, item.side, s, item.size * item.shadow, -0.45f / (1f + item.height.coerceAtLeast(0f)))
+            item.halo?.let {
+                val x = item.side + plan.offset(item.road, item.at)
+                val y = item.height + plan.height(item.road, item.at)
+                if (item.bubble) scene.halo(x, y + 0.62f * size, s, item.haloSize * grown(s), it, SHIELD + 0.75f)
+                else scene.halo(x, y + item.haloSize * 0.6f, s, item.haloSize * grown(s), it, 0.30f)
+            }
         }
 
         val bodies = ArrayList<TrailFrame.Body>(2)
         runners.forEachIndexed { i, r ->
             val s = at - r.behind
             val c = TrailLook.linear(r.accent)
-            shadows.add(r.side, 0.04f, s, 0.85f * (1f - 0.16f * r.hop), 0f, 0f, 0f, -0.62f * (1f - 0.22f * r.hop).coerceAtLeast(0.2f))
+            val x = r.side + plan.offset(r.road, base + s)
+            val y = r.hop + plan.height(r.road, base + s)
+            shadow(r.road, r.side, s, 0.85f * (1f - 0.12f * r.hop.coerceAtMost(5f)), -0.62f * (1f - 0.22f * r.hop).coerceAtLeast(0.2f))
             // Blinking after a hit shows that the runner is protected.
             if (!r.blink) {
                 val name = r.character.name.lowercase()
                 val glow = if (r.boosting) 0.24f + 0.08f * sin(timeMs / 45f) else 0f
-                val size = 0.98f
+                fun place(height: Float, yaw: Float, spin: Float) =
+                    floatArrayOf(r.side, r.hop + height, s, BODY, yaw, Scene.on(r.road), 0f, spin, 0f, 0f, 0f, 0f)
                 bodies += if (r.airborne) {
-                    TrailFrame.Body("${name}_ball", r.character.ordinal, floatArrayOf(r.side, r.hop + 0.66f, s, size, r.bank * 0.4f, 0f, 0f, r.spin), -1f, c + glow)
+                    TrailFrame.Body("${name}_ball", r.character.ordinal, place(0.66f, r.bank * 0.4f, r.spin), -1f, c + glow)
                 } else {
                     val pose = when {
                         r.ducking -> SLIDE
@@ -346,27 +451,34 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                         r.boosting -> RUN_POSES + r.stride * BOOST_POSES
                         else -> r.stride * RUN_POSES
                     }
-                    TrailFrame.Body(name, r.character.ordinal, floatArrayOf(r.side, r.hop, s, size, r.bank * 0.55f, 0f, 0f, 0f), pose, c + glow)
+                    TrailFrame.Body(name, r.character.ordinal, place(0f, r.bank * 0.55f, 0f), pose, c + glow)
                 }
             }
-            r.shield?.let { scene.halo(r.side, 0.95f + r.hop, s, 1.45f + 0.05f * sin(timeMs / 90f), it, SHIELD + 0.9f) }
-            if (r.boosting) scene.halo(r.side, 0.7f + r.hop, s + 0.6f, 1.9f, r.accent, 0.3f)
+            r.shield?.let { scene.halo(x, 0.95f + y, s, 1.45f + 0.05f * sin(timeMs / 90f), it, SHIELD + 0.9f) }
+            if (r.boosting) scene.halo(x, 0.7f + y, s + 0.6f, 1.9f, r.accent, 0.3f)
             wakeOf(i, base, at, if (r.boosting) 1f else if (r.airborne) 0.5f else 0.16f, c, streaks)
         }
-        sparks.draw(base, glows)
+        sparks.draw(plan, base, glows)
         wind(at, timeMs, streaks)
 
         val meshes = byMesh.keys.toList()
         val things = Floats(byMesh.values.sumOf { it.size })
-        val counts = IntArray(meshes.size) { i -> byMesh.getValue(meshes[i]).also { things.add(*it.toArray()) }.size / THING_FLOATS }
+        val counts = IntArray(meshes.size) { i -> byMesh.getValue(meshes[i]).also { things.append(it.toArray()) }.size / THING_FLOATS }
         val shadowCount = shadows.size / 8
-        val nextLook = TrailLook.of(next ?: here)
-        val look = TrailLook.of(here)
+        val after = next ?: here
+        val sky = TrailLook.of(here.zone).sky(here.light)
+        val nextSky = TrailLook.of(after.zone).sky(after.light)
         val mix = if (next == null) 0f else smooth((distance - borderAt + 75f) / 90f)
         return TrailFrame(
-            view, FloatArray(look.sky.size) { look.sky[it] * (1f - mix) + nextLook.sky[it] * mix }, look.land + nextLook.land,
-            path, base.mod(96f), meshes, counts, things.toArray(), bodies, shadows.toArray() + glows.toArray(), shadowCount, streaks.toArray(),
+            view, FloatArray(sky.size) { sky[it] * (1f - mix) + nextSky[it] * mix }, TrailLook.of(here.zone).land + TrailLook.of(after.zone).land,
+            path, base.mod(96f), meshes, counts, things.toArray(), bodies, shadows.toArray() + glows.toArray(), shadowCount, streaks.toArray(), road, lane,
         )
+    }
+
+    private inline fun follow(value: (TrailRoad) -> Float): Float {
+        var sum = 0f
+        for (road in TrailRoad.entries) if (follows[road.ordinal] > 0.001f) sum += follows[road.ordinal] * value(road)
+        return sum
     }
 
     private fun smooth(t: Float) = t.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
@@ -380,18 +492,19 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             val t = n - n.toInt()
             return FloatArray(3) { k ->
                 fun v(o: Int) = path[a + o + k] * (1f - t) + path[b + o + k] * t
-                if (part >= 0) v(part) else v(0) + v(4) * side + v(8) * height
+                fun beside(road: TrailRoad, what: Int) = v(TrailCourse.RIBBONS + road.ordinal * 4 + what - k)
+                if (part >= 0) v(part) else v(0) + v(4) * (side + follow { beside(it, 0) }) + v(8) * (height + follow { beside(it, 1) })
             }
         }
         // Speed pulls the camera back and opens the lens.
-        val eye = spot(at - 5.4f - boost * 0.9f, cameraSide + shake.first * 0.004f, 3.15f - boost * 0.3f + shake.second * 0.004f)
+        val eye = spot(at - 5.4f - boost * 0.9f, cameraSide + shake.first * 0.004f, 3.15f - boost * 0.3f + cameraLift + shake.second * 0.004f)
         val lean = spot(at - 1f, 0f, 0f, 8)
         // The road climbs over the runner in a loop. Looking closer keeps the runner in the picture.
         val curl = listOf(at - 7f, at + 7f).maxOf { s ->
             val other = spot(s, 0f, 0f, 8)
             ((1f - lean[0] * other[0] - lean[1] * other[1] - lean[2] * other[2]) * 9f).coerceIn(0f, 1f)
         }
-        val target = spot(at + 9f - 7f * curl, cameraSide * 0.75f, 0.95f)
+        val target = spot(at + 9f - 7f * curl, cameraSide * 0.75f, 0.95f + cameraLift * 0.8f)
         val ahead = unit(FloatArray(3) { target[it] - eye[it] })
         var right = unit(cross(lean, ahead))
         var up = cross(ahead, right)
@@ -420,15 +533,16 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         return ((h xor (h ushr 16)) and 0xFFFF) / 65_536f
     }
 
-    private fun zoneAt(s: Float) = if (s < borderAt) here else next ?: here
+    fun zoneAt(s: Float) = (if (s < borderAt) here else next ?: here).zone
 
     private fun scenery(base: Float, distance: Float, scene: Scene) = with(scene) {
-        if (next != null) put("arch", 0f, 0f, borderAt - base, 1f, 0f, 0f, 0f, 0f)
+        if (next != null) put("arch", 0f, 0f, borderAt - base)
         fun slots(every: Float, block: (Int, Float, Float) -> Unit) {
             for (slot in floor(base / every).toInt() + 1..floor((base + LAST) / every).toInt()) {
                 val at = slot * every
-                // The land runs under a loop in a hurry, so leave it open.
-                if (course.loopAt(at)) continue
+                // The land runs under a loop in a hurry, and a gorge has no ground, so leave them open.
+                val special = plan.near(at, 3f, 3f)
+                if (special != null && !special.splits) continue
                 block(slot, at, ((LAST - (at - base)) / 16f).coerceIn(0f, 1f))
             }
         }
@@ -437,17 +551,18 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             val z = zoneAt(at).ordinal + 1
             val side = if (slot % 2 == 0) -1f else 1f
             val r = chance(slot, 1)
-            val far = 34f + chance(slot, 2) * 52f
+            val spread = plan.at(at)?.spread(at) ?: 0f
+            val far = 34f + spread * 1.4f + chance(slot, 2) * 52f
             val size = (0.9f + chance(slot, 3) * 0.7f) * grown
             val yaw = chance(slot, 4) * 6.28f
             val face = side * 1.1f
             when (z) {
-                1 -> if (r < 0.62f) put("z1e", side * far, -2f, at - base, size * 1.1f, yaw, 2f, 0f, 0f) else put("z1d", side * (13f + far * 0.12f), -0.9f, at - base, 1.25f * grown, face, 1f, 0f, 0f)
+                1 -> if (r < 0.62f) put("z1e", side * far, -2f, at - base, size * 1.1f, yaw, 2f, 0f, 0f) else put("z1d", side * (13f + spread + far * 0.12f), -0.9f, at - base, 1.25f * grown, face, 1f, 0f, 0f)
                 2 -> when {
                     r < 0.45f -> put("z2c", side * (far * 0.75f + 4f), 2f + 14f * chance(slot, 5), at - base, size * 1.2f, yaw, 2f, 0f, 0f)
                     else -> put("z2e", side * far * 0.8f, -4f + 16f * chance(slot, 5), at - base, size, yaw, 2f, 0f, 0f)
                 }
-                3 -> if (r < 0.72f) put("z3a", side * far * 0.7f, 0f, at - base, size * 1.9f, yaw, 2f, 0f, 0f) else put("z3c", side * 13.5f, -0.9f, at - base, 1.5f * grown, face, 1f, 0f, 0f)
+                3 -> if (r < 0.72f) put("z3a", side * far * 0.7f, 0f, at - base, size * 1.9f, yaw, 2f, 0f, 0f) else put("z3c", side * (13.5f + spread), -0.9f, at - base, 1.5f * grown, face, 1f, 0f, 0f)
                 4 -> put(if (r < 0.55f) "z4c" else "z4b", side * far, -2f, at - base, size * if (r < 0.55f) 1.3f else 2.6f, yaw, 2f, 0f, 0f)
                 5 -> put(if (r < 0.6f) "z5a" else "z5d", side * (far + 6f), -2f, at - base, size * 1.35f, yaw, 2f, 0f, 0f)
                 6 -> if (r < 0.6f) put("z6b", side * far * 0.75f, 0.2f, at - base, size * 1.25f, face, 2f, 0f, 0f) else put("z6c", side * far * 0.8f, 0f, at - base, size * 1.6f, yaw, 2f, 0f, 0f)
@@ -457,27 +572,30 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         }
         slots(8.5f) { slot, at, grown ->
             val z = zoneAt(at).ordinal + 1
+            // Where the road splits, everything beside it moves out of the way.
+            val spread = plan.at(at)?.spread(at) ?: 0f
+            val open = plan.near(at, 12f, 12f) == null
             for (side in listOf(-1f, 1f)) {
                 val key = slot * 2 + if (side > 0) 1 else 0
                 val r = chance(key, 11)
-                val x = side * (6.2f + chance(key, 12) * 3.6f)
+                val x = side * (6.2f + spread + chance(key, 12) * 3.6f)
                 val size = (0.82f + chance(key, 13) * 0.42f) * grown
                 val yaw = chance(key, 14) * 6.28f
                 val s = at - base + chance(key, 15) * 5f
                 when (z) {
                     1 -> if (r < 0.7f) put(if (r < 0.4f) "z1a" else "z1b", x, -0.8f, s, size * 1.1f, yaw, 1f, 0f, 0f) else put("z1c", x, -0.7f, s, size, side * 0.5f, 1f, 0f, 0f)
-                    2 -> if (r < 0.62f) put(if (r < 0.42f) "z2a" else "z2b", side * 6.6f, -0.8f, s, 0.95f * grown, 0f, 1f, 0f, 0f) else put("z2d", x * 1.9f, -3f + 7f * chance(key, 16), s, size * 0.8f, 0f, 1f, 0f, 0f)
+                    2 -> if (r < 0.62f) put(if (r < 0.42f) "z2a" else "z2b", side * (6.6f + spread), -0.8f, s, 0.95f * grown, 0f, 1f, 0f, 0f) else put("z2d", x * 1.9f, -3f + 7f * chance(key, 16), s, size * 0.8f, 0f, 1f, 0f, 0f)
                     3 -> if (r < 0.3f) put("z3d", x * 1.25f, -0.8f, s, size, yaw, 1f, 0f, 0f) else {
                         put(if (r < 0.65f) "z3b" else "z3e", x, -0.8f, s, size * 1.1f, yaw, 1f, 0f, 0f)
                         halo(x, 1.6f, s, 2.2f * grown, if (r < 0.65f) 0x8A3BFF else 0x22C8D8, 0.20f)
                     }
                     4 -> put(if (r < 0.62f) if (r < 0.35f) "z4a" else "z4d" else "z4e", x, -0.8f, s, size, yaw, 1f, 0f, 0f)
                     // Now and then the road runs through an arch of rock.
-                    5 -> if (r < 0.12f && side > 0) put("z5c", 0f, -0.6f, at - base, grown, 0f, 0f, 0f, 0f) else if (r < 0.62f) put(if (r < 0.31f) "z5b" else "z5e", x, -0.8f, s, size, yaw, 1f, 0f, 0f) else put("z5d", x * 1.8f, -1.5f, s, size * 0.32f, yaw, 1f, 0f, 0f)
+                    5 -> if (r < 0.12f && side > 0 && open) put("z5c", 0f, -0.6f, at - base, grown, 0f, 0f, 0f, 0f) else if (r < 0.62f) put(if (r < 0.31f) "z5b" else "z5e", x, -0.8f, s, size, yaw, 1f, 0f, 0f) else put("z5d", x * 1.8f, -1.5f, s, size * 0.32f, yaw, 1f, 0f, 0f)
                     6 -> if (r < 0.72f) {
                         // The lamps lean over the road.
-                        put(if (side > 0) "z6a" else "z6d", side * 5.9f, -0.75f, s, grown, if (side > 0) PI.toFloat() else 0f, 1f, 0f, 0f)
-                        halo(side * 4.45f, 3.4f, s, 1.9f * grown, 0xFF7A2E, 0.36f)
+                        put(if (side > 0) "z6a" else "z6d", side * (5.9f + spread), -0.75f, s, grown, if (side > 0) PI.toFloat() else 0f, 1f, 0f, 0f)
+                        halo(side * (4.45f + spread), 3.4f, s, 1.9f * grown, 0xFF7A2E, 0.36f)
                     } else put("z6e", x * 1.2f, -0.8f, s, size, yaw, 1f, 0f, 0f)
                     7 -> when {
                         r < 0.55f -> {
@@ -488,11 +606,12 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                         else -> put("z7d", x * 1.4f, 19f, s, size * 1.2f, yaw, 1f, 0f, 0f)
                     }
                     else -> if (r < 0.2f && side > 0) {
+                        if (!open) continue
                         // Rings of light to run through.
                         put(if (r < 0.1f) "z8b" else "z8d", 0f, -4.4f, at - base, 1.35f * grown, 0f, 0f, 0f, 0f)
                     } else if (r > 0.6f) {
-                        put("z8f", side * 5.6f, -0.9f, s, 1.4f * grown, yaw, 1f, 0f, 0f)
-                        halo(side * 5.6f, 0.6f, s, 1.5f * grown, 0x7F8DFF, 0.35f)
+                        put("z8f", side * (5.6f + spread), -0.9f, s, 1.4f * grown, yaw, 1f, 0f, 0f)
+                        halo(side * (5.6f + spread), 0.6f, s, 1.5f * grown, 0x7F8DFF, 0.35f)
                     }
                 }
             }
@@ -501,10 +620,11 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             if (at - base > 85f) return@slots
             val z = zoneAt(at).ordinal + 1
             if (z == 8) return@slots
+            val spread = plan.at(at)?.spread(at) ?: 0f
             for (side in listOf(-1f, 1f)) {
                 val key = slot * 2 + if (side > 0) 1 else 0
                 if (chance(key, 21) < 0.45f) continue
-                put("z${z}f", side * (4.7f + chance(key, 22) * 2.6f), -0.8f, at - base, (0.7f + chance(key, 23) * 0.7f) * grown, chance(key, 24) * 6.28f, 1f, 0f, 0f)
+                put("z${z}f", side * (4.7f + spread + chance(key, 22) * 2.6f), -0.8f, at - base, (0.7f + chance(key, 23) * 0.7f) * grown, chance(key, 24) * 6.28f, 1f, 0f, 0f)
             }
         }
     }
@@ -519,7 +639,8 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             val clear = ((a[2] - base - at + 5f) / 3.5f).coerceIn(0f, 1f)
             if (clear == 0f) continue
             val age = i / points.size.toFloat()
-            out.add(a[0], a[1], a[2] - base, 0.42f * age, b[0], b[1], b[2] - base, 0.42f * (age + 1f / points.size), color[0], color[1], color[2], strength * age * age * clear * 0.75f)
+            out.add(a[0], a[1], a[2] - base, 0.42f * age, b[0], b[1], b[2] - base, 0.42f * (age + 1f / points.size))
+            out.add(color[0], color[1], color[2], strength * age * age * clear * 0.75f)
         }
     }
 
@@ -531,7 +652,10 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             val r = 4.2f + chance(i, 32) * 5f
             val s = at + 46f - ((timeMs * (0.055f + 0.03f * chance(i, 33)) + chance(i, 34) * 60f) % 60f)
             if (s < 1f) continue
-            out.add(cos(a) * r, 2.4f + sin(a) * r * 0.75f, s, 0.012f, cos(a) * r, 2.4f + sin(a) * r * 0.75f, s + 3.5f + 5f * boost, 0.03f, 0.75f, 0.9f, 1f, strength)
+            val x = cameraX + cos(a) * r
+            val y = cameraY + 2.4f + sin(a) * r * 0.75f
+            out.add(x, y, s, 0.012f, x, y, s + 3.5f + 5f * boost, 0.03f)
+            out.add(0.75f, 0.9f, 1f, strength)
         }
     }
 
@@ -539,7 +663,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         const val VIEW_BEHIND = 12f
         const val LAST = (TrailCourse.NODES - 2) * TrailCourse.STEP
         const val VIEW_AHEAD = LAST - VIEW_BEHIND - 6f
-        const val THING_FLOATS = 8
+        const val THING_FLOATS = 12
         const val LANE = 2.3f
         const val CAMERA_FOLLOW = 0.62f
         /** Added to the strength of a glow that is drawn as a shield. */
@@ -549,5 +673,9 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         const val BOOST_POSES = 16
         const val SLIDE = 40f
         const val LAND = 41f
+        const val BODY = 0.98f
+
+        /** 0..1 for something [s] metres from the first node, so it rises out of the distance. */
+        fun grown(s: Float) = ((LAST - s) / 14f).coerceIn(0f, 1f)
     }
 }
