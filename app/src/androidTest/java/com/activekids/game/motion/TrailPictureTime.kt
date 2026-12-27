@@ -12,14 +12,18 @@ import kotlin.random.Random
 
 /**
  * Draws all eight levels of Trail Dash into memory on a real phone and reports how long a picture takes.
+ * With -e views it draws the split screen of that many players.
  * It checks the shaders on the phone's own driver and works while the phone is locked.
  *
  * ./gradlew installRelease installReleaseAndroidTest -PmeasureBuild=true
- * adb shell am instrument -w com.activekids.test/com.activekids.game.motion.TrailPictureTime
+ * adb shell am instrument -w -e views 4 com.activekids.test/com.activekids.game.motion.TrailPictureTime
  */
 class TrailPictureTime : Instrumentation() {
+    private var views = 1
+
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        views = arguments?.getString("views")?.toInt() ?: 1
         start()
     }
 
@@ -50,6 +54,7 @@ class TrailPictureTime : Instrumentation() {
         val surface = eglCreatePbufferSurface(display, found[0], intArrayOf(EGL_WIDTH, WIDTH, EGL_HEIGHT, HEIGHT, EGL_NONE), 0)
         check(eglMakeCurrent(display, surface, surface, context)) { "eglMakeCurrent ${eglGetError()}" }
         report.append(glGetString(GL_RENDERER)).append('\n')
+        val places = TrailScreens.places(views)
         val renderer = TrailRenderer(targetContext.assets)
 
         val plan = TrailPlan(4, SPEED, 150f, 214f, 275f)
@@ -76,7 +81,7 @@ class TrailPictureTime : Instrumentation() {
                 val frame = world.frame(distance, time, 0.5f, items, runners, TrailSparks(Random(1)), 0f to 0f, road)
                 val ready = System.nanoTime()
                 prepare += ready - before
-                renderer.render(frame, WIDTH, HEIGHT)
+                renderer.render(TrailPicture(places.map { TrailPicture.Tile(frame, it) }), WIDTH, HEIGHT)
                 // Reading a pixel back waits until the picture is really finished.
                 glReadPixels(WIDTH / 2, HEIGHT / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel)
                 times[i] = (System.nanoTime() - ready) / 1e6f

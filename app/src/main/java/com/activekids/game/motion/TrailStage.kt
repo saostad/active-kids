@@ -30,6 +30,9 @@ data class TrailStage(val zone: TrailZone, val act: Int) {
     /** How crowded the road is, 1..3. The first level stays easy; from the third on it is full. */
     internal val intensity get() = 1 + (index / ACTS + (act - 1) / 2).coerceAtMost(2)
 
+    /** What to do, in a few words. */
+    internal fun missionText(goal: Int) = if (mission == TrailMission.BOSS) mission.title else "${mission.title}: ${AppLocale.num(goal)}"
+
     /** What [mission] asks for in an act of [actSeconds]. */
     internal fun goal(settings: AppSettings, difficulty: GameDifficulty, actSeconds: Int): Int = when (mission) {
         TrailMission.COINS -> (actSeconds / 60f * settings.runnerCoinGoal * difficulty.goalMultiplier).roundToInt()

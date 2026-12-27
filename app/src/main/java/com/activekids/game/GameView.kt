@@ -307,7 +307,7 @@ class GameView(
         val world = trailSurface
         val worldShown = dash != null && world != null && ridingNow() && !world.failed
         // Clears a window through to the world behind it. While hidden, the background covers it.
-        if (dash != null && world?.failed == false) dash.frame?.let(world::present)
+        if (dash != null && world?.failed == false) dash.picture?.let(world::present)
         if (worldShown) super.dispatchDraw(canvas)
         val scale = min(width / GameSpace.WIDTH, height / GameSpace.HEIGHT)
         canvas.save()
@@ -894,6 +894,9 @@ class GameView(
         }
 
         val missing = roster.missingSlots
+        // On a split screen the view of a missing player asks them back.
+        val trailDash = (engine.game as? ObjectiveGame)?.innerGame as? TrailDashGame
+        val unanswered = missing.filterNot { slot -> trailDash?.hasView(slot) == true }
         if (roster.pausedForMissingPlayers && !engine.proximity.isGamePaused && !engine.exitTracker.isOverlayVisible) {
             canvas.drawColor(0x88060B16.toInt())
             val cx = GameSpace.WIDTH / 2f
@@ -920,9 +923,9 @@ class GameView(
                 0xFF94A3B8.toInt(),
                 outlineWidth = 3f,
             )
-        } else if (missing.isNotEmpty() && !engine.proximity.isGamePaused && !engine.exitTracker.isOverlayVisible) {
+        } else if (unanswered.isNotEmpty() && !engine.proximity.isGamePaused && !engine.exitTracker.isOverlayVisible) {
             val cx = GameSpace.WIDTH / 2f
-            val names = missing.joinToString(tr(" & ", " و ")) { AppLocale.playerTag(it) }
+            val names = unanswered.joinToString(tr(" & ", " و ")) { AppLocale.playerTag(it) }
             val msg = if (roster.hasActivePlayers) {
                 tr("$names untracked · Raise one hand to rejoin", "$names خارج از کادر · برای بازگشت دست را بالا ببر")
             } else {

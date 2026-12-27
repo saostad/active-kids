@@ -309,6 +309,7 @@ internal class ObjectiveGame(
         maxStreak = maxOf(maxStreak, current.streak)
         val heartLost = objective.advance(current, dtMs)
         (innerGame as? EliminationAwareGame)?.setEliminatedPlayers(objective.eliminatedSlots)
+        (innerGame as? TrailDashGame)?.showHearts(objective.playerRemainingMistakes, goal.mistakeLimit, objective.practiceSecondsLeft)
         val newlyEliminated = objective.eliminatedSlots - prevEliminated
         val result = objective.result
         if (result != null) {
@@ -416,7 +417,10 @@ internal class ObjectiveGame(
         if (result == null) {
             innerGame.draw(canvas)
             celebrationFx.draw(canvas)
-            if (firstPersonRideActive) {
+            val split = (innerGame as? TrailDashGame)?.split == true
+            if (firstPersonRideActive && split) {
+                // Every player's view shows their own hearts.
+            } else if (firstPersonRideActive) {
                 // Trail Dash shows its mission in large on the other side.
                 val status = listOfNotNull(progressLabel.takeIf { trail == null }, livesSummaryText).joinToString("    ·    ")
                 ArcadeArt.drawOutlinedText(canvas, status, GameSpace.WIDTH - 44f, 64f, 30f, Color.WHITE, Paint.Align.RIGHT)
@@ -432,7 +436,7 @@ internal class ObjectiveGame(
                 drawGoalMetToast(canvas)
                 drawLiveRightPill(canvas)
             }
-            drawPlayerEliminatedToast(canvas)
+            if (!split) drawPlayerEliminatedToast(canvas)
             returnPrompt?.let {
                 ArcadeArt.drawGlassPill(canvas, 560f, 755f, 1360f, 845f, 32f, 0xEC1A142E.toInt(), 0xFFFFB86C.toInt(), 4f)
                 ArcadeArt.drawOutlinedText(canvas, it, GameSpace.WIDTH / 2f, 818f, 52f, 0xFFFFE082.toInt())
@@ -562,7 +566,7 @@ internal class ObjectiveGame(
                 entries.forEachIndexed { idx, (slot, rem) ->
                     val cl = left + idx * (cardW + gap)
                     val cr = cl + cardW
-                    val pColor = Palette.player(slot)
+                    val pColor = trail?.playerColor(slot) ?: Palette.player(slot)
                     val out = rem == 0
                     val bg = if (out) 0xCC1B1520.toInt() else 0xD81A1428.toInt()
                     val border = when {
@@ -711,7 +715,7 @@ internal class ObjectiveGame(
             val score = scores[slot]
             val l = startX + index * (cardW + gap)
             val r = l + cardW
-            val pColor = Palette.player(slot)
+            val pColor = trail?.playerColor(slot) ?: Palette.player(slot)
             val eliminated = slot in objective.eliminatedSlots && objective.playerRemainingMistakes.size >= 2
             val isMvp = !eliminated && bestScore > 0 && score == bestScore
             val chipBg = if (eliminated) 0xCC181824.toInt() else 0xEE182947.toInt()

@@ -11,5 +11,6 @@ enum class TrailCharacter(private val enTitle: String, private val faTitle: Stri
     val title: String get() = tr(enTitle, faTitle)
 
     internal fun offset(direction: Int) = entries[(ordinal + direction).mod(entries.size)]
-    internal fun forRunner(slot: Int) = if (slot == 0) this else if (this == VOLT) NOVA else VOLT
+    /** The first player runs as this one, the others as the ones that are left. */
+    internal fun forRunner(slot: Int) = if (slot == 0) this else listOf(VOLT, NOVA, BLAZE, DASH).filter { it != this }[(slot - 1) % (entries.size - 1)]
 }

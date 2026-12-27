@@ -9,7 +9,7 @@ import java.nio.FloatBuffer
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-/** Draws [TrailFrame]s with OpenGL ES 3. Lives on one thread with a current context. */
+/** Draws [TrailPicture]s with OpenGL ES 3. Lives on one thread with a current context. */
 internal class TrailRenderer(private val assets: AssetManager) {
     private class Mesh(val vao: Int, val indices: Int, val scale: Float)
 
@@ -83,7 +83,6 @@ internal class TrailRenderer(private val assets: AssetManager) {
         roadMesh = roadStrip()
         landMesh = landSheet()
         noise()
-        pathTable()
         glDepthFunc(GL_LEQUAL)
         checkGl("load")
     }
@@ -253,18 +252,26 @@ internal class TrailRenderer(private val assets: AssetManager) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
     }
 
-    /** The road's nodes, one per row. Always bound to the second texture unit. */
-    private fun pathTable() {
+    /** The road's nodes, one per row, on the second texture unit. */
+    private fun pathTable(): Int {
         val id = IntArray(1)
         glGenTextures(1, id, 0)
         glActiveTexture(GL_TEXTURE1)
         glBindTexture(GL_TEXTURE_2D, id[0])
         glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA32F, PATH_COLUMNS, TrailCourse.NODES)
         for (side in intArrayOf(GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER)) glTexParameteri(GL_TEXTURE_2D, side, GL_NEAREST)
+        return id[0]
     }
 
-    private fun path(values: FloatArray) =
+    /** One for each view: the graphics chip may still read the last one while the next is written. */
+    private val paths = ArrayList<Int>()
+
+    private fun path(view: Int, values: FloatArray) {
+        while (paths.size <= view) paths += pathTable()
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D, paths[view])
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, PATH_COLUMNS, TrailCourse.NODES, GL_RGBA, GL_FLOAT, floats(values))
+    }
 
     private fun block(unit: Int, buffer: Int, values: FloatArray) {
         glBindBuffer(GL_UNIFORM_BUFFER, buffer)
@@ -277,12 +284,39 @@ internal class TrailRenderer(private val assets: AssetManager) {
         glBufferData(GL_ARRAY_BUFFER, values.size * 4, floats(values), GL_STREAM_DRAW)
     }
 
-    fun render(frame: TrailFrame, width: Int, height: Int) {
-        glViewport(0, 0, width, height)
-        path(frame.path)
+    fun render(picture: TrailPicture, width: Int, height: Int) {
+        glDisable(GL_SCISSOR_TEST)
+        glDepthMask(true)
+        glClearColor(0.02f, 0.03f, 0.07f, 1f)
+        glClear(GL_DEPTH_BUFFER_BIT or GL_COLOR_BUFFER_BIT)
+        picture.tiles.forEachIndexed { i, tile ->
+            val (left, top, wide, high) = tile.place
+            // Both edges are rounded, so neighbours meet without a gap.
+            val x = (left * width).roundToInt()
+            val y = height - ((top + high) * height).roundToInt()
+            val w = ((left + wide) * width).roundToInt() - x
+            val h = height - (top * height).roundToInt() - y
+            if (w < 2 || h < 2) return@forEachIndexed
+            if (picture.tiles.subList(0, i).any { it.place.overlaps(tile.place) }) {
+                // A view that is closing lies under the ones that take its place.
+                glEnable(GL_SCISSOR_TEST)
+                glScissor(x, y, w, h)
+                glClear(GL_DEPTH_BUFFER_BIT)
+                glDisable(GL_SCISSOR_TEST)
+            }
+            glViewport(x, y, w, h)
+            view(i, tile.frame)
+        }
+        glBindVertexArray(0)
+        checkGl("render")
+    }
+
+    private fun FloatArray.overlaps(b: FloatArray) = this[0] < b[0] + b[2] && b[0] < this[0] + this[2] && this[1] < b[1] + b[3] && b[1] < this[1] + this[3]
+
+    private fun view(index: Int, frame: TrailFrame) {
+        path(index, frame.path)
         block(0, skyBuffer, frame.sky)
         block(1, landBuffer, frame.lands)
-        glClear(GL_DEPTH_BUFFER_BIT or GL_COLOR_BUFFER_BIT)
         glEnable(GL_DEPTH_TEST)
         glDepthMask(true)
         glDisable(GL_BLEND)
@@ -333,9 +367,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
             instances(frame.streaks)
             quads(3, frame.streaks.size / 12)
         }
-        glBindVertexArray(0)
         glDepthMask(true)
-        checkGl("render")
     }
 
     private fun quads(attributes: Int, count: Int) {

@@ -262,7 +262,7 @@ class MainActivity : ComponentActivity() {
             val count = intent.getIntExtra("sim_count", 1)
             if (enable) {
                 permission.value = CameraPermission.GRANTED
-                sim.start(count, testRoster = intent.getBooleanExtra("sim_roster", false))
+                sim.start(count, testRoster = intent.getBooleanExtra("sim_roster", false), seats = intent.getIntExtra("sim_seats", count))
             } else {
                 sim.stop()
             }
@@ -309,7 +309,7 @@ class MainActivity : ComponentActivity() {
                 GameKind.entries.firstOrNull { it.name.equals(autoGame, ignoreCase = true) }?.let { kind ->
                     val roundOverride = if (intent.hasExtra("sim_round_seconds")) intent.getIntExtra("sim_round_seconds", 120) else null
                     val countdownOverride = if (intent.hasExtra("sim_countdown")) intent.getIntExtra("sim_countdown", 3) else null
-                    val playersOverride = if (intent.hasExtra("sim_count")) intent.getIntExtra("sim_count", 1) else null
+                    val playersOverride = if (intent.hasExtra("sim_count")) intent.getIntExtra("sim_seats", intent.getIntExtra("sim_count", 1)) else null
                     app.engine.startDebugGame(kind, roundOverride, countdownOverride, playersOverride, simDiff, simLimbMode,
                         zombieIndoors = intent.getBooleanExtra("sim_zombie_indoors", false),
                         trailStart = if (intent.hasExtra("sim_trail_stage"))

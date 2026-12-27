@@ -29,6 +29,9 @@ Everything runs on the phone. Video is never saved or uploaded.
   look-ahead** in Trail Dash settings, and **3D picture detail** in **Camera & tracking**.
   Rebuild the world with `tools/blender/trail_world.py`; its first lines give the command.
   On the TV, reach left or right to browse runners and raise one hand to confirm.
+  Up to four players can run together. The screen splits into one view per player as they join,
+  and everybody takes their own roads. The coins, the animals and the boss are a team effort; the
+  mission grows with every friend (**Extra mission per friend**).
 - **Jetstream Rally**: stand upright for the countdown, then lean left or right to steer a hovercraft
   through sandstone, ice, jungle and wreckage. Each clean pass earns a point. Spread both arms
   to boost. Lower them and skim a wall to recharge, or narrowly clear an obstacle for a full tank.

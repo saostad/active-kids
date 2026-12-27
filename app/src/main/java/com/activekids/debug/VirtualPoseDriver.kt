@@ -81,6 +81,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
 
     private var playerCount = 1
     private var simulateExitGesture = false
+    private var seats = 1
     private var startMs = 0L
     private val smoothedHands = Array(4) { arrayOf(Point(820f, 650f), Point(1100f, 650f)) }
     private val lastDanceHands = Array(4) { Point(820f, 520f) to Point(1100f, 520f) }
@@ -108,8 +109,10 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         }
     }
 
-    fun start(players: Int = 1, testRoster: Boolean = false) {
-        playerCount = players.coerceIn(1, 2)
+    /** With room for more [seats] than [players], others can come and go without anybody having to move over. */
+    fun start(players: Int = 1, testRoster: Boolean = false, seats: Int = players) {
+        playerCount = players.coerceIn(1, 4)
+        this.seats = seats.coerceIn(1, 4)
         lavaBodyCx.fill(Float.NaN)
         volleyBodyCx.fill(Float.NaN)
         engine.simulatedInputActive = true
@@ -132,7 +135,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
     }
 
     fun setPlayerCount(count: Int) {
-        playerCount = count.coerceIn(1, 2)
+        playerCount = count.coerceIn(1, 4)
     }
 
     fun setExitGesture(enabled: Boolean) {
@@ -156,7 +159,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         val drivingGame = if (engine.game?.roundFinished == true) null else activeGame
 
         val poses = (0 until playerCount).map { slot ->
-            buildPlayerPose(slot, playerCount, elapsedSec, mirror, drivingGame)
+            buildPlayerPose(slot, maxOf(playerCount, seats), elapsedSec, mirror, drivingGame)
         }
         engine.submitSimulatedFrame(PoseFrame(backdrop, poses, now, 8L))
     }
@@ -238,6 +241,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
             game is com.activekids.game.motion.ZombieStreetGame -> GameSpace.WIDTH *
                 (0.5f + 0.26f * (game.supplySide?.toFloat() ?: sin(t * 0.62f)))
             totalPlayers == 1 -> GameSpace.WIDTH / 2f
+            totalPlayers > 2 -> GameSpace.WIDTH * (0.14f + 0.24f * slot)
             slot == 0 -> GameSpace.WIDTH * 0.30f
             else -> GameSpace.WIDTH * 0.70f
         }
@@ -340,9 +344,9 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 var hipY = baseHipY
                 val laneNow = game.currentLane(slot)
                 val powerUpNow = game.heldPowerUp(slot)
-                val approaching = game.activeObstacles.filter { game.debugObstacleProgress(it) in 0.36f..0.96f && game.debugOnPath(it.road, it.arrivesAtMs) }
+                val approaching = game.activeObstacles(slot).filter { game.debugObstacleProgress(slot, it) in 0.36f..0.96f && game.debugOnPath(slot, it.road, it.arrivesAtMs) }
                 val blockingHere = approaching.firstOrNull { it.blocks(laneNow) }
-                val fork = game.debugFork
+                val fork = game.debugFork(slot)
                 val laneX = { targetLane: TrailLane ->
                     when (targetLane) {
                         TrailLane.LEFT -> baseCx - torso * 0.74f
@@ -351,7 +355,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                     }
                 }
                 if (blockingHere != null) {
-                    val prog = game.debugObstacleProgress(blockingHere)
+                    val prog = game.debugObstacleProgress(slot, blockingHere)
                     when (blockingHere.kind) {
                         TrailObstacleKind.LOG, TrailObstacleKind.GAP -> if (prog in 0.66f..0.95f) hipY -= torso * 0.34f
                         TrailObstacleKind.VINE -> if (prog > 0.66f) hipY += torso * 0.24f
@@ -365,16 +369,16 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 } else if (fork != null) {
                     // A different road at every fork.
                     val (section, metres) = fork
-                    val pick = (section.start / 100f).toInt()
+                    val pick = (section.start / 100f).toInt() + slot
                     if (section.kind == TrailSpecial.HIGH_ROAD) { if (metres < 8f) hipY -= torso * 0.34f }
                     else cx = laneX(if (section.kind == TrailSpecial.FORK) (if (pick % 2 == 0) TrailLane.LEFT else TrailLane.RIGHT) else TrailLane.entries[pick % 3])
                 } else {
-                    val safeItem = game.activeTrackItems.firstOrNull { item ->
-                        game.debugItemProgress(item) in 0.35f..0.90f && game.debugOnPath(item.road, item.arrivesAtMs) &&
+                    val safeItem = game.activeTrackItems(slot).firstOrNull { item ->
+                        game.debugItemProgress(slot, item) in 0.35f..0.90f && game.debugOnPath(slot, item.road, item.arrivesAtMs) &&
                             approaching.none { it.lane == item.lane && it.kind != TrailObstacleKind.LOG }
                     }
-                    val safeRing = game.activeCoins.firstOrNull { coin ->
-                        !coin.elevated && game.debugOnPath(coin.road, coin.arrivesAtMs) && approaching.none { it.lane == coin.lane }
+                    val safeRing = game.activeCoins(slot).firstOrNull { coin ->
+                        !coin.elevated && game.debugOnPath(slot, coin.road, coin.arrivesAtMs) && approaching.none { it.lane == coin.lane }
                     }
                     when {
                         safeItem != null -> cx = laneX(safeItem.lane)

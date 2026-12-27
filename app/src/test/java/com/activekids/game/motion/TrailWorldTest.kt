@@ -21,7 +21,7 @@ class TrailWorldTest {
     private class Shot(val frame: TrailFrame, val distance: Float, val zone: TrailZone, val road: TrailRoad, val runner: TrailWorld.RunnerView, val checkpointAt: Float)
 
     /** Runs through all eight levels, 40 seconds each with a checkpoint in the middle, takes every road in turn and hands every picture over. */
-    private fun travel(see: (Shot) -> Unit) {
+    private fun travel(wide: Float = GameSpace.WIDTH, high: Float = GameSpace.HEIGHT, see: (Shot) -> Unit) {
         val world = TrailWorld(TrailCourse(Random(4), plan), 4)
         val step = 40L
         var forks = 0
@@ -47,22 +47,27 @@ class TrailWorldTest {
             )
             val items = listOf(TrailWorld.Item("ring", 0f, 1f, distance + 20f, halo = 0xFFB82E, haloSize = 1f, road = road))
             val aim = plan.after(distance) { it.splits }?.let { it to it.roads.keys.first() }
-            see(Shot(world.frame(distance, time, 0.5f, items, listOf(runner), TrailSparks(Random(1)), 0f to 0f, road, aim = aim), distance, zone, road, runner, checkpoint))
+            see(Shot(world.frame(distance, time, 0.5f, items, listOf(runner), TrailSparks(Random(1)), 0f to 0f, road, aim = aim, wide = wide, high = high), distance, zone, road, runner, checkpoint))
         }
     }
 
     @Test
-    fun theRunnerStaysInThePictureOnEveryRoad() {
+    fun theRunnerStaysInThePictureOnEveryRoad() = staysInThePicture(GameSpace.WIDTH, GameSpace.HEIGHT)
+
+    @Test
+    fun theRunnerStaysInHalfAPicture() = staysInThePicture(1_440f, 1_620f)
+
+    private fun staysInThePicture(wide: Float, high: Float) {
         val seen = HashSet<Pair<TrailSpecial?, TrailRoad>>()
-        travel { shot ->
+        travel(wide, high) { shot ->
             val special = plan.at(shot.distance)
             seen += special?.kind to shot.road
             val where = "${shot.zone} at ${shot.distance} m, ${special?.kind} ${shot.road} ${special?.let { shot.distance - it.start }}"
             val feet = checkNotNull(shot.frame.project(shot.runner.side, shot.runner.hop, shot.frame.view[16])) { where }
             val head = checkNotNull(shot.frame.project(shot.runner.side, shot.runner.hop + 1.8f, shot.frame.view[16])) { where }
             for (p in listOf(feet, head)) {
-                assertTrue("$where: ${p[0]}", p[0] in 60f..GameSpace.WIDTH - 60f)
-                assertTrue("$where: ${p[1]}", p[1] in 80f..GameSpace.HEIGHT - 10f)
+                assertTrue("$where: ${p[0]}", p[0] in 60f..wide - 60f)
+                assertTrue("$where: ${p[1]}", p[1] in 80f..high - 10f)
             }
             assertTrue("$where: upside down", head[1] < feet[1] - 60f)
         }

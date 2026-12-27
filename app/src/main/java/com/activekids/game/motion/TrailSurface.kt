@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicReference
 internal class TrailSurface(context: Context, private val lines: Int) : SurfaceView(context), SurfaceHolder.Callback {
     private val app = context.applicationContext as ActiveKidsApp
     private var renderer: Renderer? = null
-    private var frame: TrailFrame? = null
+    private var picture: TrailPicture? = null
     @Volatile private var askedRate = 0f
     /** Keep pictures from waiting in line for the display. */
     @Volatile var quick = true
@@ -51,9 +51,9 @@ internal class TrailSurface(context: Context, private val lines: Int) : SurfaceV
         holder.surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
     }
 
-    fun present(next: TrailFrame) {
-        if (frame === next) return
-        frame = next
+    fun present(next: TrailPicture) {
+        if (picture === next) return
+        picture = next
         renderer?.submit(next)
     }
 
@@ -67,7 +67,7 @@ internal class TrailSurface(context: Context, private val lines: Int) : SurfaceV
         failed = false
         ready = false
         askedRate = 0f
-        renderer = Renderer(holder.surface).also { worker -> frame?.let(worker::submit) }
+        renderer = Renderer(holder.surface).also { worker -> picture?.let(worker::submit) }
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
@@ -81,7 +81,7 @@ internal class TrailSurface(context: Context, private val lines: Int) : SurfaceV
     private inner class Renderer(private val surface: Surface) {
         private val thread = HandlerThread("TrailWorld", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
         private val handler = Handler(thread.looper)
-        private val pending = AtomicReference<TrailFrame>()
+        private val pending = AtomicReference<TrailPicture>()
         private var display = EGL_NO_DISPLAY
         private var window = EGL_NO_SURFACE
         private var egl = EGL_NO_CONTEXT
@@ -145,7 +145,7 @@ internal class TrailSurface(context: Context, private val lines: Int) : SurfaceV
         /** Tells Android how long a picture takes and should take, so it picks a processor speed that makes it. */
         private var pace: PerformanceHintManager.Session? = null
 
-        fun submit(next: TrailFrame) {
+        fun submit(next: TrailPicture) {
             if (pending.getAndSet(next) != null) return
             askedAtNs = System.nanoTime()
             handler.post {

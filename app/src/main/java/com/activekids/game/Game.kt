@@ -107,9 +107,9 @@ enum class GameKind(
     ),
     TRAIL_DASH(
         "Trail Dash", "مسیر دویدن",
-        "Run through ${TrailZone.entries.size} worlds, alone or with a friend! Pick a road at every fork, fly over gorges, free the animals and beat a boss at the end of each world.",
-        "تنها یا با دوستت در ۸ دنیا بدو! سر هر دوراهی راهت را انتخاب کن، از روی دره‌ها بپر، حیوان‌ها را آزاد کن و آخر هر دنیا غولش را شکست بده.",
-        "RUNNER", "دوندگی", 2, 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(),
+        "Run through ${TrailZone.entries.size} worlds, alone or with up to three friends, each with a view of their own! Pick a road at every fork, fly over gorges, free the animals and beat a boss at the end of each world.",
+        "تنها یا با دوستانت در ۸ دنیا بدو؛ هر کس تصویر و راه خودش را دارد! سر هر دوراهی راهت را انتخاب کن، از روی دره‌ها بپر، حیوان‌ها را آزاد کن و آخر هر دنیا غولش را شکست بده.",
+        "RUNNER", "دوندگی", 4, 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(),
     ),
     HORSE_JUMP(
         "Horse Jump", "پرش با اسب",

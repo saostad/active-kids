@@ -80,6 +80,10 @@ class HandTrail(private val capacity: Int = 8) {
 
 /** Pooled particle, popup, screen shake, and flash engine for arcade game feel. */
 class GameEffects(private val random: Random = Random.Default) {
+    /** Size of the canvas the effects are drawn on. */
+    var width = GameSpace.WIDTH
+    var height = GameSpace.HEIGHT
+
     private val particles = ArrayList<Particle>(MAX_PARTICLES)
     private val popups = ArrayList<PopupText>(MAX_POPUPS)
 
@@ -214,7 +218,7 @@ class GameEffects(private val random: Random = Random.Default) {
         )
     }
 
-    fun confettiShower(width: Float = GameSpace.WIDTH, count: Int = 34) {
+    fun confettiShower(width: Float = this.width, count: Int = 34) {
         for (i in 0 until count) {
             val c = CONFETTI_COLORS[i % CONFETTI_COLORS.size]
             addParticle(
@@ -237,7 +241,7 @@ class GameEffects(private val random: Random = Random.Default) {
 
     fun popup(text: String, x: Float, y: Float, color: Int, size: Float = 50f, durationMs: Long = 850L, rise: Float = 70f) {
         if (popups.size >= MAX_POPUPS) popups.removeAt(0)
-        popups.add(PopupText(text, x.coerceIn(130f, GameSpace.WIDTH - 130f), y.coerceIn(290f, GameSpace.HEIGHT - 70f), color, size, 0L, durationMs, rise))
+        popups.add(PopupText(text, x.within(130f, width - 130f), y.within(290f, height - 70f), color, size, 0L, durationMs, rise))
     }
 
     fun shake(intensity: Float, durationMs: Long = 220L) {
@@ -270,7 +274,7 @@ class GameEffects(private val random: Random = Random.Default) {
         if (flashRemainingMs > 0L) {
             val alpha = (flashMaxAlpha * (flashRemainingMs.toFloat() / flashDurationMs)).toInt().coerceIn(0, 255)
             fillPaint.color = ColorUtils.setAlphaComponent(flashColor, alpha)
-            canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, fillPaint)
+            canvas.drawRect(0f, 0f, width, height, fillPaint)
         }
     }
 
@@ -626,3 +630,6 @@ object ArcadeArt {
         canvas.drawRoundRect(rect, 26f, 26f, strokePaint)
     }
 }
+
+/** Between [low] and [high], or halfway where a part of the screen that is just opening has no room between them. */
+internal fun Float.within(low: Float, high: Float) = if (low < high) coerceIn(low, high) else (low + high) / 2f

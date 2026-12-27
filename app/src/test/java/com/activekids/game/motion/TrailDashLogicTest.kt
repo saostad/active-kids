@@ -175,7 +175,7 @@ class TrailDashLogicTest {
         assertEquals(TrailCharacter.DASH, TrailCharacter.BLAZE.offset(1))
         for (choice in TrailCharacter.entries) {
             assertEquals(choice, choice.forRunner(0))
-            assertTrue(choice != choice.forRunner(1))
+            assertEquals(4, (0..3).map(choice::forRunner).toSet().size)
         }
     }
 
@@ -488,13 +488,12 @@ class TrailDashLogicTest {
     }
 
     @Test
-    fun soloPlayerHasSingleRunnerAndTwoPlayersRaceIndependently() {
+    fun aSoloPlayerIsTheOnlyRunner() {
         val solo = TrailDashLogic(
             approachMs = 2000L, spacingMs = 1100L, stepFraction = 0.55f,
             jumpFraction = 0.25f, jumpMs = 600L, random = Random(3), enableAdvancedFeatures = true,
         )
         val p1Base = Point(600f, 700f)
-        val p2Base = Point(1300f, 700f)
         fun poseFor(base: Point, offsetX: Float = 0f, handY: Float = 660f) = MotionPose(
             left = Arm(Point(base.x + offsetX - 60f, 500f), Point(base.x + offsetX - 80f, 660f)),
             right = Arm(Point(base.x + offsetX + 60f, 500f), Point(base.x + offsetX + 80f, handY)),
@@ -504,58 +503,8 @@ class TrailDashLogicTest {
 
         solo.calibrate(0, poseFor(p1Base))
         assertEquals(1, solo.runners.size)
-        assertEquals(1, solo.runner(0)?.rank)
         solo.advancePlayers(200L, mapOf(0 to poseFor(p1Base)))
         assertEquals(1, solo.runners.size)
-
-        // Two players register independently, track separate lanes, and overtake each other dynamically.
-        val duo = TrailDashLogic(
-            approachMs = 2000L, spacingMs = 1100L, stepFraction = 0.55f,
-            jumpFraction = 0.25f, jumpMs = 600L, random = Random(3), enableAdvancedFeatures = true,
-        )
-        duo.calibrate(0, poseFor(p1Base))
-        duo.calibrate(1, poseFor(p2Base))
-        assertEquals(2, duo.runners.size)
-
-        var sawOvertake = false
-        for (stepIdx in 0..200) {
-            val obs = duo.obstacles.filter { duo.progress(it) in 0.48f..0.95f }
-            val pad = duo.trackItems.firstOrNull {
-                it.kind == TrailTrackItemKind.DASH_PAD && duo.itemProgress(it) in 0.40f..0.95f
-            }
-            val ring = duo.coins.firstOrNull { !it.elevated && duo.coinProgress(it) in 0.40f..0.95f }
-            val safeLane = TrailLane.entries.first { l -> obs.none { it.lane == l } }
-            val hazardLane = obs.firstOrNull { it.kind == TrailObstacleKind.BOULDER }?.lane ?: TrailLane.CENTER
-            // First 8s: P2 grabs pads/rings safely while P1 slows down; afterward P1 races cleanly to overtake P2.
-            val p1Lane = if (stepIdx < 80) hazardLane else (pad?.lane ?: ring?.lane?.takeIf { l -> obs.none { it.lane == l } } ?: safeLane)
-            val p2Lane = if (stepIdx < 80) (pad?.lane ?: ring?.lane?.takeIf { l -> obs.none { it.lane == l } } ?: safeLane) else hazardLane
-
-            fun shiftFor(ln: TrailLane) = when (ln) {
-                TrailLane.LEFT -> -120f
-                TrailLane.CENTER -> 0f
-                TrailLane.RIGHT -> 120f
-            }
-            duo.advancePlayers(
-                100L,
-                mapOf(
-                    0 to poseFor(p1Base, shiftFor(p1Lane)),
-                    1 to poseFor(p2Base, shiftFor(p2Lane)),
-                ),
-            )
-            if (duo.events.any { it.type == TrailEventType.OVERTAKE }) {
-                sawOvertake = true
-            }
-        }
-        val r0 = checkNotNull(duo.runner(0))
-        val r1 = checkNotNull(duo.runner(1))
-        assertTrue(r0.lane in TrailLane.entries)
-        assertTrue(r1.lane in TrailLane.entries)
-        assertTrue("Expected dynamic head-to-head racing to trigger an OVERTAKE event", sawOvertake)
-
-        // When player 2 leaves, only player 1 remains.
-        duo.removeRunner(1)
-        assertEquals(1, duo.runners.size)
-        assertEquals(1, duo.runner(0)?.rank)
     }
 
     @Test
@@ -734,11 +683,9 @@ class TrailDashLogicTest {
         duo.calibrate(1, poseFor(p2Center))
         duo.advancePlayers(500L, mapOf(0 to poseFor(p1Center), 1 to poseFor(p2Center)))
 
-        // Eliminate slot 0 (P1): distance freezes, no more collisions or points, and slot 1 (P2) takes rank 1.
+        // Eliminate slot 0 (P1): no more collisions or points.
         duo.setEliminated(setOf(0))
-        val frozenDist0 = checkNotNull(duo.runner(0)).distanceMeters
         val frozenCollisions0 = checkNotNull(duo.runner(0)).collisions
-        val startDist1 = checkNotNull(duo.runner(1)).distanceMeters
 
         var p1EarnedAfterOut = 0
         var p2EarnedAfterOut = 0
@@ -768,9 +715,5 @@ class TrailDashLogicTest {
         assertEquals(0, p1EarnedAfterOut)
         assertTrue("Surviving P2 should keep scoring points", p2EarnedAfterOut > 0)
         assertEquals(frozenCollisions0, r0.collisions)
-        assertEquals(frozenDist0, r0.distanceMeters, 1e-4f)
-        assertTrue("Surviving P2 should keep advancing distance", r1.distanceMeters > startDist1 + 100f)
-        assertEquals(1, r1.rank)
-        assertEquals(2, r0.rank)
     }
 }

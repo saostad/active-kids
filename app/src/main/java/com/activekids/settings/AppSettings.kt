@@ -157,6 +157,8 @@ data class AppSettings(
     val runnerBranchSeconds: Int = 9,
     val runnerNearMissMs: Int = 550,
     val runnerTurboCharge: Int = 80,
+    val runnerViewSeconds: Int = 10,
+    val runnerTeamGoalPercent: Int = 50,
     val trailDetailLines: Int = 1080,
     val maxPictureFps: Int = 120,
     val tvPreviewFps: Int = 15,
@@ -814,6 +816,24 @@ object SettingSpecs {
         faHelp = "سکه، حرکت نمایشی و رد شدن مویی شارژ را پر می‌کند. عدد بزرگ‌تر دیرتر پر می‌شود؛ صفر یعنی خاموش.",
         read = { it.runnerTurboCharge.toFloat() }, write = { s, v -> s.copy(runnerTurboCharge = v.roundToInt()) },
     )
+    val runnerViewSeconds = NumberSpec(
+        "runnerViewSeconds",
+        "Keep a missing player's view",
+        "How long the split screen waits for someone who stepped out before the others get their part.",
+        2f, 60f, 1f, enUnit = " s",
+        faLabel = "نگه داشتن تصویر بازیکن غایب",
+        faHelp = "وقتی کسی از کادر بیرون می‌رود، بخش او از صفحه چند ثانیه می‌ماند و بعد به بقیه می‌رسد.",
+        read = { it.runnerViewSeconds.toFloat() }, write = { s, v -> s.copy(runnerViewSeconds = v.roundToInt()) },
+    )
+    val runnerTeamGoalPercent = NumberSpec(
+        "runnerTeamGoalPercent",
+        "Extra mission per friend",
+        "How much more coins, animals and boss hits a round asks for with every further player.",
+        0f, 100f, 10f, enUnit = " %",
+        faLabel = "مأموریت بیشتر برای هر دوست",
+        faHelp = "با هر بازیکن دیگر، سکه‌ها، حیوان‌ها و ضربه‌های لازم چند درصد بیشتر شود.",
+        read = { it.runnerTeamGoalPercent.toFloat() }, write = { s, v -> s.copy(runnerTeamGoalPercent = v.roundToInt()) },
+    )
     val trailDetailLines = NumberSpec(
         "trailDetailLines",
         "3D picture detail",
@@ -872,7 +892,7 @@ object SettingSpecs {
     val trailDash = listOf(
         runnerZoneMinutes, runnerCoinGoal, runnerFriendSeconds, runnerBossHits,
         runnerSpeedKmh, runnerSpeedGainPercent, runnerSpecialSeconds, runnerBranchSeconds,
-        runnerNearMissMs, runnerTurboCharge, runnerHeartIntervalSeconds, runnerApproachSeconds,
+        runnerNearMissMs, runnerTurboCharge, runnerViewSeconds, runnerTeamGoalPercent, runnerHeartIntervalSeconds, runnerApproachSeconds,
         runnerSpacingSeconds, runnerCrossTrackExtraSeconds, runnerObstacleCueSeconds, runnerStepPercent,
         runnerSteerLeadMs, runnerJumpPercent, runnerJumpSeconds, runnerDuckPercent, runnerStrideSeconds,
     )
