@@ -549,7 +549,9 @@ class GameEngine(
         var overridden = base.copy(
             roundSeconds = roundSecondsOverride ?: base.roundSeconds,
             countdownSeconds = countdownOverride ?: base.countdownSeconds,
-            maxPlayers = maxPlayersOverride?.coerceIn(1, base.maxPlayers) ?: base.maxPlayers,
+            // Simulated players come in any number and stand anywhere, whatever this phone's own settings say.
+            maxPlayers = maxPlayersOverride?.coerceIn(1, 4) ?: base.maxPlayers,
+            playerJoinZonePercent = if (simulatedInputActive) 100 else base.playerJoinZonePercent,
             limbInputMode = limbModeOverride ?: base.limbInputMode,
         )
         if (difficultyOverride != null) {
