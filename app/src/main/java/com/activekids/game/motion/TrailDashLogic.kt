@@ -836,7 +836,8 @@ internal class TrailDashLogic(
         fun metres(ms: Float) = ms * plan.metresPerMs
         val found = plan.near(metres(nextArrivalMs.toFloat()), metres(ROOM_BEFORE_FORK_MS), metres(ROOM_AFTER_MS)) ?: return false
         if (!found.splits && metres(nextArrivalMs.toFloat()) < found.start - metres(ROOM_BEFORE_MS)) return false
-        nextArrivalMs = ((found.end / plan.metresPerMs) + ROOM_AFTER_MS).toLong() + 1L
+        // Well past the end: one millisecond could be rounded away, and this stretch would be found and filled for ever.
+        nextArrivalMs = ((found.end / plan.metresPerMs) + ROOM_AFTER_MS).toLong() + 10L
         previousOnlyOpenLane = null
         SectionFiller(found, plan.metresPerMs).fill()
         return true

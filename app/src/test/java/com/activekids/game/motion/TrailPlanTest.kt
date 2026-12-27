@@ -57,6 +57,20 @@ class TrailPlanTest {
     }
 
     @Test
+    fun theSkyRoadClimbsOnlyOnceItStandsFreeOfTheRoadsBesideIt() {
+        for (seed in 1..4) for (section in sections(seed).filter { it.kind == TrailSpecial.TRIPLE }) {
+            var s = section.start
+            while (s < section.end) {
+                if (section.height(TrailRoad.MAIN, s) > 0.02f) {
+                    val gap = section.offset(TrailRoad.RIGHT, s) + section.edges(TrailRoad.RIGHT, s).first - section.edges(TrailRoad.MAIN, s).second
+                    assertTrue("$gap m apart at ${s - section.start}", gap > 0f)
+                }
+                s += 0.5f
+            }
+        }
+    }
+
+    @Test
     fun aJumpClearsTheHolesAndAFlightLandsOnTheRoad() {
         for (seed in 1..4) for (section in sections(seed)) {
             // Half a second in the air has to be longer than the hole.

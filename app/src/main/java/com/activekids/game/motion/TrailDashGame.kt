@@ -232,14 +232,16 @@ internal class TrailDashGame(
     /** Until when each line of the screen is taken by a message. */
     private val lines = LongArray(10)
 
-    /** Writes a message on the first free line from [y] down, so two at once never cover each other. */
+    /** Writes a message on the first free line from [y] down, where it stays. While two lines are taken, small ones are left out. */
     private fun announce(text: String, x: Float, y: Float, color: Int, size: Float, durationMs: Long) {
         val now = trail.elapsedMs
-        val wanted = ((y - FIRST_LINE) / LINE).roundToInt().coerceIn(0, lines.size - 1)
-        val line = (wanted until lines.size).firstOrNull { lines[it] <= now } ?: wanted
-        // A big message takes two lines.
-        for (i in line..minOf(line + if (size > 60f) 1 else 0, lines.size - 1)) lines[i] = now + durationMs
-        fx.popup(text, x, FIRST_LINE + line * LINE, color, size, durationMs)
+        val tall = if (size > 60f) 2 else 1
+        if (tall == 1 && lines.count { it > now } >= 2) return
+        val last = lines.size - tall
+        val wanted = ((y - FIRST_LINE) / LINE).roundToInt().coerceIn(0, last)
+        val line = (wanted..last).firstOrNull { first -> (first until first + tall).all { lines[it] <= now } } ?: wanted
+        for (i in line until line + tall) lines[i] = now + durationMs
+        fx.popup(text, x, FIRST_LINE + line * LINE, color, size, durationMs, rise = 0f)
     }
 
     override fun onPlayersEliminated(newlyEliminated: Set<Int>) {

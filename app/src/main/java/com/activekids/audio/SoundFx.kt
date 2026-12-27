@@ -233,12 +233,10 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     @Volatile private var voiceLine = 0
     private var voiceSpeaking = false
     private var lastVoiceAtMs = 0L
-    private val jukebox = MusicJukebox()
-    private var musicPlayer: MediaPlayer? = null
+    private val music = BackgroundMusic(app, musicAttributes, output, notices)
+    private var hasMusic = false
     private var flightAudio: JetstreamAudio? = null
     private var flightFailed = false
-    private var musicRunning = false
-    private var musicFailed = false
     private var musicPausedByGuard = false
     private var assetTrackPath: String? = null
     private var assetTrackPlayer: MediaPlayer? = null
@@ -265,7 +263,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                 failedCues.clear()
                 pianoFailed = false
             }
-            musicFailed = false
+            music.forgetError()
             assetTrackFailed = false
         }
         if (newEffectsGain == 0f) flightAudio?.pause()
@@ -302,7 +300,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                 }
             }
         }
-        if (musicGain == 0f) pauseMusic() else {
+        if (musicGain == 0f) music.pause() else {
             applyMusicVolume()
             refreshMusic()
         }
@@ -313,7 +311,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         if (foreground == active) return
         foreground = active
         if (!active) {
-            pauseMusic()
+            music.pause()
             pauseAssetTrack()
             flightAudio?.pause()
             stopCues()
@@ -453,7 +451,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         if (musicPausedByGuard == paused) return
         musicPausedByGuard = paused
         if (paused) {
-            pauseMusic()
+            music.pause()
             pauseAssetTrack()
             flightAudio?.pause()
             stopPianoTracks()
@@ -630,10 +628,8 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     }
 
     fun setBackgroundPlaylist(playlist: List<Music>) {
-        if (jukebox.setPlaylist(playlist)) {
-            disposeMusic()
-            musicFailed = false
-        }
+        hasMusic = playlist.isNotEmpty()
+        music.setPlaylist(playlist)
         refreshMusic()
     }
 
@@ -692,6 +688,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     fun release() {
         stopRound()
         cueThread.quitSafely()
+        music.close()
         output.close()
         abandonFocus()
     }
@@ -721,39 +718,9 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     }
 
     private fun refreshMusic() {
-        val theme = jukebox.currentTrack ?: return
-        if (musicRunning || musicFailed || musicPausedByGuard || musicGain <= 0f || !ensureFocus()) return
-        try {
-            val player = musicPlayer ?: checkNotNull(MediaPlayer.create(app, theme.resource, musicAttributes,
-                AudioManager.AUDIO_SESSION_ID_GENERATE)) { "Could not open background track" }.also { created ->
-                musicPlayer = created
-                output.attach(created)
-                created.isLooping = jukebox.activePlaylist.size <= 1
-                created.setOnCompletionListener { source ->
-                    if (source !== musicPlayer) return@setOnCompletionListener
-                    val dur = runCatching { source.duration }.getOrDefault(0)
-                    if (jukebox.onTrackCompleted(dur)) {
-                        disposeMusic()
-                        refreshMusic()
-                    } else if (musicRunning && musicGain > 0f) {
-                        withMusic {
-                            it.seekTo(0)
-                            it.start()
-                        }
-                    }
-                }
-                created.setOnErrorListener { source, what, extra ->
-                    if (source === musicPlayer) musicFailed("Android playback error $what/$extra")
-                    true
-                }
-            }
-            applyMusicVolume()
-            player.start()
-            musicRunning = true
-            notices.clear(MUSIC_ERROR)
-        } catch (e: RuntimeException) {
-            musicFailed("Could not start ${theme.name}", e)
-        }
+        if (!hasMusic || musicPausedByGuard || musicGain <= 0f || !ensureFocus()) return
+        applyMusicVolume()
+        music.play()
     }
 
     private fun ensureFocus(): Boolean {
@@ -790,7 +757,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
             else -> {
                 focused = false
                 audioDucked = false
-                pauseMusic()
+                music.pause()
                 pauseAssetTrack()
                 flightAudio?.pause()
                 stopCues()
@@ -820,37 +787,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         return vol
     }
 
-    private fun applyMusicVolume() {
-        val vol = effectiveMusicGain()
-        withMusic { it.setVolume(vol, vol) }
-    }
-
-    private fun pauseMusic() {
-        if (musicRunning) withMusic(MediaPlayer::pause)
-        musicRunning = false
-    }
-
-    private fun disposeMusic() {
-        val player = musicPlayer
-        musicPlayer = null
-        musicRunning = false
-        player?.let(output::release)
-    }
-
-    private fun withMusic(action: (MediaPlayer) -> Unit) {
-        val player = musicPlayer ?: return
-        try {
-            action(player)
-        } catch (e: RuntimeException) {
-            musicFailed("Could not update background playback", e)
-        }
-    }
-
-    private fun musicFailed(detail: String, error: RuntimeException? = null) {
-        disposeMusic()
-        musicFailed = true
-        notices.error(MUSIC_ERROR, tr("Background music stopped. Start another round to retry.", "موسیقی پس‌زمینه متوقف شد. برای تلاش مجدد دور جدیدی شروع کنید."), "audio", detail, error)
-    }
+    private fun applyMusicVolume() = music.setVolume(effectiveMusicGain())
 
     private fun stopCues(channel: Channel? = null) {
         cueWork.post { cues.keys.filter { channel == null || it.channel == channel }.forEach { cue -> useCue(cue, ::stop) } }
@@ -992,7 +929,6 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     private fun cueKey(cue: Cue) = "audio-${cue.channel.name}-${cue.sound.name}"
 
     private companion object {
-        const val MUSIC_ERROR = "background-music"
         const val FOCUS_NOTICE = "audio-focus"
         const val PIANO_ERROR = "piano-audio"
         const val ASSET_TRACK_ERROR = "asset-track-audio"

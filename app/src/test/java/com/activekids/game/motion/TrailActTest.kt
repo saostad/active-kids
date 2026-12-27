@@ -6,6 +6,9 @@ import com.activekids.game.effectiveFor
 import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
 import com.activekids.game.withDifficulty
+import com.activekids.game.GameSummary
+import com.activekids.game.ObjectiveLogic
+import com.activekids.game.roundGoal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -21,9 +24,9 @@ class TrailActTest {
 
     private inner class Act(
         val stage: TrailStage, checkpoint: Boolean = false, done: Int = 0, seed: Int = 5, val skill: Float = 0.85f, level: GameDifficulty = GameDifficulty.MEDIUM,
-        val step: Long = 16L,
+        val step: Long = 16L, base: AppSettings = settings,
     ) {
-        val tuned = settings.withDifficulty(GameKind.TRAIL_DASH, level).effectiveFor(GameKind.TRAIL_DASH)
+        val tuned = base.withDifficulty(GameKind.TRAIL_DASH, level).effectiveFor(GameKind.TRAIL_DASH)
         val seconds = TrailStage.actSeconds(settings)
         val goal = stage.goal(tuned, level, seconds)
         val actMs = seconds * 1000L
@@ -37,9 +40,15 @@ class TrailActTest {
             stepFraction = tuned.runnerStepPercent / 100f, jumpFraction = tuned.runnerJumpPercent / 100f, jumpMs = (tuned.runnerJumpSeconds * 1000f).toLong(),
             random = Random(seed), enableAdvancedFeatures = true, stage = stage, actMs = actMs, startMs = startMs, doneBefore = done,
             speedGain = tuned.runnerSpeedGainPercent / 100f, plan = plan, nearMissMs = tuned.runnerNearMissMs.toLong(),
+            heartIntervalMs = tuned.runnerHeartIntervalSeconds * 1000L, heartProtectionMs = tuned.heartRecoveryMs,
+            crossTrackExtraMs = (tuned.runnerCrossTrackExtraSeconds * 1000f).toLong(),
         ).apply { calibrate(center, torso) }
         val events = ArrayList<Pair<Long, TrailEvent>>()
         val roads = HashSet<TrailRoadKind>()
+        /** The hearts, counted by the same rules as in a real round. */
+        private val round = ObjectiveLogic(GameKind.TRAIL_DASH.roundGoal(base.withDifficulty(GameKind.TRAIL_DASH, level), actMs).copy(target = goal))
+        val hearts get() = checkNotNull(round.remainingMistakes)
+        val won get() = trail.missionDone >= goal && hearts > 0
         private var x = 0f
         private var goalX = 0f
         private var decideAt = 0L
@@ -91,27 +100,45 @@ class TrailActTest {
             val up = ((now - jumpAt) / 400f).let { if (it < 0f || it > 1f) 0f else kotlin.math.sin(it * Math.PI.toFloat()) * 0.45f }
             val down = if (now < duckUntil) 0.3f else 0f
             if (trail.heldPowerUp != null && now % 2_000L < step) trail.triggerPowerUp()
+            trail.runnersMissingHearts = round.heartRecoveryEligible(listOf(0))
             trail.advance(step, Point(center.x + x * torso, center.y - (up - down) * torso))
             for (e in trail.events) {
                 events += now to e
                 if (e.type == TrailEventType.ROAD_TAKEN) e.road?.let(roads::add)
             }
+            val hits = trail.runners.sumOf { it.collisions }
+            round.advance(GameSummary("Playing", 1, listOf(0), hits, mapOf(0 to hits), objective = 0), step)
         }
 
         fun count(type: TrailEventType) = events.count { it.second.type == type }
-        val summary get() = "${stage.label} seed: ${trail.missionDone}/$goal, ${count(TrailEventType.HIT)} hits, roads $roads, " + TrailEventType.entries.filter { count(it) > 0 }.joinToString { "$it ${count(it)}" }
+        val summary get() = "${stage.label} seed: ${trail.missionDone}/$goal, ${count(TrailEventType.HIT)} hits, $hearts hearts left, roads $roads, " + TrailEventType.entries.filter { count(it) > 0 }.joinToString { "$it ${count(it)}" }
+    }
+
+    /** Rounding once put the next row back into the fork it had just left, and the round filled that fork until the memory was full. */
+    @Test
+    fun everyRoundGoesOnAfterItsForks() {
+        for (seed in 1..150) {
+            val act = Act(TrailStage(TrailZone.entries[seed % 8], 1 + seed % 2), seed = seed, skill = -1f, step = 50L).apply { play() }
+            assertTrue(act.summary, act.trail.finishAt != null)
+        }
     }
 
     @Test
     fun everyKindOfActCanBeWonAndIsNotWonByStandingStill() {
         for (zone in listOf(TrailZone.EMERALD_COAST, TrailZone.GLACIER_PASS, TrailZone.STARLIGHT_CIRCUIT)) for (act in 1..3) for (level in GameDifficulty.entries) {
             val played = Act(TrailStage(zone, act), level = level).apply { play { it.stage.mission == TrailMission.BOSS && it.trail.missionDone >= it.goal } }
-            assertTrue(played.summary, played.trail.missionDone >= played.goal)
+            assertTrue(played.summary, played.won)
+        }
+        // And with the fewest hearts a family has set.
+        for (act in 1..3) for (level in GameDifficulty.entries) {
+            val few = Act(TrailStage(TrailZone.CRYSTAL_CAVERNS, act), level = level, base = settings.copy(mistakeLimit = 5, hazardPracticeSeconds = 10))
+                .apply { play { it.stage.mission == TrailMission.BOSS && it.trail.missionDone >= it.goal } }
+            assertTrue(few.summary, few.won)
         }
         // Someone who does the wrong thing every other time still gets through on the middle setting.
         for (act in 1..3) {
             val slow = Act(TrailStage(TrailZone.SKY_SANCTUARY, act), skill = 0.5f).apply { play { it.stage.mission == TrailMission.BOSS && it.trail.missionDone >= it.goal } }
-            assertTrue(slow.summary, slow.trail.missionDone >= slow.goal)
+            assertTrue(slow.summary, slow.won)
         }
         for (act in 1..3) {
             val idle = Act(TrailStage(TrailZone.EMERALD_COAST, act), skill = -1f).apply { play() }

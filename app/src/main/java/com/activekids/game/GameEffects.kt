@@ -43,6 +43,8 @@ class PopupText(
     var size: Float = 52f,
     var ageMs: Long = 0L,
     var durationMs: Long = 850L,
+    /** How far it floats up, per second. */
+    val rise: Float = 70f,
 )
 
 /** Fixed-capacity ring buffer for smooth glowing hand trails with zero per-frame allocations. */
@@ -128,7 +130,7 @@ class GameEffects(private val random: Random = Random.Default) {
             if (pop.ageMs >= pop.durationMs) {
                 popups.removeAt(j)
             } else {
-                pop.y = (pop.y - 70f * dtSec).coerceAtLeast(285f)
+                pop.y = (pop.y - pop.rise * dtSec).coerceAtLeast(285f)
             }
             j--
         }
@@ -233,9 +235,9 @@ class GameEffects(private val random: Random = Random.Default) {
         }
     }
 
-    fun popup(text: String, x: Float, y: Float, color: Int, size: Float = 50f, durationMs: Long = 850L) {
+    fun popup(text: String, x: Float, y: Float, color: Int, size: Float = 50f, durationMs: Long = 850L, rise: Float = 70f) {
         if (popups.size >= MAX_POPUPS) popups.removeAt(0)
-        popups.add(PopupText(text, x.coerceIn(130f, GameSpace.WIDTH - 130f), y.coerceIn(290f, GameSpace.HEIGHT - 70f), color, size, 0L, durationMs))
+        popups.add(PopupText(text, x.coerceIn(130f, GameSpace.WIDTH - 130f), y.coerceIn(290f, GameSpace.HEIGHT - 70f), color, size, 0L, durationMs, rise))
     }
 
     fun shake(intensity: Float, durationMs: Long = 220L) {

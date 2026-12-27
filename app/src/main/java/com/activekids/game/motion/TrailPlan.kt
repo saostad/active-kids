@@ -79,7 +79,7 @@ internal class TrailSection(
                     else -> LANDING_HEIGHT * (1f - w / LANDING).coerceAtLeast(0f).let { it * it }
                 }
             }
-            TrailSpecial.TRIPLE -> if (road == sky) SKY_HEIGHT * smooth((u - 4f) / CLIMB) * smooth((end - 4f - s) / CLIMB) else 0f
+            TrailSpecial.TRIPLE -> if (road == sky) SKY_HEIGHT * smooth((u - APART) / CLIMB) * smooth((end - APART - s) / CLIMB) else 0f
             TrailSpecial.HIGH_ROAD -> if (road != sky) 0f else {
                 val hop = when {
                     u < LEAP -> 3.4f * arch(u / LEAP)
@@ -138,6 +138,8 @@ internal class TrailSection(
         const val LANE_LINE = 1.15f
         const val SIDE = 14.5f
         const val PART = 54f
+        /** From here the roads of a split no longer touch, and the middle one can climb without a step beside it. */
+        const val APART = 30f
         const val CLIMB = 66f
         const val SKY_HEIGHT = 9f
         const val HIGH_SIDE = 12.5f
