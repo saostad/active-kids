@@ -7,9 +7,12 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Region
 import android.graphics.Typeface
+import android.os.Build
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.Window
 import android.widget.FrameLayout
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
@@ -17,9 +20,12 @@ import com.activekids.core.NoticeLevel
 import com.activekids.game.motion.JetstreamCourse
 import com.activekids.game.motion.JetstreamLayer
 import com.activekids.game.motion.JetstreamRallyGame
+import com.activekids.game.motion.TrailDashGame
+import com.activekids.game.motion.TrailSurface
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
+import com.activekids.display.DisplayWatch
 import com.activekids.pose.PoseLandmarks
 import com.activekids.settings.GameDifficulty
 import com.activekids.settings.PianoSpeedLevel
@@ -34,9 +40,34 @@ import kotlin.math.sin
 class GameView(
     context: Context,
     private val engine: GameEngine,
+    private val window: Window? = null,
     internal val isTvPresentation: Boolean = false,
 ) : FrameLayout(context) {
     private var rallyLayer: JetstreamLayer? = null
+    private var trailSurface: TrailSurface? = null
+    internal var watch: DisplayWatch? = null
+        private set
+
+    /** Asks for a new picture, unless leaving one out makes the following ones reach the screen sooner. */
+    internal fun refresh() {
+        if (watch?.takeLeaveOut() == true && engine.settings.fastDisplay) return
+        invalidate()
+    }
+
+    /** Asks the display for the best rate the phone can keep up with. */
+    internal fun tuneRate(heat: Int) {
+        val watch = watch ?: return
+        val shown = display ?: return
+        // While a TV shows the game, the phone's own picture is only a preview.
+        val most = if (engine.onTv && !isTvPresentation) PREVIEW_HZ else engine.settings.maxPictureFps
+        val rate = watch.tune(shown, most, heat)
+        // Android redraws views at 60 or 90 unless they ask for more.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && requestedFrameRate != rate) requestedFrameRate = rate
+        trailSurface?.let {
+            it.askFor(rate)
+            it.quick = engine.settings.fastDisplay
+        }
+    }
 
     internal fun syncGameLayer() {
         val rally = engine.game?.kind == GameKind.JETSTREAM_RALLY
@@ -46,6 +77,33 @@ class GameView(
             rallyLayer?.let(::removeView)
             rallyLayer = null
         }
+        val trail = engine.game?.kind == GameKind.TRAIL_DASH
+        if (trail && trailSurface == null) {
+            val lines = engine.settings.trailDetailLines
+            trailSurface = TrailSurface(context, if (isTvPresentation || !engine.onTv) lines else minOf(lines, PREVIEW_LINES)).also { addView(it) }
+        } else if (!trail) {
+            trailSurface?.let(::removeView)
+            trailSurface = null
+        }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        // Exactly over the picture's place in the letterbox, in real pixels: a surface ignores canvas scaling.
+        val scale = min(width / GameSpace.WIDTH, height / GameSpace.HEIGHT)
+        val w = (GameSpace.WIDTH * scale).toInt()
+        val h = (GameSpace.HEIGHT * scale).toInt()
+        trailSurface?.let {
+            it.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+            it.layout((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2)
+        }
+    }
+
+    /** The instruments lie on top of the world. Without this a window that is all world, like the TV's, counts as see-through and is left out. */
+    override fun gatherTransparentRegion(region: Region?): Boolean {
+        val at = IntArray(2).also(::getLocationInWindow)
+        region?.op(at[0], at[1], at[0] + width, at[1] + height, Region.Op.DIFFERENCE)
+        return true
     }
 
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -231,17 +289,26 @@ class GameView(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        watch = window?.let { DisplayWatch(it, display.refreshRate).also(DisplayWatch::start) }
         engine.attach(this)
         syncGameLayer()
     }
 
     override fun onDetachedFromWindow() {
         engine.detach(this)
+        watch?.stop()
+        watch = null
         super.onDetachedFromWindow()
     }
 
     override fun dispatchDraw(canvas: Canvas) {
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
+        val dash = (engine.game as? ObjectiveGame)?.innerGame as? TrailDashGame
+        val world = trailSurface
+        val worldShown = dash != null && world != null && ridingNow() && !world.failed
+        // Clears a window through to the world behind it. While hidden, the background covers it.
+        if (dash != null && world?.failed == false) dash.frame?.let(world::present)
+        if (worldShown) super.dispatchDraw(canvas)
         val scale = min(width / GameSpace.WIDTH, height / GameSpace.HEIGHT)
         canvas.save()
         canvas.translate((width - GameSpace.WIDTH * scale) / 2f, (height - GameSpace.HEIGHT * scale) / 2f)
@@ -251,8 +318,7 @@ class GameView(
         val s = engine.settings
         val frame = engine.currentFrame
         val prox = engine.proximity
-        val riding = !engine.menuVisible && engine.game?.firstPersonRideActive == true && !engine.playerPaused &&
-            prox.state == ProximityState.CLEAR && !engine.exitTracker.isOverlayVisible
+        val riding = ridingNow()
         val activePlayerLimit = if (!engine.menuVisible) {
             effectiveTrackerMaxSlots(s.maxPlayers, engine.game)
         } else {
@@ -323,6 +389,7 @@ class GameView(
                     }
                 }
             }
+            if (dash != null && riding && world?.failed == true) dash.drawBackup(canvas)
             game?.draw(canvas)
         }
         when {
@@ -368,6 +435,11 @@ class GameView(
         if (!engine.simulatedInputActive) drawFallbackBadges(canvas)
         canvas.restore()
     }
+
+    /** The game fills the screen; the camera picture and skeletons are hidden. */
+    private fun ridingNow() = !engine.menuVisible && engine.game?.firstPersonRideActive == true && !engine.playerPaused &&
+        engine.proximity.state == ProximityState.CLEAR && !engine.exitTracker.isOverlayVisible &&
+        trailSurface?.let { it.ready || it.failed } != false
 
     private fun drawSkeletons(
         canvas: Canvas,
@@ -930,6 +1002,9 @@ class GameView(
     }
 
     private companion object {
+        /** The phone shows a small copy while the TV has the game. */
+        const val PREVIEW_HZ = 60
+        const val PREVIEW_LINES = 540
         val WRIST_JOINTS = intArrayOf(PoseLandmarks.LEFT_WRIST, PoseLandmarks.RIGHT_WRIST)
         val KEY_JOINTS = intArrayOf(
             PoseLandmarks.LEFT_SHOULDER, PoseLandmarks.RIGHT_SHOULDER,

@@ -1,4 +1,4 @@
-"""Render articulated Trail Dash hedgehogs, viewed from the course camera. See render_trail_runners.sh."""
+"""Render articulated Trail Dash hedgehogs, viewed from the course camera. trail_world.py turns them into the meshes and poses of the game."""
 import math
 import os
 import sys

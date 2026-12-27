@@ -147,7 +147,14 @@ data class AppSettings(
     val runnerCrossTrackExtraSeconds: Float = 0.8f,
     val runnerObstacleCueSeconds: Float = 2f,
     val runnerStepPercent: Float = 55f,
-    val runnerCenterHoldMs: Int = 120,
+    val runnerSteerLeadMs: Int = 120,
+    val runnerSpeedKmh: Int = 110,
+    val runnerSpeedGainPercent: Int = 60,
+    val runnerLoopSeconds: Int = 24,
+    val trailDetailLines: Int = 1080,
+    val maxPictureFps: Int = 120,
+    val tvPreviewFps: Int = 15,
+    val fastDisplay: Boolean = true,
     val runnerHeartIntervalSeconds: Int = 22,
     val runnerJumpPercent: Float = 25f,
     val runnerDuckPercent: Float = 16f,
@@ -358,6 +365,7 @@ class NumberSpec(
             " px" -> " پیکسل"
             " km/h" -> " کیلومتر/ساعت"
             " m" -> " متر"
+            " fps" -> " فریم/ث"
             " m/s" -> " متر/ث"
             " lanes/s" -> " لاین/ث"
             " breaks" -> " استراحت"
@@ -709,15 +717,69 @@ object SettingSpecs {
         read = { it.runnerZoneSeconds.toFloat() },
         write = { s, v -> s.copy(runnerZoneSeconds = v.roundToInt()) },
     )
-    val runnerCenterHoldMs = NumberSpec(
-        "runnerCenterHoldMs",
-        "Center lane hold",
-        "Briefly hold the middle lane after returning from either side.",
-        50f, 300f, 10f, enUnit = " ms",
-        faLabel = "مکث در لاین میانی",
-        faHelp = "نگه‌داشتن کوتاه لاین میانی پس از بازگشت از چپ یا راست.",
-        read = { it.runnerCenterHoldMs.toFloat() },
-        write = { s, v -> s.copy(runnerCenterHoldMs = v.roundToInt()) },
+    val runnerSteerLeadMs = NumberSpec(
+        "runnerSteerLeadMs",
+        "Steering look-ahead",
+        "Moves the runner to where your step is heading, to make up for camera delay. Lower it if lanes change by themselves.",
+        0f, 200f, 10f, enUnit = " ms",
+        faLabel = "پیش‌بینی چپ و راست",
+        faHelp = "دونده را زودتر به سمتی می‌برد که قدم برمی‌دارید تا تأخیر دوربین جبران شود. اگر لاین خودبه‌خود عوض می‌شود آن را کم کنید.",
+        read = { it.runnerSteerLeadMs.toFloat() },
+        write = { s, v -> s.copy(runnerSteerLeadMs = v.roundToInt()) },
+    )
+    val runnerSpeedKmh = NumberSpec(
+        "runnerSpeedKmh",
+        "Running speed",
+        "How fast the road goes by. The time to react to an obstacle stays the same.",
+        60f, 180f, 10f, enUnit = " km/h",
+        faLabel = "سرعت دویدن",
+        faHelp = "سرعت گذشتن مسیر از زیر پای دونده. زمان واکنش به مانع‌ها تغییر نمی‌کند.",
+        read = { it.runnerSpeedKmh.toFloat() }, write = { s, v -> s.copy(runnerSpeedKmh = v.roundToInt()) },
+    )
+    val runnerSpeedGainPercent = NumberSpec(
+        "runnerSpeedGainPercent",
+        "Boost strength",
+        "How much boosts, coins and later levels speed up the run.",
+        0f, 100f, 10f, enUnit = " %",
+        faLabel = "قدرت شتاب",
+        faHelp = "توربو، سکه‌ها و مرحله‌های بعدی چقدر دویدن را سریع‌تر کنند.",
+        read = { it.runnerSpeedGainPercent.toFloat() }, write = { s, v -> s.copy(runnerSpeedGainPercent = v.roundToInt()) },
+    )
+    val runnerLoopSeconds = NumberSpec(
+        "runnerLoopSeconds",
+        "Time between loops",
+        "How often the road turns a full circle.",
+        15f, 60f, 1f, enUnit = " s",
+        faLabel = "فاصله حلقه‌ها",
+        faHelp = "هر چند ثانیه یک بار مسیر یک دور کامل بزند.",
+        read = { it.runnerLoopSeconds.toFloat() }, write = { s, v -> s.copy(runnerLoopSeconds = v.roundToInt()) },
+    )
+    val trailDetailLines = NumberSpec(
+        "trailDetailLines",
+        "3D picture detail",
+        "Lines in the Trail Dash picture. Lower it if the phone gets hot.",
+        540f, 1080f, 180f, enUnit = "p",
+        faLabel = "کیفیت تصویر سه‌بعدی",
+        faHelp = "تعداد خط‌های تصویر «مسیر دویدن». اگر گوشی داغ می‌شود آن را کم کنید.",
+        read = { it.trailDetailLines.toFloat() }, write = { s, v -> s.copy(trailDetailLines = v.roundToInt()) },
+    )
+    val maxPictureFps = NumberSpec(
+        "maxPictureFps",
+        "Pictures per second",
+        "The most the screen may show. A display that can't do 120, or a hot phone, shows 60.",
+        60f, 120f, 60f, enUnit = " fps",
+        faLabel = "تعداد تصویر در ثانیه",
+        faHelp = "بیشترین تعدادی که صفحه نشان می‌دهد. صفحه‌ای که از ۱۲۰ پشتیبانی نمی‌کند یا گوشی داغ، ۶۰ نشان می‌دهد.",
+        read = { it.maxPictureFps.toFloat() }, write = { s, v -> s.copy(maxPictureFps = v.roundToInt()) },
+    )
+    val tvPreviewFps = NumberSpec(
+        "tvPreviewFps",
+        "Phone preview while on TV",
+        "How often the phone's own picture is redrawn while a TV shows the game. Lower keeps the phone cooler and the TV quicker.",
+        5f, 60f, 5f, enUnit = " fps",
+        faLabel = "پیش‌نمایش گوشی هنگام پخش روی تلویزیون",
+        faHelp = "وقتی بازی روی تلویزیون است تصویر خود گوشی چند بار در ثانیه تازه شود. مقدار کمتر گوشی را خنک‌تر و تلویزیون را سریع‌تر نگه می‌دارد.",
+        read = { it.tvPreviewFps.toFloat() }, write = { s, v -> s.copy(tvPreviewFps = v.roundToInt()) },
     )
     val runnerHeartIntervalSeconds = NumberSpec(
         "runnerHeartIntervalSeconds",
@@ -748,9 +810,10 @@ object SettingSpecs {
         read = { it.runnerObstacleCueSeconds }, write = { s, v -> s.copy(runnerObstacleCueSeconds = v) },
     )
     val trailDash = listOf(
+        runnerSpeedKmh, runnerSpeedGainPercent, runnerLoopSeconds,
         runnerHeartIntervalSeconds, runnerZoneSeconds, runnerApproachSeconds,
         runnerSpacingSeconds, runnerCrossTrackExtraSeconds, runnerObstacleCueSeconds, runnerStepPercent,
-        runnerCenterHoldMs, runnerJumpPercent, runnerJumpSeconds, runnerDuckPercent, runnerStrideSeconds,
+        runnerSteerLeadMs, runnerJumpPercent, runnerJumpSeconds, runnerDuckPercent, runnerStrideSeconds,
     )
     private fun gameNumber(
         key: String,
@@ -1186,7 +1249,7 @@ object SettingSpecs {
         read = { it.idleAutoCloseMinutes.toFloat() },
         write = { s, v -> s.copy(idleAutoCloseMinutes = v.roundToInt()) },
     )
-    val power = listOf(cameraFps, cameraDarkIso, idleAutoCloseMinutes)
+    val power = listOf(cameraFps, cameraDarkIso, maxPictureFps, tvPreviewFps, trailDetailLines, idleAutoCloseMinutes)
     val all = playZone + playerLossTolerance + tracking + round + bubblePop + taekwondo + trailDash + partyGames.flatMap { it.specs } + goals + gestureMenu + display + audio + power
 }
 

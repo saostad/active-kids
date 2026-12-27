@@ -20,8 +20,11 @@ Everything runs on the phone. Video is never saved or uploaded.
 - **Bubble Pop**: a countdown, then bubbles float up for players to pop with their hands. Per-player
   scores, a timer, a results screen and synthesized sound effects.
 - **Trail Dash**: choose Sonic, Volt, Nova, or Blaze, then race through eight levels. Lean or step
-  sideways to change lanes, hop over hurdles, and duck under gates. The default course lasts
-  2 minutes 56 seconds if you stay in the race. Adjust **Time per level** in Trail Dash settings.
+  sideways to change lanes, hop over hurdles, and duck under gates. The world is 3D, with hills,
+  bends and loops, and the course speeds up with boosts and coins. The default course lasts
+  2 minutes 56 seconds if you stay in the race. Adjust **Time per level**, **Running speed** and
+  **Steering look-ahead** in Trail Dash settings, and **3D picture detail** in **Camera & tracking**.
+  Rebuild the world with `tools/blender/trail_world.py`; its first lines give the command.
   On the TV, reach left or right to browse runners and raise one hand to confirm.
 - **Jetstream Rally**: stand upright for the countdown, then lean left or right to steer a hovercraft
   through sandstone, ice, jungle and wreckage. Each clean pass earns a point. Spread both arms
@@ -95,8 +98,9 @@ Adjust **Center zone** and **Jump steering strength** in **Settings → Game rul
 Sit on the floor for Down. Sitting and jumping are measured against the player's own legs, so the phone can
 stand high, low or tilted, and can be moved during a round. The whole body should be in view. If moves
 register before they happen, lower **Movement look-ahead** in **Settings → Camera & tracking**; if the phone
-gets hot, set **Camera frame rate** there to 30. In a dark room the camera slows down by itself for a clearer
-picture; **Dark room limit** sets when.
+gets hot, set **Camera frame rate** there to 30. The phone panel shows the tracking and picture speed, their
+delays and the phone's heat; keep it cool and put the TV in its game mode for the quickest response. In a dark
+room the camera slows down by itself for a clearer picture; **Dark room limit** sets when.
 
 The app opens in Persian. Switch to English in Settings.
 

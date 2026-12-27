@@ -18,6 +18,7 @@ val poseModels = mapOf(
 )
 val unsignedRelease = providers.gradleProperty("unsignedRelease").map(String::toBoolean).orElse(false)
 val emulatorBuild = providers.gradleProperty("emulatorBuild").map(String::toBoolean).orElse(false)
+val measureBuild = providers.gradleProperty("measureBuild").map(String::toBoolean).orElse(false)
 val gitCommitCount = providers.exec {
     commandLine("git", "rev-list", "--count", "HEAD")
     isIgnoreExitValue = true
@@ -140,6 +141,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // -PmeasureBuild=true: full speed, but with the simulated players of a debug build. Never published.
+            if (measureBuild.get()) buildConfigField("boolean", "DEBUG", "true")
             // Local builds use the existing Android signing key. CI signs the unsigned APK separately.
             if (!unsignedRelease.get()) signingConfig = signingConfigs.getByName("debug")
         }

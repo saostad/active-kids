@@ -2,32 +2,18 @@ package com.activekids.game.motion
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffColorFilter
-import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Shader
-import android.graphics.Typeface
 import androidx.core.graphics.ColorUtils
-import androidx.core.graphics.withSave
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.HeartRecoveryGame
-import com.activekids.game.ParticleStyle
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
-import com.activekids.pose.FrameTransform
-import com.activekids.pose.PoseLandmarks
-import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
 import kotlin.math.PI
 import kotlin.math.abs
@@ -35,7 +21,12 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.random.Random
 
+/**
+ * Runs the course and tells the world what to show. [TrailSurface] draws [frame] in 3D behind the window;
+ * this class only draws the instruments, labels and messages on top of it.
+ */
 internal class TrailDashGame(
     settings: AppSettings,
     sound: SoundFx,
@@ -54,12 +45,22 @@ internal class TrailDashGame(
         )
     override val showPlayerScorePills = false
 
+    /** During play the world fills the screen at full strength. The camera returns whenever the round waits for a player. */
+    override val firstPersonRideActive get() = hasStartedPlay && trail.runners.any { !it.eliminated && (missingMs[it.slot] ?: Long.MAX_VALUE) < TRACKING_GRACE_MS }
+
     private val jumpDurationMs = (settings.runnerJumpSeconds * 1000f).toLong()
     private val powerUpPickups = IntArray(2)
     private val lastHeldPowerUp = arrayOfNulls<TrailPowerUp>(2)
     private val assets = TrailDashAssets.load(context)
-    /** Fruit Punch-style see-through track under a night-navy wash, so the skeleton reads over bright bricks and ice. */
-    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x060A18, topAlpha = 0x40, bottomAlpha = 0x90, edgeAlpha = 0x90)
+    private val metresPerMs = settings.runnerSpeedKmh / 3_600f
+    private val campaignMs = if (campaign) settings.roundSeconds * 1000L else null
+    private val loopEveryMs = settings.runnerLoopSeconds * 1000L
+    /** In course milliseconds. The course and the obstacles share these, so no obstacle stands in a loop. */
+    private val loops = TrailLoops(
+        first = startZone.startMs(campaignMs ?: 0L) + loopEveryMs * 0.55f,
+        every = loopEveryMs.toFloat(),
+        length = LOOP_METRES / metresPerMs,
+    )
     private val trail = TrailDashLogic(
         approachMs = (settings.runnerApproachSeconds * 1000f).toLong(),
         spacingMs = (settings.runnerSpacingSeconds * 1000f).toLong(),
@@ -67,16 +68,27 @@ internal class TrailDashGame(
         jumpFraction = settings.runnerJumpPercent / 100f,
         jumpMs = jumpDurationMs,
         enableAdvancedFeatures = true,
-        centerHoldMs = settings.runnerCenterHoldMs.toLong(),
+        steerLeadMs = settings.runnerSteerLeadMs.toLong(),
         heartIntervalMs = settings.runnerHeartIntervalSeconds * 1000L,
         heartProtectionMs = settings.heartRecoveryMs,
         crossTrackExtraMs = (settings.runnerCrossTrackExtraSeconds * 1000f).toLong(),
         obstacleCueMs = (settings.runnerObstacleCueSeconds * 1000f).toLong(),
-        campaignDurationMs = if (campaign) settings.roundSeconds * 1000L else null,
+        campaignDurationMs = campaignMs,
         startZone = startZone,
         duckFraction = settings.runnerDuckPercent / 100f,
         motionTuning = settings.bodyMotionTuning,
+        speedGain = settings.runnerSpeedGainPercent / 100f,
+        loops = loops,
     )
+    private val world = Random.nextInt().let { seed ->
+        TrailWorld(TrailCourse(Random(seed), TrailLoops(loops.first * metresPerMs, loops.every * metresPerMs, LOOP_METRES)), seed)
+    }
+    private val sparks = TrailSparks(Random.Default)
+
+    /** The newest picture of the world, for every display to draw. Null until the round starts. */
+    var frame: TrailFrame? = null
+        private set
+
     val retryZone: TrailZone?
         get() = trail.currentZone.takeIf { campaign && it != TrailZone.EMERALD_COAST }
 
@@ -89,161 +101,94 @@ internal class TrailDashGame(
     override val streak get() = trail.runners.filterNot { it.eliminated }.maxOfOrNull { it.streak } ?: 0
     override val wave get() = trail.wave
     override val feverActive get() = trail.runners.any { !it.eliminated && (it.boostMs > 0L || it.turboActive(true)) }
-    // The level banner already names the wave and the speed dial shows the ×2, so the generic pills stay hidden.
     override val showWavePill = false
     override val feverPillLabel: String? = null
-
-    override fun onPlayersEliminated(newlyEliminated: Set<Int>) {
-        trail.setEliminated(eliminatedSlots)
-        for (slot in newlyEliminated) {
-            val r = trail.runner(slot) ?: continue
-            val rx = trackX(r.visualLaneOffset, 1f)
-            fx.shake(14f, 240L)
-            fx.burst(rx, RUNNER_Y - 90f, ParticleStyle.SPARKLE, 18, 0xFFFB7185.toInt(), 380f, 15f, 650L)
-            fx.popup(
-                tr("${AppLocale.playerTag(slot)} OUT OF HEARTS!", "${AppLocale.playerTag(slot)} قلب‌هاش تموم شد!"),
-                rx,
-                RUNNER_Y - 245f,
-                0xFFFCA5A5.toInt(),
-                46f,
-                1200L,
-            )
-        }
-    }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
     }
-    private val crestPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
-        textSkewX = -0.22f
-    }
-    private val crestOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
-        textSkewX = -0.22f
-        strokeJoin = Paint.Join.ROUND
-        strokeCap = Paint.Cap.ROUND
-        color = 0xEE080E1E.toInt()
-    }
-
-    private val path = Path()
-    private val kerbPathEven = Path()
-    private val kerbPathOdd = Path()
-    private val wallPath = Path()
-    private val clipPath = Path()
     private val rect = RectF()
-    private val srcRect = Rect()
-    private val dashMatrix = Matrix()
-    private val shaderMatrix = Matrix()
-    private val dashSrcPts = FloatArray(8)
-    private val dashDstPts = FloatArray(8)
-
-    private val roadPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private var cachedRoadZone: TrailZone? = null
-    private var cachedRoadShader: BitmapShader? = null
-    private var cachedRailZone: TrailZone? = null
-    private var cachedOuterRailShader: LinearGradient? = null
-    private var cachedInnerRailShader: LinearGradient? = null
-
-    private val unitGlowShaderP1 = LinearGradient(0f, 0f, 0f, 1f, Color.TRANSPARENT, 0x4E38BDF8.toInt(), Shader.TileMode.CLAMP)
-    private val unitGlowShaderP2 = LinearGradient(0f, 0f, 0f, 1f, Color.TRANSPARENT, 0x4EFACC15.toInt(), Shader.TileMode.CLAMP)
-    private val unitGlowShaderBoost = LinearGradient(0f, 0f, 0f, 1f, Color.TRANSPARENT, 0x6238BDF8.toInt(), Shader.TileMode.CLAMP)
-    private val unitRibbonShaderP1 = LinearGradient(0f, 0f, 0f, 1f, 0x9938BDF8.toInt(), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-    private val unitRibbonShaderP1Boost = LinearGradient(0f, 0f, 0f, 1f, 0xCC38BDF8.toInt(), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-    private val unitRibbonShaderP2 = LinearGradient(0f, 0f, 0f, 1f, 0x99FACC15.toInt(), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-    private val unitRibbonShaderP2Boost = LinearGradient(0f, 0f, 0f, 1f, 0xCCFACC15.toInt(), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-    private val ladderShader = LinearGradient(RAIL_X, RAIL_TOP, RAIL_X, RAIL_BOT, 0xFFEC4899.toInt(), 0xFFFACC15.toInt(), Shader.TileMode.CLAMP)
-
-    private val roadVerts = FloatArray((TRACK_SLICES + 1) * TRACK_COLS * 2)
-    private val roadTexs = FloatArray((TRACK_SLICES + 1) * TRACK_COLS * 2)
-    private val roadColors = IntArray((TRACK_SLICES + 1) * TRACK_COLS)
-    private val roadIndices = ShortArray(TRACK_SLICES * (TRACK_COLS - 1) * 6).apply {
-        var ptr = 0
-        for (s in 0 until TRACK_SLICES) {
-            for (c in 0 until TRACK_COLS - 1) {
-                val v00 = (s * TRACK_COLS + c).toShort()
-                val v01 = (v00 + 1).toShort()
-                val v10 = ((s + 1) * TRACK_COLS + c).toShort()
-                val v11 = (v10 + 1).toShort()
-                this[ptr++] = v00
-                this[ptr++] = v01
-                this[ptr++] = v11
-                this[ptr++] = v00
-                this[ptr++] = v11
-                this[ptr++] = v10
-            }
-        }
-    }
-
-    private val p1AfterimageFilter = PorterDuffColorFilter(0xFF38BDF8.toInt(), PorterDuff.Mode.SRC_ATOP)
-    private val p2AfterimageFilter = PorterDuffColorFilter(0xFFFACC15.toInt(), PorterDuff.Mode.SRC_ATOP)
 
     private val runStrideMs = settings.runnerStrideSeconds * 1000f
     private val stridePhase = FloatArray(2)
+    private val spin = FloatArray(2)
     private val landingMs = LongArray(2)
-    private val afterimages = Array(2) { Array(AFTERIMAGE_SLOTS) { AfterimageSlot() } }
-    private val afterimageWriteIdx = IntArray(2)
-    private val afterimageTimerMs = LongArray(2)
-    private val scatteredRings = ArrayList<ScatteredRing>(12)
+    private val dustMs = LongArray(2)
     private val wasAirborne = BooleanArray(2)
     private val wasBoosting = BooleanArray(2)
     private val prevJump = FloatArray(2) { 1f }
     private val prevLane = arrayOf(TrailLane.CENTER, TrailLane.CENTER)
-    private val lastRank = intArrayOf(1, 2)
-    private var rankPopMs = 0L
-    private var roadCurve = 0f
+    private var zoneShownMs = 0L
+
+    /** Things the runners have reached. They fly off when hit, or stay on the road behind them. */
+    private class Passed(val item: TrailWorld.Item, var side: Float, var height: Float, var at: Float, val vx: Float, var vy: Float, val vs: Float, var spin: Float = 0f, var ageMs: Long = 0L)
+
+    private val passed = ArrayDeque<Passed>()
 
     private var hasStartedPlay = false
     private val lastPoses = LinkedHashMap<Int, MotionPose>(2)
     private val missingMs = LinkedHashMap<Int, Long>(2)
     private val effectivePoses = LinkedHashMap<Int, MotionPose>(2)
 
-    private val scenePool = Array(MAX_SCENE_SLOTS) { SceneSlot() }
-    private var sceneCount = 0
-
-    private class AfterimageSlot {
-        var valid = false
-        var x = 0f
-        var y = 0f
-        var frame = 0
-        var tiltDeg = 0f
-        var spinAngle = 0f
-    }
-
-    private data class ScatteredRing(var x: Float, var y: Float, var vx: Float, var vy: Float, var lifeMs: Long)
-
-    private enum class SceneKind { PROP, TRACK_ITEM, COIN, OBSTACLE, RUNNER }
-
-    private class SceneSlot {
-        var kind = SceneKind.PROP
-        var depth = 0f
-        var laneOffset = 0f
-        var prop: Bitmap? = null
-        var trackItem: TrailTrackItem? = null
-        var coin: TrailCoin? = null
-        var obstacle: TrailObstacle? = null
-        var runner: TrailRunner? = null
-        var runnerExtraX = 0f
-        var runnerShowTag = false
-    }
-
     internal val activeObstacles: Iterable<TrailObstacle> get() = trail.obstacles
     internal val activeCoins: Iterable<TrailCoin> get() = trail.coins
     internal val activeTrackItems: Iterable<TrailTrackItem> get() = trail.trackItems
-    internal val currentLane: TrailLane get() = trail.lane
     internal fun currentLane(slot: Int = 0): TrailLane = trail.runner(slot)?.lane ?: trail.lane
-    internal val heldPowerUp: TrailPowerUp? get() = trail.heldPowerUp
     internal fun heldPowerUp(slot: Int = 0): TrailPowerUp? = trail.runner(slot)?.heldPowerUp
     internal fun debugObstacleProgress(o: TrailObstacle) = trail.progress(o)
     internal fun debugItemProgress(i: TrailTrackItem) = trail.itemProgress(i)
-    internal fun debugJumpZone(zone: Int) = trail.debugSetZone(zone)
+    internal fun debugJumpZone(zone: Int) {
+        trail.debugSetZone(zone)
+        passed.clear()
+        world.start(trail.currentZone, distance)
+    }
+
+    private val distance get() = (trail.course * metresPerMs).toFloat()
+    private fun metres(courseMs: Long) = courseMs * metresPerMs
+    private val TrailLane.side get() = (ordinal - TrailLane.CENTER.ordinal) * TrailWorld.LANE
+    private fun accent(slot: Int) = leadCharacter.forRunner(slot).accent
+    private fun hop(r: TrailRunner): Float = r.jumpProgress(trail.elapsedMs, jumpDurationMs).let { if (it < 1f) jumpArc(it) * HOP_METRES else 0f }
+    private fun boosting(r: TrailRunner) = r.boostMs > 0L || r.turboActive(true)
+
+    /** Two runners in one lane stand side by side, and the one behind in the race runs behind. */
+    private fun side(r: TrailRunner): Float {
+        val other = trail.runners.firstOrNull { it !== r && !it.eliminated } ?: return r.visualLaneOffset * TrailWorld.LANE
+        val crowd = (1f - abs(other.visualLaneOffset - r.visualLaneOffset) / 0.5f).coerceIn(0f, 1f)
+        return r.visualLaneOffset * TrailWorld.LANE + crowd * if (r.slot < other.slot) -0.55f else 0.55f
+    }
+
+    private fun behind(r: TrailRunner): Float {
+        val lead = trail.runners.filterNot { it.eliminated }.maxOfOrNull { it.distanceMeters } ?: return 0f
+        return (lead - r.distanceMeters).coerceIn(0f, 55f) / 55f * 2.6f
+    }
+
+    /** Where to write a message about a runner. */
+    private fun spot(r: TrailRunner?, height: Float): Pair<Float, Float> {
+        val at = r?.let { frame?.project(side(it), hop(it) + height, runnerNode - behind(it)) }
+        return if (at == null) CENTER to 640f else at[0].coerceIn(260f, 1660f) to at[1].coerceIn(220f, 900f)
+    }
+
+    /** The runners' distance from the first node of the picture's road. */
+    private val runnerNode get() = frame?.view?.get(16) ?: 0f
+
+    private fun say(text: String, r: TrailRunner?, color: Int, size: Float = 46f, durationMs: Long = 850L) {
+        val (x, y) = spot(r, 3f)
+        // Two runners side by side need a line each.
+        fx.popup(text, x, y + (r?.slot ?: 0) * 62f, color, size, durationMs)
+    }
+
+    override fun onPlayersEliminated(newlyEliminated: Set<Int>) {
+        for (slot in newlyEliminated) {
+            val r = trail.runner(slot) ?: continue
+            fx.shake(14f, 240L)
+            sparks.burst(30, side(r), 0.9f, distance - behind(r), accent(slot), 7f, 0.22f, 800f, along = 8f)
+            say(tr("${AppLocale.playerTag(slot)} OUT OF HEARTS!", "${AppLocale.playerTag(slot)} قلب‌هاش تموم شد!"), r, 0xFFFCA5A5.toInt(), durationMs = 1200L)
+        }
+        trail.setEliminated(eliminatedSlots)
+    }
 
     override fun readyToPlay(poses: Map<Int, MotionPose>, dtMs: Long): Boolean {
         if (!hasStartedPlay) {
@@ -292,7 +237,11 @@ internal class TrailDashGame(
     }
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
-        hasStartedPlay = true
+        if (!hasStartedPlay) {
+            hasStartedPlay = true
+            zoneShownMs = ZONE_TITLE_MS
+            world.start(trail.currentZone, distance)
+        }
         effectivePoses.clear()
         for ((slot, pose) in poses) {
             if (slot !in eliminatedSlots) effectivePoses[slot] = pose
@@ -306,1472 +255,408 @@ internal class TrailDashGame(
 
         for (r in trail.runners) {
             if (r.eliminated) continue
-            val idx = r.slot.coerceIn(0, 1)
-            prevJump[idx] = r.jumpProgress(trail.elapsedMs, jumpDurationMs)
-            prevLane[idx] = r.lane
+            prevJump[r.slot] = r.jumpProgress(trail.elapsedMs, jumpDurationMs)
+            prevLane[r.slot] = r.lane
         }
+        val obstaclesBefore = trail.obstacles.toList()
+        val coinsBefore = trail.coins.toList()
+        val itemsBefore = trail.trackItems.toList()
 
         val gainedBySlot = trail.advancePlayers(dtMs, effectivePoses)
         for ((slot, pts) in gainedBySlot) {
             if (slot in scores.indices) scores[slot] += pts
         }
+        leaveBehind(obstaclesBefore, coinsBefore, itemsBefore)
+        for (r in trail.runners) if (!r.eliminated) moveRunner(r, dtMs)
 
-        if (rankPopMs > 0L) rankPopMs = (rankPopMs - dtMs).coerceAtLeast(0L)
-        for (r in trail.runners) {
-            if (r.eliminated) continue
-            val idx = r.slot.coerceIn(0, 1)
-            val rxNow = trackX(r.visualLaneOffset, 1f)
-            val jNow = r.jumpProgress(trail.elapsedMs, jumpDurationMs)
-            val airborneNow = jNow < 1f
-            val boostingNow = r.boostMs > 0L || r.turboActive(true)
-            if (!airborneNow && !r.ducking) {
-                stridePhase[idx] = (stridePhase[idx] + dtMs * r.speedMultiplier(trail.wave, true) / runStrideMs) % 1f
+        sparks.update(dtMs)
+        zoneShownMs = (zoneShownMs - dtMs).coerceAtLeast(0L)
+        val each = passed.iterator()
+        val sec = dtMs / 1000f
+        while (each.hasNext()) {
+            val p = each.next()
+            p.ageMs += dtMs
+            if (p.ageMs > 1_400L) {
+                each.remove()
+                continue
             }
-            landingMs[idx] = if (wasAirborne[idx] && !airborneNow) {
-                (runStrideMs / 5).toLong()
-            } else {
-                (landingMs[idx] - dtMs).coerceAtLeast(0L)
-            }
-            val slotColor = if (r.slot == 0) 0xFF38BDF8.toInt() else 0xFFFACC15.toInt()
-
-            if (jNow < prevJump[idx]) {
-                cue(SoundFx.Sfx.JUMP)
-                fx.burst(rxNow, RUNNER_Y - 18f, ParticleStyle.SPARKLE, 14, slotColor, 280f, 14f, 400L)
-            } else if (r.lane != prevLane[idx]) {
-                cue(SoundFx.Sfx.MOVE)
-            }
-            if (wasAirborne[idx] && !airborneNow) {
-                fx.burst(rxNow, RUNNER_Y - 8f, ParticleStyle.RING, 1, slotColor, size = 96f, lifeMs = 320L)
-                fx.burst(rxNow, RUNNER_Y - 12f, ParticleStyle.SPARKLE, 10, 0xFFFACC15.toInt(), 220f, 11f, 340L)
-            }
-            if (!wasBoosting[idx] && boostingNow) {
-                fx.burst(rxNow, RUNNER_Y - 105f, ParticleStyle.RING, 1, 0xFF7DD3FC.toInt(), size = 155f, lifeMs = 360L)
-            }
-            wasAirborne[idx] = airborneNow
-            wasBoosting[idx] = boostingNow
-            if (trail.runners.size >= 2 && r.rank < lastRank[idx]) rankPopMs = 460L
-            lastRank[idx] = r.rank
-
-            afterimageTimerMs[idx] += dtMs
-            if (afterimageTimerMs[idx] >= 42L) {
-                afterimageTimerMs[idx] = 0L
-                val writePos = afterimageWriteIdx[idx]
-                val slotObj = afterimages[idx][writePos]
-                val hop = if (airborneNow) jumpArc(jNow) * 195f else 0f
-                val frame = animationFrame(r, airborneNow, boostingNow)
-                val bounce = strideLift(r.slot, frame)
-                slotObj.valid = true
-                slotObj.x = rxNow
-                slotObj.y = RUNNER_Y - hop - bounce
-                slotObj.frame = frame
-                slotObj.tiltDeg = r.bankAngle * 14f
-                slotObj.spinAngle = (trail.elapsedMs * 1.4f) % 360f
-                afterimageWriteIdx[idx] = (writePos + 1) % AFTERIMAGE_SLOTS
-            }
-        }
-
-        // Update physical bouncing scattered rings
-        var ri = scatteredRings.lastIndex
-        while (ri >= 0) {
-            val sr = scatteredRings[ri]
-            sr.lifeMs -= dtMs
-            if (sr.lifeMs <= 0L) {
-                scatteredRings.removeAt(ri)
-            } else {
-                val sec = dtMs / 1000f
-                sr.vy += 1750f * sec
-                sr.x += sr.vx * sec
-                sr.y += sr.vy * sec
-                if (sr.y > RUNNER_Y + 20f) {
-                    sr.y = RUNNER_Y + 20f
-                    sr.vy = -abs(sr.vy) * 0.56f
-                }
-            }
-            ri--
+            p.vy -= if (p.vs != 0f) 16f * sec else 0f
+            p.side += p.vx * sec
+            p.height += p.vy * sec
+            p.at += p.vs * sec
+            if (p.vs != 0f) p.spin += 9f * sec
         }
 
         var scoredObstacle = false
-        for (ev in trail.events) {
-            val evRunner = trail.runner(ev.slot)
-            val rx = trackX(evRunner?.visualLaneOffset ?: ev.lane.offset, 1f)
-            val whoPrefix = if (trail.runners.size >= 2) "${AppLocale.playerTag(ev.slot)} " else ""
-            when (ev.type) {
-                TrailEventType.COIN -> {
-                    cue(SoundFx.Sfx.COLLECT)
-                    fx.burst(rx, RUNNER_Y - 110f, ParticleStyle.SPARKLE, 9, 0xFFFFD166.toInt(), 260f, 14f)
-                }
-                TrailEventType.STYLE_HOP -> {
-                    scoredObstacle = true
-                    fx.burst(rx, RUNNER_Y - 90f, ParticleStyle.SPARKLE, 12, 0xFF38BDF8.toInt(), 320f, 15f)
-                    fx.popup("${whoPrefix}${tr("SPIN JUMP +${ev.points}!", "پرش چرخشی +${ev.points}!")}", rx, RUNNER_Y - 245f, 0xFF7DD3FC.toInt(), 46f)
-                }
-                TrailEventType.SLIDE_CLEAR -> {
-                    scoredObstacle = true
-                    fx.burst(rx, RUNNER_Y - 50f, ParticleStyle.SPARKLE, 12, 0xFFFACC15.toInt(), 320f, 15f)
-                    fx.popup("${whoPrefix}${tr("POWER SLIDE +${ev.points}!", "سُرخوردن قوی +${ev.points}!")}", rx, RUNNER_Y - 230f, 0xFFFDE047.toInt(), 46f)
-                }
-                TrailEventType.BOOST_PAD -> {
-                    scoredObstacle = true
-                    cue(SoundFx.Sfx.POWERUP)
-                    fx.burst(rx, RUNNER_Y - 60f, ParticleStyle.SPARKLE, 16, 0xFF38BDF8.toInt(), 380f, 16f)
-                    fx.popup("${whoPrefix}${tr("DASH BOOST! +2", "سرعت توربو! +۲")}", rx, RUNNER_Y - 250f, 0xFF38BDF8.toInt(), 50f)
-                }
-                TrailEventType.HEART_PICKUP -> {
-                    cue(SoundFx.Sfx.POWERUP)
-                    fx.burst(rx, RUNNER_Y - 120f, ParticleStyle.SPARKLE, 16, 0xFFFB7185.toInt(), 320f, 15f)
-                    fx.popup("${whoPrefix}${tr("+1 HEART", "+۱ قلب")}", rx, RUNNER_Y - 245f, 0xFFFFB6CA.toInt(), 49f)
-                }
-                TrailEventType.POWERUP_PICKUP -> {
-                    cue(SoundFx.Sfx.SPARKLE)
-                    val pu = ev.powerUp
-                    fx.burst(rx, RUNNER_Y - 120f, ParticleStyle.SPARKLE, 14, pu?.accentColor ?: 0xFFFACC15.toInt(), 320f, 15f)
-                    fx.popup(
-                        "${whoPrefix}${tr("GOT ${pu?.label ?: "POWER-UP"}!", "${pu?.label ?: "قدرت ویژه"} گرفتی!")}",
-                        rx,
-                        RUNNER_Y - 245f,
-                        pu?.accentColor ?: Color.WHITE,
-                        46f,
-                    )
-                }
-                TrailEventType.POWERUP_USED -> {
-                    cue(SoundFx.Sfx.FEVER)
-                    val pu = ev.powerUp
-                    fx.confettiShower(GameSpace.WIDTH, 18)
-                    fx.popup("${whoPrefix}${pu?.label ?: tr("BOOST", "تقویت")}!", CENTER, 295f, pu?.accentColor ?: 0xFF38BDF8.toInt(), 54f, 900L)
-                }
-                TrailEventType.ZAP_BLAST -> {
-                    scoredObstacle = true
-                    cue(SoundFx.Sfx.PERFECT)
-                    fx.flash(0xFFFACC15.toInt(), 70, 170L)
-                    fx.shake(10f, 200L)
-                    fx.popup("${whoPrefix}${tr("ZAP BLAST! +3", "انفجار رعد! +۳")}", CENTER, 305f, 0xFFFACC15.toInt(), 54f, 1000L)
-                }
-                TrailEventType.SMASH -> {
-                    scoredObstacle = true
-                    cue(SoundFx.Sfx.BOMB)
-                    fx.shake(10f, 170L)
-                    fx.burst(rx, RUNNER_Y - 90f, ParticleStyle.EMBER, 16, 0xFF38BDF8.toInt(), 380f, 16f)
-                    fx.popup("${whoPrefix}${tr("SMASH! +2", "درهم کوبید! +۲")}", rx, RUNNER_Y - 235f, 0xFF38BDF8.toInt(), 48f)
-                }
-                TrailEventType.SHIELD_BLOCK -> {
-                    cue(SoundFx.Sfx.SHIELD)
-                    fx.burst(rx, RUNNER_Y - 90f, ParticleStyle.SPARKLE, 16, 0xFFC084FC.toInt(), 340f, 16f)
-                    fx.popup("${whoPrefix}${tr("SHIELD SAVED!", "سپر نجاتت داد!")}", rx, RUNNER_Y - 235f, 0xFFD8B4FE.toInt(), 48f)
-                }
-                TrailEventType.OVERTAKE -> {
-                    scoredObstacle = true
-                    cue(SoundFx.Sfx.COMBO_UP)
-                    fx.confettiShower(GameSpace.WIDTH, 20)
-                    fx.popup(
-                        tr("${AppLocale.playerTag(ev.slot)} TAKES THE LEAD! +3", "${AppLocale.playerTag(ev.slot)} جلو افتاد! +۳"),
-                        CENTER,
-                        290f,
-                        0xFF4ADE80.toInt(),
-                        52f,
-                        1000L,
-                    )
-                }
-                TrailEventType.ZONE_CHANGE -> {
-                    cue(SoundFx.Sfx.UNLOCK)
-                    fx.confettiShower(GameSpace.WIDTH, 28)
-                    fx.popup(
-                        tr("ZONE ${ev.zone}: ${trail.currentZone.title}!", "منطقه ${ev.zone}: ${trail.currentZone.title}!"),
-                        CENTER,
-                        310f,
-                        0xFFFFD166.toInt(),
-                        54f,
-                        1250L,
-                    )
-                }
-                TrailEventType.TURBO_STARTED -> {
-                    scoredObstacle = true
-                    cue(SoundFx.Sfx.FEVER)
-                    fx.confettiShower(GameSpace.WIDTH, 22)
-                    fx.popup("${whoPrefix}${tr("SUPER STREAK ×2!", "زنجیره فوق‌العاده ×۲!")}", CENTER, 290f, 0xFFFFD166.toInt(), 56f, 1000L)
-                }
-                TrailEventType.CLEARED -> scoredObstacle = true
-                TrailEventType.HIT -> {
-                    fx.shake(16f, 260L)
-                    fx.flash(0xFFEF4444.toInt(), 75, 190L)
-                    val ringScatter = if (ev.ringsLost > 0) ev.ringsLost * 2 else 12
-                    val scatterColor = if (ev.ringsLost > 0) 0xFFFFD166.toInt() else 0xFFFB7185.toInt()
-                    fx.burst(rx, RUNNER_Y - 90f, ParticleStyle.SPARKLE, ringScatter, scatterColor, 420f, 15f, 650L)
-                    if (ev.ringsLost > 0) {
-                        val count = minOf(ev.ringsLost, 8)
-                        for (i in 0 until count) {
-                            if (scatteredRings.size >= 12) scatteredRings.removeAt(0)
-                            val ang = -PI * (0.2 + 0.6 * (i / (count - 1).coerceAtLeast(1).toFloat()))
-                            val spd = 420f + (i % 3) * 140f
-                            scatteredRings += ScatteredRing(
-                                x = rx,
-                                y = RUNNER_Y - 120f,
-                                vx = cos(ang).toFloat() * spd * (if (i % 2 == 0) 1f else -1f),
-                                vy = -440f - (i % 3) * 110f,
-                                lifeMs = 820L,
-                            )
-                        }
-                    }
-                    val msg = if (ev.ringsLost > 0) {
-                        "${whoPrefix}${tr("HIT! -${ev.ringsLost} COINS", "برخورد! -${ev.ringsLost} سکه")}"
-                    } else {
-                        "${whoPrefix}${tr("OUCH!", "آخ!")}"
-                    }
-                    fx.popup(msg, rx, RUNNER_Y - 220f, 0xFFFCA5A5.toInt(), 48f)
-                }
-            }
-        }
+        for (ev in trail.events) scoredObstacle = tell(ev) || scoredObstacle
+        picture(dtMs)
         return scoredObstacle
     }
 
+    private fun moveRunner(r: TrailRunner, dtMs: Long) {
+        val i = r.slot
+        val jump = r.jumpProgress(trail.elapsedMs, jumpDurationMs)
+        val airborne = jump < 1f
+        val boosting = boosting(r)
+        val at = distance - behind(r)
+        if (!airborne && !r.ducking) stridePhase[i] = (stridePhase[i] + dtMs * r.speedMultiplier(trail.wave, true) / runStrideMs) % 1f
+        spin[i] = if (airborne) spin[i] + dtMs * 0.024f else 0f
+        if (wasAirborne[i] && !airborne) {
+            landingMs[i] = (runStrideMs / 5).toLong()
+            sparks.burst(9, side(r), 0.1f, at, DUST, 2.6f, 0.2f, 420f, along = speed * 0.55f, gravity = 3f)
+        } else landingMs[i] = (landingMs[i] - dtMs).coerceAtLeast(0L)
+        if (jump < prevJump[i]) {
+            cue(SoundFx.Sfx.JUMP)
+            sparks.burst(9, side(r), 0.15f, at, accent(i), 3.4f, 0.16f, 380f, along = speed * 0.5f)
+        } else if (r.lane != prevLane[i]) {
+            cue(SoundFx.Sfx.MOVE)
+        }
+        if (!wasBoosting[i] && boosting) sparks.burst(24, side(r), 0.8f, at, accent(i), 6.5f, 0.2f, 520f, along = speed * 0.6f)
+        // Shoes throw up dust, a slide throws sparks.
+        dustMs[i] += dtMs
+        if (!airborne && dustMs[i] >= if (r.ducking) 22L else 95L) {
+            dustMs[i] = 0L
+            if (r.ducking) sparks.burst(2, side(r) + 0.2f, 0.12f, at, 0xFFC94A, 3.4f, 0.1f, 340f, along = speed * 0.45f)
+            else sparks.burst(1, side(r), 0.08f, at - 0.4f, DUST, 1.1f, 0.13f, 360f, along = speed * 0.3f, gravity = 1f)
+        }
+        wasAirborne[i] = airborne
+        wasBoosting[i] = boosting
+    }
+
+    /** Metres per second right now. */
+    private val speed get() = metresPerMs * 1000f * trail.courseRate
+
+    private fun leaveBehind(obstacles: List<TrailObstacle>, coins: List<TrailCoin>, items: List<TrailTrackItem>) {
+        val now = trail.courseMs
+        val struck = trail.events.filter { it.type == TrailEventType.HIT || it.type == TrailEventType.SMASH || it.type == TrailEventType.SHIELD_BLOCK }.map { it.lane }
+        // A lightning blast clears a row that nobody has reached yet.
+        val zapped = trail.events.any { it.type == TrailEventType.ZAP_BLAST }
+        val standing = if (zapped) trail.obstacles.toHashSet() else emptySet()
+        for (o in obstacles) {
+            val blasted = zapped && o.arrivesAtMs > now && o !in standing
+            if (o.arrivesAtMs > now && !blasted) break
+            val item = show(o)
+            passed += if (blasted || o.lane in struck) {
+                val away = if (o.lane == TrailLane.CENTER) (if (Random.nextBoolean()) 1f else -1f) else o.lane.side / TrailWorld.LANE
+                sparks.burst(if (blasted) 34 else 22, o.lane.side, 1f, item.at, if (blasted) 0xFFF36B else 0xFFA03A, 7f, 0.24f, 620f, along = speed * 0.7f)
+                Passed(item, item.side, item.height + 0.1f, item.at, away * 7f, 8f, speed * 1.15f)
+            } else Passed(item, item.side, item.height, item.at, 0f, 0f, 0f)
+        }
+        val gone = coins.takeWhile { it.arrivesAtMs <= now }
+        for (coin in gone) {
+            val taker = trail.events.firstOrNull { it.type == TrailEventType.COIN && it.lane == coin.lane }
+                ?: trail.runners.firstOrNull { it.magnetMs > 0L && !it.eliminated }
+            if (taker == null) show(coin).let { passed += Passed(it, it.side, it.height, it.at, 0f, 0f, 0f) }
+        }
+        for (item in items.takeWhile { it.arrivesAtMs <= now }) {
+            val taken = item.kind != TrailTrackItemKind.DASH_PAD && trail.runners.any { it.lane == item.lane && !it.eliminated }
+            if (!taken) show(item).let { passed += Passed(it, it.side, it.height, it.at, 0f, 0f, 0f) }
+        }
+    }
+
+    private fun show(o: TrailObstacle) = when (o.kind) {
+        TrailObstacleKind.LOG -> TrailWorld.Item("hurdle", o.lane.side, 0f, metres(o.arrivesAtMs))
+        TrailObstacleKind.BOULDER -> TrailWorld.Item("blocker", o.lane.side, 0.05f + 0.06f * sin(trail.elapsedMs / 160f), metres(o.arrivesAtMs))
+        TrailObstacleKind.VINE -> TrailWorld.Item("gate", o.lane.side, 0f, metres(o.arrivesAtMs), halo = 0xFF5AD0, haloSize = 1.9f)
+    }
+
+    private fun show(coin: TrailCoin): TrailWorld.Item {
+        val at = metres(coin.arrivesAtMs)
+        return TrailWorld.Item("ring", coin.lane.side, if (coin.elevated) 2.35f else 0.95f, at, 1.15f, yaw = trail.elapsedMs / 260f + at * 0.12f, halo = 0xFFB82E, haloSize = 0.75f)
+    }
+
+    private fun show(item: TrailTrackItem) = when (item.kind) {
+        TrailTrackItemKind.DASH_PAD -> TrailWorld.Item("pad", item.lane.side, 0f, metres(item.arrivesAtMs), halo = 0x35E6FF, haloSize = 1.7f)
+        TrailTrackItemKind.ITEM_BOX -> TrailWorld.Item("box", item.lane.side, 0.12f + 0.12f * sin(trail.elapsedMs / 300f), metres(item.arrivesAtMs), 1.05f, halo = item.powerUp?.accentColor?.toLong()?.and(0xFFFFFF) ?: 0xFFE95A, haloSize = 1.7f)
+        TrailTrackItemKind.HEART -> TrailWorld.Item("heart", item.lane.side, 0.15f + 0.1f * sin(trail.elapsedMs / 240f), metres(item.arrivesAtMs), 1.15f, yaw = sin(trail.elapsedMs / 420f) * 0.7f, halo = 0xFF2F62, haloSize = 1.8f)
+    }
+
+    private fun picture(dtMs: Long) {
+        val active = trail.runners.filterNot { it.eliminated }
+        val views = active.map { r ->
+            val expiring = !r.shieldActive && r.turboSmashMs in 1L..400L && (r.turboSmashMs / 75L) % 2L == 0L
+            TrailWorld.RunnerView(
+                leadCharacter.forRunner(r.slot), side(r), behind(r), hop(r), airborne = r.jumpProgress(trail.elapsedMs, jumpDurationMs) < 1f,
+                ducking = r.ducking, landing = landingMs[r.slot] > 0L, boosting = boosting(r), stride = stridePhase[r.slot], bank = r.bankAngle,
+                shield = if (!r.hasProtectiveBubble || expiring) null else if (r.shieldActive) 0xA855F7L else 0x38BDF8L,
+                blink = r.invulnerableMs > 0L && (r.invulnerableMs / 80L) % 2L == 1L, accent = accent(r.slot) and 0xFFFFFF, spin = spin[r.slot],
+            )
+        }
+        val zoneEnd = campaignMs?.let { TrailZone.entries.getOrNull(trail.currentZone.ordinal + 1)?.startMs(it) }
+        world.advance(dtMs, distance, metresPerMs * trail.courseRate, trail.currentZone, zoneEnd?.minus(trail.elapsedMs), views, active.any(::boosting))
+
+        val items = ArrayList<TrailWorld.Item>(64)
+        for (o in trail.obstacles) items += show(o)
+        for (i in trail.trackItems) items += show(i)
+        val magnet = active.firstOrNull { it.magnetMs > 0L }
+        for (coin in trail.coins) {
+            val item = show(coin)
+            val pull = if (magnet == null) 0f else (1f - (item.at - distance) / MAGNET_METRES).coerceIn(0f, 1f).let { it * it }
+            items += if (magnet == null || pull == 0f) item else TrailWorld.Item(
+                item.mesh, item.side + (side(magnet) - item.side) * pull, item.height + (hop(magnet) + 0.8f - item.height) * pull,
+                item.at, item.size, item.yaw, halo = item.halo, haloSize = item.haloSize,
+            )
+        }
+        for (p in passed) items += TrailWorld.Item(p.item.mesh, p.side, p.height, p.at, p.item.size, p.item.yaw, p.spin, halo = p.item.halo, haloSize = p.item.haloSize)
+        val pace = ((trail.courseRate - 1f) / 0.6f).coerceIn(0f, 1f)
+        frame = world.frame(distance, trail.elapsedMs, pace, items, views, sparks, fx.shakeOffset())
+    }
+
+    /** Shows and sounds what just happened. True when it was worth the score sound. */
+    private fun tell(ev: TrailEvent): Boolean {
+        val r = trail.runner(ev.slot)
+        val x = r?.let(::side) ?: ev.lane.side
+        val y = 0.9f + (r?.let(::hop) ?: 0f)
+        val at = distance - (r?.let(::behind) ?: 0f)
+        val who = if (trail.runners.size >= 2) "${AppLocale.playerTag(ev.slot)} " else ""
+        fun sparkle(count: Int, color: Long, power: Float = 5f) = sparks.burst(count, x, y, at, color, power, 0.17f, 480f, along = speed * 0.75f)
+        when (ev.type) {
+            TrailEventType.COIN -> {
+                cue(SoundFx.Sfx.COLLECT)
+                sparkle(7, 0xFFC43A, 3.4f)
+                return false
+            }
+            TrailEventType.STYLE_HOP -> {
+                sparkle(12, 0x7DD3FC)
+                say("$who${tr("SPIN JUMP +${ev.points}!", "پرش چرخشی +${ev.points}!")}", r, 0xFF7DD3FC.toInt())
+            }
+            TrailEventType.SLIDE_CLEAR -> {
+                sparkle(12, 0xFFD23C)
+                say("$who${tr("POWER SLIDE +${ev.points}!", "سُرخوردن قوی +${ev.points}!")}", r, 0xFFFDE047.toInt())
+            }
+            TrailEventType.BOOST_PAD -> {
+                cue(SoundFx.Sfx.POWERUP)
+                sparkle(26, 0x4BF4FF, 7f)
+                say("$who${tr("DASH BOOST! +2", "سرعت توربو! +۲")}", r, 0xFF38BDF8.toInt(), 50f)
+            }
+            TrailEventType.HEART_PICKUP -> {
+                cue(SoundFx.Sfx.POWERUP)
+                sparkle(22, 0xFF4F7C)
+                say("$who${tr("+1 HEART", "+۱ قلب")}", r, 0xFFFFB6CA.toInt(), 49f)
+                return false
+            }
+            TrailEventType.POWERUP_PICKUP -> {
+                cue(SoundFx.Sfx.SPARKLE)
+                val pu = ev.powerUp
+                sparkle(20, pu?.accentColor?.toLong()?.and(0xFFFFFF) ?: 0xFACC15)
+                say("$who${tr("GOT ${pu?.label ?: "POWER-UP"}!", "${pu?.label ?: "قدرت ویژه"} گرفتی!")}", r, pu?.accentColor ?: Color.WHITE)
+                return false
+            }
+            TrailEventType.POWERUP_USED -> {
+                cue(SoundFx.Sfx.FEVER)
+                sparkle(34, ev.powerUp?.accentColor?.toLong()?.and(0xFFFFFF) ?: 0x38BDF8, 8f)
+                fx.popup("$who${ev.powerUp?.label ?: tr("BOOST", "تقویت")}!", CENTER, 295f, ev.powerUp?.accentColor ?: 0xFF38BDF8.toInt(), 54f, 900L)
+                return false
+            }
+            TrailEventType.ZAP_BLAST -> {
+                cue(SoundFx.Sfx.PERFECT)
+                fx.flash(0xFFFACC15.toInt(), 70, 170L)
+                fx.shake(10f, 200L)
+                fx.popup("$who${tr("ZAP BLAST! +3", "انفجار رعد! +۳")}", CENTER, 305f, 0xFFFACC15.toInt(), 54f, 1000L)
+            }
+            TrailEventType.SMASH -> {
+                cue(SoundFx.Sfx.BOMB)
+                fx.shake(10f, 170L)
+                say("$who${tr("SMASH! +2", "درهم کوبید! +۲")}", r, 0xFF38BDF8.toInt(), 48f)
+            }
+            TrailEventType.SHIELD_BLOCK -> {
+                cue(SoundFx.Sfx.SHIELD)
+                sparkle(26, 0xC084FC, 7f)
+                say("$who${tr("SHIELD SAVED!", "سپر نجاتت داد!")}", r, 0xFFD8B4FE.toInt(), 48f)
+                return false
+            }
+            TrailEventType.OVERTAKE -> {
+                cue(SoundFx.Sfx.COMBO_UP)
+                val tag = AppLocale.playerTag(ev.slot)
+                fx.popup(tr("$tag TAKES THE LEAD! +3", "$tag جلو افتاد! +۳"), CENTER, 290f, 0xFF4ADE80.toInt(), 52f, 1000L)
+            }
+            TrailEventType.ZONE_CHANGE -> {
+                cue(SoundFx.Sfx.UNLOCK)
+                zoneShownMs = ZONE_TITLE_MS
+                return false
+            }
+            TrailEventType.TURBO_STARTED -> {
+                cue(SoundFx.Sfx.FEVER)
+                sparkle(30, 0xFFD166, 7f)
+                fx.popup("$who${tr("SUPER STREAK ×2!", "زنجیره فوق‌العاده ×۲!")}", CENTER, 290f, 0xFFFFD166.toInt(), 56f, 1000L)
+            }
+            TrailEventType.CLEARED -> Unit
+            TrailEventType.HIT -> {
+                fx.shake(16f, 260L)
+                fx.flash(0xFFEF4444.toInt(), 75, 190L)
+                // Lost coins jump out over the road.
+                repeat(minOf(ev.ringsLost, 8)) { i ->
+                    val coin = TrailWorld.Item("ring", x, y, at, 0.8f, yaw = i.toFloat(), halo = 0xFFB82E, haloSize = 0.6f)
+                    passed += Passed(coin, x, y, at, cos(i * PI.toFloat() / 4f) * 5f, 6f + i % 3, speed * (1f + 0.12f * (i % 4)))
+                }
+                say(
+                    if (ev.ringsLost > 0) "$who${tr("HIT! -${ev.ringsLost} COINS", "برخورد! -${ev.ringsLost} سکه")}" else "$who${tr("OUCH!", "آخ!")}",
+                    r, 0xFFFCA5A5.toInt(), 48f,
+                )
+                return false
+            }
+        }
+        return true
+    }
+
     override fun drawPlay(canvas: Canvas) {
-        roadCurve = sin(trail.trackScroll * 0.42f) * 205f
-        val zoneAccent = when (trail.currentZone) {
-            TrailZone.EMERALD_COAST -> 0xFFFACC15.toInt()
-            TrailZone.SKY_SANCTUARY -> 0xFF38BDF8.toInt()
-            else -> trail.currentZone.accent.toInt()
+        val now = frame ?: return
+        for (o in trail.obstacles) {
+            val label = trail.obstacleCue(o) ?: continue
+            if (!hints.show("trail-obstacle-${o.kind}", o)) continue
+            val at = now.project(o.lane.side, 2.75f, metres(o.arrivesAtMs) - distance + runnerNode) ?: continue
+            val color = if (o.kind == TrailObstacleKind.BOULDER) 0xFFFFD166.toInt() else 0xFF7DD3FC.toInt()
+            ArcadeArt.drawDisplayText(canvas, label, at[0], at[1], (at[2] * 0.62f).coerceIn(26f, 60f), color, outlineWidth = 6f)
         }
-        val (topBand, botBand) = when (trail.currentZone) {
-            TrailZone.EMERALD_COAST -> 0x5E082018 to 0x7A081E18
-            TrailZone.SKY_SANCTUARY -> 0x5E092038 to 0x7A091D34
-            else -> 0x5E10122E to 0x7A091B24
-        }
-        val primaryBank = trail.bankAngle
-        stage.scenery(canvas) {
-            if (trail.wave > 3) drawNewZoneBackdrop(canvas, trail.currentZone)
-            ArcadeArt.drawAmbientVignette(canvas, topBand, botBand, zoneAccent)
-            canvas.withSave {
-                rotate(-primaryBank * 1.5f, CENTER, RUNNER_Y)
-                drawTrack(canvas, zoneAccent)
-            }
-        }
-        stage.shade(canvas)
-
-        canvas.withSave {
-            rotate(-primaryBank * 1.5f, CENTER, RUNNER_Y)
-            sceneCount = 0
-            val propBmp = when (trail.currentZone) {
-                TrailZone.EMERALD_COAST -> assets.propPalm
-                TrailZone.SKY_SANCTUARY -> assets.propPillar
-                else -> assets.propPillar ?: assets.propPalm
-            }
-            val propScroll = (trail.trackScroll * 0.65f) % 1f
-            for (i in 0 until 6) {
-                val p = (0.12f + ((i + propScroll) / 6f) * 0.94f).coerceIn(0.12f, 1.06f)
-                val d = projectDepth(p)
-                addPropToScene(d, -1.96f, propBmp)
-                addPropToScene(d, 1.96f, propBmp)
-            }
-            for (item in trail.trackItems) {
-                val p = trail.visualProgress(item.arrivesAtMs)
-                addTrackItemToScene(projectDepth(p), item)
-            }
-            for (coin in trail.coins) {
-                val p = trail.visualProgress(coin.arrivesAtMs)
-                addCoinToScene(projectDepth(p), coin)
-            }
-            for (obstacle in trail.obstacles) {
-                val p = trail.visualProgress(obstacle.arrivesAtMs)
-                addObstacleToScene(projectDepth(p), obstacle)
-            }
-
-            val runners = trail.runners
-            val activeRunners = runners.filterNot { it.eliminated }
-            when {
-                activeRunners.isEmpty() -> {
-                    // Nothing to add if uncalibrated or all eliminated
-                }
-                activeRunners.size == 1 -> {
-                    addRunnerToScene(depth = 1.01f, runner = activeRunners[0], extraX = 0f, showTag = runners.size >= 2)
-                }
-                else -> {
-                    val r0 = activeRunners[0]
-                    val r1 = activeRunners[1]
-                    val leadDist = maxOf(r0.distanceMeters, r1.distanceMeters)
-                    val diffDist = abs(r0.distanceMeters - r1.distanceMeters)
-                    val d0 = if (diffDist < 2f) 0.94f else 0.82f + ((leadDist - r0.distanceMeters).coerceIn(0f, 55f) / 55f) * 0.16f
-                    val d1 = if (diffDist < 2f) 0.94f else 0.82f + ((leadDist - r1.distanceMeters).coerceIn(0f, 55f) / 55f) * 0.16f
-                    val crowd = abs(r0.visualLaneOffset - r1.visualLaneOffset) < 0.25f && abs(d0 - d1) < 0.06f
-                    val ex0 = if (crowd) -0.18f else 0f
-                    val ex1 = if (crowd) 0.18f else 0f
-                    addRunnerToScene(d0, r0, ex0, showTag = true)
-                    addRunnerToScene(d1, r1, ex1, showTag = true)
-                }
-            }
-
-            sortSceneByDepth()
-            for (i in 0 until sceneCount) {
-                val entry = scenePool[i]
-                when (entry.kind) {
-                    SceneKind.PROP -> drawRoadProp(canvas, entry.laneOffset, entry.depth, entry.prop)
-                    SceneKind.TRACK_ITEM -> entry.trackItem?.let { drawTrackItem(canvas, it, entry.depth) }
-                    SceneKind.COIN -> entry.coin?.let { drawGoldenRing(canvas, it, entry.depth) }
-                    SceneKind.OBSTACLE -> entry.obstacle?.let { drawObstacle(canvas, it, entry.depth) }
-                    SceneKind.RUNNER -> entry.runner?.let {
-                        drawSpeedster(canvas, it, entry.depth, entry.runnerExtraX, entry.runnerShowTag)
-                    }
-                }
-            }
-
-            for (r in runners) {
-                if (!r.eliminated && r.zapFlashMs > 0L) drawLightningBolt(canvas, r)
-            }
-            drawScatteredRings(canvas)
-        }
-
-        if (trail.runners.any { !it.eliminated && (it.boostMs > 0L || it.turboActive(true)) }) {
-            drawSpeedLines(canvas)
-        }
-
-        drawRacingHud(canvas, zoneAccent)
-    }
-
-    private fun acquireSlot(): SceneSlot? {
-        if (sceneCount >= MAX_SCENE_SLOTS) return null
-        return scenePool[sceneCount++]
-    }
-
-    private fun addPropToScene(depth: Float, laneOffset: Float, prop: Bitmap?) {
-        val s = acquireSlot() ?: return
-        s.kind = SceneKind.PROP
-        s.depth = depth
-        s.laneOffset = laneOffset
-        s.prop = prop
-    }
-
-    private fun addTrackItemToScene(depth: Float, item: TrailTrackItem) {
-        val s = acquireSlot() ?: return
-        s.kind = SceneKind.TRACK_ITEM
-        s.depth = depth
-        s.trackItem = item
-    }
-
-    private fun addCoinToScene(depth: Float, coin: TrailCoin) {
-        val s = acquireSlot() ?: return
-        s.kind = SceneKind.COIN
-        s.depth = depth
-        s.coin = coin
-    }
-
-    private fun addObstacleToScene(depth: Float, obstacle: TrailObstacle) {
-        val s = acquireSlot() ?: return
-        s.kind = SceneKind.OBSTACLE
-        s.depth = depth
-        s.obstacle = obstacle
-    }
-
-    private fun addRunnerToScene(depth: Float, runner: TrailRunner, extraX: Float, showTag: Boolean) {
-        val s = acquireSlot() ?: return
-        s.kind = SceneKind.RUNNER
-        s.depth = depth
-        s.runner = runner
-        s.runnerExtraX = extraX
-        s.runnerShowTag = showTag
-    }
-
-    private fun sortSceneByDepth() {
-        for (i in 1 until sceneCount) {
-            val key = scenePool[i]
-            val keyDepth = key.depth
-            var j = i - 1
-            while (j >= 0 && scenePool[j].depth > keyDepth) {
-                scenePool[j + 1] = scenePool[j]
-                j--
-            }
-            scenePool[j + 1] = key
-        }
-    }
-
-    private fun ensureRailShaders(zone: TrailZone, outerRailCol: Int, innerRailCol: Int) {
-        if (cachedRailZone == zone && cachedOuterRailShader != null && cachedInnerRailShader != null) return
-        cachedRailZone = zone
-        cachedOuterRailShader = LinearGradient(0f, HORIZON, 0f, HORIZON + 88f, Color.TRANSPARENT, outerRailCol, Shader.TileMode.CLAMP)
-        cachedInnerRailShader = LinearGradient(0f, HORIZON, 0f, HORIZON + 88f, Color.TRANSPARENT, innerRailCol, Shader.TileMode.CLAMP)
-    }
-
-    private fun drawNewZoneBackdrop(canvas: Canvas, zone: TrailZone) {
-        paint.color = zone.sky.toInt()
-        canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
-        paint.color = ColorUtils.setAlphaComponent(zone.accent.toInt(), 142)
-        canvas.drawCircle(1460f, 236f, if (zone == TrailZone.SUNSET_CANYON) 105f else 68f, paint)
-
-        for (index in 0..8) {
-            val x = index * 248f
-            val height = ((index * 101 + zone.ordinal * 67) % 240 + 125).toFloat()
-            val top = 585f - height
-            val ridge = ColorUtils.blendARGB(zone.sky.toInt(), zone.accent.toInt(), 0.26f + (index % 2) * 0.10f)
-            when (zone) {
-                TrailZone.LANTERN_HARBOR, TrailZone.STARLIGHT_CIRCUIT, TrailZone.SUNSET_CANYON -> {
-                    paint.color = ridge
-                    canvas.drawRect(x, top, x + 178f, 620f, paint)
-                    paint.color = ColorUtils.setAlphaComponent(zone.accent.toInt(), 115)
-                    canvas.drawRect(x + 32f, top + 32f, x + 58f, top + 50f, paint)
-                    canvas.drawRect(x + 85f, top + 32f, x + 111f, top + 50f, paint)
-                }
-                else -> quad(canvas, ridge, x - 88f, 620f, x + 65f, top, x + 123f, top + 52f, x + 220f, 620f)
-            }
-        }
-    }
-
-    private fun drawTrack(canvas: Canvas, zoneAccent: Int) {
-        val roadBmp = when (trail.currentZone) {
-            TrailZone.EMERALD_COAST -> assets.roadEmerald
-            TrailZone.SKY_SANCTUARY -> assets.roadSky
-            TrailZone.NEON_SPEEDWAY -> assets.roadMystic
-            else -> null
-        }
-
-        if (roadBmp != null) {
-            if (cachedRoadZone != trail.currentZone || cachedRoadShader == null) {
-                cachedRoadZone = trail.currentZone
-                cachedRoadShader = BitmapShader(roadBmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).also {
-                    roadPaint.shader = it
-                }
-            }
-            val bw = roadBmp.width.toFloat()
-            val bh = roadBmp.height.toFloat()
-            val u0 = 0f
-            val u1 = bw / 3f
-            val u2 = bw * 2f / 3f
-            val u3 = bw
-            val runners = trail.runners
-            val active0 = runners.getOrNull(0)?.visualLaneOffset ?: 0f
-            val has1 = runners.size >= 2
-            val active1 = if (has1) runners[1].visualLaneOffset else 99f
-            val anyBoost = runners.any { it.boostMs > 0L || it.turboActive(true) }
-            var vPtr = 0
-            var cPtr = 0
-            for (s in 0..TRACK_SLICES) {
-                val p = (s.toFloat() / TRACK_SLICES) * P_BOTTOM
-                val d = projectDepth(p)
-                val y = trackY(d)
-                val hf = (s.toFloat() / 7f).coerceIn(0f, 1f)
-                val smoothHf = hf * hf * (3f - 2f * hf)
-                val tileAlpha = (152f * smoothHf).toInt().coerceIn(0, 255)
-                val worldZ = 1f + (1f - p) * 2.35f
-                val texV = (worldZ * 1.85f + trail.trackScroll * 2.35f) * bh
-                for (c in 0 until TRACK_COLS) {
-                    val colOffset = LANE_COLS[c]
-                    roadVerts[vPtr] = trackX(colOffset, d)
-                    roadVerts[vPtr + 1] = y
-                    roadTexs[vPtr] = when (c) { 0 -> u0; 1 -> u1; 2 -> u2; else -> u3 }
-                    roadTexs[vPtr + 1] = texV
-                    val nearActive = abs(colOffset - active0) < 0.72f || (has1 && abs(colOffset - active1) < 0.72f)
-                    val boostGlow = nearActive && anyBoost
-                    val tintR = if (boostGlow) 225 else if (nearActive) 255 else 228
-                    val tintG = if (boostGlow) 252 else if (nearActive) 255 else 228
-                    val tintB = if (nearActive) 255 else 228
-                    roadColors[cPtr++] = Color.argb(tileAlpha, tintR, tintG, tintB)
-                    vPtr += 2
-                }
-            }
-            canvas.drawVertices(
-                Canvas.VertexMode.TRIANGLES,
-                roadVerts.size,
-                roadVerts,
-                0,
-                roadTexs,
-                0,
-                roadColors,
-                0,
-                roadIndices,
-                0,
-                roadIndices.size,
-                roadPaint,
-            )
-        }
-
-        // Batched 3-path floating bridge curbs (plus fallback tiles for software unit renderers without road bitmaps)
-        kerbPathEven.rewind()
-        kerbPathOdd.rewind()
-        wallPath.rewind()
-        for (s in 0 until TRACK_SLICES) {
-            val p0 = (s.toFloat() / TRACK_SLICES) * P_BOTTOM
-            val p1 = ((s + 1).toFloat() / TRACK_SLICES) * P_BOTTOM
-            val d0 = projectDepth(p0)
-            val d1 = projectDepth(p1)
-            val y0 = trackY(d0)
-            val y1 = trackY(d1)
-            val hf = (s.toFloat() / 7f).coerceIn(0f, 1f)
-            val smoothHf = hf * hf * (3f - 2f * hf)
-            val even = ((kotlin.math.floor(p0 * 14f - trail.trackScroll * 4.5f).toInt()) and 1) == 0
-
-            if (roadBmp == null) {
-                val tileAlpha = (118f * smoothHf).toInt().coerceIn(0, 255)
-                val sideTileA: Int
-                val sideTileB: Int
-                val centerTileA: Int
-                val centerTileB: Int
-                when (trail.currentZone) {
-                    TrailZone.EMERALD_COAST -> {
-                        sideTileA = 0xFFEAB308.toInt(); sideTileB = 0xFFCA8A04.toInt()
-                        centerTileA = 0xFFB45309.toInt(); centerTileB = 0xFF92400E.toInt()
-                    }
-                    TrailZone.SKY_SANCTUARY -> {
-                        sideTileA = 0xFF06B6D4.toInt(); sideTileB = 0xFF22D3EE.toInt()
-                        centerTileA = 0xFF0891B2.toInt(); centerTileB = 0xFF38BDF8.toInt()
-                    }
-                    TrailZone.NEON_SPEEDWAY -> {
-                        sideTileA = 0xFF059669.toInt(); sideTileB = 0xFF047857.toInt()
-                        centerTileA = 0xFF4F46E5.toInt(); centerTileB = 0xFF3730A3.toInt()
-                    }
-                    else -> {
-                        sideTileA = zoneAccent; sideTileB = trail.currentZone.sky.toInt()
-                        centerTileA = 0xFF192438.toInt(); centerTileB = 0xFF354963.toInt()
-                    }
-                }
-                val sideCol = ColorUtils.setAlphaComponent(if (even) sideTileA else sideTileB, tileAlpha)
-                val midCol = ColorUtils.setAlphaComponent(if (even) centerTileA else centerTileB, tileAlpha)
-                quad(canvas, sideCol, trackX(-1.48f, d0), y0, trackX(-0.50f, d0), y0, trackX(-0.50f, d1), y1 + 1f, trackX(-1.48f, d1), y1 + 1f)
-                quad(canvas, midCol, trackX(-0.50f, d0), y0, trackX(0.50f, d0), y0, trackX(0.50f, d1), y1 + 1f, trackX(-0.50f, d1), y1 + 1f)
-                quad(canvas, sideCol, trackX(0.50f, d0), y0, trackX(1.48f, d0), y0, trackX(1.48f, d1), y1 + 1f, trackX(0.50f, d1), y1 + 1f)
-            }
-
-            if (s < 2) continue
-            val kerbTarget = if (even) kerbPathEven else kerbPathOdd
-            val drop0 = 7f + d0 * 22f
-            val drop1 = 7f + d1 * 22f
-            for (sideIdx in 0..1) {
-                val side = if (sideIdx == 0) -1f else 1f
-                val inner = side * 1.48f
-                val outer = side * 1.66f
-                val ix0 = trackX(inner, d0)
-                val ox0 = trackX(outer, d0)
-                val ox1 = trackX(outer, d1)
-                val ix1 = trackX(inner, d1)
-                kerbTarget.moveTo(ix0, y0)
-                kerbTarget.lineTo(ox0, y0)
-                kerbTarget.lineTo(ox1, y1 + 1f)
-                kerbTarget.lineTo(ix1, y1 + 1f)
-                kerbTarget.close()
-
-                wallPath.moveTo(ox0, y0)
-                wallPath.lineTo(ox0 + side * 4f, y0 + drop0)
-                wallPath.lineTo(ox1 + side * 4f, y1 + drop1 + 1f)
-                wallPath.lineTo(ox1, y1 + 1f)
-                wallPath.close()
-            }
-        }
-
-        val kerbEvenCol: Int
-        val kerbOddCol: Int
-        val wallCol: Int
-        when (trail.currentZone) {
-            TrailZone.EMERALD_COAST -> {
-                kerbEvenCol = 0xB8B45309.toInt(); kerbOddCol = 0xC8F59E0B.toInt(); wallCol = 0xAA451A03.toInt()
-            }
-            TrailZone.SKY_SANCTUARY -> {
-                kerbEvenCol = 0xC8F8FAFC.toInt(); kerbOddCol = 0xC07DD3FC.toInt(); wallCol = 0xAA0C4A6E.toInt()
-            }
-            TrailZone.NEON_SPEEDWAY -> {
-                kerbEvenCol = 0xB8475569.toInt(); kerbOddCol = 0xC010B981.toInt(); wallCol = 0xAA0F172A.toInt()
-            }
-            else -> {
-                kerbEvenCol = 0xFF36445B.toInt(); kerbOddCol = zoneAccent; wallCol = trail.currentZone.sky.toInt()
-            }
-        }
-        paint.color = wallCol
-        canvas.drawPath(wallPath, paint)
-        paint.color = kerbEvenCol
-        canvas.drawPath(kerbPathEven, paint)
-        paint.color = kerbOddCol
-        canvas.drawPath(kerbPathOdd, paint)
-
-        val outerRailCol = when (trail.currentZone) {
-            TrailZone.EMERALD_COAST -> 0xD8FDE047.toInt()
-            TrailZone.SKY_SANCTUARY -> 0xE0E0F2FE.toInt()
-            else -> ColorUtils.setAlphaComponent(zoneAccent, 216)
-        }
-        val innerRailCol = when (trail.currentZone) {
-            TrailZone.EMERALD_COAST -> 0xAAFACC15.toInt()
-            TrailZone.SKY_SANCTUARY -> 0xBB38BDF8.toInt()
-            else -> ColorUtils.setAlphaComponent(zoneAccent, 184)
-        }
-        ensureRailShaders(trail.currentZone, outerRailCol, innerRailCol)
-        strokePaint.shader = cachedOuterRailShader
-        strokePaint.strokeWidth = 6f
-        for (i in RAIL_EDGE_OFFSETS.indices) {
-            traceCurvedRail(RAIL_EDGE_OFFSETS[i])
-            canvas.drawPath(path, strokePaint)
-        }
-        strokePaint.shader = cachedInnerRailShader
-        strokePaint.strokeWidth = 4.5f
-        for (i in RAIL_DIV_OFFSETS.indices) {
-            traceCurvedRail(RAIL_DIV_OFFSETS[i])
-            canvas.drawPath(path, strokePaint)
-        }
-        strokePaint.shader = null
-
-        val hx = trackX(0f, 0.03f)
-        val hy = trackY(0.03f)
-        rect.set(hx - 122f, hy - 96f, hx + 122f, hy + 88f)
-        strokePaint.color = ColorUtils.setAlphaComponent(zoneAccent, 76)
-        strokePaint.strokeWidth = 14f
-        canvas.drawArc(rect, 182f, 176f, false, strokePaint)
-        strokePaint.color = 0x95FFFFFF.toInt()
-        strokePaint.strokeWidth = 3.5f
-        canvas.drawArc(rect, 186f, 168f, false, strokePaint)
-
-        val gateScroll = (trail.trackScroll * 0.36f) % 1f
-        for (i in 0..1) {
-            val gp = (0.18f + ((i + gateScroll) / 2f) * 0.86f).coerceIn(0.18f, 1.02f)
-            val gd = projectDepth(gp)
-            val lx = trackX(-1.66f, gd)
-            val rx = trackX(1.66f, gd)
-            val gy = trackY(gd)
-            val gh = 78f + gd * 310f
-            val gAlpha = (105f * ((gd - 0.04f) / 0.25f).coerceIn(0f, 1f)).toInt()
-            if (gAlpha > 6) {
-                strokePaint.color = ColorUtils.setAlphaComponent(zoneAccent, gAlpha)
-                strokePaint.strokeWidth = 7f + gd * 14f
-                path.rewind()
-                path.moveTo(lx, gy)
-                path.lineTo(lx, gy - gh * 0.65f)
-                path.quadTo((lx + rx) * 0.5f, gy - gh * 1.18f, rx, gy - gh * 0.65f)
-                path.lineTo(rx, gy)
-                canvas.drawPath(path, strokePaint)
-                strokePaint.color = ColorUtils.setAlphaComponent(Color.WHITE, (gAlpha * 0.85f).toInt())
-                strokePaint.strokeWidth = 2f + gd * 4f
-                canvas.drawPath(path, strokePaint)
-            }
-        }
-
-        if (trail.currentZone == TrailZone.NEON_SPEEDWAY) {
-            val archScroll = (trail.trackScroll * 0.72f) % 1f
-            for (i in 0..1) {
-                val p = ((i + archScroll) / 2f).coerceIn(0.14f, 0.90f)
-                val d = projectDepth(p)
-                val lx = trackX(-1.74f, d)
-                val rx = trackX(1.74f, d)
-                val gy = trackY(d)
-                val h = 110f + d * 440f
-                strokePaint.color = 0x7014532D
-                strokePaint.strokeWidth = 13f + d * 22f
-                path.rewind()
-                path.moveTo(lx, gy)
-                path.quadTo((lx + rx) * 0.5f, gy - h * 1.42f, rx, gy)
-                canvas.drawPath(path, strokePaint)
-                strokePaint.color = 0x9010B981.toInt()
-                strokePaint.strokeWidth = 3.5f + d * 7f
-                canvas.drawPath(path, strokePaint)
-            }
-        }
-
-        // Perspective glowing active-lane underglow for each active runner
-        val uD0 = 0.68f
-        val uY0 = trackY(uD0)
-        val gradSpan = (GameSpace.HEIGHT - uY0).coerceAtLeast(1f)
-        for (r in trail.runners) {
-            val lOff = r.visualLaneOffset - 0.46f
-            val rOff = r.visualLaneOffset + 0.46f
-            val shader = when {
-                r.boostMs > 0L -> unitGlowShaderBoost
-                r.slot == 0 -> unitGlowShaderP1
-                else -> unitGlowShaderP2
-            }
-            shaderMatrix.setScale(1f, gradSpan)
-            shaderMatrix.postTranslate(0f, uY0)
-            shader.setLocalMatrix(shaderMatrix)
-            paint.shader = shader
-            quad(
-                canvas, Color.WHITE,
-                trackX(lOff, uD0), uY0, trackX(rOff, uD0), uY0,
-                trackX(rOff, TRACK_END), GameSpace.HEIGHT, trackX(lOff, TRACK_END), GameSpace.HEIGHT,
-            )
-        }
-        paint.shader = null
-    }
-
-    private fun traceCurvedRail(laneOffset: Float) {
-        path.rewind()
-        path.moveTo(trackX(laneOffset, 0f), trackY(0f))
-        for (step in 1..14) {
-            val p = (step / 14f) * P_BOTTOM
-            val d = projectDepth(p)
-            path.lineTo(trackX(laneOffset, d), trackY(d))
-        }
-    }
-
-    private fun drawRoadProp(canvas: Canvas, laneOffset: Float, depth: Float, prop: Bitmap?) {
-        val x = trackX(laneOffset, depth)
-        val groundY = trackY(depth)
-        val scale = 0.20f + depth * 0.78f
-        val propAlpha = (165f * ((depth - 0.04f) / 0.22f).coerceIn(0f, 1f)).toInt().coerceIn(0, 165)
-        if (propAlpha <= 2) return
-        if (prop != null) {
-            val drawH = 290f * scale
-            val drawW = drawH * (prop.width.toFloat() / prop.height.coerceAtLeast(1))
-            rect.set(x - drawW / 2f, groundY - drawH + 10f * scale, x + drawW / 2f, groundY + 10f * scale)
-            bitmapPaint.alpha = propAlpha
-            canvas.drawBitmap(prop, null, rect, bitmapPaint)
-            bitmapPaint.alpha = 255
-        } else {
-            paint.color = ColorUtils.setAlphaComponent(0xFF15803D.toInt(), propAlpha)
-            canvas.drawCircle(x, groundY - 78f * scale, 42f * scale, paint)
-        }
-    }
-
-    private fun drawGoldenRing(canvas: Canvas, coin: TrailCoin, depth: Float) {
-        var pulledOffset = coin.lane.offset
-        var pullRunner: TrailRunner? = null
-        var bestMagnetDepth = -1f
-        for (r in trail.runners) {
-            if (r.magnetMs > 0L) {
-                val pull = (depth * 1.15f).coerceIn(0f, 1f)
-                pulledOffset = coin.lane.offset + (r.visualLaneOffset - coin.lane.offset) * pull
-                if (depth > 0.35f && depth > bestMagnetDepth) {
-                    bestMagnetDepth = depth
-                    pullRunner = r
-                }
-                break
-            }
-        }
-        val x = trackX(pulledOffset, depth)
-        val groundY = trackY(depth)
-        val lift = if (coin.elevated) 34f + depth * 138f else 22f + depth * 56f
-        val y = groundY - lift
-        val size = 34f + depth * 92f
-        val spinFrac = 0.30f + 0.70f * abs(cos(trail.elapsedMs / 160f))
-
-        paint.color = 0x55000000
-        canvas.drawOval(x - size * 0.36f, groundY - 6f, x + size * 0.36f, groundY + 6f, paint)
-
-        if (pullRunner != null) {
-            val hx = trackX(pullRunner.visualLaneOffset, 1f)
-            val hy = RUNNER_Y - 115f
-            strokePaint.color = ColorUtils.setAlphaComponent(0xFFC084FC.toInt(), (110f * depth).toInt())
-            strokePaint.strokeWidth = 3.5f
-            path.rewind()
-            path.moveTo(x, y)
-            path.quadTo((x + hx) * 0.5f, (y + hy) * 0.5f - 42f, hx, hy)
-            canvas.drawPath(path, strokePaint)
-        }
-
-        val ringBmp = assets.propCoin
-        if (ringBmp != null) {
-            val halfW = (size * 0.5f) * spinFrac
-            val halfH = size * 0.5f
-            rect.set(x - halfW, y - halfH, x + halfW, y + halfH)
-            canvas.drawBitmap(ringBmp, null, rect, bitmapPaint)
-        } else {
-            val halfW = (size * 0.44f) * spinFrac
-            val halfH = size * 0.44f
-            strokePaint.color = 0xFFFFC300.toInt()
-            strokePaint.strokeWidth = 4f + depth * 10f
-            rect.set(x - halfW, y - halfH, x + halfW, y + halfH)
-            canvas.drawOval(rect, strokePaint)
-        }
-    }
-
-    private fun drawTrackItem(canvas: Canvas, item: TrailTrackItem, depth: Float) {
-        val x = trackX(item.lane.offset, depth)
-        val groundY = trackY(depth)
-        when (item.kind) {
-            TrailTrackItemKind.HEART -> {
-                val size = 26f + depth * 85f
-                ArcadeArt.drawHeart(canvas, x, groundY - size * 0.85f, size,
-                    0xFFFF477E.toInt(), 0xFFFFE3EB.toInt())
-            }
-            TrailTrackItemKind.DASH_PAD -> {
-                val padBmp = assets.propDashPad
-                val d0 = (depth - 0.055f * (0.35f + depth)).coerceAtLeast(0.01f)
-                val d1 = (depth + 0.055f * (0.35f + depth)).coerceAtMost(TRACK_END)
-                val lOff = item.lane.offset - 0.36f
-                val rOff = item.lane.offset + 0.36f
-                val tlX = trackX(lOff, d0)
-                val tlY = trackY(d0)
-                val trX = trackX(rOff, d0)
-                val trY = trackY(d0)
-                val brX = trackX(rOff, d1)
-                val brY = trackY(d1)
-                val blX = trackX(lOff, d1)
-                val blY = trackY(d1)
-                if (padBmp != null) {
-                    dashSrcPts[0] = 0f; dashSrcPts[1] = 0f
-                    dashSrcPts[2] = padBmp.width.toFloat(); dashSrcPts[3] = 0f
-                    dashSrcPts[4] = padBmp.width.toFloat(); dashSrcPts[5] = padBmp.height.toFloat()
-                    dashSrcPts[6] = 0f; dashSrcPts[7] = padBmp.height.toFloat()
-
-                    dashDstPts[0] = tlX; dashDstPts[1] = tlY
-                    dashDstPts[2] = trX; dashDstPts[3] = trY
-                    dashDstPts[4] = brX; dashDstPts[5] = brY
-                    dashDstPts[6] = blX; dashDstPts[7] = blY
-
-                    dashMatrix.setPolyToPoly(dashSrcPts, 0, dashDstPts, 0, 4)
-                    canvas.drawBitmap(padBmp, dashMatrix, bitmapPaint)
-
-                    val sweep = 1f - ((trail.elapsedMs % 480L) / 480f)
-                    val sxL = tlX + (blX - tlX) * sweep
-                    val sxR = trX + (brX - trX) * sweep
-                    val sy = tlY + (blY - tlY) * sweep
-                    strokePaint.color = 0xAAFFFFFF.toInt()
-                    strokePaint.strokeWidth = 2.5f + depth * 4f
-                    canvas.drawLine(sxL, sy, sxR, sy, strokePaint)
-                } else {
-                    val w = 28f + depth * 112f
-                    val h = 15f + depth * 58f
-                    paint.color = 0xEE0F172A.toInt()
-                    canvas.drawRoundRect(x - w, groundY - h, x + w, groundY + 8f, 10f, 10f, paint)
-                    val pulse = ((trail.elapsedMs / 110L) % 3L).toInt()
-                    for (c in 0..2) {
-                        val cy = groundY - h * 0.25f - c * h * 0.26f
-                        strokePaint.color = if (c == pulse) Color.WHITE else 0xFF38BDF8.toInt()
-                        strokePaint.strokeWidth = 3f + depth * 7f
-                        path.rewind()
-                        path.moveTo(x - w * 0.62f, cy + h * 0.14f)
-                        path.lineTo(x, cy - h * 0.12f)
-                        path.lineTo(x + w * 0.62f, cy + h * 0.14f)
-                        canvas.drawPath(path, strokePaint)
-                    }
-                }
-            }
-            TrailTrackItemKind.ITEM_BOX -> {
-                val bob = sin(trail.elapsedMs / 170.0).toFloat() * (4f + depth * 14f)
-                val size = 40f + depth * 108f
-                val cy = groundY - size * 0.68f + bob
-                paint.color = 0x55000000
-                canvas.drawOval(x - size * 0.44f, groundY - 6f, x + size * 0.44f, groundY + 6f, paint)
-
-                val iconBmp = iconBitmapFor(item.powerUp)
-                val boxBmp = assets.propItemBox
-                val auraColor = item.powerUp?.accentColor ?: 0xFF38BDF8.toInt()
-                paint.color = ColorUtils.setAlphaComponent(auraColor, 62)
-                canvas.drawCircle(x, cy, size * 0.56f, paint)
-
-                if (iconBmp != null) {
-                    val ir = size * 0.29f
-                    rect.set(x - ir, cy - ir, x + ir, cy + ir)
-                    canvas.drawBitmap(iconBmp, null, rect, bitmapPaint)
-                }
-                if (boxBmp != null) {
-                    val br = size * 0.56f
-                    rect.set(x - br, cy - br, x + br, cy + br)
-                    canvas.drawBitmap(boxBmp, null, rect, bitmapPaint)
-                } else if (iconBmp == null) {
-                    paint.color = auraColor
-                    canvas.drawCircle(x, cy, size * 0.46f, paint)
-                    ArcadeArt.drawOutlinedText(canvas, tr("?", "؟"), x, cy + size * 0.18f, 18f + depth * 36f, Color.WHITE, outlineWidth = 3f)
-                }
-            }
-        }
-    }
-
-    private fun drawObstacle(canvas: Canvas, obstacle: TrailObstacle, depth: Float) {
-        val x = trackX(obstacle.lane.offset, depth)
-        val y = trackY(depth)
-        val size = 24f + depth * 116f
-        paint.color = 0x660F172A
-        canvas.drawOval(x - size, y - size * 0.15f, x + size, y + size * 0.15f, paint)
-
-        val (bitmap, widthFactor) = when (obstacle.kind) {
-            TrailObstacleKind.LOG -> assets.obsHurdle to 2.15f
-            TrailObstacleKind.BOULDER -> assets.obsBlock to 1.95f
-            TrailObstacleKind.VINE -> assets.obsLaserGate to 2.25f
-        }
-        val top = if (bitmap != null) {
-            val width = size * widthFactor
-            val height = width * (bitmap.height.toFloat() / bitmap.width.coerceAtLeast(1))
-            rect.set(x - width / 2f, y - height, x + width / 2f, y)
-            canvas.drawBitmap(bitmap, null, rect, bitmapPaint)
-            y - height
-        } else when (obstacle.kind) {
-            TrailObstacleKind.LOG -> {
-                paint.color = 0xFFEF4444.toInt()
-                val obstacleTop = y - size * 0.56f
-                canvas.drawRoundRect(x - size, obstacleTop, x + size, y, size * 0.18f, size * 0.18f, paint)
-                obstacleTop
-            }
-            TrailObstacleKind.BOULDER -> {
-                paint.color = 0xFF334155.toInt()
-                val obstacleTop = y - size * 1.4f
-                canvas.drawRect(x - size * 0.8f, obstacleTop, x + size * 0.8f, y, paint)
-                obstacleTop
-            }
-            TrailObstacleKind.VINE -> {
-                paint.color = 0xFFF43F5E.toInt()
-                val obstacleTop = y - size * 1.35f
-                canvas.drawRect(x - size, obstacleTop, x + size, y - size * 1.15f, paint)
-                obstacleTop
-            }
-        }
-
-        val cue = trail.obstacleCue(obstacle) ?: return
-        if (!hints.show("trail-obstacle-${obstacle.kind}", obstacle)) return
-        val badgeBottom = top - 8f
-        val badgeHeight = 31f + depth * 21f
-        val halfWidth = 58f + depth * 38f
-        ArcadeArt.drawGlassPill(canvas, x - halfWidth, badgeBottom - badgeHeight, x + halfWidth, badgeBottom,
-            badgeHeight / 3f, 0xF0091428.toInt(), 0xFFFFD166.toInt(), 2f)
-        ArcadeArt.drawOutlinedText(canvas, cue, x, badgeBottom - badgeHeight * 0.25f,
-            21f + depth * 14f, Color.WHITE, outlineWidth = 3f)
-    }
-
-    private fun drawLightningBolt(canvas: Canvas, r: TrailRunner) {
-        val x0 = trackX(r.visualLaneOffset, 1f)
-        val y0 = RUNNER_Y - 120f
-        val x1 = trackX(r.zapTargetLane.offset, r.zapTargetDepth)
-        val y1 = trackY(r.zapTargetDepth) - 65f * (0.26f + r.zapTargetDepth * 0.74f)
-
-        strokePaint.color = 0xFFFACC15.toInt()
-        strokePaint.strokeWidth = 14f
-        path.rewind()
-        path.moveTo(x0, y0)
-        path.lineTo((x0 + x1) * 0.5f - 45f, (y0 + y1) * 0.5f + 25f)
-        path.lineTo((x0 + x1) * 0.5f + 35f, (y0 + y1) * 0.5f - 30f)
-        path.lineTo(x1, y1)
-        canvas.drawPath(path, strokePaint)
-
-        strokePaint.color = Color.WHITE
-        strokePaint.strokeWidth = 5f
-        canvas.drawPath(path, strokePaint)
-    }
-
-    private fun jumpArc(progress: Float): Float {
-        val p = progress.coerceIn(0f, 1f)
-        val curved = p.toDouble().pow(0.62).toFloat()
-        val base = (0.20f + 0.80f * sin(curved * PI).toFloat()).coerceIn(0f, 1f)
-        return if (p < 0.95f) base else base * ((1f - p) / 0.05f)
-    }
-
-    private fun drawSpeedster(
-        canvas: Canvas,
-        r: TrailRunner,
-        depth: Float,
-        extraLaneOffset: Float,
-        showPlayerTag: Boolean,
-    ) {
-        val effDepth = depth.coerceAtMost(1.0f)
-        val scale = 0.74f + effDepth * 0.26f
-        val groundY = if (depth >= 0.999f) RUNNER_Y else trackY(effDepth)
-        val x = trackX(r.visualLaneOffset + extraLaneOffset, effDepth)
-        val jumpProg = r.jumpProgress(trail.elapsedMs, jumpDurationMs)
-        val airborne = jumpProg < 1f
-        val hop = if (airborne) jumpArc(jumpProg) * 195f * scale else 0f
-        val boosting = r.boostMs > 0L || r.turboActive(true)
-        val frame = animationFrame(r, airborne, boosting)
-        val y = groundY - hop - strideLift(r.slot, frame) * scale
-        val isGoldP2 = r.slot != 0
-        val character = leadCharacter.forRunner(r.slot)
-
-        // Dual tapered glowing sneaker energy ribbons behind racer
-        val ribbonShader = when {
-            isGoldP2 && boosting -> unitRibbonShaderP2Boost
-            isGoldP2 -> unitRibbonShaderP2
-            boosting -> unitRibbonShaderP1Boost
-            else -> unitRibbonShaderP1
-        }
-        val tailY = GameSpace.HEIGHT
-        val ribbonSpan = (tailY - (groundY - 10f * scale)).coerceAtLeast(1f)
-        shaderMatrix.setScale(1f, ribbonSpan)
-        shaderMatrix.postTranslate(0f, groundY - 10f * scale)
-        ribbonShader.setLocalMatrix(shaderMatrix)
-        paint.shader = ribbonShader
-        val tailShift = -r.bankAngle * 34f
-        for (footIdx in 0..1) {
-            val foot = (if (footIdx == 0) -28f else 28f) * scale
-            quad(
-                canvas, Color.WHITE,
-                x + foot - 10f * scale, groundY - 6f * scale,
-                x + foot + 10f * scale, groundY - 6f * scale,
-                x + foot + tailShift + 26f * scale, tailY,
-                x + foot + tailShift - 26f * scale, tailY,
-            )
-        }
-        paint.shader = null
-
-        paint.color = 0x99081020.toInt()
-        canvas.drawOval(x - 76f * scale, groundY - 12f * scale, x + 76f * scale, groundY + 16f * scale, paint)
-
-        val heroH = 265f * scale
-        val idx = r.slot.coerceIn(0, 1)
-        if (boosting && depth >= 0.99f) {
-            bitmapPaint.colorFilter = if (isGoldP2) p2AfterimageFilter else p1AfterimageFilter
-            val writePos = afterimageWriteIdx[idx]
-            for (age in 1..3) {
-                val slotIdx = (writePos - age - 1 + AFTERIMAGE_SLOTS * 2) % AFTERIMAGE_SLOTS
-                val s = afterimages[idx][slotIdx]
-                if (!s.valid) continue
-                val lagX = s.x - (age * r.bankAngle * 14f)
-                val lagY = s.y + age * 12f
-                bitmapPaint.alpha = (115 - age * 28).coerceAtLeast(25)
-                drawHeroPose(canvas, lagX, lagY, heroH, s.frame, s.tiltDeg, s.spinAngle, character)
-            }
-            bitmapPaint.colorFilter = null
-        }
-
-        val ghost = r.invulnerableMs > 0L && (r.invulnerableMs / 80L) % 2L == 1L
-        bitmapPaint.alpha = if (ghost) 120 else 255
-        drawHeroPose(
-            canvas,
-            x,
-            y,
-            heroH,
-            frame,
-            tiltDeg = r.bankAngle * 14f,
-            spinAngle = (trail.elapsedMs * 1.4f) % 360f,
-            character = character,
-        )
-        bitmapPaint.alpha = 255
-        bitmapPaint.colorFilter = null
-
-        if (r.ducking) {
-            paint.color = if (isGoldP2) 0xFF38BDF8.toInt() else 0xFFFACC15.toInt()
-            for (i in -2..2) {
-                val spX = x + i * 24f * scale + sin(trail.elapsedMs / 45.0 + i).toFloat() * 10f
-                val spY = groundY - 8f * scale - (i * i) * 3f
-                canvas.drawCircle(spX, spY, 7f * scale, paint)
-            }
-        }
-
-        if (r.hasProtectiveBubble) {
-            val shieldColor = if (r.turboSmashMs > 0L) 0xFF38BDF8.toInt() else 0xFFC084FC.toInt()
-            val sc = if (r.ducking) 0.62f else 1f
-            val expiringBlink = !r.shieldActive && r.turboSmashMs in 1L..400L && (r.turboSmashMs / 75L) % 2L == 0L
-            val bubbleAlphaMul = if (expiringBlink) 0.45f else 1f
-            val cy = y - 115f * sc * scale
-            val bubbleR = 118f * scale
-            paint.color = ColorUtils.setAlphaComponent(shieldColor, (52f * bubbleAlphaMul).toInt())
-            canvas.drawCircle(x, cy, bubbleR, paint)
-            strokePaint.color = ColorUtils.setAlphaComponent(shieldColor, (255f * bubbleAlphaMul).toInt())
-            strokePaint.strokeWidth = 5f
-            canvas.drawCircle(x, cy, bubbleR, strokePaint)
-            rect.set(x - bubbleR * 0.78f, cy - bubbleR * 0.78f, x + bubbleR * 0.78f, cy + bubbleR * 0.78f)
-            strokePaint.color = ColorUtils.setAlphaComponent(Color.WHITE, (185f * bubbleAlphaMul).toInt())
-            strokePaint.strokeWidth = 4f
-            canvas.drawArc(rect, -138f, 68f, false, strokePaint)
-        }
-
-        if (showPlayerTag || r.invulnerableMs > 0L) {
-            val tagColor = if (isGoldP2) 0xFFFACC15.toInt() else 0xFF38BDF8.toInt()
-            val playerTag = AppLocale.playerTag(r.slot)
-            val protected = r.invulnerableMs > 0L
-            val label = if (protected) {
-                val seconds = ceil(r.invulnerableMs / 1000.0).toInt()
-                val prefix = if (showPlayerTag) "$playerTag  " else ""
-                "${prefix}${tr("SAFE ${seconds}s", "ایمن ${seconds}ث")}"
-            } else {
-                playerTag
-            }
-            val halfWidth = if (protected) 80f else 34f
-            val tagY = y - heroH - 18f * scale
-            ArcadeArt.drawGlassPill(canvas, x - halfWidth, tagY - 26f, x + halfWidth, tagY + 6f, 13f, 0xCC09101E.toInt(), tagColor, 2.5f)
-            ArcadeArt.drawOutlinedText(canvas, label, x, tagY - 2f, 22f, tagColor, outlineWidth = 3f)
-        }
-    }
-
-    private fun animationFrame(r: TrailRunner, airborne: Boolean, boosting: Boolean): Int = when {
-        airborne -> RunnerSheet.SPIN
-        r.ducking -> RunnerSheet.SLIDE
-        landingMs[r.slot] > 0L -> RunnerSheet.LAND
-        else -> RunnerSheet.strideFrame(stridePhase[r.slot], boosting)
-    }
-
-    private fun strideLift(slot: Int, frame: Int): Float =
-        if (frame >= RunnerSheet.SLIDE) 0f else abs(sin(stridePhase[slot] * 2f * PI.toFloat())) * 6f
-
-    private fun drawHeroPose(
-        canvas: Canvas,
-        x: Float,
-        y: Float,
-        heroH: Float,
-        frame: Int,
-        tiltDeg: Float,
-        spinAngle: Float,
-        character: TrailCharacter,
-    ) {
-        val sc = heroH / 265f
-        val sheet = assets.runner(character)
-        if (sheet == null) {
-            paint.color = character.accent.toInt()
-            canvas.drawCircle(x, y - 105f * sc, 55f * sc, paint)
-            return
-        }
-        // Frames are square with the runner standing on the bottom edge and some headroom above.
-        val size = heroH * RUNNER_FRAME_SCALE
-        rect.set(-size / 2f, -size, size / 2f, 0f)
-        canvas.withSave {
-            translate(x, y)
-            when (frame) {
-                RunnerSheet.SPIN -> rotate(spinAngle, 0f, -size / 2f)
-                RunnerSheet.SLIDE -> rotate(tiltDeg * 0.5f, 0f, -75f * sc)
-                else -> rotate(tiltDeg, 0f, -95f * sc)
-            }
-            drawBitmap(sheet.bitmap, sheet.frame(frame, srcRect), rect, bitmapPaint)
-        }
-    }
-
-    private fun drawScatteredRings(canvas: Canvas) {
-        val ringBmp = assets.propCoin
-        for (sr in scatteredRings) {
-            val alpha = (255f * (sr.lifeMs / 320f).coerceIn(0f, 1f)).toInt()
-            val sz = 28f
-            val spinFrac = 0.35f + 0.65f * abs(cos(sr.lifeMs / 65f))
-            if (ringBmp != null) {
-                bitmapPaint.alpha = alpha
-                rect.set(sr.x - sz * spinFrac, sr.y - sz, sr.x + sz * spinFrac, sr.y + sz)
-                canvas.drawBitmap(ringBmp, null, rect, bitmapPaint)
-                bitmapPaint.alpha = 255
-            } else {
-                strokePaint.color = ColorUtils.setAlphaComponent(0xFFFFD166.toInt(), alpha)
-                strokePaint.strokeWidth = 5f
-                canvas.drawCircle(sr.x, sr.y, sz * 0.8f, strokePaint)
-            }
-        }
-    }
-
-    private fun drawSpeedLines(canvas: Canvas) {
-        val phase = ((trail.elapsedMs % 400L) / 400f)
-        strokePaint.color = ColorUtils.setAlphaComponent(0xFFFFFFFF.toInt(), 120)
-        strokePaint.strokeWidth = 4.5f
-        for (i in 0 until 14) {
-            val angle = i * (2f * PI.toFloat() / 14f) + phase * 0.4f
-            val r0 = 760f + (i % 3) * 40f
-            val r1 = 1090f
-            canvas.drawLine(
-                CENTER + cos(angle) * r0,
-                (GameSpace.HEIGHT / 2f) + sin(angle) * r0 * 0.56f,
-                CENTER + cos(angle) * r1,
-                (GameSpace.HEIGHT / 2f) + sin(angle) * r1 * 0.56f,
-                strokePaint,
-            )
-        }
-    }
-
-    private fun drawRacingHud(canvas: Canvas, zoneAccent: Int) {
         val runners = trail.runners
-        val twoPlayers = runners.size >= 2
-        val primary = runners.firstOrNull()
+        for (r in runners) {
+            if (r.eliminated || (runners.size < 2 && r.invulnerableMs <= 0L)) continue
+            val at = now.project(side(r), hop(r) + 2.25f, runnerNode - behind(r)) ?: continue
+            val safe = if (r.invulnerableMs > 0L) ceil(r.invulnerableMs / 1000.0).toInt() else 0
+            val label = listOfNotNull(
+                AppLocale.playerTag(r.slot).takeIf { runners.size >= 2 },
+                tr("SAFE ${safe}s", "ایمن ${safe}ث").takeIf { safe > 0 },
+            ).joinToString("  ")
+            ArcadeArt.drawOutlinedText(canvas, label, at[0], at[1], 32f, accent(r.slot).toInt(), outlineWidth = 5f)
+        }
+        drawInstruments(canvas)
+    }
 
-        // 1. Top-center Zone Banner + optional P1 vs P2 Rank Chips + Final Sprint Callout
-        val zoneSubtitle = if (AppLocale.isPersian) trail.currentZone.subtitle else trail.currentZone.subtitle.uppercase()
-        val zoneBanner = "${trail.wave}/${TrailZone.entries.size}  ${trail.currentZone.title} • $zoneSubtitle"
-        ArcadeArt.drawGlassPill(canvas, CENTER - 275f, 118f, CENTER + 275f, 150f, 14f, 0xC80B1424.toInt(), zoneAccent, 2f)
-        ArcadeArt.drawOutlinedText(canvas, zoneBanner, CENTER, 141f, 20f, Color.WHITE, outlineWidth = 3f)
+    /** A plain road for devices whose 3D renderer failed. The game stays playable. */
+    fun drawBackup(canvas: Canvas) {
+        val now = frame ?: return
+        val look = trail.currentZone
+        canvas.drawColor(look.sky.toInt())
+        fun quad(side: Float, half: Float, near: Float, far: Float, color: Int) {
+            val a = now.project(side - half, 0f, near) ?: return
+            val b = now.project(side + half, 0f, near) ?: return
+            val c = now.project(side, 0f, far) ?: return
+            paint.color = color
+            strokePaint.color = color
+            strokePaint.strokeWidth = (b[0] - a[0] + half * 2f * c[2]) / 2f
+            strokePaint.strokeCap = Paint.Cap.BUTT
+            canvas.drawLine((a[0] + b[0]) / 2f, a[1], c[0], c[1], strokePaint)
+            strokePaint.strokeCap = Paint.Cap.ROUND
+        }
+        for (i in 60 downTo 5) quad(0f, 3.5f, i * 2f, i * 2f + 2.1f, if ((i + (distance / 2f).toInt()) % 2 == 0) 0xFF46536E.toInt() else 0xFF303A52.toInt())
+        fun mark(side: Float, height: Float, at: Float, size: Float, color: Int) {
+            val p = now.project(side, height, at - distance + runnerNode) ?: return
+            paint.color = color
+            canvas.drawRoundRect(p[0] - size * p[2], p[1] - size * p[2], p[0] + size * p[2], p[1] + size * p[2], size * p[2] * 0.4f, size * p[2] * 0.4f, paint)
+        }
+        for (o in trail.obstacles.reversed()) when (o.kind) {
+            TrailObstacleKind.LOG -> mark(o.lane.side, 0.45f, metres(o.arrivesAtMs), 0.45f, 0xFFF43F5E.toInt())
+            TrailObstacleKind.BOULDER -> mark(o.lane.side, 1f, metres(o.arrivesAtMs), 1f, 0xFFF97316.toInt())
+            TrailObstacleKind.VINE -> mark(o.lane.side, 2f, metres(o.arrivesAtMs), 0.6f, 0xFFE879F9.toInt())
+        }
+        for (c in trail.coins) mark(c.lane.side, if (c.elevated) 2.35f else 0.95f, metres(c.arrivesAtMs), 0.3f, 0xFFFACC15.toInt())
+        for (i in trail.trackItems) mark(i.lane.side, 0.8f, metres(i.arrivesAtMs), 0.55f, if (i.kind == TrailTrackItemKind.HEART) 0xFFFB7185.toInt() else 0xFF38BDF8.toInt())
+        for (r in trail.runners) {
+            if (r.eliminated) continue
+            val p = now.project(side(r), hop(r) + if (r.ducking) 0.6f else 1f, runnerNode - behind(r)) ?: continue
+            val picture = assets.portrait(leadCharacter.forRunner(r.slot)) ?: continue
+            val half = 1.1f * p[2]
+            rect.set(p[0] - half, p[1] - half, p[0] + half, p[1] + half)
+            canvas.drawBitmap(picture, null, rect, bitmapPaint)
+        }
+    }
 
-        var sprintTop = 158f
-        if (twoPlayers) {
-            val r0 = runners[0]
-            val r1 = runners[1]
-            val pop0 = if (rankPopMs > 0L && !r0.eliminated && r0.rank == 1) 1f + 0.14f * sin((rankPopMs / 460f) * PI).toFloat() else 1f
-            val pop1 = if (rankPopMs > 0L && !r1.eliminated && r1.rank == 1) 1f + 0.14f * sin((rankPopMs / 460f) * PI).toFloat() else 1f
-            drawPlayerPlacePill(canvas, CENTER - 236f, 158f, CENTER - 10f, 198f, AppLocale.playerTag(r0.slot), r0.rank, scores.getOrElse(r0.slot) { 0 }, 0xFF38BDF8.toInt(), pop0, r0.eliminated)
-            drawPlayerPlacePill(canvas, CENTER + 10f, 158f, CENTER + 236f, 198f, AppLocale.playerTag(r1.slot), r1.rank, scores.getOrElse(r1.slot) { 0 }, 0xFFFACC15.toInt(), pop1, r1.eliminated)
-            sprintTop = 206f
+    private fun drawInstruments(canvas: Canvas) {
+        val runners = trail.runners
+        val active = runners.filterNot { it.eliminated }
+        val lead = active.minByOrNull { it.rank }
+
+        // Coins, big and top left, the way such games always show them.
+        assets.propCoin?.let {
+            rect.set(40f, 26f, 104f, 90f)
+            canvas.drawBitmap(it, null, rect, bitmapPaint)
+        }
+        val coins = runners.sumOf { it.rings }
+        ArcadeArt.drawDisplayText(canvas, AppLocale.num(coins), 122f, 82f, 62f, 0xFFFFD84A.toInt(), Paint.Align.LEFT, outlineWidth = 7f)
+        val streak = active.maxOfOrNull { it.streak } ?: 0
+        if (streak >= 3) {
+            val hot = active.any { it.turboActive(true) }
+            ArcadeArt.drawDisplayText(canvas, tr("$streak× COMBO", "${AppLocale.num(streak)}× کمبو"), 150f + 36f * coins.toString().length, 76f, 34f, if (hot) 0xFFFFD84A.toInt() else 0xFF7CF5A0.toInt(), Paint.Align.LEFT, outlineWidth = 5f)
+        }
+        if (runners.size >= 2) runners.forEachIndexed { i, r ->
+            val text = if (r.eliminated) tr("OUT", "حذف") else AppLocale.num(scores.getOrElse(r.slot) { 0 })
+            ArcadeArt.drawOutlinedText(canvas, "${AppLocale.playerTag(r.slot)}  $text", 44f, 142f + i * 44f, 32f,
+                if (r.eliminated) 0xFF94A3B8.toInt() else accent(r.slot).toInt(), Paint.Align.LEFT, outlineWidth = 5f)
         }
 
+        // Eight short bars, one per level.
+        val zones = TrailZone.entries.size
+        if (campaign) for (i in 0 until zones) {
+            val left = CENTER - 200f + i * 50f
+            paint.color = 0x66081020
+            canvas.drawRoundRect(left, 108f, left + 44f, 116f, 4f, 4f, paint)
+            val done = (roundPosition * zones - i).coerceIn(0f, 1f)
+            if (done > 0f) {
+                paint.color = if (i == trail.wave - 1) 0xFFFFD84A.toInt() else Color.WHITE
+                canvas.drawRoundRect(left, 108f, left + 44f * done, 116f, 4f, 4f, paint)
+            }
+        }
+        if (zoneShownMs > 0L) {
+            val alpha = (minOf(zoneShownMs, ZONE_TITLE_MS - zoneShownMs, 350L) / 350f * 255f).toInt().coerceIn(0, 255)
+            val slide = (1f - alpha / 255f) * if (zoneShownMs > ZONE_TITLE_MS / 2) -240f else 240f
+            ArcadeArt.drawDisplayText(canvas, trail.currentZone.title, CENTER + slide, 236f, 92f, ColorUtils.setAlphaComponent(Color.WHITE, alpha), outlineWidth = 9f)
+        }
         if (secondsLeft in 1..15) {
-            val flashAlpha = (150 + 100 * abs(sin(trail.elapsedMs / 180.0))).toInt().coerceIn(0, 255)
-            ArcadeArt.drawGlassPill(canvas, CENTER - 110f, sprintTop, CENTER + 110f, sprintTop + 28f, 12f, 0xDD450A0A.toInt(), ColorUtils.setAlphaComponent(0xFFF43F5E.toInt(), flashAlpha), 2f)
-            ArcadeArt.drawDisplayText(canvas, tr("FINAL SPRINT!", "شتاب آخر!"), CENTER, sprintTop + 21f, 19f, 0xFFFECDD3.toInt(), outlineWidth = 3f)
+            val pulse = (190 + 65 * sin(trail.elapsedMs / 160.0)).toInt()
+            ArcadeArt.drawDisplayText(canvas, tr("FINAL SPRINT!", "شتاب آخر!"), CENTER, 160f, 36f, ColorUtils.setAlphaComponent(0xFFFFB4C0.toInt(), pulse), outlineWidth = 5f)
         }
 
-        // 2. Top-right Brushed-Metal Ring Tachometer & Speed Gauge + MPH
-        val dialCx = 1712f
-        val dialCy = 186f
-        val dialR = 56f
-        paint.color = 0xEE09101E.toInt()
-        canvas.drawCircle(dialCx, dialCy, dialR + 4f, paint)
-        strokePaint.color = 0xFF94A3B8.toInt()
-        strokePaint.strokeWidth = 3.5f
-        canvas.drawCircle(dialCx, dialCy, dialR + 3f, strokePaint)
-
-        val activeRunners = runners.filterNot { it.eliminated }
-        val leadRunner = activeRunners.minByOrNull { it.rank } ?: primary
-        val speedMult = leadRunner?.speedMultiplier(trail.wave, true) ?: trail.speedMultiplier
-        val speedBoost = (leadRunner?.boostMs ?: trail.boostMs) > 0L
-        val shownRings = if (twoPlayers) runners.sumOf { it.rings } else trail.rings
-        val shownMph = leadRunner?.displayMph(trail.wave, true) ?: trail.displayMph
-        val shownStreak = activeRunners.maxOfOrNull { it.streak } ?: 0
-        val anyTurbo = activeRunners.any { it.turboActive(true) }
-
-        val speedFill = ((speedMult - 0.8f) / 1.2f).coerceIn(0f, 1f)
-        for (i in 0 until 14) {
-            val frac = i / 13f
-            val a = Math.toRadians((-210.0 + frac * 240.0))
-            val r0 = dialR - 11f
-            val r1 = dialR - 3f
-            strokePaint.color = when {
-                frac <= speedFill && speedBoost -> 0xFF38BDF8.toInt()
-                frac <= speedFill -> 0xFFFFD166.toInt()
-                else -> 0x44475569
-            }
-            strokePaint.strokeWidth = 3.5f
-            canvas.drawLine(
-                dialCx + cos(a).toFloat() * r0,
-                dialCy + sin(a).toFloat() * r0,
-                dialCx + cos(a).toFloat() * r1,
-                dialCy + sin(a).toFloat() * r1,
-                strokePaint,
-            )
-        }
-        val ringFill = (shownRings.coerceIn(0, 30) / 30f)
-        ArcadeArt.drawArcRing(canvas, dialCx, dialCy, dialR - 14f, 6.5f, ringFill, 0x33475569, 0xFFFFD166.toInt())
-        assets.propCoin?.let { ringBmp ->
-            rect.set(dialCx - 50f, dialCy - 56f, dialCx - 16f, dialCy - 22f)
-            canvas.drawBitmap(ringBmp, null, rect, bitmapPaint)
-        }
-        ArcadeArt.drawDisplayText(canvas, "$shownRings", dialCx, dialCy + 15f, 44f, Color.WHITE, outlineWidth = 5f)
-        // A boost or super-speed doubles points; the MPH pill turns gold and says so instead of a separate top pill.
-        val doubled = activeRunners.any { it.boostMs > 0L || it.turboActive(true) }
-        val mphColor = if (doubled) 0xFFFACC15.toInt() else 0xFF38BDF8.toInt()
-        ArcadeArt.drawGlassPill(canvas, dialCx - 78f, 250f, dialCx + 78f, 286f, 14f, 0xCC0F172A.toInt(), mphColor, 2f)
-        val speedText = if (doubled) tr("$shownMph MPH ×2", "$shownMph ک‌م ×۲") else tr("$shownMph MPH", "$shownMph ک‌م")
-        ArcadeArt.drawOutlinedText(canvas, speedText, dialCx, 276f, 22f,
-            if (doubled) 0xFFFDE68A.toInt() else 0xFF7DD3FC.toInt(), outlineWidth = 3f)
-        if (shownStreak >= 3) {
-            val comboCol = if (anyTurbo) 0xFFFACC15.toInt() else 0xFF4ADE80.toInt()
-            val comboText = if (anyTurbo) tr("${shownStreak}× SUPERSONIC!", "${shownStreak}× فراصوت!") else tr("${shownStreak}× COMBO!", "${shownStreak}× کمبو!")
-            ArcadeArt.drawGlassPill(canvas, dialCx - 86f, 294f, dialCx + 86f, 326f, 12f, 0xCC0F172A.toInt(), comboCol, 2f)
-            ArcadeArt.drawOutlinedText(canvas, comboText, dialCx, 317f, 18f, comboCol, outlineWidth = 3f)
+        // Speed, bottom right.
+        val boosted = active.any(::boosting)
+        val kmh = (speed * 3.6f * if ((lead?.stumbleMs ?: 0L) > 0L) 0.7f else 1f).toInt()
+        val color = if (boosted) 0xFF5CEBFF.toInt() else Color.WHITE
+        ArcadeArt.drawDisplayText(canvas, AppLocale.num(kmh), 1790f, 1010f, 92f, color, Paint.Align.RIGHT, outlineWidth = 9f)
+        ArcadeArt.drawOutlinedText(canvas, tr("KM/H", "ک‌م/س"), 1876f, 1006f, 28f, color, Paint.Align.RIGHT, outlineWidth = 5f)
+        val share = (speed * 3.6f / (metresPerMs * 3_600f * 1.7f)).coerceIn(0f, 1f)
+        for (i in 0 until 16) {
+            paint.color = if (i / 16f < share) (if (boosted) 0xFF5CEBFF.toInt() else 0xFFFFD84A.toInt()) else 0x66081020
+            val left = 1564f + i * 19.6f
+            canvas.drawRoundRect(left, 1048f - i * 1.2f - 8f, left + 14f, 1048f, 3f, 3f, paint)
         }
 
-        // 3. Right-Edge Chaos-Gem Progress Ladder (1 medallion in 1P, 2 medallions in 2P)
-        paint.color = 0xCC09101E.toInt()
-        canvas.drawRoundRect(RAIL_X - 11f, RAIL_TOP - 5f, RAIL_X + 11f, RAIL_BOT + 5f, 11f, 11f, paint)
-        strokePaint.color = 0xAA64748B.toInt()
-        strokePaint.strokeWidth = 2f
-        canvas.drawRoundRect(RAIL_X - 11f, RAIL_TOP - 5f, RAIL_X + 11f, RAIL_BOT + 5f, 11f, 11f, strokePaint)
-        paint.shader = ladderShader
-        canvas.drawRoundRect(RAIL_X - 4.5f, RAIL_TOP, RAIL_X + 4.5f, RAIL_BOT, 4.5f, 4.5f, paint)
-        paint.shader = null
-
-        val gemBmp = assets.hudChaosGem
-        if (gemBmp != null) {
-            val gr = 28f
-            rect.set(RAIL_X - gr, RAIL_TOP - 56f, RAIL_X + gr, RAIL_TOP)
-            canvas.drawBitmap(gemBmp, null, rect, bitmapPaint)
-        } else {
-            drawCrystalGem(canvas, RAIL_X, RAIL_TOP - 24f, 20f)
-        }
-
-        val yMin = RAIL_TOP + 26f
-        val yMax = RAIL_BOT - 26f
-        val ySpan = yMax - yMin
-        if (activeRunners.size <= 1) {
-            val soloRunner = activeRunners.firstOrNull() ?: primary
-            val myY = (yMax - roundProgress * ySpan).coerceIn(yMin, yMax)
-            val isGold = (soloRunner?.slot ?: 0) != 0
-            drawPortraitMedallion(
-                canvas,
-                RAIL_X,
-                myY,
-                25f,
-                if (isGold) 0xFFFACC15.toInt() else 0xFF38BDF8.toInt(),
-                assets.portrait(leadCharacter.forRunner(soloRunner?.slot ?: 0)),
-            )
-        } else {
-            val r0 = activeRunners[0]
-            val r1 = activeRunners[1]
-            val avgDist = (r0.distanceMeters + r1.distanceMeters) * 0.5f
-            val baseFrac = roundProgress
-            val f0 = (baseFrac + (r0.distanceMeters - avgDist) / 140f).coerceIn(0.03f, 0.97f)
-            val f1 = (baseFrac + (r1.distanceMeters - avgDist) / 140f).coerceIn(0.03f, 0.97f)
-            val y0 = (yMax - f0 * ySpan).coerceIn(yMin, yMax)
-            val y1 = (yMax - f1 * ySpan).coerceIn(yMin, yMax)
-            val dxNudge = if (abs(y0 - y1) < 28f) 8f else 0f
-            drawPortraitMedallion(canvas, RAIL_X - dxNudge, y0, 23f, 0xFF38BDF8.toInt(), assets.portrait(leadCharacter.forRunner(r0.slot)))
-            drawPortraitMedallion(canvas, RAIL_X + dxNudge, y1, 23f, 0xFFFACC15.toInt(), assets.portrait(leadCharacter.forRunner(r1.slot)))
-        }
-
-        // 4. Bottom Power-Up Orbs (Bottom-Left P1, plus Bottom-Right P2 when 2 players are active)
-        val p1 = runners.firstOrNull()
-        drawPowerUpOrb(
-            canvas,
-            cx = 136f,
-            cy = 928f,
-            runner = p1,
-            prefix = if (twoPlayers) "${AppLocale.playerTag(p1?.slot ?: 0)} • " else "",
-            defaultBorder = 0x8838BDF8.toInt(),
-        )
-        if (twoPlayers) {
-            val p2 = runners[1]
-            drawPowerUpOrb(
-                canvas,
-                cx = 1712f,
-                cy = 928f,
-                runner = p2,
-                prefix = "${AppLocale.playerTag(p2.slot)} • ",
-                defaultBorder = 0x88FACC15.toInt(),
-            )
-        }
-
-        // 5. Compact Bottom-Center Lane/Posture Strip
-        if (!twoPlayers) {
-            val r = primary
-            val posture = when {
-                (r?.boostMs ?: trail.boostMs) > 0L -> tr("SUPER BOOST", "سوپر سرعت")
-                (r?.jumpProgress(trail.elapsedMs, jumpDurationMs) ?: trail.jumpProgress) < 1f -> tr("SPIN JUMP", "پرش چرخشی")
-                r?.ducking == true -> tr("POWER SLIDE", "سُرخوردن")
-                else -> (r?.lane ?: trail.lane).label
-            }
-            val activeLane = r?.lane ?: trail.lane
-            ArcadeArt.drawGlassPill(canvas, CENTER - 170f, 1018f, CENTER + 170f, 1064f, 18f, 0xC40B1424.toInt(), 0x8838BDF8.toInt(), 2f)
-            for (i in 0..2) {
-                val dx = CENTER - 118f + i * 38f
-                paint.color = if (activeLane.ordinal == i) 0xFF38BDF8.toInt() else 0x55475569
-                canvas.drawCircle(dx, 1041f, 10f, paint)
-            }
-            ArcadeArt.drawOutlinedText(canvas, posture, CENTER + 56f, 1049f, 21f, Color.WHITE, outlineWidth = 3f)
-        } else {
-            val r0 = runners[0]
-            val r1 = runners[1]
-            val p1Tag = AppLocale.playerTag(r0.slot)
-            val p2Tag = AppLocale.playerTag(r1.slot)
-            val p1Text = if (r0.eliminated) tr("$p1Tag: OUT", "$p1Tag: حذف") else "$p1Tag: ${r0.lane.label}"
-            val p2Text = if (r1.eliminated) tr("$p2Tag: OUT", "$p2Tag: حذف") else "$p2Tag: ${r1.lane.label}"
-            val p1Col = if (r0.eliminated) 0xFF94A3B8.toInt() else 0xFF38BDF8.toInt()
-            val p2Col = if (r1.eliminated) 0xFF94A3B8.toInt() else 0xFFFACC15.toInt()
-            ArcadeArt.drawGlassPill(canvas, CENTER - 245f, 1018f, CENTER + 245f, 1064f, 18f, 0xC40B1424.toInt(), zoneAccent, 2f)
-            ArcadeArt.drawOutlinedText(canvas, p1Text, CENTER - 116f, 1049f, 21f, p1Col, outlineWidth = 3f)
-            paint.color = 0x8894A3B8.toInt()
-            canvas.drawCircle(CENTER, 1041f, 4f, paint)
-            ArcadeArt.drawOutlinedText(canvas, p2Text, CENTER + 116f, 1049f, 21f, p2Col, outlineWidth = 3f)
-        }
+        drawPowerUpOrb(canvas, 118f, 930f, runners.firstOrNull(), if (runners.size >= 2) "${AppLocale.playerTag(runners[0].slot)} • " else "")
+        if (runners.size >= 2) drawPowerUpOrb(canvas, 1804f, 800f, runners[1], "${AppLocale.playerTag(runners[1].slot)} • ")
     }
 
-    private fun drawPlayerPlacePill(
-        canvas: Canvas,
-        left: Float,
-        top: Float,
-        right: Float,
-        bottom: Float,
-        tag: String,
-        rank: Int,
-        score: Int,
-        accent: Int,
-        scale: Float,
-        eliminated: Boolean = false,
-    ) {
-        val border = when {
-            eliminated -> 0xFF64748B.toInt()
-            rank == 1 -> 0xFFFACC15.toInt()
-            else -> accent
-        }
-        val bg = if (eliminated) 0xCC181824.toInt() else 0xD00B1424.toInt()
-        val label = if (eliminated) tr("$tag · $score  (OUT)", "$tag · $score  (حذف)") else "$tag · $score  (${ordinalLabel(rank)})"
-        val textCol = if (eliminated) 0xFF94A3B8.toInt() else accent
-        val cx = (left + right) * 0.5f
-        val cy = (top + bottom) * 0.5f
-        canvas.withSave {
-            translate(cx, cy)
-            scale(scale, scale)
-            ArcadeArt.drawGlassPill(
-                this,
-                left - cx,
-                top - cy,
-                right - cx,
-                bottom - cy,
-                14f,
-                bg,
-                border,
-                if (!eliminated && rank == 1) 3f else 2f,
-            )
-            ArcadeArt.drawOutlinedText(this, label, 0f, 8f, 21f, textCol, outlineWidth = 3f)
-        }
+    /** How far the campaign is, 0..1, also when it was started at a later level. */
+    private val roundPosition get() = campaignMs?.let { trail.elapsedMs.toFloat() / it } ?: 0f
+
+    override fun drawTopHud(canvas: Canvas) {
+        val time = "%d:%02d".format(secondsLeft / 60, secondsLeft % 60)
+        ArcadeArt.drawDisplayText(canvas, AppLocale.digits(time), CENTER, 88f, 68f, if (secondsLeft in 1..10) 0xFFFF8FA3.toInt() else Color.WHITE, outlineWidth = 8f)
     }
 
-    private fun drawPowerUpOrb(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        runner: TrailRunner?,
-        prefix: String,
-        defaultBorder: Int,
-    ) {
-        val orbR = 82f
-        val eliminated = runner?.eliminated == true
-        val pu = if (eliminated) null else runner?.heldPowerUp
-        val slot = (runner?.slot ?: 0).coerceIn(0, 1)
-        if (pu != null && lastHeldPowerUp[slot] == null) powerUpPickups[slot]++
-        lastHeldPowerUp[slot] = pu
-        val shieldOn = !eliminated && runner?.shieldActive == true
-        val magnetOn = !eliminated && (runner?.magnetMs ?: 0L) > 0L
-        val smashOn = !eliminated && (runner?.turboSmashMs ?: 0L) > 0L
-        val orbBorder = when {
-            eliminated -> 0x8864748B.toInt()
-            pu != null -> pu.accentColor
-            smashOn -> 0xFF38BDF8.toInt()
-            shieldOn -> 0xFFC084FC.toInt()
-            magnetOn -> 0xFFE879F9.toInt()
-            else -> defaultBorder
+    private fun drawPowerUpOrb(canvas: Canvas, cx: Float, cy: Float, runner: TrailRunner?, prefix: String) {
+        if (runner == null || runner.eliminated) return
+        val slot = runner.slot
+        val held = runner.heldPowerUp
+        if (held != null && lastHeldPowerUp[slot] == null) powerUpPickups[slot]++
+        lastHeldPowerUp[slot] = held
+        // What is running right now, with the time it has left.
+        val (running, left) = when {
+            runner.turboSmashMs > 0L -> TrailPowerUp.TURBO_BOOST to runner.turboSmashMs / 3000f
+            runner.magnetMs > 0L -> TrailPowerUp.RING_MAGNET to runner.magnetMs / 5500f
+            runner.shieldActive -> TrailPowerUp.RING_MAGNET to 1f
+            else -> null to 0f
         }
-
-        paint.color = if (eliminated) 0xB8181824.toInt() else 0xD809101E.toInt()
-        canvas.drawCircle(cx, cy, orbR, paint)
-        strokePaint.color = 0xAA94A3B8.toInt()
-        strokePaint.strokeWidth = 3f
-        canvas.drawCircle(cx, cy, orbR + 2f, strokePaint)
-        if (pu != null) {
-            val pulseAlpha = (145 + 100 * abs(sin(trail.elapsedMs / 180.0))).toInt().coerceIn(0, 255)
-            strokePaint.color = ColorUtils.setAlphaComponent(pu.accentColor, pulseAlpha)
-            strokePaint.strokeWidth = 8.5f
-            canvas.drawCircle(cx, cy, orbR + 5f, strokePaint)
-        } else {
-            strokePaint.color = orbBorder
-            strokePaint.strokeWidth = 4.5f
-            canvas.drawCircle(cx, cy, orbR, strokePaint)
-        }
-        val activeIcon = when {
-            pu != null -> iconBitmapFor(pu)
-            smashOn -> assets.iconBoost
-            shieldOn || magnetOn -> assets.iconMagnet
-            else -> null
-        }
-        if (activeIcon != null) {
-            val ir = orbR * 0.86f
-            rect.set(cx - ir, cy - ir, cx + ir, cy + ir)
-            canvas.drawBitmap(activeIcon, null, rect, bitmapPaint)
-        } else if (eliminated) {
-            ArcadeArt.drawDisplayText(canvas, tr("OUT", "حذف"), cx, cy + 16f, 40f, 0xFFFB7185.toInt(), outlineWidth = 4f)
-        } else {
-            ArcadeArt.drawDisplayText(canvas, tr("?", "؟"), cx, cy + 24f, 64f, 0xFF94A3B8.toInt(), outlineWidth = 4f)
-        }
-        // "RAISE HAND!" and "GET [?] ORB" teach the orb; after a few power-ups the orb speaks for itself.
-        val orbLabel = when {
-            eliminated -> "${prefix}${tr("OUT OF HEARTS", "بی‌قلب")}"
-            pu != null -> "${prefix}${tr("RAISE HAND!", "دستت بالا!")}".takeIf { hints.show("trail-raise-hand", slot * 1000 + powerUpPickups[slot]) }
-            smashOn -> "${prefix}${tr("TURBO SMASH!", "توربو کوبنده!")}"
-            shieldOn -> "${prefix}${tr("SHIELD ON!", "سپر فعال!")}"
-            magnetOn -> "${prefix}${tr("COIN MAGNET!", "آهنربای سکه!")}"
-            else -> "${prefix}${tr("GET [?] ORB", "گوی [؟] بگیر")}".takeUnless { hints.exhausted("trail-raise-hand") }
-        } ?: return
-        ArcadeArt.drawGlassPill(canvas, cx - 104f, 1020f, cx + 104f, 1060f, 16f, 0xDD0F172A.toInt(), orbBorder, 2f)
-        ArcadeArt.drawOutlinedText(canvas, orbLabel, cx, 1048f, 20f, Color.WHITE, outlineWidth = 3f)
-    }
-
-    private fun drawPortraitMedallion(canvas: Canvas, cx: Float, cy: Float, r: Float, borderColor: Int, bmp: Bitmap?) {
-        paint.color = ColorUtils.setAlphaComponent(borderColor, 220)
-        canvas.drawCircle(cx, cy, r + 3f, paint)
-        paint.color = 0xFF0F172A.toInt()
+        val shown = held ?: running ?: return
+        val pulse = if (held != null) 1f + 0.05f * sin(trail.elapsedMs / 130f) else 0.86f
+        val r = 78f * pulse
+        paint.color = 0x99081020.toInt()
         canvas.drawCircle(cx, cy, r, paint)
-        if (bmp != null) {
-            clipPath.rewind()
-            clipPath.addCircle(cx, cy, r - 2f, Path.Direction.CW)
-            canvas.withSave {
-                clipPath(clipPath)
-                srcRect.set(0, 0, bmp.width, (bmp.height * 0.62f).toInt().coerceAtLeast(1))
-                rect.set(cx - r, cy - r, cx + r, cy + r)
-                drawBitmap(bmp, srcRect, rect, bitmapPaint)
-            }
+        ArcadeArt.drawArcRing(canvas, cx, cy, r, 9f, if (held != null) 1f else left.coerceIn(0f, 1f), 0x55FFFFFF, shown.accentColor)
+        iconBitmapFor(shown)?.let {
+            rect.set(cx - r * 0.82f, cy - r * 0.82f, cx + r * 0.82f, cy + r * 0.82f)
+            canvas.drawBitmap(it, null, rect, bitmapPaint)
         }
-        strokePaint.color = borderColor
-        strokePaint.strokeWidth = 3.5f
-        canvas.drawCircle(cx, cy, r, strokePaint)
-    }
-
-    private fun drawCrystalGem(canvas: Canvas, cx: Float, cy: Float, r: Float) {
-        path.rewind()
-        path.moveTo(cx, cy - r)
-        path.lineTo(cx + r * 0.78f, cy - r * 0.15f)
-        path.lineTo(cx, cy + r)
-        path.lineTo(cx - r * 0.78f, cy - r * 0.15f)
-        path.close()
-        paint.color = 0xFFEC4899.toInt()
-        canvas.drawPath(path, paint)
-        paint.color = 0xFFFBCFE8.toInt()
-        canvas.drawCircle(cx - r * 0.18f, cy - r * 0.35f, r * 0.22f, paint)
-        strokePaint.color = Color.WHITE
-        strokePaint.strokeWidth = 2.5f
-        canvas.drawPath(path, strokePaint)
+        if (held != null && hints.show("trail-raise-hand", slot * 1000 + powerUpPickups[slot])) {
+            ArcadeArt.drawDisplayText(canvas, "$prefix${tr("RAISE HAND!", "دستت بالا!")}", cx + 96f, cy + 14f, 38f, shown.accentColor, Paint.Align.LEFT, outlineWidth = 6f)
+        }
     }
 
     private fun iconBitmapFor(powerUp: TrailPowerUp?): Bitmap? = when (powerUp) {
@@ -1781,73 +666,21 @@ internal class TrailDashGame(
         null -> null
     }
 
-    private fun ordinalLabel(rank: Int): String = when (rank) {
-        1 -> tr("1st", "اول")
-        2 -> tr("2nd", "دوم")
-        3 -> tr("3rd", "سوم")
-        else -> tr("${rank}th", "${rank}م")
-    }
-
-    private val TrailLane.offset get() = (ordinal - TrailLane.CENTER.ordinal).toFloat()
-
-    /** Elevated chase-camera perspective mapping: separates far upcoming waves cleanly while locking depth=1f at the hero. */
-    private fun projectDepth(p: Float): Float {
-        val clamped = p.coerceIn(0f, 1.12f)
-        val z = 1f + (1f - clamped) * 2.35f
-        return ((1f / z) - INV_Z_FAR) / (1f - INV_Z_FAR)
-    }
-
-    private fun trackX(laneOffset: Float, depth: Float) =
-        CENTER + roadCurve * (1f - depth) * (1f - depth) + laneOffset * (36f + 426f * depth)
-
-    private fun trackY(depth: Float): Float {
-        val crest = (1f - depth).coerceIn(0f, 1f)
-        val hill = sin(trail.trackScroll * 0.55f + crest * 2.4f) * crest * crest * 34f
-        return HORIZON + (RUNNER_Y - HORIZON) * depth - hill
-    }
-
-    private fun quad(
-        canvas: Canvas,
-        color: Int,
-        x0: Float,
-        y0: Float,
-        x1: Float,
-        y1: Float,
-        x2: Float,
-        y2: Float,
-        x3: Float,
-        y3: Float,
-    ) {
-        path.rewind()
-        path.moveTo(x0, y0)
-        path.lineTo(x1, y1)
-        path.lineTo(x2, y2)
-        path.lineTo(x3, y3)
-        path.close()
-        paint.color = color
-        canvas.drawPath(path, paint)
+    private fun jumpArc(progress: Float): Float {
+        val p = progress.coerceIn(0f, 1f)
+        val curved = p.toDouble().pow(0.62).toFloat()
+        val base = (0.20f + 0.80f * sin(curved * PI).toFloat()).coerceIn(0f, 1f)
+        return if (p < 0.95f) base else base * ((1f - p) / 0.05f)
     }
 
     private companion object {
         const val CENTER = GameSpace.WIDTH / 2f
-        const val HORIZON = 272f
-        const val RUNNER_Y = 945f
-        const val TRACK_END = (GameSpace.HEIGHT - HORIZON) / (RUNNER_Y - HORIZON)
-        const val P_BOTTOM = 1.053f
-        const val INV_Z_FAR = 1f / 3.35f
-        const val TRACK_SLICES = 36
-        const val TRACK_COLS = 4
-        const val AFTERIMAGE_SLOTS = 4
-        /** Runner frames are square with headroom, so they draw a little taller than the hero height. */
-        const val RUNNER_FRAME_SCALE = 1.15f
-        const val MAX_SCENE_SLOTS = 96
         const val TRACKING_GRACE_MS = 1500L
         const val PLAYER_DROP_MS = 1000L
-        const val RAIL_X = 1858f
-        const val RAIL_TOP = 178f
-        const val RAIL_BOT = 890f
-        val LANE_COLS = floatArrayOf(-1.48f, -0.50f, 0.50f, 1.48f)
-        val RAIL_EDGE_OFFSETS = floatArrayOf(-1.66f, 1.66f)
-        val RAIL_DIV_OFFSETS = floatArrayOf(-0.50f, 0.50f)
+        const val HOP_METRES = 2.15f
+        const val LOOP_METRES = 96f
+        const val MAGNET_METRES = 16f
+        const val ZONE_TITLE_MS = 2_600L
+        const val DUST = 0xE8DCC4L
     }
 }

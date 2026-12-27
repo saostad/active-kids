@@ -53,6 +53,27 @@ import kotlin.math.sin
  * and plays every game autonomously so we can visually inspect and verify everything on an emulator.
  */
 class VirtualPoseDriver(private val engine: GameEngine) {
+    /** A part of the body on its way to a new place: slow, fast, slow. */
+    private class Glide {
+        private var from = Float.NaN
+        private var to = Float.NaN
+        private var startedMs = 0L
+        private var at = Float.NaN
+
+        fun toward(goal: Float, durationMs: Long): Float {
+            val now = SystemClock.uptimeMillis()
+            if (at.isNaN()) at = goal
+            if (goal != to && (to.isNaN() || now - startedMs >= durationMs / 2)) {
+                from = at
+                to = goal
+                startedMs = now
+            }
+            val t = ((now - startedMs) / durationMs.toFloat()).coerceIn(0f, 1f)
+            at = from + (to - from) * t * t * t * (10f - 15f * t + 6f * t * t)
+            return at
+        }
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running
@@ -65,6 +86,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
     private val frozenDanceHands = arrayOfNulls<Pair<Point, Point>>(4)
     private val lastDanceCx = FloatArray(4) { GameSpace.WIDTH / 2f }
     private val frozenDanceCx = arrayOfNulls<Float>(4)
+    private val trailBody = Array(4) { Glide() to Glide() }
     private val meteorBodyCx = FloatArray(4) { GameSpace.WIDTH / 2f }
     private val lavaBodyCx = FloatArray(4) { Float.NaN }
     private val volleyBodyCx = FloatArray(4) { Float.NaN }
@@ -312,11 +334,12 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 }
             }
             is TrailDashGame -> {
+                val body = trailBody[slot]
                 var cx = baseCx
                 var hipY = baseHipY
                 val laneNow = game.currentLane(slot)
                 val powerUpNow = game.heldPowerUp(slot)
-                val approaching = game.activeObstacles.filter { game.debugObstacleProgress(it) in 0.48f..0.96f }
+                val approaching = game.activeObstacles.filter { game.debugObstacleProgress(it) in 0.36f..0.96f }
                 val blockingHere = approaching.firstOrNull { it.lane == laneNow }
                 val laneX = { targetLane: TrailLane ->
                     when (targetLane) {
@@ -328,7 +351,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 if (blockingHere != null) {
                     val prog = game.debugObstacleProgress(blockingHere)
                     when (blockingHere.kind) {
-                        TrailObstacleKind.LOG -> if (prog in 0.72f..0.95f) hipY -= torso * 0.34f
+                        TrailObstacleKind.LOG -> if (prog in 0.66f..0.95f) hipY -= torso * 0.34f
                         TrailObstacleKind.VINE -> if (prog > 0.66f) hipY += torso * 0.24f
                         TrailObstacleKind.BOULDER -> {
                             val open = TrailLane.entries.firstOrNull { cand ->
@@ -350,6 +373,9 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                         safeRing != null -> cx = laneX(safeRing.lane)
                     }
                 }
+                // Steps, jumps and ducks the way people do, not in one instant.
+                cx = body.first.toward(cx, STEP_MS)
+                hipY = body.second.toward(hipY, HOP_MS)
                 val lh = Point(cx - torso * 0.55f, hipY - torso * 0.1f)
                 val rh = if (powerUpNow != null) {
                     Point(cx + torso * 0.38f, hipY - torso * 1.48f)
@@ -769,5 +795,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
 
     private companion object {
         const val FRAME_INTERVAL_MS = 33L
+        const val STEP_MS = 420L
+        const val HOP_MS = 240L
     }
 }

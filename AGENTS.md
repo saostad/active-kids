@@ -20,7 +20,7 @@ These universal rules apply to **every game** in Active Kids (existing and futur
 
 - Enrolled players are rendered with a light, translucent body skeleton overlay (`AppSettings.showSkeleton = true`, default `skeletonOpacityPercent = 45%`) and color-coded `P1`, `P2`, ... badges drawn **above** the game’s background and scenery by default in `GameView`.
 - Only enrolled players get active player skeletons and badges so everyone in the room can instantly see which person is being tracked as which player. Unenrolled people and bystanders remain unmarked unless they are actively raising a hand to join or resume.
-- Games draw inside `Game.draw(...)` beneath the shared overlay pass. Horse Jump, Coaster Rush and Retro Sonic use their full-brightness gameplay view during active play. GameView shows tracking again during setup, loss-of-player recovery and proximity warnings.
+- Games draw inside `Game.draw(...)` beneath the shared overlay pass. Horse Jump, Coaster Rush, Retro Sonic and Trail Dash use their full-brightness gameplay view during active play. GameView shows tracking again during setup, loss-of-player recovery and proximity warnings.
 
 ## 4. Anti-jump identity lock
 
@@ -42,7 +42,7 @@ These universal rules apply to **every game** in Active Kids (existing and futur
 
 ## 7. The Fruit Punch look: see-through scenery, body-anchored feedback, a clear centre
 
-Fruit Punch is the reference for how a game looks around the player. Horse Jump, Coaster Rush and Retro Sonic use full-brightness video/emulator frames and keep motion cues at the screen edge during play. The following recipe applies to the other games:
+Fruit Punch is the reference for how a game looks around the player. Horse Jump, Coaster Rush, Retro Sonic and Trail Dash use full-brightness video, emulator or 3D frames and keep motion cues at the screen edge during play. The following recipe applies to the other games:
 
 - **See-through scenery with a dark wash.** Draw the backdrop (painted scene, track, POV video) through a `SeeThroughStage`: `stage.scenery(canvas) { … }` draws it at **Scenery opacity** from Settings → Display (`AppSettings.sceneryOpacityPercent`, 65% by default), then `stage.shade(canvas)` adds a themed dark wash and shaded side edges. Game objects go on top at full strength. The camera picture shows faintly through, and the translucent skeleton stays readable over bright snow, sky, water or turf. Never hard-code a backdrop alpha; derive it from the setting.
 - **Body-anchored feedback.** When hands or feet drive the game, show where they are with `LimbTrails` (fading ribbons with a glowing tip on each tracked limb, updated in `updatePlay` so they freeze on pause) or a game-specific marker on the limb. Players should see the result of every movement instantly.
@@ -58,11 +58,22 @@ Fruit Punch is the reference for how a game looks around the player. Horse Jump,
 - **Hold the camera's frame rate; don't offer it a range.** Given a range, the Pixel picks 30 fps and 33 ms exposures even in a lit room, adding about 30 ms to every movement. `CameraSpeed.LightWatch` allows slower frames only when the room is really dark.
 - **Never drop camera frames while tracking is busy.** `PoseTracker` keeps the picture open until its result arrives, so CameraX hands over the newest one at once. Frames carry their capture time, and speeds are measured from it.
 
-## 9. Language
+## 9. Quick answers on screen
+
+- **Steer with a prediction.** `LaneSteering` moves the runner to where the hips will be **Steering look-ahead** later and commits to a lane before the step ends. `TrailResponseTest` plays real side steps through the pose smoothing at three tracking speeds and limits the delay in milliseconds. Any change to lane steering must keep it passing; lower its limits when things get faster, never raise them.
+- **As many pictures as the display can show.** `PictureRate` asks for up to **Pictures per second** from Settings (120) and moves to a steady 60 when the phone is hot or can't keep up, with a notice. Android holds external displays at 60 on the Pixel, and holds every app with `android:appCategory="game"` at 60, so never add that attribute. Everything must work with 8 ms steps as well as 16 ms ones.
+- **Nothing slow on the main thread.** It runs the game and draws the TV. Sounds, voices and audio routes have their own threads (`SoundFx`, `GameAudioOutput`), because each call into Android's audio service can take 15 to 80 ms. While a TV shows a round, the phone's panel is refreshed only every two seconds.
+- **Tell Android how long the work should take.** `TrailSurface` reports to a `PerformanceHintManager` session. Without it the processor stays slow and a picture takes about eight times as long to prepare.
+- **Finished pictures must not queue up.** `PictureQueue` and `PictureLine` leave out a picture when they do. Views that redraw every frame go through `GameView.refresh()`, and the phone's own picture is redrawn at only a few frames per second while a TV shows the game.
+- **Heavy scenes get their own surface.** Trail Dash's world is drawn by `TrailRenderer` on its own thread straight to a `TrailSurface`; the window on top holds only the instruments. The game logic makes an immutable `TrailFrame` in `Game.update`, so pausing freezes the picture.
+- **Measure on the phone, not by eye.** `./gradlew assembleRelease -PmeasureBuild=true` makes a full-speed build with simulated players (never publish it). Start it with `--ez sim_players true --es auto_game TRAIL_DASH`, and add `--ez sim_with_camera true` to run the camera and tracking beside them, as in a real round. Then record a Perfetto trace. Count the pictures the display really took (`BufferTX`), not the ones the app drew.
+- **The world is generated.** `tools/blender/trail_world.py` writes `trail_dash/world.bin`, colours per level are in `TrailLook`, and `TrailWorldTest` runs through all eight levels.
+
+## 10. Language
 
 - The app opens in Persian (`AppLanguage.DEFAULT`); English is a choice in Settings. Every new text needs both through `tr(en, fa)`.
 
-## 10. Architecture & verification for every game
+## 11. Architecture & verification for every game
 
 - **Advance gameplay strictly inside `Game.update(dtMs, players, ...)` using `dtMs`**: never advance round timers, obstacle spawns, or POV video timestamps from wall-clock time (`System.currentTimeMillis` / `SystemClock.uptimeMillis`), so engine-level pauses (player exit, proximity guard, menu overlay) freeze the game cleanly with zero time drift.
 - **Use `GameKind.roundGoal(settings)`**: do not hardcode custom absence-timeout losses; `roundGoal` automatically disables `returnMs` when `pauseWhenPlayerLeaves` is enabled.
@@ -71,7 +82,7 @@ Fruit Punch is the reference for how a game looks around the player. Horse Jump,
   2. The starter plays alone after completing the raised-hand hold.
   3. Stepping out of view pauses the round without ending it, freezes timers/video/music, and raising one hand resumes from the exact paused state (including with a new `trackId`).
   4. In multiplayer games, a second player joins by raising one hand, and if one player steps out the other keeps playing while the missing player can rejoin by raising a hand.
-  5. Translucent enrolled-player skeletons and `P1`/`P2` badges remain clearly visible over gameplay, except during Horse Jump’s, Coaster Rush’s and Retro Sonic’s active play.
+  5. Translucent enrolled-player skeletons and `P1`/`P2` badges remain clearly visible over gameplay, except during Horse Jump’s, Coaster Rush’s, Retro Sonic’s and Trail Dash’s active play.
   6. Consecutive hits cost one heart until the recovery window expires. Check that the countdown freezes on pause and that one player's recovery does not protect a teammate who has a separate heart count.
   7. Helper labels on objects ("JUMP!", "STEP LEFT", enemy names, how-to banners) show for the first few objects of each kind only, then disappear, while warnings, countdowns and scores stay.
-  8. Outside Horse Jump, Coaster Rush and Retro Sonic, the scenery is see-through at the Settings → Display → Scenery opacity value, with a dark wash so the skeleton stays readable, and 100% makes it solid again.
+  8. Outside Horse Jump, Coaster Rush, Retro Sonic and Trail Dash, the scenery is see-through at the Settings → Display → Scenery opacity value, with a dark wash so the skeleton stays readable, and 100% makes it solid again.

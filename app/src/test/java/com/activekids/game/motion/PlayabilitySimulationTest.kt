@@ -23,7 +23,7 @@ import kotlin.random.Random
 
 class PlayabilitySimulationTest {
     private val settings = AppSettings(roundSeconds = 30, minimumWinSeconds = 0, hazardPracticeSeconds = 0)
-    private val frames = longArrayOf(16, 33, 50, 24)
+    private val frames = longArrayOf(16, 33, 50, 24, 8, 9)
     private val body = MotionPose(
         Arm(Point(847f, 450f), Point(816f, 670f)),
         Arm(Point(1073f, 450f), Point(1104f, 670f)),
@@ -72,6 +72,48 @@ class PlayabilitySimulationTest {
             listOf(score) to trail.collisions
         }
         assertEquals(1, trail.collisions)
+    }
+
+    /** Someone who needs half a second to react and 400 ms for a side step gets through every level at full speed. */
+    @Test
+    fun trailDashStaysPlayableAtItsFastest() {
+        val fast = settings.copy(runnerSpeedGainPercent = 100)
+        for (zone in TrailZone.entries) {
+            val loops = TrailLoops(zone.startMs(180_000L) + 9_000f, 24_000f, 3_100f)
+            val trail = TrailDashLogic(
+                ms(fast.runnerApproachSeconds), ms(fast.runnerSpacingSeconds), fast.runnerStepPercent / 100f,
+                fast.runnerJumpPercent / 100f, ms(fast.runnerJumpSeconds), Random(7), enableAdvancedFeatures = true,
+                campaignDurationMs = 180_000L, startZone = zone, speedGain = fast.runnerSpeedGainPercent / 100f, loops = loops,
+            )
+            val center = Point(950f, 690f)
+            trail.calibrate(center, 240f)
+            var x = 0f
+            var goal = 0f
+            var row = -1L
+            var decideAt = 0L
+            var rows = 0
+            var time = 0L
+            while (time < 22_000L) {
+                time += 16L
+                val next = trail.obstacles.firstOrNull { it.arrivesAtMs > trail.courseMs }
+                if (next != null && next.arrivesAtMs != row) {
+                    row = next.arrivesAtMs
+                    decideAt = time + 500L
+                    rows++
+                    assertTrue("$zone: an obstacle stands in a loop", loops.near(row.toFloat(), 0f, 0f) == null)
+                }
+                if (next != null && time >= decideAt) {
+                    val blocked = trail.obstacles.filter { it.arrivesAtMs == row }.map { it.lane }
+                    val free = TrailLane.entries - blocked.toSet()
+                    goal = free.map { it.ordinal - 1f }.minByOrNull { kotlin.math.abs(it - x) } ?: x
+                }
+                x += (goal - x).coerceIn(-16f / 400f, 16f / 400f)
+                trail.advance(16L, center.copy(x = center.x + x * 240f))
+            }
+            assertTrue("$zone: only $rows rows", rows >= 8)
+            assertTrue("$zone: ${trail.collisions} hits in $rows rows", trail.collisions <= 1)
+            assertTrue("$zone: the course is ${trail.courseRate}x", trail.courseRate in 1f..2.4f)
+        }
     }
 
     @Test

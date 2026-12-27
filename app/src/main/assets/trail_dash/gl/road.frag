@@ -1,0 +1,73 @@
+in vec3 vPosition;
+in vec3 vNormal;
+in vec3 vRoad;
+uniform float uStart; // distance of the first node, repeating every 96 m
+out vec4 color;
+
+float line(float x, float at, float width) {
+    float w = fwidth(x) * 1.2;
+    return 1.0 - smoothstep(width, width + w, abs(x - at));
+}
+
+void main() {
+    Land l = land[vRoad.y < uAhead.w ? 0 : 1];
+    vec3 view = normalize(uEye.xyz - vPosition);
+    vec3 n = normalize(vNormal);
+    float s = uStart + vRoad.y;
+    float x = vRoad.x;
+    vec3 base;
+    float glow = 0.0, gloss = 0.35;
+    float blur = clamp(fwidth(s) * 0.55, 0.0, 1.0);
+    if (vRoad.z < 0.5) {
+        float pattern = l.roadB.a;
+        vec2 cell = vec2((x + 3.45) / 1.15, s / 1.5);
+        float check;
+        if (pattern < 0.5) {
+            // Checkerboard
+            vec2 q = abs(fract(cell * 0.5) - 0.5) * 2.0 - 0.5;
+            vec2 w = max(fwidth(cell), vec2(0.02));
+            q = clamp(q / w, -1.0, 1.0);
+            check = 0.5 + 0.5 * q.x * q.y;
+        } else if (pattern < 1.5) {
+            // Long slabs with worn edges
+            float row = floor(s / 3.0);
+            vec2 q = fract(vec2(cell.x * 0.5 + mod(row, 2.0) * 0.5, s / 3.0));
+            float gap = min(min(q.x, 1.0 - q.x) * 2.3, min(q.y, 1.0 - q.y) * 3.0);
+            check = smoothstep(0.02, 0.11, gap) * (0.62 + 0.38 * texture(uNoise, vec2(floor(cell.x * 0.5 + mod(row, 2.0) * 0.5) * 0.17, row * 0.23)).r);
+        } else {
+            // Panels with a line of light along their joints
+            vec2 q = fract(vec2((x + 3.45) / 2.3, s / 6.0));
+            float seam = min(min(q.x, 1.0 - q.x) * 2.3, min(q.y, 1.0 - q.y) * 6.0);
+            check = smoothstep(0.03, 0.08, seam);
+            glow = (1.0 - smoothstep(0.03, 0.10, seam)) * l.roadA.a;
+        }
+        check = mix(check, 0.5, blur);
+        base = mix(l.roadB.rgb, l.roadA.rgb, check);
+        base *= 0.86 + 0.28 * texture(uNoise, vec2(x, s) * 0.071).g;
+        // Lane lines and arrows that run ahead.
+        float lanes = line(abs(x), 1.15, 0.045) * step(0.35, fract(s / 4.0) + blur);
+        base = mix(base, vec3(1.0), lanes * 0.8);
+        float arrow = fract((s - abs(fract((x + 3.45) / 2.3) - 0.5) * 1.7) / 12.0 - uEye.w * 0.9);
+        float mine = 1.0 - smoothstep(0.95, 1.2, abs(x - uRunner.y));
+        float sweep = smoothstep(0.90, 0.97, arrow) * step(arrow, 0.985);
+        glow += sweep * mine * (0.10 + 0.55 * uRunner.w);
+        glow += line(abs(x), 3.42, 0.06) * 0.85;
+    } else if (vRoad.z < 1.5) {
+        float band = clamp((abs(fract(s / 3.0) - 0.5) * 2.0 - 0.5) / max(fwidth(s / 3.0) * 2.0, 0.02), -1.0, 1.0) * 0.5 + 0.5;
+        base = mix(l.kerbA.rgb, l.kerbB.rgb, mix(band, 0.5, blur));
+        gloss = l.kerbA.a;
+        glow = band * l.kerbB.a;
+    } else {
+        float band = clamp((abs(fract(s / 3.0) - 0.5) * 2.0 - 0.5) / max(fwidth(s / 3.0) * 2.0, 0.02), -1.0, 1.0) * 0.5 + 0.5;
+        base = mix(l.kerbA.rgb, l.kerbB.rgb, mix(band, 0.5, blur)) * 0.45;
+    }
+    base *= base;
+    float sun = clamp(dot(n, zone.sunWay.xyz) * 0.6 + 0.4, 0.0, 1.0);
+    vec3 lit = base * (zone.sun.rgb * sun * 1.35 + zone.ambient.rgb * 0.8);
+    vec3 mirror = reflect(-view, n);
+    float edge = pow(1.0 - max(dot(n, view), 0.0), 4.0);
+    lit += mix(zone.skyLow.rgb, zone.skyHigh.rgb, clamp(mirror.y, 0.0, 1.0)) * gloss * edge * 0.75;
+    lit += zone.sun.rgb * gloss * pow(max(dot(mirror, zone.sunWay.xyz), 0.0), 60.0) * 0.5;
+    lit += l.accent.rgb * glow;
+    color = vec4(sqrt(fogged(lit, vPosition)), 1.0);
+}

@@ -104,19 +104,6 @@ class TrailDashLogicTest {
     }
 
     @Test
-    fun crossingTheCourseHoldsCenterBeforeEnteringTheOppositeLane() {
-        val trail = advancedCourse()
-        trail.advance(50, left)
-        assertEquals(TrailLane.LEFT, trail.lane)
-        trail.advance(50, right)
-        assertEquals(TrailLane.CENTER, trail.lane)
-        trail.advance(100, right)
-        assertEquals(TrailLane.CENTER, trail.lane)
-        trail.advance(20, right)
-        assertEquals(TrailLane.RIGHT, trail.lane)
-    }
-
-    @Test
     fun smallStepAndLeanTogetherDoNotPullTheRunnerOutOfCenter() {
         val trail = advancedCourse()
         val pose = MotionPose(
@@ -125,12 +112,12 @@ class TrailDashLogicTest {
         )
         trail.advance(50, pose)
         assertEquals(TrailLane.CENTER, trail.lane)
-        assertEquals(0f, trail.visualLaneOffset, 0f)
+        assertTrue("The runner stays on its side of the line", trail.visualLaneOffset < 0.5f)
     }
 
     private fun advancedCourse() = TrailDashLogic(
         3000, 1800, 0.55f, 0.25f, 600, random = Random(1),
-        enableAdvancedFeatures = true, centerHoldMs = 120,
+        enableAdvancedFeatures = true,
     ).apply { calibrate(center, 200f) }
 
     @Test
@@ -402,8 +389,11 @@ class TrailDashLogicTest {
             hipCenter = Point(1060f, 700f),
             torsoHeight = 200f,
         )
-        trail.advance(32L, fastRightPose)
+        trail.advance(16L, fastRightPose)
         assertEquals(TrailLane.RIGHT, trail.lane)
+        // The runner sets off in the same picture and glides across instead of appearing in the other lane.
+        assertTrue(trail.visualLaneOffset in 0.01f..0.35f)
+        repeat(4) { trail.advance(16L, fastRightPose) }
         assertTrue(trail.visualLaneOffset > 0.35f)
     }
 

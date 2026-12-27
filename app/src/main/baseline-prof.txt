@@ -1,0 +1,4 @@
+# Android compiles these ahead of time. Without it the game runs interpreted for its first minutes after every update,
+# which costs pictures. See https://developer.android.com/topic/performance/baselineprofiles/manually-create-measure
+HSPLcom/activekids/**->**(**)**
+Lcom/activekids/**;

@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- No android:appCategory="game": Android holds apps of that kind at 60 pictures a second. -->
     <application
         android:name=".ActiveKidsApp"
         android:allowBackup="false"
@@ -12,6 +13,9 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.ActiveKids">
+
+        <!-- Lets a developer with USB access measure the released app's speed. -->
+        <profileable android:shell="true" />
 
         <!-- configChanges: plugging in HDMI must not recreate the activity (that would restart the camera). -->
         <activity

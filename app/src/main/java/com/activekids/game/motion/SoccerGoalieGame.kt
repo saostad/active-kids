@@ -155,12 +155,12 @@ internal class SoccerGoalieGame(
                     val dx = pt.x - prev.x
                     val dy = pt.y - prev.y
                     val spd = hypot(dx, dy) / dtSec
-                    handSpeeds[slot][h] = handSpeeds[slot][h] * 0.55f + spd * 0.45f
+                    handSpeeds[slot][h] += (spd - handSpeeds[slot][h]) * (1f - 0.55f.pow(dtMs / 16f))
                     if (hypot(dx, dy) > 4f) {
                         handAngles[slot][h] = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
                     }
                 } else {
-                    handSpeeds[slot][h] *= 0.65f
+                    handSpeeds[slot][h] *= 0.65f.pow(dtMs / 16f)
                 }
                 prevHands[slot][h] = pt
             }

@@ -280,6 +280,16 @@ fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, onB
                     item { ChoiceRow(tr("Camera", "دوربین"), CameraChoice.entries, s.camera, { it.label }) { v -> update { it.copy(camera = v) } } }
                     item { ChoiceRow(tr("Resolution", "وضوح تصویر"), AnalysisResolution.entries, s.resolution, { it.label }) { v -> update { it.copy(resolution = v) } } }
                     SettingSpecs.power.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
+                    item("fastDisplay") {
+                        SwitchRow(
+                            label = tr("Quick screen response", "پاسخ سریع صفحه"),
+                            checked = s.fastDisplay,
+                            help = tr(
+                                "Leaves out a single picture whenever finished ones queue up in front of the screen, so movements show sooner.",
+                                "هر وقت تصویرهای آماده پشت صفحه صف بکشند یکی را رد می‌کند تا حرکت‌ها زودتر دیده شوند.",
+                            ),
+                        ) { v -> update { it.copy(fastDisplay = v) } }
+                    }
 
                     item { Section(tr("Play zone & eye safety", "ناحیه بازی و ایمنی چشم")) }
                     item("pauseWhenTooClose") {

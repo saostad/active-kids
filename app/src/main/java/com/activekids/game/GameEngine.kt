@@ -2,6 +2,7 @@ package com.activekids.game
 
 import android.content.Context
 import android.graphics.Color
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.Choreographer
 import com.activekids.audio.SoundFx
@@ -16,6 +17,7 @@ import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.TrailDashGame
 import com.activekids.game.motion.TrailZone
 import com.activekids.game.motion.shoulderCenter
+import com.activekids.display.PictureLimit
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 enum class ArcadePage { GAMES, SETTINGS }
 enum class PianoPickerStep { SONG, SPEED }
@@ -45,6 +48,12 @@ enum class PianoPickerStep { SONG, SPEED }
 data class EngineStatus(
     val trackingFps: Float = 0f,
     val latencyMs: Long = 0,
+    /** Pictures per second on the screen being played on, and how long one takes to get ready. */
+    val pictureFps: Int = 0,
+    val pictureMs: Int = 0,
+    val pictureLimit: PictureLimit? = null,
+    /** A `PowerManager.THERMAL_STATUS_*`. */
+    val heat: Int = PowerManager.THERMAL_STATUS_NONE,
     val playersSeen: Int = 0,
     val game: GameKind? = null,
     val summary: GameSummary? = null,
@@ -87,7 +96,8 @@ class GameEngine(
     private var lastFrameNanos = 0L
     private var lastFrameTs = Long.MIN_VALUE
     private var lastFrameReceivedMs = 0L
-    private var renderFrameCounter = 0L
+    internal val onTv get() = views.any { it.isTvPresentation }
+    private var mirrorDrawnMs = 0L
     private var activeSessionKind: GameKind? = null
     private var activeSessionStartedAtMs = 0L
     private var activeSessionDurationMs = 0L
@@ -227,6 +237,11 @@ class GameEngine(
 
     private val _status = MutableStateFlow(EngineStatus())
     val status: StateFlow<EngineStatus> = _status
+    private var rateCheckedMs = 0L
+    /** A `PowerManager.THERMAL_STATUS_*`. Asking for it takes milliseconds, so Android tells us instead. */
+    private var heat = PowerManager.THERMAL_STATUS_NONE
+    private val heatListener = PowerManager.OnThermalStatusChangedListener { heat = it }
+    private var pictureLimit: PictureLimit? = null
     private var statsStartMs = 0L
     private var statsFrames = 0
 
@@ -763,6 +778,7 @@ class GameEngine(
         if (!running) {
             running = true
             lastFrameNanos = 0L
+            appContext?.getSystemService(PowerManager::class.java)?.addThermalStatusListener(appContext.mainExecutor, heatListener)
             Choreographer.getInstance().postFrameCallback(this)
         }
     }
@@ -771,6 +787,7 @@ class GameEngine(
         views -= view
         if (views.isEmpty() && running) {
             running = false
+            appContext?.getSystemService(PowerManager::class.java)?.removeThermalStatusListener(heatListener)
             lastFrameReceivedMs = 0L
             rosterToastMs = 0L
             rosterToastText = null
@@ -950,20 +967,42 @@ class GameEngine(
         val activeGame = game
         sound.setMusicPaused(prox.isGamePaused || playerPaused || menuSuspended)
         sound.setBackgroundPlaylist(activeGame?.currentMusicPlaylist.orEmpty())
-        renderFrameCounter++
-        val hasTvDisplay = views.size > 1 && views.any { it.isTvPresentation }
-        val redrawPhoneMirror = !hasTvDisplay || menuVisible || (renderFrameCounter % 3L == 0L)
-        for (v in views) {
-            if (v.isTvPresentation || redrawPhoneMirror) v.invalidate()
-        }
-
         if (statsStartMs == 0L) statsStartMs = now
-        if (now - statsStartMs >= STATS_WINDOW_MS) {
+        if (now - statsStartMs >= (if (onTv && !menuVisible) TV_STATS_WINDOW_MS else STATS_WINDOW_MS)) {
             publishStatus(statsFrames * 1000f / (now - statsStartMs))
             statsFrames = 0
             statsStartMs = now
         }
+        // The TV shares its render thread and GPU with the phone's own picture, so that one gets only a few frames.
+        val redrawPhoneMirror = !onTv || menuVisible || now - mirrorDrawnMs >= 1000L / s.tvPreviewFps - HALF_VSYNC_MS
+        if (redrawPhoneMirror) mirrorDrawnMs = now
+        for (v in views) {
+            if (v.isTvPresentation || redrawPhoneMirror) v.refresh()
+        }
+
+        if (now - rateCheckedMs >= RATE_CHECK_MS) {
+            rateCheckedMs = now
+            tunePictureRate()
+        }
         Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    private fun tunePictureRate() {
+        views.forEach { it.tuneRate(heat) }
+        val limit = (views.firstOrNull { it.isTvPresentation } ?: views.firstOrNull())?.watch?.limit
+        if (limit == pictureLimit) return
+        pictureLimit = limit
+        when (limit) {
+            null -> notices.clear(PICTURE_RATE_KEY)
+            PictureLimit.HOT -> notices.fallback(
+                PICTURE_RATE_KEY, tr("The phone is hot. Showing 60 pictures a second.", "گوشی داغ است. تصویر با ۶۰ فریم در ثانیه نشان داده می‌شود."),
+                "display", "fast pictures", "thermal status $heat", "60 Hz",
+            )
+            PictureLimit.SLOW -> notices.fallback(
+                PICTURE_RATE_KEY, tr("This game is too heavy for 120 pictures a second. Showing 60.", "این بازی برای ۱۲۰ فریم در ثانیه سنگین است. با ۶۰ فریم نشان داده می‌شود."),
+                "display", "fast pictures", "pictures late", "60 Hz", mapOf("game" to game?.kind?.name),
+            )
+        }
     }
 
     private fun updateMenu(frame: PoseFrame?, fresh: Boolean, now: Long, settings: AppSettings) {
@@ -1089,9 +1128,14 @@ class GameEngine(
 
     private fun publishStatus(fps: Float) {
         val g = game
-        _status.value = EngineStatus(
+        val screen = (views.firstOrNull { it.isTvPresentation } ?: views.firstOrNull())?.watch
+        val next = EngineStatus(
             trackingFps = fps,
             latencyMs = currentFrame?.latencyMs ?: 0,
+            pictureFps = screen?.perSecond ?: 0,
+            pictureMs = screen?.delayMs?.roundToInt() ?: 0,
+            pictureLimit = screen?.limit,
+            heat = heat,
             playersSeen = players.size,
             game = g?.kind,
             summary = g?.summary(),
@@ -1112,6 +1156,10 @@ class GameEngine(
             canGoBackInMenu = menuVisible && (menuView == MenuView.DETAIL || trailCharacterSelection != null ||
                 pianoTrackSelection != null || segaRomPickerOpen || difficultySelection != null),
         )
+        if (next == _status.value) return
+        _status.value = next
+        // The panel beside the phone's picture redraws the same window now. Twice in a row would hold up the TV.
+        mirrorDrawnMs = SystemClock.uptimeMillis()
     }
 
     private fun updateExitGesture(frame: PoseFrame?, fresh: Boolean, now: Long, settings: AppSettings, fromMenu: Boolean = false) {
@@ -1159,7 +1207,12 @@ class GameEngine(
     private companion object {
         /** Cap on one simulation step so a stalled frame doesn't teleport bubbles. */
         const val MAX_STEP_MS = 100L
+        const val HALF_VSYNC_MS = 8L
         const val STATS_WINDOW_MS = 500L
+        /** Redrawing the phone's panel takes time from the picture on the TV. */
+        const val TV_STATS_WINDOW_MS = 2_000L
+        const val RATE_CHECK_MS = 1_000L
+        const val PICTURE_RATE_KEY = "picture-rate"
     }
 }
 

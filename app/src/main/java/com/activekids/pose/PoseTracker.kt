@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.Trace
 import android.util.Log
 import com.activekids.core.NoticeCenter
 import com.activekids.i18n.tr
@@ -406,9 +407,14 @@ class PoseTracker(
             check(YoloInput.pack(bitmap, rotationDegrees, lb.scale, lb.padX, lb.padY, inputFloats)) {
                 "Unable to prepare camera pixels for YOLO"
             }
-            yoloInputs[0].writeFloat(inputFloats)
-            model.run(yoloInputs, yoloOutputs)
-            val rawOut = yoloOutputs[0].readFloat()
+            Trace.beginSection("Pose.run")
+            val rawOut = try {
+                yoloInputs[0].writeFloat(inputFloats)
+                model.run(yoloInputs, yoloOutputs)
+                yoloOutputs[0].readFloat()
+            } finally {
+                Trace.endSection()
+            }
             val outShape = when {
                 rawOut.size % 57 == 0 -> intArrayOf(1, rawOut.size / 57, 57)
                 rawOut.size % 56 == 0 -> intArrayOf(1, 56, rawOut.size / 56)

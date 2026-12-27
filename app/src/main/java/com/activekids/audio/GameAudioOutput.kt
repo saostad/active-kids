@@ -7,7 +7,7 @@ import android.media.AudioRouting
 import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.os.Handler
-import android.os.Looper
+import android.os.HandlerThread
 import com.activekids.core.NoticeCenter
 import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
@@ -51,24 +51,27 @@ internal class HdmiRoutes<P : Any, D : Any>(
     }
 }
 
-/** App-scoped playback preferences. Never change system volume or routing for other apps. */
+/** App-scoped playback preferences, for players on the main thread and on the cue thread. Never change system volume or routing for other apps. */
 internal class GameAudioOutput(
     private val manager: AudioManager,
     val notices: NoticeCenter,
 ) : AudioDeviceCallback(), AudioRouting.OnRoutingChangedListener {
-    private val main = Handler(Looper.getMainLooper())
-    private var preferHdmi = AppSettings().preferHdmiAudio
+    /** Android's news about routes comes here. Handling it on the main thread held up the picture by up to 80 ms. */
+    private val routeThread = HandlerThread("GameRoutes").apply { start() }
+    private val routeWork = Handler(routeThread.looper)
+    @Volatile private var preferHdmi = AppSettings().preferHdmiAudio
+    /** Guarded by itself. */
     private val routes = HdmiRoutes<AudioRouting, AudioDeviceInfo>(::request, ::reportMismatch)
 
     init {
-        manager.registerAudioDeviceCallback(this, main)
+        manager.registerAudioDeviceCallback(this, routeWork)
         refresh()
     }
 
     fun configure(enabled: Boolean) {
         if (enabled == preferHdmi) return
         preferHdmi = enabled
-        refresh()
+        routeWork.post(::refresh)
     }
 
     override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = refresh()
@@ -79,11 +82,11 @@ internal class GameAudioOutput(
             it.type == AudioDeviceInfo.TYPE_HDMI || it.type == AudioDeviceInfo.TYPE_HDMI_ARC ||
                 it.type == AudioDeviceInfo.TYPE_HDMI_EARC
         }
-        routes.update(preferHdmi, hdmi)
+        synchronized(routes) { routes.update(preferHdmi, hdmi) }
     }
 
     fun attach(player: AudioRouting, staticFrames: Int? = null) {
-        routes.attach(player) {
+        val playing = {
             when (player) {
                 // Android can report the idle speaker after a one-shot has finished, even
                 // while the cached track's play state still says PLAYING.
@@ -93,11 +96,16 @@ internal class GameAudioOutput(
                 else -> false
             }
         }
-        player.addOnRoutingChangedListener(this, main)
+        synchronized(routes) { routes.attach(player, playing) }
+        player.addOnRoutingChangedListener(this, routeWork)
     }
 
     override fun onRoutingChanged(router: AudioRouting) {
-        if (routes.contains(router)) routes.observed(router, router.routedDevice)
+        // A starting sound may pass through the speaker for a moment on its way to the TV.
+        routeWork.postDelayed({
+            // A released player has no route to ask for, so ask while it cannot be released.
+            synchronized(routes) { if (routes.contains(router)) routes.observed(router, router.routedDevice) }
+        }, ROUTE_SETTLE_MS)
     }
 
     private fun request(player: AudioRouting, device: AudioDeviceInfo?): Boolean = try {
@@ -122,9 +130,11 @@ internal class GameAudioOutput(
     }
 
     fun release(player: AudioRouting) {
-        if (routes.contains(player)) {
-            routes.detach(player)
-            player.removeOnRoutingChangedListener(this)
+        synchronized(routes) {
+            if (routes.contains(player)) {
+                routes.detach(player)
+                player.removeOnRoutingChangedListener(this)
+            }
         }
         when (player) {
             is AudioTrack -> player.release()
@@ -132,5 +142,12 @@ internal class GameAudioOutput(
         }
     }
 
-    fun close() = manager.unregisterAudioDeviceCallback(this)
+    fun close() {
+        manager.unregisterAudioDeviceCallback(this)
+        routeThread.quitSafely()
+    }
+
+    private companion object {
+        const val ROUTE_SETTLE_MS = 300L
+    }
 }

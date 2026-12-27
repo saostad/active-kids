@@ -1,9 +1,11 @@
 package com.activekids.ui
 
+import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -75,6 +77,7 @@ import com.activekids.game.motion.GenesisRomLibrary
 import com.activekids.game.motion.SegaCoverArt
 import com.activekids.game.withDifficulty
 import com.activekids.i18n.AppLanguage
+import com.activekids.display.PictureLimit
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
 import com.activekids.pose.CameraController
@@ -374,7 +377,7 @@ private fun HomeScreen(
         }
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
             // When a TV is connected this is a live preview of what the TV shows.
-            AndroidView(factory = { GameView(it, app.engine) }, modifier = Modifier.fillMaxSize())
+            AndroidView(factory = { GameView(it, app.engine, (it as? Activity)?.window) }, modifier = Modifier.fillMaxSize())
             // Preview capture (debug builds) records the bare game screen, so the chip stays out of the frame.
             if (!showPanel && !app.engine.previewCapture) {
                 Row(
@@ -437,6 +440,9 @@ private fun HomeScreen(
     }
 }
 
+/** Below this the picture looks jerky. */
+private const val GOOD_PICTURE_FPS = 50
+
 @Composable
 private fun StatusCard(tv: TvState, cam: CameraController.Status, trk: PoseTracker.Status, engine: EngineStatus) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
@@ -476,6 +482,22 @@ private fun StatusCard(tv: TvState, cam: CameraController.Status, trk: PoseTrack
                 }
             }
             StatusLine(tr("Tracking", "ردیابی"), tracking, ok = trk.ready && !trk.failed)
+            StatusLine(
+                tr("Picture", "تصویر"),
+                tr("${engine.pictureFps} fps · ${engine.pictureMs} ms", "${AppLocale.num(engine.pictureFps)} فریم/ث · ${AppLocale.num(engine.pictureMs)} میلی‌ث") +
+                    if (engine.pictureLimit == PictureLimit.SLOW) tr(" · 120 is too heavy", " · ۱۲۰ سنگین است") else "",
+                ok = engine.pictureFps >= GOOD_PICTURE_FPS,
+            )
+            val heat = engine.heat
+            StatusLine(
+                tr("Phone heat", "دمای گوشی"),
+                when {
+                    heat <= PowerManager.THERMAL_STATUS_NONE -> tr("Normal", "عادی")
+                    heat <= PowerManager.THERMAL_STATUS_LIGHT -> tr("Warm", "گرم")
+                    else -> tr("Hot, so everything runs slower", "داغ است و همه چیز کندتر اجرا می‌شود")
+                },
+                ok = heat <= PowerManager.THERMAL_STATUS_LIGHT,
+            )
             StatusLine(tr("Players", "بازیکنان"), AppLocale.num(engine.playersSeen), ok = engine.playersSeen > 0)
         }
     }

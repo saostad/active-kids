@@ -116,7 +116,8 @@ class MainActivity : ComponentActivity() {
                 combine(permission, app.settings.settings, simDriver?.running ?: flowOf(false)) { p, s, sim ->
                     Triple(p, s, sim)
                 }.collect { (p, s, sim) ->
-                    if (sim) camera.unbind()
+                    // Measuring the speed of a real round needs the camera and tracking to run beside the simulated players.
+                    if (sim && !intent.getBooleanExtra("sim_with_camera", false)) camera.unbind()
                     else if (p == CameraPermission.GRANTED && hasCameraPermission()) camera.bind(s.camera, s.resolution, s.cameraFps)
                 }
             }
