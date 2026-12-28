@@ -1122,11 +1122,11 @@ private fun NoticeList(notices: List<Notice>, onDismiss: (String) -> Unit) {
     }
 }
 
-/** Every act that has been reached can be played again. */
+/** Every act that has been reached (plus the unlocked Jet Flight chapter) can be played. */
 @Composable
 private fun TrailStageRow(engine: EngineStatus, onSelect: (TrailStage) -> Unit) = SettingDropdownRow(
     label = tr("Stage", "مرحله"),
-    options = List(engine.trailReached.index + 1, TrailStage::at),
+    options = engine.unlockedTrailStages,
     selectedLabel = engine.trailStart.stage.title,
     isSelected = { it == engine.trailStart.stage },
     optionLabel = { "${it.title} · ${it.mission.title}" },

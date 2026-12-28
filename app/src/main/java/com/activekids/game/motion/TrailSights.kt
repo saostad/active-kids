@@ -21,7 +21,7 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
     fun draw(scene: Scene, base: Float, distance: Float, timeMs: Long, zoneAt: (Float) -> TrailZone, aim: Pair<TrailSection, TrailRoad>?) {
         val t = timeMs / 1000f
         for (section in plan.between(base - 10f, base + TrailWorld.LAST + SIGN_METRES)) {
-            val z = zoneAt(section.start).ordinal + 1
+            val z = zoneAt(section.start).sceneryNumber
             if (section.splits) crossing(scene, section, section.start - SIGN_METRES - base, section.start - SIGN_METRES - distance, t, aim?.takeIf { it.first === section }?.second)
             if (section.kind == TrailSpecial.FORK) island(scene, section, base, z)
             if (section.kind == TrailSpecial.BIG_JUMP) spectacle(scene, section, base, distance, t, z)
@@ -160,7 +160,7 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
                 scene.put(mesh, way * (5.6f + 1.6f * i / count) + 0.9f * cos(a), height + 0.6f * sin(a * 1.7f) + 3.5f * near * near, s + 1.5f * sin(a), size * grown, yaw = a, wing = beat * sin(t * 17f + i * 2f))
             }
             val r = chance(slot, 73)
-            when (zoneAt(at).ordinal + 1) {
+            when (zoneAt(at).sceneryNumber) {
                 1 -> if (r < 0.4f) over("dolphin", 3, 1.25f) else if (r < 0.75f) friends("bunny", 3, 0.95f) else flutter("butterfly", 5, 1.3f, 1f, 0.24f)
                 2 -> if (r < 0.4f) over("koi", 3, 1.2f) else if (r < 0.7f) friends("bunny", 3, 0.95f) else flutter("butterfly", 5, 1.3f, 1f, 0.24f)
                 3 -> if (r < 0.5f) friends("bunny", 3, 0.95f) else flutter("duck3", 3, 0.55f, 1.3f, 0.4f)

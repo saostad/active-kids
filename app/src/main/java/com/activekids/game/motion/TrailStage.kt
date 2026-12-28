@@ -6,11 +6,12 @@ import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
 import kotlin.math.roundToInt
 
-/** What an act asks for. The goal counts coins, freed animals or hits on the boss. */
+/** What an act asks for. The goal counts coins, freed animals, hits on the boss, or canyon passes in flight. */
 enum class TrailMission(private val enTitle: String, private val faTitle: String) {
     COINS("Collect coins", "سکه جمع کن"),
     FRIENDS("Free the animals", "حیوان‌ها را آزاد کن"),
-    BOSS("Beat the boss", "غول آخر را شکست بده");
+    BOSS("Beat the boss", "غول آخر را شکست بده"),
+    FLIGHT("Clear canyon gates", "از موانع دره رد شو");
 
     val title: String get() = tr(enTitle, faTitle)
 }
@@ -22,10 +23,27 @@ data class TrailStage(val zone: TrailZone, val act: Int) {
     }
 
     val index get() = zone.ordinal * ACTS + act - 1
-    val mission get() = TrailMission.entries[act - 1]
+    val isFlight get() = zone.flight
+    val mission get() = if (isFlight) TrailMission.FLIGHT else TrailMission.entries[act - 1]
     val next: TrailStage? get() = (index + 1).takeIf { it < COUNT }?.let(::at)
     val label: String get() = "${AppLocale.num(zone.ordinal + 1)}-${AppLocale.num(act)}"
     val title: String get() = "${zone.title} $label"
+
+    /** Ground world shown during the boarding runway before a flight act launches. */
+    internal val runwayZone: TrailZone
+        get() = when {
+            !isFlight -> zone
+            act == 1 -> TrailZone.SUNSET_CANYON
+            act == 2 -> TrailZone.GLACIER_PASS
+            else -> TrailZone.STARLIGHT_CIRCUIT
+        }
+
+    /** First and second canyon sectors flown in a flight act (switched at the midpoint checkpoint). */
+    internal fun flightSector(afterCheckpoint: Boolean): RallySector = when (act) {
+        1 -> if (afterCheckpoint) RallySector.JUNGLE else RallySector.MESA
+        2 -> if (afterCheckpoint) RallySector.MESA else RallySector.FROST
+        else -> RallySector.SALVAGE
+    }
 
     /** How crowded the road is, 1..3. The first level stays easy; from the third on it is full. */
     internal val intensity get() = 1 + (index / ACTS + (act - 1) / 2).coerceAtMost(2)
@@ -38,7 +56,36 @@ data class TrailStage(val zone: TrailZone, val act: Int) {
         TrailMission.COINS -> (actSeconds / 60f * settings.runnerCoinGoal * difficulty.goalMultiplier).roundToInt()
         TrailMission.FRIENDS -> (actSeconds / settings.runnerFriendSeconds.toFloat() * FRIEND_SHARE * difficulty.goalMultiplier).roundToInt()
         TrailMission.BOSS -> settings.runnerBossHits
+        TrailMission.FLIGHT -> JetstreamRace.cruisePasses(flightSettings(settings, difficulty), actSeconds * 1000L)
     }.coerceAtLeast(1)
+
+    /** Scales jet speed, lean sensitivity and hazard width for the act and difficulty. */
+    internal fun flightSettings(settings: AppSettings, difficulty: GameDifficulty): AppSettings {
+        val speedScale = when (difficulty) {
+            GameDifficulty.EASY -> 0.83f
+            GameDifficulty.MEDIUM -> 1f
+            GameDifficulty.HARD -> 1.18f
+        } * when (act) {
+            1 -> 0.94f
+            2 -> 1.0f
+            else -> 1.08f
+        }
+        val leanShift = when (difficulty) {
+            GameDifficulty.EASY -> -5f
+            GameDifficulty.MEDIUM -> 0f
+            GameDifficulty.HARD -> 5f
+        }
+        val widthShift = when (difficulty) {
+            GameDifficulty.EASY -> -5f
+            GameDifficulty.MEDIUM -> 0f
+            GameDifficulty.HARD -> 4f
+        } + (act - 1) * 2f
+        return settings.copy(
+            jetSpeedKmh = (settings.jetSpeedKmh * speedScale).coerceIn(480f, 900f),
+            jetLeanPercent = (settings.jetLeanPercent + leanShift).coerceIn(20f, 65f),
+            jetObstaclePercent = (settings.jetObstaclePercent + widthShift).coerceIn(30f, 55f),
+        )
+    }
 
     companion object {
         const val ACTS = 3
@@ -48,6 +95,7 @@ data class TrailStage(val zone: TrailZone, val act: Int) {
         fun actSeconds(settings: AppSettings) = settings.runnerZoneMinutes * 60 / ACTS
 
         val FIRST = TrailStage(TrailZone.entries.first(), 1)
+        val FIRST_FLIGHT = TrailStage(TrailZone.JETSTREAM, 1)
 
         fun at(index: Int) = index.coerceIn(0, COUNT - 1).let { TrailStage(TrailZone.entries[it / ACTS], it % ACTS + 1) }
     }

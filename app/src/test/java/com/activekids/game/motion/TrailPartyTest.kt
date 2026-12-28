@@ -58,7 +58,7 @@ class TrailPartyTest {
         }
         assertTrue("Both followed one leader", apart)
         // Each camera is on its own player's road.
-        val (a, b) = match.tiles.map { it.frame }
+        val (a, b) = match.tiles.map { checkNotNull(it.frame) }
         assertEquals(TrailRoad.LEFT, a.road)
         assertEquals(TrailRoad.RIGHT, b.road)
     }
@@ -78,7 +78,7 @@ class TrailPartyTest {
         assertArrayEquals(floatArrayOf(0f, 0f, 0.5f, 1f), match.tiles[0].place, 1e-4f)
         assertArrayEquals(floatArrayOf(0.5f, 0f, 0.5f, 1f), match.tiles[1].place, 1e-4f)
         // The friend is seen in the other one's view.
-        assertEquals(2, match.tiles[0].frame.runners.map { it.character }.toSet().size)
+        assertEquals(2, checkNotNull(match.tiles[0].frame).runners.map { it.character }.toSet().size)
     }
 
     @Test
@@ -355,7 +355,10 @@ class TrailPartyTest {
                 now += 33L
                 match.party.runs.values.forEach { run -> run.trail.events.forEach { seen += it.type } }
                 most = maxOf(most, match.tiles.size)
-                for (tile in match.tiles) assertTrue(tile.frame.view.all { it.isFinite() } && tile.frame.things.all { it.isFinite() })
+                for (tile in match.tiles) {
+                    val f = checkNotNull(tile.frame)
+                    assertTrue(f.view.all { it.isFinite() } && f.things.all { it.isFinite() })
+                }
             }
             assertEquals(4, most)
             for (type in listOf(TrailEventType.THROW_PICKUP, TrailEventType.THROWN)) assertTrue("$stage: no $type", type in seen)

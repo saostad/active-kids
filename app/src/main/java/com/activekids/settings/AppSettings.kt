@@ -213,6 +213,7 @@ data class AppSettings(
     val jetArmReachPercent: Float = 65f,
     val jetSkimPercent: Float = 65f,
     val jetRechargeSeconds: Float = 1.5f,
+    val jetBoardingSeconds: Float = 3.6f,
     val penguinLeanPercent: Float = 30f,
     val penguinTravelSeconds: Float = 2.8f,
     val penguinSteerSpeed: Float = 1.5f,
@@ -1079,7 +1080,10 @@ object SettingSpecs {
                 "مهلت خطای ردیابی", "وقفه‌های کوتاه در ردیابی دست که همچنان بی‌حرکت محسوب می‌شوند.",
                 0f..0.8f, 0.05f, " s", { it.freezeTrackingGraceSeconds }, { s, v -> s.copy(freezeTrackingGraceSeconds = v) }),
         )),
-        SettingSectionSpec("Jetstream Rally", "Jetstream Rally", "رالی جت", listOf(
+        SettingSectionSpec("Trail Dash · Jet Flight", "Trail Dash · Jet Flight", "مسیر دویدن · پرواز جت", listOf(
+            gameNumber("jetBoardingSeconds", "Boarding intro", "Length of the runway sprint and jump into the jet before flight begins (0 skips it).",
+                "انیمیشن سوار شدن به هواپیما", "مدت زمان دویدن و پرش کاراکتر به داخل هواپیما پیش از شروع پرواز (۰ یعنی بدون انیمیشن).",
+                0f..6f, 0.2f, " s", { it.jetBoardingSeconds }, { s, v -> s.copy(jetBoardingSeconds = v) }),
             gameNumber("jetSpeedKmh", "Cruising speed", "Flight speed between boosts.",
                 "سرعت پرواز", "سرعت عادی پرواز بدون شتاب.",
                 480f..900f, 30f, " km/h", { it.jetSpeedKmh }, { s, v -> s.copy(jetSpeedKmh = v) }),

@@ -28,7 +28,6 @@ import com.activekids.game.motion.LavaPhase
 import com.activekids.game.motion.MagicPianoGame
 import com.activekids.game.motion.MagicPianoLogic
 import com.activekids.game.motion.MeteorShieldGame
-import com.activekids.game.motion.JetstreamRallyGame
 import com.activekids.game.motion.PenguinParadeGame
 import com.activekids.game.motion.PianoTileState
 import com.activekids.game.motion.Point
@@ -340,7 +339,18 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 }
             }
             is TrailDashGame -> {
-                val body = trailBody[slot]
+                if (game.isFlight) {
+                    val lean = game.flightTargetLean(slot) * torso
+                    val spread = game.flightSpreadArms(slot)
+                    val reach = torso * if (spread) 1.4f else 0.45f
+                    val handY = if (spread) baseHipY - torso else baseHipY
+                    buildStandingPose(
+                        baseCx, baseHipY, torso,
+                        Point(baseCx + lean - reach, handY), Point(baseCx + lean + reach, handY),
+                        mirror, shoulderShiftX = lean,
+                    )
+                } else {
+                    val body = trailBody[slot]
                 // Seats go to whoever raised a hand first, which need not be the order in which these bodies stand.
                 val slot = game.debugSlotAt(baseCx) ?: slot
                 var cx = baseCx
@@ -407,6 +417,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                     Point(cx + torso * 0.55f, hipY - torso * 0.1f)
                 }
                 buildStandingPose(cx, hipY, torso, lh, rh, mirror, rightFootTarget = if (kicks) Point(cx + torso * 0.6f, hipY + torso * 0.7f) else null)
+                }
             }
             is HorseJumpGame -> {
                 val cue = game.activeCueForSim
@@ -613,14 +624,6 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                     lastDanceCx[slot] = cx
                     buildStandingPose(cx, baseHipY, torso, lh, rh, mirror)
                 }
-            }
-            is JetstreamRallyGame -> {
-                val lean = game.targetLean * torso
-                val reach = torso * if (game.spreadArms) 1.4f else .45f
-                val handY = if (game.spreadArms) baseHipY - torso else baseHipY
-                buildStandingPose(baseCx, baseHipY, torso,
-                    Point(baseCx + lean - reach, handY), Point(baseCx + lean + reach, handY),
-                    mirror, shoulderShiftX = lean)
             }
             is PenguinParadeGame -> {
                 val nextRow = game.pendingRows.firstOrNull()

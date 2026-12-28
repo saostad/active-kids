@@ -13,7 +13,6 @@ import java.io.IOException
 internal object MenuIconAssets {
     private val FILES = mapOf(
         GameKind.BUBBLE_POP to "bubble_pop.webp",
-        GameKind.JETSTREAM_RALLY to "jetstream_rally.webp",
         GameKind.HORSE_JUMP to "horse_jump.webp",
         GameKind.FREEZE_DANCE to "freeze_dance.webp",
     )

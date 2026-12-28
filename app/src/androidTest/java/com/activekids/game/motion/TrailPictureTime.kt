@@ -64,27 +64,45 @@ class TrailPictureTime : Instrumentation() {
         for ((z, zone) in TrailZone.entries.withIndex()) {
             val times = FloatArray(PICTURES)
             var prepare = 0L
-            world.start(zone, lights[z % lights.size], z * 2_000f)
-            for (i in 0 until PICTURES) {
-                val time = i * 16L
-                val distance = z * 2_000f + time * SPEED * 3f
-                val road = plan.at(distance)?.roads?.keys?.firstOrNull() ?: TrailRoad.MAIN
-                val runners = listOf(-2.3f, 2.3f).map { side ->
-                    TrailWorld.RunnerView(
-                        if (side < 0f) TrailCharacter.DASH else TrailCharacter.BLAZE, road, side, 0f, 0f, false, false, landing = false, boosting = true,
-                        stride = time / 400f % 1f, bank = 0f, shield = 0xA855F7, blink = false, accent = 0x38BDF8, spin = 0f,
+            if (zone.flight) {
+                for (i in 0 until PICTURES) {
+                    val time = i * 16L
+                    val before = System.nanoTime()
+                    val sector = RallySector.entries[(i / 100) % RallySector.entries.size]
+                    val flight = RallyFrame(
+                        sector = sector, time = time / 1000f, distance = i * 5.2f, position = 0.25f, speed = 870f,
+                        bank = -0.2f, thrust = if (i % 120 < 40) 1f else 0f, opacity = 1f,
+                        remaining = 200f - (i % 60) * 3f, obstacle = 0f, radius = 5f, sincePass = 30f, passedObstacle = 0f,
                     )
+                    val ready = System.nanoTime()
+                    prepare += ready - before
+                    renderer.render(TrailPicture(places.map { TrailPicture.Tile(null, it, flight) }), WIDTH, HEIGHT)
+                    glReadPixels(WIDTH / 2, HEIGHT / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel)
+                    times[i] = (System.nanoTime() - ready) / 1e6f
                 }
-                val before = System.nanoTime()
-                world.advance(16L, distance, zone, lights[z % lights.size], null, lights[z % lights.size], road, runners, boosting = true)
-                val items = (1..14).map { TrailWorld.Item(if (it % 3 == 0) "jump${z + 1}" else "ring", (it % 3 - 1) * 2.3f, 1f, distance + it * 9f, road = road) }
-                val frame = world.frame(distance, time, 0.5f, items, runners, TrailSparks(Random(1)), 0f to 0f, road)
-                val ready = System.nanoTime()
-                prepare += ready - before
-                renderer.render(TrailPicture(places.map { TrailPicture.Tile(frame, it) }), WIDTH, HEIGHT)
-                // Reading a pixel back waits until the picture is really finished.
-                glReadPixels(WIDTH / 2, HEIGHT / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel)
-                times[i] = (System.nanoTime() - ready) / 1e6f
+            } else {
+                world.start(zone, lights[z % lights.size], z * 2_000f)
+                for (i in 0 until PICTURES) {
+                    val time = i * 16L
+                    val distance = z * 2_000f + time * SPEED * 3f
+                    val road = plan.at(distance)?.roads?.keys?.firstOrNull() ?: TrailRoad.MAIN
+                    val runners = listOf(-2.3f, 2.3f).map { side ->
+                        TrailWorld.RunnerView(
+                            if (side < 0f) TrailCharacter.DASH else TrailCharacter.BLAZE, road, side, 0f, 0f, false, false, landing = false, boosting = true,
+                            stride = time / 400f % 1f, bank = 0f, shield = 0xA855F7, blink = false, accent = 0x38BDF8, spin = 0f,
+                        )
+                    }
+                    val before = System.nanoTime()
+                    world.advance(16L, distance, zone, lights[z % lights.size], null, lights[z % lights.size], road, runners, boosting = true)
+                    val items = (1..14).map { TrailWorld.Item(if (it % 3 == 0) "jump${zone.sceneryNumber}" else "ring", (it % 3 - 1) * 2.3f, 1f, distance + it * 9f, road = road) }
+                    val frame = world.frame(distance, time, 0.5f, items, runners, TrailSparks(Random(1)), 0f to 0f, road)
+                    val ready = System.nanoTime()
+                    prepare += ready - before
+                    renderer.render(TrailPicture(places.map { TrailPicture.Tile(frame, it) }), WIDTH, HEIGHT)
+                    // Reading a pixel back waits until the picture is really finished.
+                    glReadPixels(WIDTH / 2, HEIGHT / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel)
+                    times[i] = (System.nanoTime() - ready) / 1e6f
+                }
             }
             val error = glGetError()
             check(error == GL_NO_ERROR) { "GL error $error in $zone" }

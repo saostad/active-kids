@@ -54,11 +54,28 @@ class GameProgressRepository(private val prefs: SharedPreferences? = null) {
     /** How far Trail Dash has been unlocked, where its next round begins, and the stars of each act. */
     var trailReached: TrailStage = TrailStage.at(prefs?.getInt("trail_reached", 0) ?: 0)
         private set
-    var trailStart: TrailStart = TrailStart(
-        TrailStage.at((prefs?.getInt("trail_stage", 0) ?: 0).coerceAtMost(trailReached.index)),
-        checkpoint = prefs?.getBoolean("trail_checkpoint", false) ?: false,
-        done = (prefs?.getInt("trail_done", 0) ?: 0).coerceAtLeast(0),
+    /** Flight chapter (9-1) is open from the start so kids can try jet stages right away, and unlocks 9-2..9-3 in order. */
+    var trailFlightReached: TrailStage = TrailStage.at(
+        maxOf(TrailStage.FIRST_FLIGHT.index, prefs?.getInt("trail_flight_reached", TrailStage.FIRST_FLIGHT.index) ?: TrailStage.FIRST_FLIGHT.index),
     )
+        private set
+
+    fun isTrailUnlocked(stage: TrailStage): Boolean =
+        if (stage.isFlight) stage.index <= maxOf(trailFlightReached.index, trailReached.index)
+        else stage.index <= trailReached.index
+
+    val unlockedTrailStages: List<TrailStage>
+        get() = List(TrailStage.COUNT, TrailStage::at).filter(::isTrailUnlocked)
+
+    var trailStart: TrailStart = run {
+        val saved = TrailStage.at(prefs?.getInt("trail_stage", 0) ?: 0)
+        val stage = if (isTrailUnlocked(saved)) saved else trailReached
+        TrailStart(
+            stage,
+            checkpoint = prefs?.getBoolean("trail_checkpoint", false) ?: false,
+            done = (prefs?.getInt("trail_done", 0) ?: 0).coerceAtLeast(0),
+        )
+    }
         private set
     private val trailStars = IntArray(TrailStage.COUNT) { (prefs?.getInt("trail_stars_$it", 0) ?: 0).coerceIn(0, 3) }
 
@@ -66,7 +83,7 @@ class GameProgressRepository(private val prefs: SharedPreferences? = null) {
 
     /** Remembers where Trail Dash goes on. Acts that were never reached stay closed. */
     fun saveTrailStart(start: TrailStart) {
-        if (start.stage.index > trailReached.index) return
+        if (!isTrailUnlocked(start.stage)) return
         trailStart = start
         prefs?.edit()
             ?.putInt("trail_stage", start.stage.index)
@@ -78,10 +95,18 @@ class GameProgressRepository(private val prefs: SharedPreferences? = null) {
     /** Opens the act after [stage] and goes on there. After the last one it starts over. */
     fun finishTrailStage(stage: TrailStage, stars: Int) {
         trailStars[stage.index] = maxOf(trailStars[stage.index], stars)
-        stage.next?.let { if (it.index > trailReached.index) trailReached = it }
+        stage.next?.let { next ->
+            if (stage.isFlight) {
+                if (next.index > trailFlightReached.index) trailFlightReached = next
+                if (trailReached.index >= TrailStage.FIRST_FLIGHT.index - 1 && next.index > trailReached.index) trailReached = next
+            } else {
+                if (next.index > trailReached.index) trailReached = next
+            }
+        }
         prefs?.edit()
             ?.putInt("trail_stars_${stage.index}", trailStars[stage.index])
             ?.putInt("trail_reached", trailReached.index)
+            ?.putInt("trail_flight_reached", trailFlightReached.index)
             ?.apply()
         saveTrailStart(TrailStart(stage.next ?: TrailStage.FIRST))
     }

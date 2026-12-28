@@ -108,6 +108,7 @@ enum class TrailZone private constructor(
     val accent: Long = 0xFF34D399,
     val sky: Long = 0xFF101C35,
     internal val signature: TrailObstacleKind = TrailObstacleKind.LOG,
+    val flight: Boolean = false,
 ) {
     EMERALD_COAST("PALM COAST", "ساحل نخل", "Sunny Cliffs & Palms", "صخره‌های آفتابی و نخلستان"),
     SKY_SANCTUARY("CLOUD TEMPLE", "معبد ابرها", "Floating Ruins & Clouds", "خرابه‌های معلق میان ابرها"),
@@ -116,10 +117,17 @@ enum class TrailZone private constructor(
     SUNSET_CANYON("SUNSET CANYON", "دره غروب", "Red Rock Mesas", "صخره‌های سرخ غروب", 0xFFFFAF67, 0xFF4A162A, TrailObstacleKind.LOG),
     LANTERN_HARBOR("LANTERN HARBOR", "بندر فانوس", "Night Docks", "اسکله شبانه", 0xFFFFCF85, 0xFF123238, TrailObstacleKind.VINE),
     CRYSTAL_CAVERNS("CRYSTAL CAVERNS", "غارهای بلورین", "Underground Spires", "مناره‌های زیرزمینی", 0xFFD3A6FF, 0xFF2D1856, TrailObstacleKind.BOULDER),
-    STARLIGHT_CIRCUIT("STARLIGHT CIRCUIT", "پیست ستارگان", "Orbital Skyline", "افق کهکشانی", 0xFFFF91D2, 0xFF15163C, TrailObstacleKind.VINE);
+    STARLIGHT_CIRCUIT("STARLIGHT CIRCUIT", "پیست ستارگان", "Orbital Skyline", "افق کهکشانی", 0xFFFF91D2, 0xFF15163C, TrailObstacleKind.VINE),
+    JETSTREAM("JETSTREAM SKY", "پرواز جت", "Supersonic Canyon Flight", "پرواز مافوق صوت در دره‌ها", 0xFF35E6FF, 0xFF102448, TrailObstacleKind.BOULDER, flight = true);
 
     val title: String get() = tr(enTitle, faTitle)
     val subtitle: String get() = tr(enSubtitle, faSubtitle)
+    /** 1-based scenery asset index (1..8). Flight zones reuse a ground world for their boarding runway. */
+    internal val sceneryNumber: Int get() = if (flight) 5 else ordinal + 1
+
+    companion object {
+        val running: List<TrailZone> get() = entries.filterNot { it.flight }
+    }
 }
 
 internal data class TrailEvent(
@@ -368,6 +376,7 @@ internal class TrailDashLogic(
             TrailMission.FRIENDS -> doneBefore + friends
             // The last hit counts when the boss has fallen.
             TrailMission.BOSS -> boss?.let { it.hits - maxOf(it.left, if (it.downMs > 0L) 1 else 0) } ?: 0
+            TrailMission.FLIGHT -> 0
         }
 
     val obstacles: Iterable<TrailObstacle> get() = pending

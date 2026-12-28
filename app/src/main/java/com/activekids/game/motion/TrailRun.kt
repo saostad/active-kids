@@ -523,7 +523,7 @@ internal class TrailRun(
         if (ahead in 0f..SEEN_AHEAD && friend.trail.road == trail.road) sparks.burst(40, friend.side, 1f, friend.distance, 0xFF8A2E, 10f, 0.5f, 700f, along = speed * 0.4f)
     }
 
-    private fun zoneAt(at: Float) = world.zoneAt(at).ordinal + 1
+    private fun zoneAt(at: Float) = world.zoneAt(at).sceneryNumber
 
     /** What an obstacle looks like depends on the level. Animals move, rolling things come closer, plants sway. Its arrival is the only thing that counts. */
     private fun show(o: TrailObstacle): TrailWorld.Item? {
@@ -619,7 +619,7 @@ internal class TrailRun(
         val stage = stage ?: return
         val falling = if (boss.left > 0) 0f else 1f - boss.downMs / BOSS_FALL_MS
         if (falling >= 1f) return
-        val z = stage.zone.ordinal + 1
+        val z = stage.zone.sceneryNumber
         val t = trail.elapsedMs / 1000f
         val look = BOSSES[z - 1]
         val hurt = boss.hurtMs / 900f
@@ -1221,12 +1221,16 @@ internal class TrailRun(
             else -> tr("4th", "چهارم")
         }
 
-        /** A coin, or an animal's heart where animals are counted. */
+        /** A coin, a jet boost icon for flight stages, or an animal's heart where animals are counted. */
         fun drawMissionIcon(canvas: Canvas, assets: TrailDashAssets, mission: TrailMission?, x: Float, y: Float, half: Float, paint: Paint, bitmapPaint: Paint, rect: RectF) {
             if (mission == TrailMission.FRIENDS) {
                 paint.color = 0x99BDF4FF.toInt()
                 canvas.drawCircle(x, y, half * 1.06f, paint)
                 ArcadeArt.drawHeart(canvas, x, y + 2f, half * 0.56f, 0xFFFF7FA8.toInt(), Color.WHITE)
+            } else if (mission == TrailMission.FLIGHT) {
+                paint.color = 0xCC35E6FF.toInt()
+                canvas.drawCircle(x, y, half * 1.04f, paint)
+                ArcadeArt.drawStar(canvas, x, y, half * 0.72f, half * 0.34f, Color.WHITE)
             } else assets.propCoin?.let {
                 rect.set(x - half, y - half, x + half, y + half)
                 canvas.drawBitmap(it, null, rect, bitmapPaint)

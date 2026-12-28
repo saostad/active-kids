@@ -78,7 +78,7 @@ class PlayabilitySimulationTest {
     @Test
     fun trailDashStaysPlayableAtItsFastest() {
         val fast = settings.copy(runnerSpeedGainPercent = 100)
-        for (zone in TrailZone.entries) {
+        for (zone in TrailZone.running) {
             val plan = TrailPlan(7, 0.03f, 270f, 210f, 270f)
             val trail = TrailDashLogic(
                 ms(fast.runnerApproachSeconds), ms(fast.runnerSpacingSeconds), fast.runnerStepPercent / 100f,
@@ -145,23 +145,28 @@ class PlayabilitySimulationTest {
 
     @Test
     fun jetstreamCanBeWonWithDelayedSteeringEvenOnTheFastestCourse() {
-        val kind = GameKind.JETSTREAM_RALLY
         val fast = settings.copy(jetSpeedKmh = 900f, jetSpacingMeters = 400f, jetBoostPercent = 50f,
             jetBoostSeconds = 3f, jetSteerSpeed = 2.5f, jetObstaclePercent = 55f)
-        for (course in listOf(settings, fast)) for (level in GameDifficulty.entries) {
-            val config = course.withDifficulty(kind.name, level)
-            val race = JetstreamRace(config.effectiveFor(kind), Random(5))
+        val actSeconds = 60
+        for (course in listOf(settings, fast)) for (act in 1..TrailStage.ACTS) for (level in GameDifficulty.entries) {
+            val stage = TrailStage(TrailZone.JETSTREAM, act)
+            val tuned = stage.flightSettings(course, level)
+            val target = stage.goal(course, level, actSeconds)
+            val race = JetstreamRace(tuned, Random(5))
             var reactAt = 0L
             var lean = 0f
-            runToGoal(kind, config) { time, dt ->
+            var time = 0L
+            while (time < actSeconds * 1000L) {
+                time += 50L
                 val checkpoint = race.checkpoint
-                if (time - dt >= reactAt) {
+                if (time - 50L >= reactAt) {
                     lean = if (race.obstacle != 0f) 0f else race.fullLean * (if (checkpoint % 4 == 1) .8f else -.8f)
                 }
-                race.advance(dt, lean, armsOut = race.obstacle != 0f)
-                if (race.checkpoint != checkpoint) reactAt = time + 450
-                listOf(race.score) to race.hits
+                race.advance(50L, lean, armsOut = race.obstacle != 0f)
+                if (race.checkpoint != checkpoint) reactAt = time + 450L
             }
+            assertTrue("Act $act ($level): score ${race.score} < target $target", race.score >= target)
+            assertTrue("Act $act ($level): too many hits (${race.hits})", race.hits <= course.mistakeLimit)
         }
     }
 

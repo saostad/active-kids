@@ -76,13 +76,15 @@ internal class TrailRenderer(private val assets: AssetManager) {
     private val emptyVao = vertexArray()
     private val roadMesh: Mesh
     private val landMesh: Mesh
+    private val noiseTex: Int
+    private var flightCourse: JetstreamCourse? = null
     private var upload = ByteBuffer.allocateDirect(64 * 1024).order(ByteOrder.nativeOrder())
 
     init {
         loadWorld()
         roadMesh = roadStrip()
         landMesh = landSheet()
-        noise()
+        noiseTex = noise()
         glDepthFunc(GL_LEQUAL)
         checkGl("load")
     }
@@ -216,7 +218,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
     }
 
     /** Four channels of soft noise that repeat seamlessly; everything rough or wavy in the world comes from it. */
-    private fun noise() {
+    private fun noise(): Int {
         val n = 256
         val random = Random(7)
         val sum = FloatArray(n * n * 4)
@@ -250,6 +252,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
         glGenerateMipmap(GL_TEXTURE_2D)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        return id[0]
     }
 
     /** The road's nodes, one per row, on the second texture unit. */
@@ -304,8 +307,18 @@ internal class TrailRenderer(private val assets: AssetManager) {
                 glClear(GL_DEPTH_BUFFER_BIT)
                 glDisable(GL_SCISSOR_TEST)
             }
+            val flight = tile.flight
+            if (flight != null) {
+                val course = flightCourse ?: JetstreamCourse(assets).also { flightCourse = it }
+                course.renderTile(flight, x, y, w, h)
+                glDepthFunc(GL_LEQUAL)
+                return@forEachIndexed
+            }
+            val frame = tile.frame ?: return@forEachIndexed
+            glActiveTexture(GL_TEXTURE0)
+            glBindTexture(GL_TEXTURE_2D, noiseTex)
             glViewport(x, y, w, h)
-            view(i, tile.frame)
+            view(i, frame)
         }
         glBindVertexArray(0)
         checkGl("render")

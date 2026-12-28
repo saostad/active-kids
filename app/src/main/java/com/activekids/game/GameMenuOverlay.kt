@@ -729,16 +729,17 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
         ArcadeArt.drawOutlinedText(canvas, tr("STEP 1 · Choose your Trail Dash runner", "گام ۱ · دونده مسیر دویدن را انتخاب کن"), 960f, 104f, 58f, Color.WHITE, outlineWidth = 5f)
         val start = engine.progress.trailStart
-        ArcadeArt.drawDisplayText(canvas, start.stage.title, 960f, 160f, 42f, 0xFFFFE066.toInt(), outlineWidth = 5f)
-        // One dot per act, three to a level: gold with all stars, white when finished, dark when still closed.
+        ArcadeArt.drawDisplayText(canvas, start.stage.title, 960f, 160f, 42f, if (start.stage.isFlight) 0xFF35E6FF.toInt() else 0xFFFFE066.toInt(), outlineWidth = 5f)
+        // One dot per act, three to a level: gold with all stars, white when finished, cyan for flight, dark when still closed.
+        val zoneMid = (com.activekids.game.motion.TrailZone.entries.size - 1) / 2f
         for (i in 0 until TrailStage.COUNT) {
             val stage = TrailStage.at(i)
-            val x = 960f + (i - (TrailStage.COUNT - 1) / 2f) * 26f + (stage.zone.ordinal - 3.5f) * 22f
+            val x = 960f + (i - (TrailStage.COUNT - 1) / 2f) * 24f + (stage.zone.ordinal - zoneMid) * 20f
             val stars = engine.progress.trailStars(stage)
             paint.color = when {
                 stars == 3 -> 0xFFFFD166.toInt()
                 stars > 0 -> Color.WHITE
-                i <= engine.progress.trailReached.index -> accent
+                engine.progress.isTrailUnlocked(stage) -> if (stage.isFlight) 0xFF35E6FF.toInt() else accent
                 else -> 0xFF33425F.toInt()
             }
             canvas.drawCircle(x, 187f, if (stage == start.stage) 11f else 7f, paint)
@@ -746,6 +747,12 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         ArcadeArt.drawGlassPill(canvas, BACK_CTRL.left, BACK_CTRL.top, BACK_CTRL.right, BACK_CTRL.bottom,
             16f, 0xFF15243D.toInt(), accent, 2f)
         ArcadeArt.drawOutlinedText(canvas, tr("‹ Back", "‹ بازگشت"), 132f, 105f, 34f, Color.WHITE, outlineWidth = 3f)
+        // Quick chapter switch between ground running acts and Jet Flight (World 9).
+        val switchBorder = if (start.stage.isFlight) 0xFFFFE066.toInt() else 0xFF35E6FF.toInt()
+        val switchLabel = if (start.stage.isFlight) tr("Ground Stages ›", "مراحل دویدن ›") else tr("✈ Jet Flight ›", "✈ مراحل پرواز ›")
+        ArcadeArt.drawGlassPill(canvas, TRAIL_CHAPTER_CTRL.left, TRAIL_CHAPTER_CTRL.top, TRAIL_CHAPTER_CTRL.right, TRAIL_CHAPTER_CTRL.bottom,
+            16f, 0xFF15243D.toInt(), switchBorder, 2.5f)
+        ArcadeArt.drawOutlinedText(canvas, switchLabel, TRAIL_CHAPTER_CTRL.centerX(), 105f, 32f, switchBorder, outlineWidth = 3f)
 
         characterCard(canvas, previous, PREV_CARD, false)
         characterCard(canvas, selected, characterCard, true)
@@ -888,11 +895,6 @@ internal class GameMenuOverlay(private val context: Context? = null) {
                 GameDifficulty.EASY -> tr("Extra wiggle room & reaction", "انعطاف و زمان واکنش بیشتر")
                 GameDifficulty.MEDIUM -> tr("Standard freeze check", "سنجش استاندارد بی‌حرکتی")
                 GameDifficulty.HARD -> tr("Strict statue freeze", "مجسمه شدن دقیق و سخت")
-            }
-            GameKind.JETSTREAM_RALLY -> when (level) {
-                GameDifficulty.EASY -> tr("Slower flight · Smaller rocks", "پرواز آرام · موانع کوچک")
-                GameDifficulty.MEDIUM -> tr("Standard race pace", "سرعت معمولی مسابقه")
-                GameDifficulty.HARD -> tr("Fast flight · Wider obstacles", "پرواز سریع · موانع پهن")
             }
             GameKind.PENGUIN_PARADE -> when (level) {
                 GameDifficulty.EASY -> tr("Slower slide · Gentle lean", "سرخوردن آرام · خم شدن ملایم")
@@ -1245,6 +1247,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         val PREV_CTRL = RectF(60f, 855f, 624f, 1002f)
         val BACK_CTRL = RectF(48f, 48f, 216f, 126f)
         val RESTART_CTRL = RectF(1588f, 48f, 1872f, 126f)
+        val TRAIL_CHAPTER_CTRL = RectF(1524f, 48f, 1872f, 126f)
         val GAME_CARD = RectF(368f, 152f, 1552f, 746f)
         val START_CTRL = RectF(678f, 855f, 1242f, 1002f)
         val NEXT_CTRL = RectF(1296f, 855f, 1860f, 1002f)

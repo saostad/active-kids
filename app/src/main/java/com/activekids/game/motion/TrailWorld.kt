@@ -11,10 +11,10 @@ import kotlin.math.sqrt
 import kotlin.math.tan
 import kotlin.random.Random
 
-/** What the display shows: one [TrailFrame] for each player, each on its own part of the screen. The renderers only read it. */
+/** What the display shows: one tile for each player (ground [frame] or [flight] canyon), each on its own part of the screen. */
 internal class TrailPicture(val tiles: List<Tile>) {
     /** [place] is left, top, width and height as shares of the screen. */
-    class Tile(val frame: TrailFrame, val place: FloatArray)
+    class Tile(val frame: TrailFrame?, val place: FloatArray, val flight: RallyFrame? = null)
 }
 
 /** One finished view of the Trail Dash world, for any display to draw at its own pace. */
@@ -177,6 +177,10 @@ internal class TrailLook(
             TrailZone.STARLIGHT_CIRCUIT to TrailLook(
                 0x05061C, 0x3A1C66, 0xFFB0E8, 0x5A5AC0, 0x1C1450, 0.3f, 0.34f, 0.0085f, 1f, 0f, 0.45f, 0.10f, 0.2f, 0.7f,
                 land(0x2C3478, 0x141A44, PANELS, 0.9f, 0xFF5FC0, 0x59E6FF, 0.9f, 0x20265C, 0x161A44, 0x080A22, 0xFF6AD0, 7f, 9f, 1.5f, GRID),
+            ),
+            TrailZone.JETSTREAM to TrailLook(
+                0x133878, 0xFFA45C, 0xFFD490, 0x7EB4E8, 0x8A3B48, 0.32f, 0.22f, 0.0055f, 0.1f, 0.45f, 0f, 0.18f, 0.4f, 1.15f,
+                land(0xE8A05E, 0xA04A34, SLABS, 0f, 0xFFE0A0, 0x35E6FF, 0.4f, 0xE0925A, 0xB4482E, 0xD98A56, 0x35E6FF, 30f, 26f, -1f, SOLID),
             ),
         )
 
@@ -572,7 +576,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         }
         // Tall landmarks far out, a row of props along the road, and small plants at its edge.
         slots(17f) { slot, at, grown ->
-            val z = zoneAt(at).ordinal + 1
+            val z = zoneAt(at).sceneryNumber
             val side = if (slot % 2 == 0) -1f else 1f
             val r = chance(slot, 1)
             val spread = plan.at(at)?.spread(at) ?: 0f
@@ -595,7 +599,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             }
         }
         slots(8.5f) { slot, at, grown ->
-            val z = zoneAt(at).ordinal + 1
+            val z = zoneAt(at).sceneryNumber
             // Where the road splits, everything beside it moves out of the way.
             val spread = plan.at(at)?.spread(at) ?: 0f
             val open = plan.near(at, 12f, 12f) == null
@@ -642,7 +646,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         }
         if (LAST > distance - base) slots(2.6f) { slot, at, grown ->
             if (at - base > 85f) return@slots
-            val z = zoneAt(at).ordinal + 1
+            val z = zoneAt(at).sceneryNumber
             if (z == 8) return@slots
             val spread = plan.at(at)?.spread(at) ?: 0f
             for (side in listOf(-1f, 1f)) {

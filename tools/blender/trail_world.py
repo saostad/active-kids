@@ -813,6 +813,37 @@ def runners():
     return meshes, poses
 
 
+def jets():
+    """The fighter jet in each runner's colour, built from jetstream/interceptor.mesh for the flight boarding intro."""
+    src = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../app/src/main/assets/jetstream/interceptor.mesh"))
+    data = open(src, "rb").read()
+    accents = {
+        "dash": rgb("38bdf8"),
+        "volt": rgb("facc15"),
+        "nova": rgb("c4b5fd"),
+        "blaze": rgb("fb923c"),
+    }
+    scale = 0.88
+    lift = 0.72
+    out = {}
+    for name, accent in accents.items():
+        m = Mesh()
+        for off in range(0, len(data), 60):
+            ids = []
+            for k in range(3):
+                x, y, z, nx, ny, nz, _, r, g, b, a = struct.unpack_from("<3f4b4B", data, off + k * 20)
+                if r > 215 and g < 75 and b < 50 and a == 0:
+                    col = accent
+                else:
+                    col = (r / 255, g / 255, b / 255)
+                glow = a / 255.0
+                gloss = 0.85 if (r < 40 and g > 70 and b > 100) else 0.45
+                ids.append(m.vert((x * scale, (y + lift) * scale, z * scale), unit((nx / 127.0, ny / 127.0, nz / 127.0)), col, gloss, glow))
+            m.tri(*ids)
+        out["jet_" + name] = m
+    return out
+
+
 def write(path, meshes, poses):
     with open(path, "wb") as f:
         f.write(b"TRW1" + struct.pack("<I", len(meshes)))
@@ -838,4 +869,4 @@ def write(path, meshes, poses):
 if __name__ == "__main__":
     out = os.path.abspath(sys.argv[sys.argv.index("--") + 1])
     bodies, poses = runners()
-    write(out, {**scenery(), **bodies}, poses)
+    write(out, {**scenery(), **bodies, **jets()}, poses)

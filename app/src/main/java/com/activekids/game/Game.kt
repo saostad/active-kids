@@ -14,7 +14,6 @@ import com.activekids.game.motion.FruitNinjaGame
 import com.activekids.game.motion.GenesisRomInfo
 import com.activekids.game.motion.HorseJumpCourse
 import com.activekids.game.motion.HorseJumpGame
-import com.activekids.game.motion.JetstreamRallyGame
 import com.activekids.game.motion.MagicPianoGame
 import com.activekids.game.motion.MeteorShieldGame
 import com.activekids.game.motion.PenguinParadeGame
@@ -107,21 +106,15 @@ enum class GameKind(
     ),
     TRAIL_DASH(
         "Trail Dash", "مسیر دویدن",
-        "Run through ${TrailZone.entries.size} worlds, alone or with up to three friends, each with a view of their own! Pick a road at every fork, fly over gorges, free the animals and beat a boss at the end of each world.",
-        "تنها یا با دوستانت در ۸ دنیا بدو؛ هر کس تصویر و راه خودش را دارد! سر هر دوراهی راهت را انتخاب کن، از روی دره‌ها بپر، حیوان‌ها را آزاد کن و آخر هر دنیا غولش را شکست بده.",
-        "RUNNER", "دوندگی", 4, 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(),
+        "Run through ${TrailZone.running.size} worlds and blast off into supersonic jet flight! Alone or with up to three friends, pick roads at forks, free animals, beat bosses and leap into your fighter jet.",
+        "تنها یا با دوستانت در ۸ دنیا بدو و در مراحل پروازی سوار جت شو! هر کس تصویر خودش را دارد؛ سر دوراهی‌ها مسیرت را انتخاب کن، حیوان‌ها را آزاد کن، غول‌ها را شکست بده و در دره‌ها پرواز کن.",
+        "RUNNER", "دوندگی و پرواز", 4, 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(),
     ),
     HORSE_JUMP(
         "Horse Jump", "پرش با اسب",
         "Ride a real cross-country horse trail! Watch over the horse's ears and jump at every fence & water splash before losing your hearts!",
         "در یک مسیر واقعی سوارکاری بتاز! به روبه‌رو نگاه کن و روی هر مانع و آب‌گذر به موقع بپر پیش از آن‌که قلب‌هایت تمام شود!",
         "RIDING", "سوارکاری", 1, 0xFF4ADE80.toInt(), 0xFFFBBF24.toInt(),
-    ),
-    JETSTREAM_RALLY(
-        "Jetstream Rally", "رالی جت",
-        "Lean to dodge obstacles. Skim the walls to recharge, then spread both arms to boost!",
-        "با خم شدن از موانع دوری کن. نزدیک دیوار پرواز کن تا شارژ شوی و برای شتاب گرفتن دست‌هایت را باز کن!",
-        "RACING", "مسابقه", 1, 0xFF35E6FF.toInt(), 0xFFFF9642.toInt(),
     ),
     COASTER_RUSH(
         "Coaster Rush", "ترن هوایی",
@@ -234,7 +227,6 @@ enum class GameKind(
         get() = when (this) {
             BUBBLE_POP, METEOR_SHIELD, FRUIT_NINJA, DUCK_POND -> SoundFx.Music.ARCADE
             TRAIL_DASH, HORSE_JUMP, COASTER_RUSH, PENGUIN_PARADE, SOCCER_GOALIE, FLOOR_IS_LAVA -> SoundFx.Music.TRAIL
-            JETSTREAM_RALLY -> SoundFx.Music.REDSHIFT
             BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.DREAM
             TAEKWONDO_DOJO -> SoundFx.Music.DOJO_PULSE
             ZOMBIE_STREET -> SoundFx.Music.MIDNIGHT_ROAD
@@ -245,7 +237,6 @@ enum class GameKind(
         get() = when (this) {
             BUBBLE_POP, METEOR_SHIELD, FRUIT_NINJA, DUCK_POND -> SoundFx.Music.ARCADE_PLAYLIST
             TRAIL_DASH, HORSE_JUMP, COASTER_RUSH, PENGUIN_PARADE, SOCCER_GOALIE, FLOOR_IS_LAVA -> SoundFx.Music.RUNNER_PLAYLIST
-            JETSTREAM_RALLY -> SoundFx.Music.JETSTREAM_PLAYLIST
             BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.PARTY_PLAYLIST
             TAEKWONDO_DOJO -> SoundFx.Music.GROOVE_PLAYLIST
             ZOMBIE_STREET -> SoundFx.Music.MIDNIGHT_PLAYLIST
@@ -277,7 +268,10 @@ enum class GameKind(
             else -> settings
         }
         val fullDurationMs = round.roundSeconds * 1000L
-        val playableMs = if (horseCourse) HorseJumpCourse.PLAY_DURATION_MS else trailAct?.playMs(settings) ?: fullDurationMs
+        val flightBoardingMs = if (this == TRAIL_DASH && trailAct?.stage?.isFlight == true && !trailAct.checkpoint) {
+            (settings.jetBoardingSeconds * 1000f).roundToInt().toLong().coerceAtLeast(0L)
+        } else 0L
+        val playableMs = (if (horseCourse) HorseJumpCourse.PLAY_DURATION_MS else trailAct?.playMs(settings) ?: fullDurationMs) + flightBoardingMs
         val limitedRound = round.copy(maxPlayers = playerLimit(round.maxPlayers))
         val tuned = limitedRound.effectiveFor(this)
         if (this == TAEKWONDO_DOJO) return TaekwondoDojoGame(tuned, sound, progress, context)
@@ -286,7 +280,6 @@ enum class GameKind(
             BUBBLE_POP -> BubblePopGame(tuned, sound, context)
             TRAIL_DASH -> TrailDashGame(tuned, sound, context, trailCharacter, trailAct, playableMs)
             HORSE_JUMP -> HorseJumpGame(tuned, sound, context, playableMs)
-            JETSTREAM_RALLY -> JetstreamRallyGame(tuned, sound, context)
             COASTER_RUSH -> CoasterRushGame(tuned, sound, context)
             FRUIT_NINJA -> FruitNinjaGame(tuned, sound, context)
             SOCCER_GOALIE -> SoccerGoalieGame(tuned, sound, context)
@@ -352,12 +345,6 @@ fun AppSettings.effectiveFor(kind: GameKind): AppSettings {
         )
         GameKind.HORSE_JUMP -> copy(
             runnerJumpPercent = sScale("runnerJumpPercent", 0.80f, 1.15f),
-            mistakeLimit = sShift("mistakeLimit", 2f, -3f).roundToInt(),
-        )
-        GameKind.JETSTREAM_RALLY -> copy(
-            jetSpeedKmh = sScale("jetSpeedKmh", .83f, 1.25f),
-            jetLeanPercent = sShift("jetLeanPercent", -5f, 5f),
-            jetObstaclePercent = sShift("jetObstaclePercent", -5f, 5f),
             mistakeLimit = sShift("mistakeLimit", 2f, -3f).roundToInt(),
         )
         GameKind.COASTER_RUSH,

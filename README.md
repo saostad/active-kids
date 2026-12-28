@@ -21,29 +21,30 @@ Everything runs on the phone. Video is never saved or uploaded.
   opens full screen on the phone when using it by itself or mirroring it. Tap **Phone controls** for Settings.
 - **Bubble Pop**: a countdown, then bubbles float up for players to pop with their hands. Per-player
   scores, a timer, a results screen and synthesized sound effects.
-- **Trail Dash**: choose Sonic, Volt, Nova, or Blaze, then run through eight levels of three acts
-  each. Lean or step sideways to change lanes, hop over hurdles and holes, and duck under birds. The
-  road splits: your side picks the coin road, the turbo road or the cave, and a jump at the right spot
-  leads to the road in the sky. There are flights over gorges, loops, springs, pots, and animals to
-  free. The first act of a level collects coins, the second frees animals, and the third ends with a
-  boss. Every act has a checkpoint in the middle, and the game goes on from there next time. One level
-  takes 12 minutes; adjust **Length of a level**, the goals, **Running speed** and **Steering
-  look-ahead** in Trail Dash settings, and **3D picture detail** in **Camera & tracking**.
+- **Trail Dash**: choose Sonic, Volt, Nova, or Blaze, then run through eight ground levels and
+  World 9 **Jetstream Sky** (three supersonic flight acts, unlocked right away from the runner picker
+  or stage selector). On ground stages, lean or step sideways to change lanes, hop over hurdles and
+  holes, and duck under birds. The road splits: your side picks the coin road, the turbo road or the
+  cave, and a jump at the right spot leads to the road in the sky. There are flights over gorges,
+  loops, springs, pots, and animals to free. The first act of a ground level collects coins, the
+  second frees animals, and the third ends with a boss. On World 9 flight stages, every player's
+  chosen character sprints down the runway, leaps into their colour-matched fighter jet and blasts
+  off into sandstone, ice, jungle and orbital canyons: lean or step sideways to dodge canyon hazards,
+  spread both arms to boost, and lower them near a wall to recharge (with its own four-track
+  electronic score and real turbine/impact audio, rebuilt with `python3 tools/audio/jetstream.py`).
+  Every act has a checkpoint in the middle, and the game goes on from there next time. One level
+  takes 12 minutes; adjust **Length of a level**, the goals, **Running speed**, **Steering
+  look-ahead** and **Trail Dash · Jet Flight** settings in Settings, and **3D picture detail** in
+  **Camera & tracking**.
   Rebuild the world with `tools/blender/trail_world.py`; its first lines give the command.
-  On the TV, reach left or right to browse runners and raise one hand to confirm.
+  On the TV, reach left or right to browse runners, tap **✈ Jet Flight** to jump to World 9, and
+  raise one hand to confirm.
   With friends, balls, rockets and bombs lie on the road. A real kick sends the one you hold at the
   friend ahead, who jumps over the ball, ducks under the rocket or steps away from the bomb. A hit
   costs coins and time but no heart.
-  Up to four players can run together. The screen splits into one view per player as they join,
-  and everybody takes their own roads. The coins, the animals and the boss are a team effort; the
-  mission grows with every friend (**Extra mission per friend**).
-- **Jetstream Rally**: stand upright for the countdown, then lean left or right to steer a hovercraft
-  through sandstone, ice, jungle and wreckage. Each clean pass earns a point. Spread both arms
-  to boost. Lower them and skim a wall to recharge, or narrowly clear an obstacle for a full tank.
-  Adjust steering, speed and boost in **Settings → Game rules → Jetstream Rally**.
-  It has its own four-track electronic score. Music volume controls the score and Effects volume
-  controls the turbine, wind, boost, passing and contact sounds. Rebuild the original audio with
-  `python3 tools/audio/jetstream.py` (NumPy and ffmpeg).
+  Up to four players can run or fly together. The screen splits into one view per player as they join,
+  and everybody takes their own roads or canyons. The coins, the animals, the boss and the flight
+  gates are a team effort; the mission grows with every friend (**Extra mission per friend**).
 - **Freeze Dance**: dance to a synthesized beat, then hold still when the music stops. Up to four players.
 - **Penguin Parade**: lean with both feet planted to collect fish and avoid snowbanks. Solo.
 - **Meteor Shield**: block meteors with your hands. Two players each defend a side of the moon base.

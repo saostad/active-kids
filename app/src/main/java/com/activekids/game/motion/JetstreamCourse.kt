@@ -24,6 +24,8 @@ internal data class RallyFrame(
     val speed: Float, val bank: Float, val thrust: Float, val opacity: Float,
     val remaining: Float, val obstacle: Float, val radius: Float,
     val sincePass: Float, val passedObstacle: Float,
+    val accentR: Float = 0.22f, val accentG: Float = 0.74f, val accentB: Float = 0.97f,
+    val shakeX: Float = 0f, val shakeY: Float = 0f, val flash: Float = 0f,
 ) {
     val heading = 20f / 97 * cos(distance / 97) + 5.6f / 46 * cos(distance / 46)
 }
@@ -60,15 +62,19 @@ internal class JetstreamCourse(private val assets: AssetManager) {
         fun uniform(name: String) = glGetUniformLocation(id, name)
         val flight = uniform("flight")
         val helm = uniform("helm")
+        val viewCfg = uniform("viewCfg")
         val zone = uniform("zone")
         val obstacle = uniform("obstacle")
         val offset = uniform("offsetZ")
         val opacity = uniform("opacity")
+        val uvScale = uniform("uvScale")
+        val accent = uniform("accent")
 
-        fun use(frame: RallyFrame) {
+        fun use(frame: RallyFrame, aspect: Float) {
             glUseProgram(id)
             glUniform4f(flight, frame.distance, frame.time, frame.position, frame.thrust)
             glUniform4f(helm, frame.bank, -.106f * frame.position, frame.heading, frame.speed / 1000f)
+            glUniform4f(viewCfg, aspect, frame.shakeX, frame.shakeY, frame.flash)
             glUniform1i(zone, frame.sector.ordinal)
         }
     }
@@ -124,7 +130,7 @@ internal class JetstreamCourse(private val assets: AssetManager) {
         }
     }
 
-    private val terrainMeshes = RallySector.entries.associateWith { Mesh(it.asset, sectioned = true) }
+    private val terrainMeshes = HashMap<RallySector, Mesh>()
     private val rock = Mesh("pinnacle")
     private val racer = Mesh("interceptor", racer = true)
     private val framebuffer = IntArray(1)
@@ -151,6 +157,10 @@ internal class JetstreamCourse(private val assets: AssetManager) {
     private val gravel = texture("aerial_ground_rock")
     private val moss = texture("mossy_rock")
     private val snow = texture("snow_02")
+    private val metal = texture("rusty_painted_metal")
+    private val leaves = texture("canopy")
+    private val panorama = texture("sky")
+    private val scene = texture()
 
     private fun bind(unit: Int, texture: Int) {
         glActiveTexture(GL_TEXTURE0 + unit)
@@ -158,10 +168,6 @@ internal class JetstreamCourse(private val assets: AssetManager) {
     }
 
     init {
-        val metal = texture("rusty_painted_metal")
-        val leaves = texture("canopy")
-        val panorama = texture("sky")
-        val scene = texture()
         val depth = IntArray(1)
         glGenRenderbuffers(1, depth, 0)
         glBindRenderbuffer(GL_RENDERBUFFER, depth[0])
@@ -171,12 +177,7 @@ internal class JetstreamCourse(private val assets: AssetManager) {
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, scene, 0)
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth[0])
         check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
-        bind(0, panorama)
-        bind(3, metal)
-        bind(4, leaves)
-        bind(5, scene)
-        glViewport(0, 0, WIDTH, HEIGHT)
-        glBlendFunc(GL_ONE, GL_ONE)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
         checkGl()
     }
 
@@ -185,29 +186,43 @@ internal class JetstreamCourse(private val assets: AssetManager) {
         check(error == GL_NO_ERROR) { "Jetstream GL error $error" }
     }
 
-    fun render(frame: RallyFrame) {
+    /** Renders one flight viewport into `(x, y, w, h)` of the default framebuffer. */
+    fun renderTile(frame: RallyFrame, x: Int, y: Int, w: Int, h: Int) {
+        if (w < 2 || h < 2) return
+        val aspect = w.toFloat() / h.toFloat()
+        val rtW = w.coerceIn(2, WIDTH)
+        val rtH = h.coerceIn(2, HEIGHT)
         val sector = frame.sector
+        bind(0, panorama)
         bind(1, when (sector) {
             RallySector.MESA -> sand
             RallySector.FROST -> snow
             else -> gravel
         })
         bind(2, if (sector == RallySector.JUNGLE) moss else cliff)
+        bind(3, metal)
+        bind(4, leaves)
+        bind(5, scene)
+
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer[0])
+        glDisable(GL_SCISSOR_TEST)
+        glDisable(GL_BLEND)
+        glDepthMask(true)
+        glViewport(0, 0, rtW, rtH)
         glClear(GL_DEPTH_BUFFER_BIT)
         glBindVertexArray(0)
         glDisable(GL_DEPTH_TEST)
-        sky.use(frame)
+        sky.use(frame, aspect)
         glDrawArrays(GL_TRIANGLES, 0, 3)
         glEnable(GL_DEPTH_TEST)
-        terrain.use(frame)
+        terrain.use(frame, aspect)
         val section = (frame.distance / SECTION_LENGTH).toInt() - 1
         // Use the appended copy at wraparound. The emulator drops the entire terrain
         // for one section when the range starts at vertex zero in the primary loop.
         val first = (section - 1).mod(SECTIONS) + 1
         val start = (section - first) * SECTION_LENGTH
         val end = first + VISIBLE_SECTIONS
-        val mesh = terrainMeshes.getValue(sector)
+        val mesh = terrainMeshes.getOrPut(sector) { Mesh(sector.asset, sectioned = true) }
         glUniform4f(terrain.obstacle, frame.remaining, frame.obstacle, frame.radius, 0f)
         glUniform1f(terrain.offset, start)
         mesh.drawRange(first, end)
@@ -220,23 +235,30 @@ internal class JetstreamCourse(private val assets: AssetManager) {
             rock.draw()
         }
 
-        // Blur only the environment. Draw the ship and additive exhaust at full strength.
+        // Blur only the environment. Draw the ship and additive exhaust at full strength inside the tile.
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        glViewport(x, y, w, h)
+        glEnable(GL_SCISSOR_TEST)
+        glScissor(x, y, w, h)
         glClear(GL_DEPTH_BUFFER_BIT)
         glBindVertexArray(0)
         glDisable(GL_DEPTH_TEST)
-        blur.use(frame)
+        blur.use(frame, aspect)
         glUniform1f(blur.opacity, frame.opacity)
+        glUniform2f(blur.uvScale, rtW.toFloat() / WIDTH, rtH.toFloat() / HEIGHT)
         glDrawArrays(GL_TRIANGLES, 0, 3)
         glEnable(GL_DEPTH_TEST)
-        ship.use(frame)
+        ship.use(frame, aspect)
+        glUniform3f(ship.accent, frame.accentR, frame.accentG, frame.accentB)
         racer.draw()
         glBindVertexArray(0)
         glDisable(GL_DEPTH_TEST)
         glEnable(GL_BLEND)
-        exhaust.use(frame)
+        glBlendFunc(GL_ONE, GL_ONE)
+        exhaust.use(frame, aspect)
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 3)
         glDisable(GL_BLEND)
+        glDisable(GL_SCISSOR_TEST)
         checkGl()
     }
 

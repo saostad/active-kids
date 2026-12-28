@@ -662,8 +662,8 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         flightAudio = null
         flightFailed = true
         notices.error("jetstream-audio",
-            tr("Flight effects are unavailable. Restart Jetstream Rally to retry.",
-                "صدای پرواز پخش نشد. رالی جت را دوباره اجرا کنید."),
+            tr("Flight effects are unavailable. Restart Trail Dash to retry.",
+                "صدای پرواز پخش نشد. «مسیر دویدن» را دوباره اجرا کنید."),
             "audio", "mix jetstream effects", error)
     }
 

@@ -29,7 +29,7 @@ class TrailWorldTest {
         var road = TrailRoad.MAIN
         for (tick in 0 until 8_000) {
             val time = tick * step
-            val zone = TrailZone.entries[(time / 40_000L).toInt()]
+            val zone = TrailZone.running[(time / 40_000L).toInt()]
             val distance = time * speed
             val checkpoint = ((time / 40_000L) * 40_000L + 20_000L) * speed
             val passed = distance > checkpoint
@@ -94,7 +94,7 @@ class TrailWorldTest {
         used += listOf("pad", "box", "heart", "spring", "pot", "orb", "goal", "bunny", "chick", "penguin", "dragon", "dragonbody")
         used += TrailThrow.entries.map { it.mesh }
         used += (1..8).map { "cave$it" }
-        used += TrailCharacter.entries.flatMap { listOf(it.name.lowercase(), "${it.name.lowercase()}_ball") }
+        used += TrailCharacter.entries.flatMap { listOf(it.name.lowercase(), "${it.name.lowercase()}_ball", "jet_${it.name.lowercase()}") }
         assertTrue("Missing: ${used - meshes}", meshes.containsAll(used))
         assertTrue("Never shown: ${meshes - used}", (meshes - used).isEmpty())
     }

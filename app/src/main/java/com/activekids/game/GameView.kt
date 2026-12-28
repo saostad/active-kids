@@ -17,9 +17,6 @@ import android.widget.FrameLayout
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
 import com.activekids.core.NoticeLevel
-import com.activekids.game.motion.JetstreamCourse
-import com.activekids.game.motion.JetstreamLayer
-import com.activekids.game.motion.JetstreamRallyGame
 import com.activekids.game.motion.TrailDashGame
 import com.activekids.game.motion.TrailSurface
 import com.activekids.i18n.AppLocale
@@ -43,7 +40,6 @@ class GameView(
     private val window: Window? = null,
     internal val isTvPresentation: Boolean = false,
 ) : FrameLayout(context) {
-    private var rallyLayer: JetstreamLayer? = null
     private var trailSurface: TrailSurface? = null
     internal var watch: DisplayWatch? = null
         private set
@@ -85,13 +81,6 @@ class GameView(
     }
 
     internal fun syncGameLayer() {
-        val rally = engine.game?.kind == GameKind.JETSTREAM_RALLY && !dark
-        if (rally && rallyLayer == null) {
-            rallyLayer = JetstreamLayer(context).also { addView(it, JetstreamCourse.WIDTH, JetstreamCourse.HEIGHT) }
-        } else if (!rally) {
-            rallyLayer?.let(::removeView)
-            rallyLayer = null
-        }
         val trail = engine.game?.kind == GameKind.TRAIL_DASH && !spared
         if (trail && trailSurface == null) {
             val lines = engine.settings.trailDetailLines
@@ -248,6 +237,7 @@ class GameView(
         if (engine.trailCharacterSelection != null) {
             when {
                 GameMenuOverlay.BACK_CTRL.contains(gx, gy) -> engine.cancelTrailCharacterSelection()
+                GameMenuOverlay.TRAIL_CHAPTER_CTRL.contains(gx, gy) -> engine.toggleTrailFlightChapter()
                 GameMenuOverlay.PREV_CTRL.contains(gx, gy) || GameMenuOverlay.PREV_CARD.contains(gx, gy) -> engine.browseGames(-1)
                 GameMenuOverlay.NEXT_CTRL.contains(gx, gy) || GameMenuOverlay.NEXT_CARD.contains(gx, gy) -> engine.browseGames(1)
                 GameMenuOverlay.START_CTRL.contains(gx, gy) || GameMenuOverlay.GAME_CARD.contains(gx, gy) -> engine.startGame(engine.selectedGame)
@@ -392,19 +382,6 @@ class GameView(
 
         if (!calibrationPreview) {
             val game = engine.game
-            val rally = (game as? ObjectiveGame)?.innerGame as? JetstreamRallyGame
-            val layer = rallyLayer
-            if (rally != null && layer != null && !game.roundFinished) {
-                layer.present(rally.frame)
-                if (layer.failed) {
-                    rally.drawBackup(canvas)
-                } else {
-                    canvas.withSave {
-                        scale(GameSpace.WIDTH / JetstreamCourse.WIDTH, GameSpace.HEIGHT / JetstreamCourse.HEIGHT)
-                        super.dispatchDraw(this)
-                    }
-                }
-            }
             if (dash != null && riding && world?.failed == true) dash.drawBackup(canvas)
             game?.draw(canvas)
         }

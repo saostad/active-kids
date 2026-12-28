@@ -28,11 +28,11 @@ class MusicJukeboxTest {
     }
 
     @Test
-    fun rallyOnlyDrawsFromItsOwnScore() {
-        val tracks = GameKind.JETSTREAM_RALLY.backgroundPlaylist
-        assertEquals(SoundFx.Music.JETSTREAM_PLAYLIST, tracks)
+    fun flightScoreStaysDedicatedToFlightActs() {
+        val tracks = SoundFx.Music.JETSTREAM_PLAYLIST
+        assertTrue(tracks.size >= 4)
         assertTrue(tracks.none { it in SoundFx.Music.RUNNER_PLAYLIST })
-        assertTrue(GameKind.entries.filter { it != GameKind.JETSTREAM_RALLY }.none { kind ->
+        assertTrue(GameKind.entries.none { kind ->
             kind.backgroundPlaylist.any { it in tracks }
         })
     }

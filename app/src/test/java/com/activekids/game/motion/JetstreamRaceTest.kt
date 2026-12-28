@@ -1,9 +1,5 @@
 package com.activekids.game.motion
 
-import com.activekids.game.GameKind
-import com.activekids.game.effectiveFor
-import com.activekids.game.roundGoal
-import com.activekids.game.withDifficulty
 import com.activekids.settings.GameDifficulty
 import com.activekids.settings.AppSettings
 import kotlin.random.Random
@@ -18,14 +14,14 @@ class JetstreamRaceTest {
 
     @Test
     fun fasterHardPresetAppliesToOldCruiseSettingsWithoutRewritingThem() {
-        val kind = GameKind.JETSTREAM_RALLY
-        val saved = rules.withDifficulty(kind, GameDifficulty.HARD)
-        val race = JetstreamRace(saved.effectiveFor(kind), Random(3))
+        val stage = TrailStage(TrailZone.JETSTREAM, 3)
+        val tuned = stage.flightSettings(rules, GameDifficulty.HARD)
+        val race = JetstreamRace(tuned, Random(3))
         assertEquals(900f, race.speed, .01f)
         race.advance(100, 0f, true)
         assertEquals(1260f, race.speed, .01f)
         assertEquals(35f, race.distance, .001f)
-        assertEquals(720f, saved.jetSpeedKmh, 0f)
+        assertEquals(720f, rules.jetSpeedKmh, 0f)
     }
 
     @Test
@@ -137,11 +133,9 @@ class JetstreamRaceTest {
     }
 
     @Test
-    fun shortestRoundCapsTheGoalToReachablePassesAndKeepsOneSeat() {
-        val kind = GameKind.JETSTREAM_RALLY
-        val slow = rules.copy(roundSeconds = 15, jetSpeedKmh = 480f, jetSpacingMeters = 800f, goalRates = mapOf(kind.name to 60))
-        assertEquals(2, kind.roundGoal(slow).target)
-        assertEquals(1, kind.playerLimit(4))
-        assertTrue(kind.roundGoal(slow).mistakeLimit != null)
+    fun shortestFlightActCapsTheGoalToReachablePasses() {
+        val stage = TrailStage.FIRST_FLIGHT
+        val slow = rules.copy(jetSpeedKmh = 480f, jetSpacingMeters = 800f)
+        assertEquals(2, stage.goal(slow, GameDifficulty.MEDIUM, 15))
     }
 }
