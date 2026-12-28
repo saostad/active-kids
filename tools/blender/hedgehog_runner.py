@@ -185,6 +185,21 @@ def crouch(j, slide):
         j['elbow.'+side].rotation_euler.x = rad(-25)
 
 
+def kick(j):
+    """One leg high in front, the body leaning back and the arms out for balance."""
+    stride(j, 0, False)
+    j['hips'].location.z = .78
+    j['hips'].rotation_euler = (0, 0, rad(-14))
+    j['chest'].rotation_euler = (rad(-20), 0, rad(16))
+    for sign, side in ((-1, 'L'), (1, 'R')):
+        up = sign > 0
+        j['thigh.'+side].rotation_euler = (rad(-98 if up else 12), rad(sign*(16 if up else 4)), 0)
+        j['knee.'+side].rotation_euler.x = rad(8 if up else 10)
+        j['ankle.'+side].rotation_euler.x = rad(-10 if up else -20)
+        j['shoulder.'+side].rotation_euler = (rad(-10), rad(-sign*82), 0)
+        j['elbow.'+side].rotation_euler.x = rad(-15)
+
+
 def render_runner(out, name):
     scene = reset_scene(256, 256, samples=12)
     j = model(name)

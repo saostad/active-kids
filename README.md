@@ -29,6 +29,9 @@ Everything runs on the phone. Video is never saved or uploaded.
   look-ahead** in Trail Dash settings, and **3D picture detail** in **Camera & tracking**.
   Rebuild the world with `tools/blender/trail_world.py`; its first lines give the command.
   On the TV, reach left or right to browse runners and raise one hand to confirm.
+  With friends, balls, rockets and bombs lie on the road. A real kick sends the one you hold at the
+  friend ahead, who jumps over the ball, ducks under the rocket or steps away from the bomb. A hit
+  costs coins and time but no heart.
   Up to four players can run together. The screen splits into one view per player as they join,
   and everybody takes their own roads. The coins, the animals and the boss are a team effort; the
   mission grows with every friend (**Extra mission per friend**).

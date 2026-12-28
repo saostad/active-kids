@@ -92,6 +92,7 @@ class TrailWorldTest {
         // What the game itself puts on the road.
         used += (1..8).flatMap { listOf("jump$it", "block$it", "duck$it") }
         used += listOf("pad", "box", "heart", "spring", "pot", "orb", "goal", "bunny", "chick", "penguin", "dragon", "dragonbody")
+        used += TrailThrow.entries.map { it.mesh }
         used += (1..8).map { "cave$it" }
         used += TrailCharacter.entries.flatMap { listOf(it.name.lowercase(), "${it.name.lowercase()}_ball") }
         assertTrue("Missing: ${used - meshes}", meshes.containsAll(used))

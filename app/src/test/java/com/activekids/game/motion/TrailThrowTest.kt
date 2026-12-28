@@ -1,0 +1,258 @@
+package com.activekids.game.motion
+
+import com.activekids.game.GameKind
+import com.activekids.game.effectiveFor
+import com.activekids.settings.AppSettings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+import kotlin.random.Random
+
+/** Friends who kick balls, rockets and bombs at each other. */
+class TrailThrowTest {
+    private val base = AppSettings().effectiveFor(GameKind.TRAIL_DASH)
+    private val torso = 220f
+
+    /** [up] and [down] move the whole body, [foot] lifts one foot, all in torso heights. */
+    private fun pose(slot: Int, lane: Float = 0f, up: Float = 0f, down: Float = 0f, foot: Float = 0f): MotionPose {
+        val x = 400f + 400f * slot + lane * torso * 0.8f
+        val y = 700f + (down - up) * torso
+        fun leg(side: Float, lift: Float) = Leg(
+            Point(x + side * 40f, y), Point(x + side * 45f, 700f + (0.75f - up - lift * 0.5f + down * 0.5f) * torso), Point(x + side * 50f, 700f + (1.4f - up - lift) * torso),
+        )
+        return MotionPose(
+            left = Arm(Point(x - 60f, y - torso), Point(x - 80f, y - 40f)), right = Arm(Point(x + 60f, y - torso), Point(x + 80f, y - 40f)),
+            hipCenter = Point(x, y), torsoHeight = torso, leftLeg = leg(-1f, 0f), rightLeg = leg(1f, foot),
+        )
+    }
+
+    private inner class Match(stage: TrailStage = TrailStage.FIRST, val settings: AppSettings = base, checkpoint: Boolean = false, seed: Int = 5, goal: Int = 1_000) {
+        val actMs = TrailStage.actSeconds(settings) * 1000L
+        val party = TrailParty(TrailRound(settings, stage, actMs, if (checkpoint) actMs / 2 else 0L, seed, TrailDashAssets.load(null), goal, Random(seed)) {}, TrailCharacter.DASH)
+        val events = ArrayList<TrailEvent>()
+
+        fun step(vararg poses: MotionPose) {
+            val seen = poses.withIndex().associate { it.index to it.value }
+            if (party.gather(seen, 16L)) party.advance(16L, seen)
+            for (run in party.runs.values) events += run.trail.events
+        }
+        fun play(ms: Long, players: Int = 2) = repeat((ms / 16L).toInt()) { step(*Array(players) { pose(it) }) }
+        fun run(slot: Int) = party.runs.getValue(slot)
+        fun runner(slot: Int) = run(slot).runner
+        fun count(type: TrailEventType, slot: Int) = events.count { it.type == type && it.slot == slot }
+
+        /** Brings [front] ahead of the others. */
+        fun lead(front: Int, players: Int = 2) {
+            runner(front).heldPowerUp = TrailPowerUp.TURBO_BOOST
+            run(front).trail.triggerPowerUp(front)
+            play(3_200L, players)
+        }
+
+        fun kick(slot: Int, kind: TrailThrow, players: Int = 2) {
+            runner(slot).heldThrow = kind
+            repeat(12) { step(*Array(players) { pose(it, foot = if (it == slot) 0.8f else 0f) }) }
+            play(100L, players)
+        }
+
+        /** Nothing but the throw may hit or save the runner. */
+        fun calm(slot: Int) {
+            runner(slot).invulnerableMs = 0L
+            runner(slot).shieldActive = false
+            runner(slot).turboSmashMs = 0L
+        }
+    }
+
+    @Test
+    fun thingsToKickLieOnTheRoadOnlyForFriendsAndOnlyIfWanted() {
+        fun kinds(players: Int, settings: AppSettings = base, seed: Int = 5): Set<TrailThrow> {
+            val match = Match(settings = settings, seed = seed)
+            val seen = HashSet<TrailThrow>()
+            repeat(5_000) {
+                match.play(16L, players)
+                for (run in match.party.runs.values) for (item in run.trail.trackItems) if (item.kind == TrailTrackItemKind.THROW) seen += checkNotNull(item.throwable)
+            }
+            return seen
+        }
+        assertEquals(TrailThrow.entries.toSet(), kinds(2))
+        assertEquals(emptySet<TrailThrow>(), kinds(1))
+        assertEquals(emptySet<TrailThrow>(), kinds(2, base.copy(runnerThrowEverySeconds = 0)))
+    }
+
+    @Test
+    fun aKickKnocksTheFriendAheadDownWithoutTakingAHeart() {
+        for (kind in TrailThrow.entries) {
+            val match = Match()
+            match.play(2_000L)
+            match.lead(1)
+            match.kick(0, kind)
+            assertNull(match.runner(0).heldThrow)
+            val thrown = match.run(1).trail.incoming.single()
+            assertEquals(kind, thrown.kind)
+            assertEquals(0, thrown.by)
+            assertEquals("Not at the one who kicked", emptyList<TrailIncoming>(), match.run(0).trail.incoming)
+
+            val gap = match.run(1).distance - match.run(0).distance
+            val points = match.runner(0).bonusPoints
+            var hearts = 0
+            var fell = false
+            for (i in 0 until 400) {
+                if (!fell) match.calm(1)
+                hearts = match.runner(1).collisions
+                match.play(16L)
+                if (match.count(TrailEventType.KNOCKED, 1) == 1) { fell = true; break }
+            }
+            assertTrue("$kind never hit", fell)
+            assertEquals("A friend takes no heart", hearts, match.runner(1).collisions)
+            assertEquals(1, match.count(TrailEventType.FRIEND_HIT, 0))
+            assertTrue(match.runner(0).bonusPoints >= points + 5)
+            // Both fall over in every picture, and the thrower gains ground.
+            assertTrue(match.runner(1).knockedMs > 0L)
+            match.play(1_500L)
+            assertEquals(0L, match.runner(1).knockedMs)
+            assertTrue("$kind", match.run(1).distance - match.run(0).distance < gap - 8f)
+            assertEquals("Nothing harms somebody who just got up", hearts, match.runner(1).collisions)
+        }
+    }
+
+    @Test
+    fun everyKindIsDodgedWithItsOwnMovement() {
+        for (kind in TrailThrow.entries) for (move in listOf("jump", "duck", "step", "nothing")) {
+            val match = Match()
+            match.play(2_000L)
+            match.lead(1)
+            match.kick(0, kind)
+            for (i in 0 until 400) {
+                val thrown = match.run(1).trail.incoming.firstOrNull() ?: break
+                match.calm(1)
+                val left = (thrown.arrivesAtMs - match.run(1).trail.courseMs) / match.run(1).trail.courseRate
+                val mine = when {
+                    move == "jump" && left < 300f -> pose(1, up = 0.4f)
+                    move == "duck" && left < 400f -> pose(1, down = 0.35f)
+                    // The last moment to step aside, once it does not follow any more.
+                    move == "step" && left < 700f -> pose(1, lane = 1f)
+                    else -> pose(1)
+                }
+                match.step(pose(0), mine)
+            }
+            val right = when (kind) { TrailThrow.BALL -> move == "jump"; TrailThrow.ROCKET -> move == "duck"; TrailThrow.BOMB -> false } || move == "step"
+            assertEquals("$kind, $move", if (right) 1 else 0, match.count(TrailEventType.DODGED, 1))
+            assertEquals("$kind, $move", if (right) 0 else 1, match.count(TrailEventType.KNOCKED, 1))
+        }
+    }
+
+    @Test
+    fun aBallFollowsWhoeverStepsAsideTooEarlyAndABombStays() {
+        for (kind in TrailThrow.entries) {
+            val match = Match()
+            match.play(2_000L)
+            match.lead(1)
+            match.kick(0, kind)
+            repeat(70) { match.step(pose(0), pose(1)) }
+            val thrown = match.run(1).trail.incoming.single()
+            assertEquals(1f, thrown.flown, 0f)
+            repeat(20) { match.step(pose(0), pose(1, lane = 1f)) }
+            assertEquals("$kind", if (kind == TrailThrow.BOMB) TrailLane.CENTER else TrailLane.RIGHT, thrown.lane)
+        }
+    }
+
+    @Test
+    fun theOneInFrontKicksAtTheNextBehind() {
+        val match = Match()
+        match.play(2_000L, 3)
+        match.lead(2, 3)
+        match.lead(1, 3)
+        // From the front: 1, 2, 0 or 2, 1, 0.
+        val order = match.party.runs.values.sortedByDescending { it.distance }.map { it.slot }
+        for ((from, to) in listOf(order[0] to order[1], order[1] to order[0], order[2] to order[1])) {
+            match.play(200L, 3)
+            match.party.runs.values.forEach { match.calm(it.slot) }
+            val before = match.run(to).trail.incoming.size
+            match.kick(from, TrailThrow.BALL, 3)
+            assertEquals("$order: $from at $to", before + 1, match.run(to).trail.incoming.size)
+        }
+    }
+
+    @Test
+    fun aShieldAndATurboHelpAgainstFriendsToo() {
+        for (help in listOf("shield", "turbo")) {
+            val match = Match()
+            match.play(2_000L)
+            match.lead(1)
+            match.kick(0, TrailThrow.BOMB)
+            while (match.run(1).trail.incoming.isNotEmpty()) {
+                match.calm(1)
+                if (help == "shield") match.runner(1).shieldActive = true else match.runner(1).turboSmashMs = 500L
+                match.play(16L)
+            }
+            assertEquals(help, 0, match.count(TrailEventType.KNOCKED, 1))
+            assertEquals(help, 0L, match.runner(1).knockedMs)
+        }
+    }
+
+    /** Alone there is nobody to kick at. What is held waits for a friend. */
+    @Test
+    fun withoutATargetNothingIsWasted() {
+        val match = Match()
+        match.play(2_000L)
+        match.play(1_500L, 1)
+        match.kick(0, TrailThrow.ROCKET, 1)
+        assertEquals(TrailThrow.ROCKET, match.runner(0).heldThrow)
+        match.play(500L)
+        match.kick(0, TrailThrow.ROCKET)
+        assertNull(match.runner(0).heldThrow)
+    }
+
+    @Test
+    fun againstTheBossEverybodyKicksTogether() {
+        val match = Match(TrailStage(TrailZone.EMERALD_COAST, 3), checkpoint = true, goal = base.runnerBossHits)
+        for (i in 0 until 8_000) {
+            match.play(16L)
+            if (match.party.runs.values.all { it.trail.boss != null }) break
+        }
+        match.play(500L)
+        val left = checkNotNull(match.run(1).trail.boss).left
+        match.kick(0, TrailThrow.ROCKET)
+        assertEquals(left - 1, checkNotNull(match.run(1).trail.boss).left)
+        assertEquals(left - 1, checkNotNull(match.run(0).trail.boss).left)
+        assertEquals(emptyList<TrailIncoming>(), match.run(1).trail.incoming)
+    }
+
+    /** What a friend kicks never asks for a jump and a duck at the same moment. */
+    @Test
+    fun aThrowKeepsAwayFromTheObstacles() {
+        val match = Match()
+        val rooms = ArrayList<Long>()
+        val random = Random(3)
+        repeat(60) {
+            match.play(1_000L + random.nextLong(900L))
+            val trail = match.run(1).trail
+            trail.receive(TrailThrow.BALL, 0, trail.course - 500.0, 0f)
+            val at = trail.incoming.last().arrivesAtMs
+            rooms += trail.obstacles.filter { trail.onPath(it.road, it.arrivesAtMs) }.minOfOrNull { abs(it.arrivesAtMs - at) } ?: 9_999L
+        }
+        // This is a friend who kicks every second and a half, so now and then it is tight, but never at once.
+        assertTrue("$rooms", rooms.all { it > 350L } && rooms.count { it < 450L } <= rooms.size / 10)
+    }
+
+    @Test
+    fun aHitDoesNotStopTheClockOfTheActOrTheRoad() {
+        val match = Match()
+        match.play(2_000L)
+        repeat(12) {
+            match.calm(1)
+            match.kick(0, TrailThrow.BALL)
+            // Nothing on the road protects the runner in the meantime.
+            repeat(300) {
+                match.calm(1)
+                match.play(16L)
+            }
+        }
+        assertTrue("${match.count(TrailEventType.KNOCKED, 1)}", match.count(TrailEventType.KNOCKED, 1) >= 6)
+        assertEquals(match.run(0).trail.elapsedMs, match.run(1).trail.elapsedMs)
+        assertTrue(match.run(1).distance > match.run(0).distance * 0.7f)
+        assertNotNull(match.party.picture)
+    }
+}

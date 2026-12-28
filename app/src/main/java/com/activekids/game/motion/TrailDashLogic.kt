@@ -53,6 +53,16 @@ internal enum class TrailEventType {
     BOSS_APPEARS,
     BOSS_HURT,
     BOSS_DOWN,
+    THROW_PICKUP,
+    /** Something was kicked at a friend, or at the boss. */
+    THROWN,
+    /** A friend kicked something at this runner. */
+    INCOMING,
+    DODGED,
+    /** Hit by a friend: tumbles for a moment, but loses no heart. */
+    KNOCKED,
+    /** What this runner kicked has hit. */
+    FRIEND_HIT,
 }
 
 internal enum class TrailPowerUp(
@@ -77,6 +87,8 @@ internal enum class TrailTrackItemKind {
     FRIEND,
     /** Flies at the boss when touched. */
     ORB,
+    /** Something to kick at a friend. */
+    THROW,
 }
 
 internal data class TrailTrackItem(
@@ -85,6 +97,7 @@ internal data class TrailTrackItem(
     val arrivesAtMs: Long,
     val powerUp: TrailPowerUp? = null,
     val road: TrailRoad = TrailRoad.MAIN,
+    val throwable: TrailThrow? = null,
 )
 
 enum class TrailZone private constructor(
@@ -119,6 +132,9 @@ internal data class TrailEvent(
     val slot: Int = 0,
     val road: TrailRoadKind? = null,
     val obstacle: TrailObstacleKind? = null,
+    val throwable: TrailThrow? = null,
+    /** The friend on the other end of a throw. */
+    val friend: Int = -1,
 )
 
 internal data class TrailObstacle(
@@ -153,7 +169,7 @@ internal class TrailBoss(var hits: Int) {
     val windingUp get() = left > 0 && attackInMs < 600L
 }
 
-internal class TrailRunner(val slot: Int, jumpMs: Long) {
+internal class TrailRunner(val slot: Int, jumpMs: Long, kickFraction: Float) {
     internal var origin: Point? = null
     internal var originShoulderX = 0f
     internal val steering = LaneSteering()
@@ -170,6 +186,7 @@ internal class TrailRunner(val slot: Int, jumpMs: Long) {
     internal var jumpArmed = true
     internal val feet = FootLiftTracker(minLiftFraction = 0.06f, confirmMs = 240L)
     internal val motion = BodyMotion()
+    internal val kick = TrailKick(kickFraction)
     internal var lastBodyTakeoffMs = Long.MIN_VALUE
     internal var wasHandRaised = false
     internal var leapMs = jumpMs
@@ -214,6 +231,15 @@ internal class TrailRunner(val slot: Int, jumpMs: Long) {
         internal set
     var heldPowerUp: TrailPowerUp? = null
         internal set
+    var heldThrow: TrailThrow? = null
+        internal set
+    /** Tumbling after a friend's hit: the time left, and what it was. */
+    var knockedMs = 0L
+        internal set
+    var knockedBy: TrailThrow? = null
+        internal set
+    /** Without feet in the picture nobody can kick, so a raised hand throws as well. */
+    val throwsByHand get() = kick.unseenMs > LEGS_GONE_MS
     var boostMs = 0L
         internal set
     var turboSmashMs = 0L
@@ -251,6 +277,9 @@ internal class TrailRunner(val slot: Int, jumpMs: Long) {
         return (zoneBase + ringBonus + boostBonus + streakBonus - penalty).coerceIn(0.62f, 2.15f)
     }
 
+    private companion object {
+        const val LEGS_GONE_MS = 1_500L
+    }
 }
 
 internal class TrailDashLogic(
@@ -285,6 +314,14 @@ internal class TrailDashLogic(
     private val turboCharge: Int = AppSettings().runnerTurboCharge,
     private val friendEveryMs: Long = AppSettings().runnerFriendSeconds * 1000L,
     bossHits: Int = AppSettings().runnerBossHits,
+    /** How often something to kick at a friend lies on the road. 0 turns it off. */
+    private val throwEveryMs: Long = 0L,
+    private val kickFraction: Float = AppSettings().runnerKickPercent / 100f,
+    /** From the kick to the hit. */
+    private val throwWarnMs: Long = (AppSettings().runnerThrowSeconds * 1000f).toLong(),
+    private val knockMs: Long = (AppSettings().runnerKnockSeconds * 1000f).toLong(),
+    /** After a hit nothing harms the runner for this long. */
+    private val knockSafeMs: Long = (AppSettings().runnerKnockSafeSeconds * 1000f).toLong(),
 ) {
     private val visualApproachMs: Long = if (enableAdvancedFeatures) (approachMs * 1.45f).toLong() else approachMs
     private var nextArrivalMs = startCourseMs + approachMs
@@ -300,12 +337,17 @@ internal class TrailDashLogic(
     private val runnerMap = LinkedHashMap<Int, TrailRunner>(2)
     private val sortedRunners = ArrayList<TrailRunner>(2)
     private val stepGained = LinkedHashMap<Int, Int>(2)
-    private val defaultRunner = TrailRunner(0, jumpMs)
+    private val defaultRunner = TrailRunner(0, jumpMs, kickFraction)
 
     private var section: TrailSection? = null
     private var launched = false
     private var nextFriendAtMs = startCourseMs + friendEveryMs / 2
     private var friends = 0
+    private var nextThrowAtMs = startCourseMs + throwEveryMs / 2
+    /** Friends run along, so there is somebody to kick things at. */
+    var rivals = false
+    private val _incoming = ArrayList<TrailIncoming>()
+    val incoming: List<TrailIncoming> get() = _incoming
     var checkpointPassed = checkpointBefore
         private set
 
@@ -342,9 +384,12 @@ internal class TrailDashLogic(
     val courseMs: Long get() = course.toLong()
     var course = startCourseMs.toDouble()
         private set
+    /** Course milliseconds per millisecond when nothing holds the runner up. */
+    private var pace = 1f
+    /** 1, or less while a runner tumbles. */
+    private var drag = 1f
     /** Course milliseconds per millisecond. */
-    var courseRate = 1f
-        private set
+    val courseRate get() = pace * drag
 
     private val primary: TrailRunner
         get() = runnerMap[0] ?: sortedRunners.firstOrNull() ?: defaultRunner
@@ -440,7 +485,7 @@ internal class TrailDashLogic(
     }
 
     private fun getOrCreateRunner(slot: Int): TrailRunner {
-        return runnerMap[slot] ?: TrailRunner(slot, jumpMs).also { r ->
+        return runnerMap[slot] ?: TrailRunner(slot, jumpMs, kickFraction).also { r ->
             val z = pendingDebugZone
             if (z != null) {
                 if (z >= 2) {
@@ -591,7 +636,7 @@ internal class TrailDashLogic(
 
     /** The place on the course that will be reached in [ms], but never on a special stretch. */
     private fun arch(ms: Long): Long {
-        val at = (course + ms * courseRate).toLong()
+        val at = (course + ms * pace).toLong()
         val there = plan?.near(at * plan.metresPerMs, ARCH_ROOM, ARCH_ROOM) ?: return at
         return ((there.end + ARCH_ROOM) / plan.metresPerMs).toLong() + 1L
     }
@@ -642,7 +687,7 @@ internal class TrailDashLogic(
         val angry = 1f - now.left / now.hits.toFloat()
         now.attackInMs = (BOSS_REST_MS * (1f - 0.35f * angry)).toLong()
         now.attacks++
-        val arrives = courseMs + (BOSS_THROW_MS * courseRate).toLong()
+        val arrives = courseMs + (BOSS_THROW_MS * pace).toLong()
         val kinds = listOf(TrailObstacleKind.LOG, TrailObstacleKind.BOULDER, TrailObstacleKind.VINE)
         val free = TrailLane.entries.filter { it != now.lane }.shuffled(random)
         pending += TrailObstacle(now.lane, kinds[random.nextInt(kinds.size)], arrives, thrownAtMs = courseMs)
@@ -700,6 +745,7 @@ internal class TrailDashLogic(
         r.origin = null
         calibrate(slot, pose)
         r.invulnerableMs = maxOf(r.invulnerableMs, REJOIN_SAFE_MS)
+        _incoming.clear()
         // The finish was set for a runner who kept running.
         if (nowMs - elapsedMs > REJOIN_SAFE_MS) finishAt = null
         elapsedMs = maxOf(elapsedMs, nowMs)
@@ -747,6 +793,7 @@ internal class TrailDashLogic(
         resolveCoins()
         resolveTrackItems()
         resolveObstacles()
+        resolveIncoming(dtMs)
         return stepGained
     }
 
@@ -779,6 +826,7 @@ internal class TrailDashLogic(
         resolveCoins()
         resolveTrackItems()
         resolveObstacles()
+        resolveIncoming(dtMs)
         return stepGained[0] ?: 0
     }
 
@@ -810,6 +858,7 @@ internal class TrailDashLogic(
         resolveCoins()
         resolveTrackItems()
         resolveObstacles()
+        resolveIncoming(dtMs)
         return stepGained[0] ?: 0
     }
 
@@ -821,8 +870,11 @@ internal class TrailDashLogic(
             val steady = lead.speedMultiplier(intensity, enableAdvancedFeatures) - (if (lead.boostMs > 0L) 0.55f else 0f) - 1f
             1f + speedGain * (steady * STEADY_RATE + boost)
         }
-        courseRate += (target - courseRate) * (dtMs / (dtMs + RATE_FOLLOW_MS))
-        course += dtMs * (if (speedGain == 0f) 1.0 else courseRate.toDouble())
+        pace += (target - pace) * (dtMs / (dtMs + RATE_FOLLOW_MS))
+        val held = sortedRunners.any { it.knockedMs > 0L && !it.eliminated }
+        drag += ((if (held) KNOCKED_DRAG else 1f) - drag) * (dtMs / (dtMs + if (held) FALL_MS else RATE_FOLLOW_MS))
+        if (!held && drag > 0.995f) drag = 1f
+        course += dtMs * courseRate.toDouble()
     }
 
     /** Moves the next row behind a special stretch it would land in and fills that one with things of its own. */
@@ -843,6 +895,7 @@ internal class TrailDashLogic(
         private val coins = ArrayList<TrailCoin>()
         private val obstacles = ArrayList<TrailObstacle>()
         private val items = ArrayList<TrailTrackItem>()
+        private var lastThrowMs = 0L
 
         private fun ms(metres: Float) = (metres / metresPerMs).toLong()
         private fun anyLane() = TrailLane.entries[random.nextInt(TrailLane.entries.size)]
@@ -861,6 +914,7 @@ internal class TrailDashLogic(
                 val sky = checkNotNull(section.sky)
                 for (i in 1..9) coins += TrailCoin(TrailLane.CENTER, ms(section.start + i * TrailSection.LEAP / 10f), road = sky)
             }
+            if (lastThrowMs > 0L) nextThrowAtMs = lastThrowMs + throwEveryMs
             pendingCoins += coins.filter { it.arrivesAtMs > courseMs }.sortedBy { it.arrivesAtMs }
             pending += obstacles.filter { it.arrivesAtMs > courseMs }.sortedBy { it.arrivesAtMs }
             pendingItems += items.filter { it.arrivesAtMs > courseMs }.sortedBy { it.arrivesAtMs }
@@ -919,17 +973,24 @@ internal class TrailDashLogic(
                     items += TrailTrackItem(TrailLane.CENTER, if (heart) TrailTrackItemKind.HEART else TrailTrackItemKind.ITEM_BOX, (holes[0] + holes[1]) / 2, if (heart) null else pickPowerUpForBox(), road)
                 }
             }
-            if (stage?.mission == TrailMission.FRIENDS) {
-                repeat(8) {
-                    val at = from + ((to - from) * (0.15f + 0.7f * random.nextFloat())).toLong()
-                    val lane = anyLane()
-                    if (obstacles.none { it.road == road && it.blocks(lane) && abs(it.arrivesAtMs - at) < 420L } && items.none { it.road == road && it.lane == lane && abs(it.arrivesAtMs - at) < 200L }) {
-                        items += TrailTrackItem(lane, TrailTrackItemKind.FRIEND, at, road = road)
-                        nextFriendAtMs = maxOf(nextFriendAtMs, at + friendEveryMs / 2)
-                        return
-                    }
-                }
+            if (stage?.mission == TrailMission.FRIENDS) freeSpot(road, from, to)?.let { (lane, at) ->
+                items += TrailTrackItem(lane, TrailTrackItemKind.FRIEND, at, road = road)
+                nextFriendAtMs = maxOf(nextFriendAtMs, at + friendEveryMs / 2)
             }
+            // Every road of a fork has one, whichever the runner takes.
+            if (throwDue(from)) freeSpot(road, from, to)?.let { (lane, at) ->
+                items += TrailTrackItem(lane, TrailTrackItemKind.THROW, at, road = road, throwable = anyThrow())
+                lastThrowMs = maxOf(lastThrowMs, at)
+            }
+        }
+
+        private fun freeSpot(road: TrailRoad, from: Long, to: Long): Pair<TrailLane, Long>? {
+            repeat(8) {
+                val at = from + ((to - from) * (0.15f + 0.7f * random.nextFloat())).toLong()
+                val lane = anyLane()
+                if (obstacles.none { it.road == road && it.blocks(lane) && abs(it.arrivesAtMs - at) < 420L } && items.none { it.road == road && it.lane == lane && abs(it.arrivesAtMs - at) < 200L }) return lane to at
+            }
+            return null
         }
 
         /** A band of coins that winds over the lanes. */
@@ -954,6 +1015,9 @@ internal class TrailDashLogic(
         }
     }
 
+    private fun throwDue(afterMs: Long) = rivals && throwEveryMs > 0L && afterMs >= nextThrowAtMs
+    private fun anyThrow() = TrailThrow.entries[random.nextInt(TrailThrow.entries.size)]
+
     private fun friendDue(afterMs: Long) = stage?.mission == TrailMission.FRIENDS && afterMs >= nextFriendAtMs
 
     /** Small things between two rows, in the way of nobody: pots, springs and animals to free. */
@@ -968,6 +1032,10 @@ internal class TrailDashLogic(
                 val near = TrailLane.entries.filter { abs(it.ordinal - openLane.ordinal) <= 1 }
                 pendingItems += TrailTrackItem(near[random.nextInt(near.size)], TrailTrackItemKind.FRIEND, middle)
                 nextFriendAtMs = middle + friendEveryMs
+            }
+            throwDue(afterMs) -> {
+                pendingItems += TrailTrackItem(openLane, TrailTrackItemKind.THROW, middle, throwable = anyThrow())
+                nextThrowAtMs = middle + throwEveryMs
             }
             random.nextFloat() < 0.16f -> {
                 pendingItems += TrailTrackItem(openLane, TrailTrackItemKind.SPRING, middle)
@@ -1010,6 +1078,7 @@ internal class TrailDashLogic(
         if (r.magnetMs > 0L) r.magnetMs = (r.magnetMs - dtMs).coerceAtLeast(0L)
         if (r.stumbleMs > 0L) r.stumbleMs = (r.stumbleMs - dtMs).coerceAtLeast(0L)
         if (r.zapFlashMs > 0L) r.zapFlashMs = (r.zapFlashMs - dtMs).coerceAtLeast(0L)
+        if (r.knockedMs > 0L) r.knockedMs = (r.knockedMs - dtMs).coerceAtLeast(0L)
 
         val airborne = r.jumpProgress(elapsedMs) < 1f
         val torso = r.torsoHeight.coerceAtLeast(1f)
@@ -1164,15 +1233,105 @@ internal class TrailDashLogic(
             r.bankAngle = 0f
         }
 
-        if (enableAdvancedFeatures && handRaised && !r.wasHandRaised && r.heldPowerUp != null) {
-            addPoints(r.slot, triggerAndCollectPoints(r))
+        if (enableAdvancedFeatures && handRaised && !r.wasHandRaised) {
+            if (r.heldPowerUp != null) addPoints(r.slot, triggerAndCollectPoints(r))
+            else if (r.throwsByHand) kickAway(r)
         }
+        // In a jump both feet are up, and a tumbling runner has nothing to stand on.
+        if (pose != null && r.kick.update(dtMs, pose, torso) && r.jumpProgress(elapsedMs) >= 1f && !r.ducking && r.knockedMs == 0L) kickAway(r)
         r.wasHandRaised = handRaised
     }
 
     private fun addPoints(slot: Int, pts: Int) {
         if (pts <= 0) return
         stepGained[slot] = (stepGained[slot] ?: 0) + pts
+    }
+
+    /** Whether a kick would hit anything now. */
+    val hasTarget get() = rivals || boss?.let { it.left > 0 } == true
+
+    private fun kickAway(r: TrailRunner) {
+        val throwable = r.heldThrow ?: return
+        if (!hasTarget) return
+        r.heldThrow = null
+        // Together against the boss; at each other the rest of the time.
+        val atBoss = boss?.let { it.left > 0 } == true
+        _events += TrailEvent(TrailEventType.THROWN, r.lane, slot = r.slot, throwable = throwable, friend = if (atBoss) BOSS else -1)
+        if (atBoss) hurtBoss(r)
+    }
+
+    /** A friend kicked [kind] from their place on the course at this runner. */
+    fun receive(kind: TrailThrow, by: Int, fromCourseMs: Double, fromSide: Float) {
+        val soonest = courseMs + (throwWarnMs * pace).toLong()
+        // Nobody can duck and jump at once, so it comes between two rows, and not in the middle of a loop or a flight.
+        fun room(at: Long): Long {
+            if (plan?.near(at * plan.metresPerMs, STUNT_ROOM, STUNT_ROOM)?.splits == false) return 0L
+            val others = pending.asSequence().filter { onPath(it.road, it.arrivesAtMs) }.map { it.arrivesAtMs } + _incoming.asSequence().map { it.arrivesAtMs }
+            return minOf(others.minOfOrNull { abs(it - at) } ?: ENOUGH_ROOM, ENOUGH_ROOM)
+        }
+        val arrives = (0L..LATEST_MS step 120L).map { soonest + it }.maxBy(::room)
+        _incoming += TrailIncoming(kind, by, fromCourseMs, fromSide, arrives, leader.lane)
+        _events += TrailEvent(TrailEventType.INCOMING, leader.lane, slot = leader.slot, throwable = kind, friend = by)
+    }
+
+    /** What this runner kicked has hit [friend]. */
+    fun hasHit(friend: Int, kind: TrailThrow, slot: Int): Int {
+        val r = runnerMap[slot] ?: return 0
+        r.bonusPoints += FRIEND_HIT_POINTS
+        _events += TrailEvent(TrailEventType.FRIEND_HIT, r.lane, FRIEND_HIT_POINTS, slot = slot, throwable = kind, friend = friend)
+        return FRIEND_HIT_POINTS
+    }
+
+    private fun resolveIncoming(dtMs: Long) {
+        if (_incoming.isEmpty()) return
+        val each = _incoming.iterator()
+        while (each.hasNext()) {
+            val it = each.next()
+            it.ageMs += dtMs
+            // A ball and a rocket keep after the runner. A bomb stays where it came down.
+            if (it.arrivesAtMs - course > TrailIncoming.LOCK_MS * pace && (it.kind != TrailThrow.BOMB || it.flown < 1f)) it.lane = leader.lane
+            val step = dtMs * INCOMING_LANES_PER_MS
+            it.side += (it.lane.ordinal - 1f - it.side).coerceIn(-step, step)
+            if (it.arrivesAtMs > courseMs) continue
+            each.remove()
+            for (r in sortedRunners) if (!r.eliminated) meet(r, it)
+        }
+    }
+
+    private fun meet(r: TrailRunner, it: TrailIncoming) {
+        val overIt = r.sprung && r.jumpProgress(elapsedMs) in 0.08f..0.92f
+        val dodged = r.lane != it.lane || overIt || when (it.kind) {
+            TrailThrow.BALL -> airborne(r)
+            TrailThrow.ROCKET -> r.ducking
+            TrailThrow.BOMB -> false
+        }
+        fun tell(type: TrailEventType, points: Int = 0, lost: Int = 0) {
+            addPoints(r.slot, points)
+            r.bonusPoints += points
+            _events += TrailEvent(type, r.lane, points, ringsLost = lost, slot = r.slot, throwable = it.kind, friend = it.by)
+        }
+        when {
+            dodged || r.turboSmashMs > 0L -> {
+                style(r, 4)
+                tell(TrailEventType.DODGED, DODGE_POINTS)
+            }
+            r.invulnerableMs > 0L -> tell(TrailEventType.DODGED)
+            r.shieldActive -> {
+                r.shieldActive = false
+                r.invulnerableMs = maxOf(r.invulnerableMs, 1_100L)
+                tell(TrailEventType.SHIELD_BLOCK)
+            }
+            else -> {
+                val lost = minOf(r.rings, 6)
+                r.rings -= lost
+                r.streak = 0
+                r.boostMs = 0L
+                r.knockedMs = knockMs
+                r.knockedBy = it.kind
+                r.invulnerableMs = maxOf(r.invulnerableMs, knockMs + knockSafeMs)
+                tell(TrailEventType.KNOCKED, lost = lost)
+            }
+        }
     }
 
     private fun triggerAndCollectPoints(r: TrailRunner): Int {
@@ -1201,6 +1360,7 @@ internal class TrailDashLogic(
                     r.zapTargetDepth = 0.25f
                     r.lane
                 }
+                _incoming.clear()
                 r.zapTargetLane = targetLane
                 r.zapFlashMs = 520L
                 r.boostMs = maxOf(r.boostMs, 1200L)
@@ -1229,7 +1389,7 @@ internal class TrailDashLogic(
         // The boss has the road to itself, and the finish stands on a plain road.
         if (plan != null && stage != null) {
             val quiet = if (stage.mission == TrailMission.BOSS && !checkpointPassed) actMs / 2 - elapsedMs else if (bossTime) 0L else actMs - elapsedMs
-            if (quiet < QUIET_MS) plan.stop(maxOf(place + CLEAR_METRES, place + quiet * courseRate * plan.metresPerMs - plan.longest))
+            if (quiet < QUIET_MS) plan.stop(maxOf(place + CLEAR_METRES, place + quiet * pace * plan.metresPerMs - plan.longest))
         }
         while (nextArrivalMs - lookAheadMs <= courseMs) {
             if (bossTime && plan?.after(place) == null) break
@@ -1381,6 +1541,10 @@ internal class TrailDashLogic(
                         untouched = false
                         hurtBoss(r)
                     }
+                    TrailTrackItemKind.THROW -> {
+                        r.heldThrow = item.throwable
+                        _events += TrailEvent(TrailEventType.THROW_PICKUP, r.lane, slot = r.slot, throwable = item.throwable)
+                    }
                     TrailTrackItemKind.HEART -> {
                         if (r.slot in runnersMissingHearts && r.collisions > 0) {
                             r.collisions--
@@ -1485,6 +1649,18 @@ internal class TrailDashLogic(
     }
 
     companion object {
+        /** The [TrailEvent.friend] of what is kicked at the boss. */
+        const val BOSS = 100
+        private const val DODGE_POINTS = 3
+        private const val FRIEND_HIT_POINTS = 5
+        /** How fast a tumbling runner still gets along, and how quickly they are down to it. */
+        private const val KNOCKED_DRAG = 0.22f
+        private const val FALL_MS = 70f
+        private const val INCOMING_LANES_PER_MS = 0.006f
+        /** Between a row and something a friend kicked. */
+        private const val ENOUGH_ROOM = 800L
+        private const val LATEST_MS = 1_800L
+        private const val STUNT_ROOM = 12f
         const val SPRING_MS = 1_150L
         /** Extra time between two rows for an animal to free. */
         const val FRIEND_ROOM_MS = 700L

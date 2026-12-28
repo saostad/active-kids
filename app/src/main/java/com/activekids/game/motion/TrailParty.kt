@@ -133,10 +133,13 @@ internal class TrailParty(private val round: TrailRound, private val leadCharact
         val moving = runs.values.filter { it.running && (it.slot in poses || it.missingMs < TRACKING_GRACE_MS) }
         if (moving.isEmpty()) return false
 
+        // Things to kick lie on the road only while somebody else runs along.
+        for (run in moving) run.trail.rivals = playing.size > 1
         for (run in moving) run.advance(dtMs, poses[run.slot] ?: lastPoses.getValue(run.slot))
         // Everybody fights the same boss.
         val hits = moving.associateWith { run -> run.trail.events.count { it.type == TrailEventType.BOSS_HURT } }
         for ((run, count) in hits) for (other in runs.values) if (other !== run) repeat(count) { other.trail.hitElsewhere(run.slot) }
+        passOnThrows(moving)
         shareMission(dtMs)
         if (doneAtCheckpoint == null && moving.any { it.trail.checkpointPassed }) doneAtCheckpoint = shareDone
         var scored = false
@@ -152,6 +155,25 @@ internal class TrailParty(private val round: TrailRound, private val leadCharact
         followRace()
         show(dtMs)
         return scored
+    }
+
+    /** Things that were kicked go to a friend, and whoever hit gets the points. */
+    private fun passOnThrows(moving: List<TrailRun>) {
+        for (run in moving) for (ev in run.trail.events.toList()) {
+            val kind = ev.throwable ?: continue
+            when (ev.type) {
+                TrailEventType.THROWN -> if (ev.friend != TrailDashLogic.BOSS) target(run)?.trail?.receive(kind, run.slot, run.trail.course, run.runner.visualLaneOffset)
+                TrailEventType.KNOCKED -> moving.firstOrNull { it.slot == ev.friend }?.hasHit(run, kind)
+                else -> Unit
+            }
+        }
+    }
+
+    /** The nearest friend ahead. Whoever leads the race kicks at the nearest one behind. Those who were just hit come last. */
+    private fun target(from: TrailRun): TrailRun? {
+        val others = playing.filter { it !== from }
+        val open = others.filter { it.runner.invulnerableMs == 0L }.ifEmpty { others }
+        return open.filter { it.trail.course >= from.trail.course }.minByOrNull { it.trail.course } ?: open.maxByOrNull { it.trail.course }
     }
 
     /** Fits the mission to how many run. A goal that was reached stays, and a boss that has come only gets stronger. */
@@ -204,7 +226,7 @@ internal class TrailParty(private val round: TrailRound, private val leadCharact
             if (at[2] < SMALLEST || at[3] < SMALLEST) return@mapNotNull null
             val run = runs.getValue(slot)
             run.resize(at[2] * GameSpace.WIDTH, at[3] * GameSpace.HEIGHT)
-            run.picture(if (run.running) dtMs else 0L, running)
+            run.picture(if (run.running) dtMs else 0L, running, runs.values.flatMap { it.thrown(run) })
             TrailPicture.Tile(checkNotNull(run.frame), at)
         }
         picture = TrailPicture(tiles)

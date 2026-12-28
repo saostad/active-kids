@@ -20,12 +20,14 @@ class TrailPartyTest {
     private val torso = 220f
 
     /** Players stand side by side; [lane] is -1, 0 or 1. */
-    private fun pose(slot: Int, lane: Float, up: Float = 0f): MotionPose {
+    private fun pose(slot: Int, lane: Float, up: Float = 0f, foot: Float = 0f): MotionPose {
         val x = 400f + 400f * slot + lane * torso * 0.8f
         val y = 700f - up * torso
         return MotionPose(
             left = Arm(Point(x - 60f, y - torso), Point(x - 80f, y - 40f)), right = Arm(Point(x + 60f, y - torso), Point(x + 80f, y - 40f)),
             hipCenter = Point(x, y), torsoHeight = torso,
+            leftLeg = Leg(Point(x - 40f, y), Point(x - 45f, y + torso * 0.75f), Point(x - 50f, y + torso * 1.4f)),
+            rightLeg = Leg(Point(x + 40f, y), Point(x + 45f, y + torso * (0.75f - foot / 2f)), Point(x + 50f, y + torso * (1.4f - foot))),
         )
     }
 
@@ -160,6 +162,28 @@ class TrailPartyTest {
         assertEquals("It has fallen for the whole team", settings.runnerBossHits, match.party.shareDone)
     }
 
+    /** What the leader kicks back at a friend must not look as if it came at the leader. */
+    @Test
+    fun whatFliesToAFriendBehindIsNeverSeenAsADangerInFront() {
+        val match = Match()
+        match.play(2_000L, 0 to 0f, 1 to 0f)
+        match.run(1).runner.heldPowerUp = TrailPowerUp.TURBO_BOOST
+        match.run(1).trail.triggerPowerUp(1)
+        match.play(2_500L, 0 to 0f, 1 to 0f)
+        val (behind, ahead) = match.run(0) to match.run(1)
+        assertTrue(ahead.distance > behind.distance)
+        behind.trail.receive(TrailThrow.ROCKET, by = 1, fromCourseMs = ahead.trail.course, fromSide = 0f)
+        match.play(32L, 0 to 0f, 1 to 0f)
+        assertEquals("Leaves the foot of whoever kicked it", 1, behind.thrown(ahead).size)
+        var seen = 0
+        while (behind.trail.incoming.isNotEmpty()) {
+            match.play(16L, 0 to 0f, 1 to 0f)
+            assertTrue(behind.thrown(ahead).all { it.at < ahead.distance + 2f })
+            seen += behind.thrown(behind).size
+        }
+        assertTrue("Whoever it flies to sees it", seen > 20)
+    }
+
     /** One player goes for what the boss drops, the other one doesn't. */
     @Test
     fun theHitOfOnePlayerCountsInEveryView() {
@@ -240,19 +264,22 @@ class TrailPartyTest {
             val gone = LongArray(4)
             var now = 0L
             var most = 0
+            val seen = HashSet<TrailEventType>()
             while (now < match.actMs) {
                 val poses = (0..3).filter { now >= it * 6_000L && gone[it] <= now }.associateWith { slot ->
                     if (random.nextFloat() < 0.03f) lanes[slot] = random.nextInt(3) - 1f
                     // The last player stays, or the whole round would wait.
                     if (slot > 0 && random.nextFloat() < 0.001f) gone[slot] = now + random.nextLong(20_000L)
-                    pose(slot, lanes[slot], up = if (random.nextFloat() < 0.05f) 0.4f else 0f)
+                    pose(slot, lanes[slot], up = if (random.nextFloat() < 0.05f) 0.4f else 0f, foot = if ((now / 400L + slot) % 5L == 0L) 0.7f else 0f)
                 }
                 match.step(poses, 33L)
                 now += 33L
+                match.party.runs.values.forEach { run -> run.trail.events.forEach { seen += it.type } }
                 most = maxOf(most, match.tiles.size)
                 for (tile in match.tiles) assertTrue(tile.frame.view.all { it.isFinite() } && tile.frame.things.all { it.isFinite() })
             }
             assertEquals(4, most)
+            for (type in listOf(TrailEventType.THROW_PICKUP, TrailEventType.THROWN, TrailEventType.KNOCKED, TrailEventType.FRIEND_HIT)) assertTrue("$stage: no $type", type in seen)
             val far = match.party.runs.values.map { it.distance }
             assertTrue("$far", far.all { it > 100f })
         }

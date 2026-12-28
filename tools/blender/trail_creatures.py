@@ -699,6 +699,59 @@ def build(Mesh, rgb, mix, add, sub, mul, unit, GOLD, WHITE, INK):
             m.tube([mul(d, .3), mul(d, .56)], [.1, .004], rgb("ffb31f"), 6, .4, .9)
         return m
 
+    # ------------------------------------------------------------ things to kick at a friend
+
+    def beach_ball():
+        m = Mesh()
+        colors = [rgb("ff5a3c"), WHITE, rgb("2f8bff"), WHITE, rgb("ffc53a"), WHITE]
+        m.ball((0, 0, 0), .5, lambda t, a: WHITE if t < .06 or t > .94 else colors[int(a * 6) % 6], (30, 16), .9)
+        # Two caps and a bold face, so everybody sees it roll.
+        for s in (-1, 1):
+            m.ball((0, s * .47, 0), (.13, .06, .13), rgb("ff5a3c"), (12, 6), .9)
+        for s in (-1, 1):
+            m.ball((s * .17, .13, -.44), (.085, .12, .05), INK, (10, 7), 1.0)
+            m.ball((s * .17 + .025, .18, -.482), .026, WHITE, (6, 4), .6, 1.0)
+            m.tube([(s * .29, .33, -.36), (s * .08, .26, -.44)], [.03, .024], INK, 6)
+        m.tube([(-.17, -.12, -.46), (-.07, -.2, -.45), (.07, -.2, -.45), (.17, -.12, -.46)], [.02, .028, .028, .02], INK, 6)
+        return m
+
+    def rocket():
+        m = Mesh()
+        body, red = rgb("f4f7ff"), rgb("34c759")
+        # The nose looks at the player it flies to, along -z.
+        m.tube([(0, 0, z) for z in (.55, .45, .2, -.1, -.35)], [.17, .24, .27, .26, .21], body, 18, .8)
+        m.tube([(0, 0, z) for z in (-.35, -.5, -.62, -.72)], [.21, .16, .09, .008], red, 18, .8)
+        m.tube([(0, 0, .02), (0, 0, .1)], [.279, .279], red, 18, .8, caps=False)
+        for i in range(4):
+            a = TAU * i / 4 + TAU / 8
+            c, s = math.cos(a), math.sin(a)
+            side = (-s, c, 0)
+            m.hull([[add((c * r, s * r, z), mul(side, k * .025)) for r, z in ((.2, .18), (.55, .52), (.55, .72), (.2, .5))] for k in (-1, 1)], red, .6)
+        for s in (-1, 1):
+            m.ball((s * .12, .14, -.32), (.08, .09, .06), WHITE, (10, 7), .9)
+            m.ball((s * .12, .14, -.375), (.045, .055, .03), INK, (8, 6), 1.0)
+            m.tube([(s * .2, .28, -.27), (s * .06, .235, -.33)], [.024, .02], INK, 6)
+        m.tube([(0, 0, .53), (0, 0, .6)], [.15, .19], rgb("5b6480"), 14, .7)
+        m.tube([(0, 0, .6), (0, 0, .85), (0, 0, 1.2)], [.15, .11, .006], rgb("ffb52e"), 12, 0, 1.0)
+        m.tube([(0, 0, .6), (0, 0, .8), (0, 0, 1.0)], [.09, .06, .006], rgb("fff3b0"), 10, 0, 1.0)
+        return m
+
+    def bomb():
+        m = Mesh()
+        m.ball((0, .5, 0), .5, lambda t, a: mix(rgb("1d2436"), rgb("46537a"), t), (24, 15), 1.0)
+        m.tube([(0, .96, 0), (.02, 1.08, 0)], [.15, .15], rgb("8b95b3"), 14, .9)
+        m.tube([(.02, 1.06, 0), (.05, 1.2, 0), (.16, 1.3, 0), (.27, 1.28, 0)], [.035, .032, .03, .028], rgb("e8d3a2"), 7)
+        for i in range(8):
+            a = TAU * i / 8
+            m.tube([(.29, 1.28, 0), (.29 + .14 * math.cos(a), 1.28 + .14 * math.sin(a), .05 * (-1) ** i)], [.045, .003], rgb("ffd23c"), 5, 0, 1.0)
+        for s in (-1, 1):
+            m.ball((s * .17, .62, -.42), (.115, .14, .07), WHITE, (12, 8), .9)
+            m.ball((s * .15, .61, -.475), (.055, .075, .04), INK, (8, 6), 1.0)
+            m.tube([(s * .31, .83, -.36), (s * .08, .75, -.45)], [.035, .028], rgb("ff5f8f"), 6)
+            m.ball((s * .2, .04, -.08), (.15, .07, .2), rgb("ff5f8f"), (10, 6), .6)
+        m.tube([(-.16, .36, -.46), (-.06, .3, -.475), (.06, .3, -.475), (.16, .36, -.46)], [.02, .028, .028, .02], WHITE, 6)
+        return m
+
     def arrow_board(face, edge):
         """A hanging board of wood. Its pictures are added on both sides."""
         m = Mesh()
@@ -838,6 +891,7 @@ def build(Mesh, rgb, mix, add, sub, mul, unit, GOLD, WHITE, INK):
         "bunny": bunny(), "chick": chick(), "penguin": penguin(), "dolphin": dolphin(), "koi": carp(rgb("ff7a2e"), WHITE, rgb("ffb08a"), False),
         "butterfly": butterfly(), "whale": whale(), "dragon": dragon_head(), "dragonbody": dragon_body(),
         "pot": pot(), "spring": trampoline(), "box": present(), "orb": orb(), "gantry": gantry(), "pier": pier(),
+        "throw_ball": beach_ball(), "throw_rocket": rocket(), "throw_bomb": bomb(),
         **{f"sign_{k}": sign(k) for k in ("coins", "rush", "cave", "sky")},
         **{f"cave{i + 1}": tunnel(*map(rgb, c), i) for i, c in enumerate(caves)},
     }

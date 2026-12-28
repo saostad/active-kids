@@ -313,6 +313,9 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         val character: TrailCharacter, val road: TrailRoad, val side: Float, val behind: Float, val hop: Float, val airborne: Boolean, val ducking: Boolean, val landing: Boolean,
         val boosting: Boolean, val stride: Float, val bank: Float, val shield: Long?, val blink: Boolean, val accent: Long, val spin: Float,
         val slot: Int = 0,
+        /** 0..1 on the way through a tumble after a friend's hit. */
+        val tumble: Float? = null,
+        val kicking: Boolean = false,
     )
 
     /** A thing with a place on a road, [at] metres from the start of the course. The last four bend its moving parts, see thing.vert. */
@@ -320,11 +323,13 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         val mesh: String, val side: Float, val height: Float, val at: Float, val size: Float = 1f, val yaw: Float = 0f, val spin: Float = 0f, val glow: Float = 0f,
         val halo: Long? = null, val haloSize: Float = 0f, val road: TrailRoad = TrailRoad.MAIN, val shadow: Float = 1.15f, val bubble: Boolean = false,
         val wing: Float = 0f, val stride: Float = 0f, val sway: Float = 0f, val stretch: Float = 0f,
+        /** The middle of its bubble above [height]. */
+        val middle: Float = 0.62f,
     ) {
         fun moved(
             side: Float = this.side, height: Float = this.height, at: Float = this.at, size: Float = this.size, spin: Float = this.spin,
             wing: Float = this.wing, stretch: Float = this.stretch, glow: Float = this.glow,
-        ) = Item(mesh, side, height, at, size, yaw, spin, glow, halo, haloSize, road, shadow, bubble, wing, stride, sway, stretch)
+        ) = Item(mesh, side, height, at, size, yaw, spin, glow, halo, haloSize, road, shadow, bubble, wing, stride, sway, stretch, middle)
     }
 
     /** A level at one time of day. */
@@ -435,7 +440,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             item.halo?.let {
                 val x = item.side + plan.offset(item.road, item.at)
                 val y = item.height + plan.height(item.road, item.at)
-                if (item.bubble) scene.halo(x, y + 0.62f * size, s, item.haloSize * grown(s), it, SHIELD + 0.75f)
+                if (item.bubble) scene.halo(x, y + item.middle * size, s, item.haloSize * grown(s), it, SHIELD + 0.75f)
                 else scene.halo(x, y + item.haloSize * 0.6f, s, item.haloSize * grown(s), it, 0.30f)
             }
         }
@@ -458,13 +463,19 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                     TrailFrame.Body("${name}_ball", r.character.ordinal, place(0.66f, r.bank * 0.4f, r.spin), -1f, c + glow)
                 } else {
                     val pose = when {
-                        r.ducking -> SLIDE
+                        r.tumble != null || r.ducking -> SLIDE
+                        r.kicking -> KICK
                         r.landing -> LAND
                         r.boosting -> RUN_POSES + r.stride * BOOST_POSES
                         else -> r.stride * RUN_POSES
                     }
-                    TrailFrame.Body(name, r.character.ordinal, place(0f, r.bank * 0.55f, 0f), pose, c + glow)
+                    TrailFrame.Body(name, r.character.ordinal, place(0f, r.bank * 0.55f + (r.tumble?.let { TUMBLE_TURNS * it * (2f - it) } ?: 0f), 0f), pose, c + glow)
                 }
+            }
+            // Stars go round the head of somebody who was hit.
+            if (r.tumble != null) for (i in 0 until 4) {
+                val a = timeMs / 110f + i * PI.toFloat() / 2f
+                scene.halo(x + 0.75f * cos(a), y + 1.55f + 0.12f * sin(a * 2f), s + 0.75f * sin(a), 0.34f, 0xFFE45A, 1.3f)
             }
             r.shield?.let { scene.halo(x, 0.95f + y, s, 1.45f + 0.05f * sin(timeMs / 90f), it, SHIELD + 0.9f) }
             if (r.boosting) scene.halo(x, 0.7f + y, s + 0.6f, 1.9f, r.accent, 0.3f)
@@ -688,6 +699,8 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         const val BOOST_POSES = 16
         const val SLIDE = 40f
         const val LAND = 41f
+        const val KICK = 42f
+        private const val TUMBLE_TURNS = 4f * PI.toFloat()
         const val BODY = 0.98f
 
         /** 0..1 for something [s] metres from the first node, so it rises out of the distance. */

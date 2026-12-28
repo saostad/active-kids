@@ -159,6 +159,11 @@ data class AppSettings(
     val runnerTurboCharge: Int = 80,
     val runnerViewSeconds: Int = 10,
     val runnerTeamGoalPercent: Int = 50,
+    val runnerThrowEverySeconds: Int = 9,
+    val runnerKickPercent: Float = 35f,
+    val runnerThrowSeconds: Float = 2.4f,
+    val runnerKnockSeconds: Float = 1.2f,
+    val runnerKnockSafeSeconds: Float = 3f,
     val trailDetailLines: Int = 1080,
     val maxPictureFps: Int = 120,
     val tvPreviewFps: Int = 15,
@@ -834,6 +839,51 @@ object SettingSpecs {
         faHelp = "با هر بازیکن دیگر، سکه‌ها، حیوان‌ها و ضربه‌های لازم چند درصد بیشتر شود.",
         read = { it.runnerTeamGoalPercent.toFloat() }, write = { s, v -> s.copy(runnerTeamGoalPercent = v.roundToInt()) },
     )
+    val runnerThrowEverySeconds = NumberSpec(
+        "runnerThrowEverySeconds",
+        "Things to kick at friends",
+        "With two or more players, how often a ball, rocket or bomb lies on the road. 0 turns them off.",
+        0f, 40f, 1f, enUnit = " s",
+        faLabel = "چیزهای پرتابی",
+        faHelp = "وقتی دو نفر یا بیشتر بازی می‌کنند، هر چند ثانیه یک توپ، موشک یا بمب سر راه باشد. صفر یعنی خاموش.",
+        read = { it.runnerThrowEverySeconds.toFloat() }, write = { s, v -> s.copy(runnerThrowEverySeconds = v.roundToInt()) },
+    )
+    val runnerKickPercent = NumberSpec(
+        "runnerKickPercent",
+        "Kick height",
+        "How far one foot must be above the other to kick something away, relative to torso height.",
+        15f, 80f, 1f, enUnit = " %",
+        faLabel = "ارتفاع لگد",
+        faHelp = "برای پرت کردن، یک پا چقدر باید از پای دیگر بالاتر برود (نسبت به طول بالاتنه).",
+        read = { it.runnerKickPercent }, write = { s, v -> s.copy(runnerKickPercent = v) },
+    )
+    val runnerThrowSeconds = NumberSpec(
+        "runnerThrowSeconds",
+        "Time to dodge a throw",
+        "How long something a friend kicked is on its way.",
+        1.6f, 5f, 0.1f, enUnit = " s", decimals = 1,
+        faLabel = "فرصت جاخالی از پرتاب",
+        faHelp = "چیزی که دوستت پرت کرده چند ثانیه در راه باشد.",
+        read = { it.runnerThrowSeconds }, write = { s, v -> s.copy(runnerThrowSeconds = v) },
+    )
+    val runnerKnockSeconds = NumberSpec(
+        "runnerKnockSeconds",
+        "Time on the ground",
+        "How long a runner tumbles after a friend's hit. It costs coins, but no heart.",
+        0.5f, 3f, 0.1f, enUnit = " s", decimals = 1,
+        faLabel = "مدت زمین خوردن",
+        faHelp = "دونده بعد از ضربه دوستش چند ثانیه زمین بخورد. سکه کم می‌شود ولی قلب نه.",
+        read = { it.runnerKnockSeconds }, write = { s, v -> s.copy(runnerKnockSeconds = v) },
+    )
+    val runnerKnockSafeSeconds = NumberSpec(
+        "runnerKnockSafeSeconds",
+        "Safe after a friend's hit",
+        "How long nothing can harm the runner after getting up.",
+        1f, 10f, 0.5f, enUnit = " s", decimals = 1,
+        faLabel = "ایمنی بعد از ضربه دوست",
+        faHelp = "بعد از بلند شدن چند ثانیه هیچ چیز به دونده آسیب نزند.",
+        read = { it.runnerKnockSafeSeconds }, write = { s, v -> s.copy(runnerKnockSafeSeconds = v) },
+    )
     val trailDetailLines = NumberSpec(
         "trailDetailLines",
         "3D picture detail",
@@ -892,7 +942,8 @@ object SettingSpecs {
     val trailDash = listOf(
         runnerZoneMinutes, runnerCoinGoal, runnerFriendSeconds, runnerBossHits,
         runnerSpeedKmh, runnerSpeedGainPercent, runnerSpecialSeconds, runnerBranchSeconds,
-        runnerNearMissMs, runnerTurboCharge, runnerViewSeconds, runnerTeamGoalPercent, runnerHeartIntervalSeconds, runnerApproachSeconds,
+        runnerNearMissMs, runnerTurboCharge, runnerViewSeconds, runnerTeamGoalPercent,
+        runnerThrowEverySeconds, runnerKickPercent, runnerThrowSeconds, runnerKnockSeconds, runnerKnockSafeSeconds, runnerHeartIntervalSeconds, runnerApproachSeconds,
         runnerSpacingSeconds, runnerCrossTrackExtraSeconds, runnerObstacleCueSeconds, runnerStepPercent,
         runnerSteerLeadMs, runnerJumpPercent, runnerJumpSeconds, runnerDuckPercent, runnerStrideSeconds,
     )

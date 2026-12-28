@@ -14,8 +14,10 @@ internal class TrailDashAssets(
     val iconBoost: Bitmap?,
     val iconZap: Bitmap?,
     val iconMagnet: Bitmap?,
+    private val throws: Map<TrailThrow, Bitmap> = emptyMap(),
 ) {
     fun portrait(character: TrailCharacter): Bitmap? = portraits[character]
+    fun icon(throwable: TrailThrow): Bitmap? = throws[throwable]
 
     companion object {
         private var cachedContext: Context? = null
@@ -33,6 +35,7 @@ internal class TrailDashAssets(
                     iconBoost = decode(appCtx, "icon_boost.webp"),
                     iconZap = decode(appCtx, "icon_zap.webp"),
                     iconMagnet = decode(appCtx, "icon_magnet.webp"),
+                    throws = TrailThrow.entries.mapNotNull { kind -> decode(appCtx, "icon_${kind.name.lowercase()}.webp")?.let { kind to it } }.toMap(),
                 )
                 cachedContext = appCtx
                 cached = loaded

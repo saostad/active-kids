@@ -794,6 +794,8 @@ def runners():
         for slide in (True, False):
             hog.crouch(joints, slide)
             poses.append(bake())
+        hog.kick(joints)
+        poses.append(bake())
 
         fur, _, shoe, _ = hog.LOOKS[name]
         fur, shoe = srgb(fur), srgb(shoe)

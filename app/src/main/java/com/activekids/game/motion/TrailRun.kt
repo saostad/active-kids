@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.util.Log
 import androidx.core.graphics.ColorUtils
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
@@ -36,6 +37,8 @@ internal class TrailRound(
     val assets: TrailDashAssets,
     /** Coins, animals or hits this act asks of one player. */
     val missionGoal: Int,
+    /** What is in the boxes and what a boss does next. */
+    val random: Random = Random.Default,
     val cue: (SoundFx.Sfx) -> Unit,
 ) {
     val metresPerMs = settings.runnerSpeedKmh / 3_600f
@@ -77,6 +80,7 @@ internal class TrailRun(
     private val assets = round.assets
     private val metresPerMs = round.metresPerMs
     private val jumpDurationMs = (settings.runnerJumpSeconds * 1000f).toLong()
+    private val knockMs = (settings.runnerKnockSeconds * 1000f).toLong()
     private val plan = (settings.runnerSpecialSeconds * 1000f * metresPerMs).let { every ->
         TrailPlan(
             round.seed, metresPerMs,
@@ -99,6 +103,7 @@ internal class TrailRun(
         crossTrackExtraMs = (settings.runnerCrossTrackExtraSeconds * 1000f).toLong(),
         obstacleCueMs = (settings.runnerObstacleCueSeconds * 1000f).toLong(),
         stage = stage,
+        random = round.random,
         actMs = round.actMs,
         startMs = joinMs,
         startCourseMs = joinCourseMs,
@@ -111,6 +116,11 @@ internal class TrailRun(
         turboCharge = settings.runnerTurboCharge,
         friendEveryMs = settings.runnerFriendSeconds * 1000L,
         bossHits = settings.runnerBossHits,
+        throwEveryMs = settings.runnerThrowEverySeconds * 1000L,
+        kickFraction = settings.runnerKickPercent / 100f,
+        throwWarnMs = (settings.runnerThrowSeconds * 1000f).toLong(),
+        knockMs = knockMs,
+        knockSafeMs = (settings.runnerKnockSafeSeconds * 1000f).toLong(),
     )
     val runner get() = checkNotNull(trail.runner(slot)) { "Runner $slot was never calibrated" }
     private val world = TrailWorld(TrailCourse(Random(round.seed), plan), round.seed)
@@ -157,6 +167,9 @@ internal class TrailRun(
     private var zoneShownMs = 0L
     private var powerUpPickups = 0
     private var lastHeldPowerUp: TrailPowerUp? = null
+    private var throwPickups = 0
+    private var kickMs = 0L
+    private var saidThrowByHand = false
 
     private fun cue(sfx: SoundFx.Sfx) = round.cue(sfx)
 
@@ -180,6 +193,8 @@ internal class TrailRun(
         BOUNCES(1_400L, 0f),
         /** On its way to the boss. */
         SHOT(420L, 0f),
+        /** Something a friend kicked that has missed. */
+        MISSED(900L, 0f),
     }
 
     private val passed = ArrayDeque<Passed>()
@@ -198,11 +213,15 @@ internal class TrailRun(
     private val TrailLane.side get() = (ordinal - TrailLane.CENTER.ordinal) * TrailWorld.LANE
     val accent get() = character.accent
     private val side get() = runner.visualLaneOffset * TrailWorld.LANE
+    /** 0..1 on the way through a tumble. */
+    private val tumble get() = runner.knockedMs.takeIf { it > 0L }?.let { 1f - it.toFloat() / knockMs }
+    /** A bomb throws the runner into the air; everything else knocks them down. */
+    private val blown get() = tumble != null && runner.knockedBy == TrailThrow.BOMB
     private val hop: Float
-        get() = runner.jumpProgress(trail.elapsedMs).let {
+        get() = tumble?.let { if (blown) BLOWN_METRES * 4f * it * (1f - it) else 0.35f * abs(sin(it * 9f)) * (1f - it) } ?: runner.jumpProgress(trail.elapsedMs).let {
             if (it >= 1f) 0f else if (runner.sprung) TrailDashLogic.SPRING_METRES * 4f * it * (1f - it) else jumpArc(it) * HOP_METRES
         }
-    private val airborne get() = runner.jumpProgress(trail.elapsedMs) < 1f || trail.flying
+    private val airborne get() = blown || tumble == null && runner.jumpProgress(trail.elapsedMs) < 1f || trail.flying
     val boosting get() = runner.boostMs > 0L || runner.turboActive(true)
 
     /** Where to write a message about the runner. */
@@ -269,6 +288,7 @@ internal class TrailRun(
     private var obstaclesBefore = emptyList<TrailObstacle>()
     private var coinsBefore = emptyList<TrailCoin>()
     private var itemsBefore = emptyList<TrailTrackItem>()
+    private var incomingBefore = emptyList<TrailIncoming>()
     private var jumpBefore = 1f
     private var laneBefore = TrailLane.CENTER
 
@@ -280,12 +300,14 @@ internal class TrailRun(
         obstaclesBefore = trail.obstacles.toList()
         coinsBefore = trail.coins.toList()
         itemsBefore = trail.trackItems.toList()
+        incomingBefore = trail.incoming.toList()
         gained = trail.advancePlayers(dtMs, mapOf(slot to pose))[slot] ?: 0
     }
 
     /** True when something happened that is worth the score sound. */
     fun settle(dtMs: Long): Boolean {
         leaveBehind(obstaclesBefore, coinsBefore, itemsBefore)
+        endThrows()
         moveRunner(dtMs)
         animate(dtMs)
         var worthIt = false
@@ -303,6 +325,7 @@ internal class TrailRun(
         fx.update(dtMs)
         sparks.update(dtMs)
         zoneShownMs = (zoneShownMs - dtMs).coerceAtLeast(0L)
+        kickMs = (kickMs - dtMs).coerceAtLeast(0L)
         val each = passed.iterator()
         val sec = dtMs / 1000f
         while (each.hasNext()) {
@@ -395,6 +418,82 @@ internal class TrailRun(
         }
     }
 
+    /** What friends kicked at this runner and is over now: it bursts, bounces off or flies past. */
+    private fun endThrows() {
+        for (thrown in incomingBefore) {
+            if (thrown in trail.incoming) continue
+            val item = show(thrown)
+            val hit = trail.events.any { it.throwable == thrown.kind && (it.type == TrailEventType.KNOCKED || it.type == TrailEventType.SHIELD_BLOCK) }
+            when {
+                thrown.kind == TrailThrow.BOMB -> {
+                    sparks.burst(48, item.side, 0.8f, item.at, 0xFF8A2E, 11f, 0.5f, 700f, along = speed * 0.8f)
+                    sparks.burst(26, item.side, 1.1f, item.at, 0xFFF1A0, 6f, 0.7f, 420f, along = speed * 0.9f, gravity = 1f)
+                }
+                hit -> {
+                    sparks.burst(26, item.side, 1f, item.at, thrown.kind.accentColor.toLong() and 0xFFFFFF, 8f, 0.26f, 620f, along = speed * 0.8f)
+                    passed += Passed(item, if (item.side > 0.5f) -7f else 7f, 9f, speed * 1.2f)
+                }
+                else -> passed += Passed(item, vs = -speed * comesBy(thrown.kind), fate = Fate.MISSED)
+            }
+        }
+    }
+
+    /**
+     * What is on its way to this runner as [eye] sees it. When this runner is behind, it would come down in front of
+     * [eye] and look like a danger to them, so only whoever kicked it sees it, flying back past the camera.
+     */
+    fun thrown(eye: TrailRun): List<TrailWorld.Item> = when {
+        !running -> emptyList()
+        eye === this || distance > eye.distance -> trail.incoming.map(::show)
+        else -> trail.incoming.filter { it.by == eye.slot && it.flown < BACK_FLIGHT }.map {
+            val f = it.flown / BACK_FLIGHT
+            TrailWorld.Item(
+                it.kind.mesh, it.fromSide * TrailWorld.LANE, 0.5f + 9f * f, eye.distance + 1f - 5f * f * f, 1.15f,
+                spin = if (it.kind == TrailThrow.ROCKET) 0f else -9f * f, road = eye.trail.road,
+            )
+        }
+    }
+
+    /** How fast it comes towards the runner by itself, as a share of their speed. */
+    private fun comesBy(kind: TrailThrow) = when (kind) {
+        TrailThrow.BALL -> 0.45f
+        TrailThrow.ROCKET -> 0.7f
+        TrailThrow.BOMB -> 0f
+    }
+
+    /** Flies from the friend's foot over the runner's head, comes down ahead of them and is then on the road like an obstacle. */
+    private fun show(it: TrailIncoming): TrailWorld.Item {
+        val there = metres(it.arrivesAtMs)
+        val ahead = (there - distance).coerceAtLeast(0f)
+        val t = trail.elapsedMs / 1000f
+        val near = ((40f - ahead) / 30f).coerceIn(0f, 1f)
+        val f = it.flown
+        val end = when (it.kind) {
+            TrailThrow.BALL -> 0.62f + 0.45f * abs(sin(t * 6f))
+            TrailThrow.ROCKET -> 1.6f + 0.08f * sin(t * 9f)
+            TrailThrow.BOMB -> 0.18f * abs(sin(t * 7f))
+        }
+        val from = (it.fromCourseMs * metresPerMs).toFloat()
+        val turned = ((f - 0.65f) / 0.35f).coerceIn(0f, 1f)
+        return TrailWorld.Item(
+            it.kind.mesh, (it.fromSide + (it.side - it.fromSide) * f) * TrailWorld.LANE, 0.5f + (end - 0.5f) * f + THROW_METRES * 4f * f * (1f - f),
+            from + (there + ahead * comesBy(it.kind) - from) * f, if (it.kind == TrailThrow.BALL) 1.25f else 1.15f,
+            // A rocket flies nose first and turns round to its target.
+            yaw = if (it.kind == TrailThrow.ROCKET) PI.toFloat() * (1f - turned) else 0f,
+            spin = when { it.kind == TrailThrow.BALL -> -ahead * 1.1f; it.kind == TrailThrow.BOMB && f < 1f -> 9f * f; else -> 0f },
+            glow = if (it.kind == TrailThrow.BOMB) near * (0.35f + 0.35f * sin(t * 26f)) else 0f, halo = 0xFF3B30, haloSize = 1.9f + 0.4f * sin(t * 14f),
+            road = TrailRoad.entries.firstOrNull { road -> trail.onPath(road, it.arrivesAtMs) } ?: TrailRoad.MAIN,
+            stretch = if (it.kind == TrailThrow.BOMB) 0.12f * near * sin(t * 26f) else 0f,
+        )
+    }
+
+    /** Points for hitting [friend], shown where they were hit. */
+    fun hasHit(friend: TrailRun, kind: TrailThrow) {
+        gained += trail.hasHit(friend.slot, kind, slot)
+        val ahead = friend.distance - distance
+        if (ahead in 0f..SEEN_AHEAD && friend.trail.road == trail.road) sparks.burst(40, friend.side, 1f, friend.distance, 0xFF8A2E, 10f, 0.5f, 700f, along = speed * 0.4f)
+    }
+
     private fun zoneAt(at: Float) = world.zoneAt(at).ordinal + 1
 
     /** What an obstacle looks like depends on the level. Animals move, rolling things come closer, plants sway. Its arrival is the only thing that counts. */
@@ -472,6 +571,15 @@ internal class TrailRun(
                 FRIENDS[((item.arrivesAtMs / 7L) % FRIENDS.size).toInt()], side, 0.35f + 0.1f * sin(t * 2.6f) + 0.16f * near * abs(sin(t * 9f)), at, 1f,
                 yaw = 0.35f * sin(t * 1.8f), sway = 0.10f + 0.26f * near * sin(t * 12f), halo = 0x9FE8FF, haloSize = 1.05f, road = item.road, bubble = true,
             )
+            TrailTrackItemKind.THROW -> {
+                val kind = item.throwable ?: TrailThrow.BALL
+                // A bomb stands on its feet; the others are measured from their middle.
+                val middle = if (kind == TrailThrow.BOMB) 0.6f else 0f
+                TrailWorld.Item(
+                    kind.mesh, side, 1.05f - middle + 0.12f * sin(t * 3f), at, if (kind == TrailThrow.ROCKET) 0.8f else 1f, yaw = t * 1.6f,
+                    halo = kind.accentColor.toLong() and 0xFFFFFF, haloSize = 1.15f, road = item.road, bubble = true, middle = middle,
+                )
+            }
             TrailTrackItemKind.ORB -> TrailWorld.Item("orb", side, 1f + 0.12f * sin(t * 5f), at, 1.1f + 0.08f * sin(t * 11f), yaw = t * 2f, spin = t * 1.3f, halo = 0xFFD23C, haloSize = 2f, road = item.road)
         }
     }
@@ -510,7 +618,8 @@ internal class TrailRun(
         return TrailWorld.RunnerView(
             character, trail.road, side, behind, hop, airborne = airborne, ducking = r.ducking, landing = landingMs > 0L, boosting = boosting, stride = stridePhase, bank = r.bankAngle,
             shield = if (!r.hasProtectiveBubble || expiring) null else if (r.shieldActive) 0xA855F7L else 0x38BDF8L,
-            blink = r.invulnerableMs > 0L && (r.invulnerableMs / 80L) % 2L == 1L, accent = accent and 0xFFFFFF, spin = spin, slot = slot,
+            blink = r.invulnerableMs > 0L && r.knockedMs == 0L && (r.invulnerableMs / 80L) % 2L == 1L, accent = accent and 0xFFFFFF, spin = spin, slot = slot,
+            tumble = tumble, kicking = kickMs > 0L,
         )
     }
 
@@ -524,8 +633,8 @@ internal class TrailRun(
         other.shown(behind, other.side + near * if (other.slot > slot) 1.1f else -1.1f)
     }
 
-    /** Makes [frame]. [others] are the runners who are on the way, too. */
-    fun picture(dtMs: Long, others: List<TrailRun>) {
+    /** Makes [frame]. [others] are the runners who are on the way, too, and [thrown] is what they kick at each other. */
+    fun picture(dtMs: Long, others: List<TrailRun>, thrown: List<TrailWorld.Item>) {
         val me = shown()
         val views = (if (out) emptyList() else listOf(me)) + seen(others)
         friends = views.filter { it !== me }
@@ -545,6 +654,7 @@ internal class TrailRun(
             else item.moved(side = item.side + (side - item.side) * pull, height = item.height + (hop + 0.8f - item.height) * pull)
         }
         showBoss(items)
+        items += thrown
         for (p in passed) {
             val t = p.ageMs / 1000f
             items += p.item.moved(
@@ -696,14 +806,53 @@ internal class TrailRun(
                 fx.confettiShower(count = 60)
                 announce(tr("YOU BEAT THE BOSS!", "غول را شکست دادی!"), middle, 330f, 0xFFFFE066.toInt(), 84f, 2_000L)
             }
+            TrailEventType.THROW_PICKUP -> {
+                cue(SoundFx.Sfx.SPARKLE)
+                val kind = ev.throwable ?: return false
+                throwPickups++
+                sparkle(22, kind.accentColor.toLong() and 0xFFFFFF)
+                say(tr("GOT A ${kind.label}!", "${kind.label} گرفتی!"), kind.accentColor, 52f)
+                return false
+            }
+            TrailEventType.THROWN -> {
+                cue(SoundFx.Sfx.KICK)
+                val kind = ev.throwable ?: return false
+                kickMs = KICK_SHOWN_MS
+                sparks.burst(24, x, 0.6f, at + 0.6f, kind.accentColor.toLong() and 0xFFFFFF, 7f, 0.2f, 420f, along = speed * 1.3f)
+                if (ev.friend == TrailDashLogic.BOSS) {
+                    val item = TrailWorld.Item(kind.mesh, x, 0.8f, at + 1f, 1.1f, yaw = PI.toFloat(), halo = 0xFFD23C, haloSize = 1.6f, road = trail.road)
+                    passed += Passed(item, 0f, 5f, speed + BOSS_METRES * 1000f / Fate.SHOT.lifeMs, Fate.SHOT)
+                }
+                return false
+            }
+            TrailEventType.INCOMING -> {
+                cue(SoundFx.Sfx.WARNING)
+                val kind = ev.throwable ?: return false
+                announce("${AppLocale.playerTag(ev.friend)}: ${kind.label}!", middle, 300f, 0xFFFF8A7A.toInt(), 54f, 1_100L)
+                return false
+            }
+            TrailEventType.DODGED -> {
+                if (ev.points == 0) return false
+                cue(SoundFx.Sfx.COMBO_UP)
+                sparkle(18, 0x7CF5A0, 6f)
+                say(tr("DODGED! +${ev.points}", "جاخالی دادی! +${ev.points}"), 0xFF7CF5A0.toInt(), 54f)
+            }
+            TrailEventType.FRIEND_HIT -> {
+                cue(SoundFx.Sfx.PERFECT)
+                announce(tr("YOU HIT ${AppLocale.playerTag(ev.friend)}! +${ev.points}", "زدی به ${AppLocale.playerTag(ev.friend)}! +${ev.points}"), middle, 300f, 0xFFFFE066.toInt(), 58f, 1_200L)
+            }
+            TrailEventType.KNOCKED -> {
+                cue(if (ev.throwable == TrailThrow.BOMB) SoundFx.Sfx.BOMB else SoundFx.Sfx.STREET_KICK_IMPACT)
+                fx.shake(20f, 380L)
+                fx.flash(0xFFFFB03A.toInt(), 80, 200L)
+                loseCoins(ev.ringsLost, x, y, at)
+                say(if (ev.ringsLost > 0) tr("BONK! -${ev.ringsLost} COINS", "افتادی! -${ev.ringsLost} سکه") else tr("BONK!", "افتادی!"), 0xFFFFB86B.toInt(), 56f)
+                return false
+            }
             TrailEventType.HIT -> {
                 fx.shake(16f, 260L)
                 fx.flash(0xFFEF4444.toInt(), 75, 190L)
-                // Lost coins jump out over the road.
-                repeat(minOf(ev.ringsLost, 8)) { i ->
-                    val coin = TrailWorld.Item("ring", x, y, at, 0.8f, yaw = i.toFloat(), halo = 0xFFB82E, haloSize = 0.6f, road = trail.road)
-                    passed += Passed(coin, cos(i * PI.toFloat() / 4f) * 5f, 6f + i % 3, speed * (1f + 0.12f * (i % 4)))
-                }
+                loseCoins(ev.ringsLost, x, y, at)
                 say(
                     if (ev.ringsLost > 0) tr("HIT! -${ev.ringsLost} COINS", "برخورد! -${ev.ringsLost} سکه") else tr("OUCH!", "آخ!"),
                     0xFFFCA5A5.toInt(), 48f,
@@ -712,6 +861,12 @@ internal class TrailRun(
             }
         }
         return true
+    }
+
+    /** Lost coins jump out over the road. */
+    private fun loseCoins(count: Int, x: Float, y: Float, at: Float) = repeat(minOf(count, 8)) { i ->
+        val coin = TrailWorld.Item("ring", x, y, at, 0.8f, yaw = i.toFloat(), halo = 0xFFB82E, haloSize = 0.6f, road = trail.road)
+        passed += Passed(coin, cos(i * PI.toFloat() / 4f) * 5f, 6f + i % 3, speed * (1f + 0.12f * (i % 4)))
     }
 
     fun takeLead() {
@@ -753,6 +908,14 @@ internal class TrailRun(
             val at = now.project(shown?.side ?: 0f, 2.75f, (shown?.at ?: metres(o.arrivesAtMs)) - distance + runnerNode, o.road) ?: continue
             val color = if (o.kind == TrailObstacleKind.BOULDER) 0xFFFFD166.toInt() else 0xFF7DD3FC.toInt()
             ArcadeArt.drawDisplayText(canvas, label, at[0], at[1], (at[2] * 0.62f).coerceIn(26f, 60f), color, outlineWidth = 6f)
+        }
+        for (thrown in trail.incoming) {
+            if (thrown.flown < 1f) continue
+            val item = show(thrown)
+            val at = now.project(item.side, 2.75f, item.at - distance + runnerNode, item.road) ?: continue
+            // What to do is for the first few of each kind; that something comes is always worth a sign.
+            val label = if (hints.show("trail-throw-${thrown.kind}", thrown)) thrown.kind.escape.cue else "!"
+            ArcadeArt.drawDisplayText(canvas, label, at[0], at[1], (at[2] * 0.8f).coerceIn(34f, 78f), 0xFFFF8A7A.toInt(), outlineWidth = 7f)
         }
         trail.aim?.let { (section, _) -> signLabels(canvas, now, section) }
         val safe = ceil(runner.invulnerableMs / 1000.0).toInt()
@@ -855,8 +1018,10 @@ internal class TrailRun(
             val left = right - 312f + i * 19.6f
             canvas.drawRoundRect(left, low - i * 1.2f - 8f, left + 14f, low, 3f, 3f, paint)
         }
-        if (score.alone) drawPowerUpOrb(canvas, 118f, high - 150f, onRight = false)
-        else drawPowerUpOrb(canvas, if (score.onRight) wide - 118f else 118f, high - 260f, score.onRight)
+        val orbX = if (score.onRight && !score.alone) wide - 118f else 118f
+        val orbY = high - if (score.alone) 150f else 260f
+        drawPowerUpOrb(canvas, orbX, orbY, orbX > middle)
+        drawThrowOrb(canvas, orbX, orbY - 176f, orbX > middle)
     }
 
     /** Who this is, with their points, hearts, coins and place in the race. */
@@ -924,6 +1089,36 @@ internal class TrailRun(
         }
     }
 
+    /** What a kick would send to a friend. */
+    private fun drawThrowOrb(canvas: Canvas, cx: Float, cy: Float, onRight: Boolean) {
+        val held = runner.heldThrow ?: return
+        if (!running) return
+        val ready = trail.hasTarget
+        val r = 78f * if (ready) 1f + 0.06f * sin(trail.elapsedMs / 110f) else 0.86f
+        // Bright, or the dark bomb would vanish at night.
+        paint.color = held.accentColor and 0xFFFFFF or (if (ready) 0xD9000000.toInt() else 0x66000000)
+        canvas.drawCircle(cx, cy, r, paint)
+        ArcadeArt.drawArcRing(canvas, cx, cy, r, 9f, 1f, 0x55FFFFFF, 0xFFFFFFFF.toInt())
+        assets.icon(held)?.let {
+            rect.set(cx - r * 0.78f, cy - r * 0.78f, cx + r * 0.78f, cy + r * 0.78f)
+            bitmapPaint.alpha = if (ready) 255 else 130
+            canvas.drawBitmap(it, null, rect, bitmapPaint)
+            bitmapPaint.alpha = 255
+        }
+        if (!ready) return
+        val byHand = runner.throwsByHand
+        if (byHand && !saidThrowByHand) {
+            saidThrowByHand = true
+            Log.w("TrailDash", "fallback=true attempted=\"see a kick\" reason=\"legs out of the picture\" fallback=\"raised hand throws\" slot=$slot")
+        }
+        val text = when {
+            byHand -> tr("NO FEET IN VIEW: RAISE HAND!", "پاها دیده نمی‌شود: دستت بالا!")
+            hints.show("trail-kick", throwPickups) -> tr("KICK!", "لگد بزن!")
+            else -> return
+        }
+        ArcadeArt.drawDisplayText(canvas, text, if (onRight) cx - 96f else cx + 96f, cy + 14f, if (byHand) 32f else 46f, held.accentColor, if (onRight) Paint.Align.RIGHT else Paint.Align.LEFT, outlineWidth = 6f)
+    }
+
     private fun iconBitmapFor(powerUp: TrailPowerUp?): Bitmap? = when (powerUp) {
         TrailPowerUp.TURBO_BOOST -> assets.iconBoost
         TrailPowerUp.LIGHTNING_ZAP -> assets.iconZap
@@ -943,6 +1138,11 @@ internal class TrailRun(
         private const val LINE = 66f
         private const val FIRST_LINE = 295f
         private const val HOP_METRES = 2.15f
+        /** How high a bomb throws a runner, and how high things fly on their way to a friend. */
+        private const val BLOWN_METRES = 3.6f
+        private const val BACK_FLIGHT = 0.5f
+        private const val THROW_METRES = 6.5f
+        private const val KICK_SHOWN_MS = 340L
         private const val MAGNET_METRES = 16f
         private const val ZONE_TITLE_MS = 2_600L
         private const val DUST = 0xE8DCC4L

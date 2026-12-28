@@ -40,6 +40,7 @@ import com.activekids.game.motion.TrailDashGame
 import com.activekids.game.motion.TrailLane
 import com.activekids.game.motion.TrailObstacleKind
 import com.activekids.game.motion.TrailSpecial
+import com.activekids.game.motion.TrailThrow
 import com.activekids.pose.Landmark
 import com.activekids.pose.PoseFrame
 import com.activekids.pose.PoseLandmarks
@@ -340,6 +341,8 @@ class VirtualPoseDriver(private val engine: GameEngine) {
             }
             is TrailDashGame -> {
                 val body = trailBody[slot]
+                // Seats go to whoever raised a hand first, which need not be the order in which these bodies stand.
+                val slot = game.debugSlotAt(baseCx) ?: slot
                 var cx = baseCx
                 var hipY = baseHipY
                 val laneNow = game.currentLane(slot)
@@ -385,6 +388,15 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                         safeRing != null -> cx = laneX(safeRing.lane)
                     }
                 }
+                // Every other player gets out of the way of what friends kick at them.
+                game.debugIncoming(slot)?.takeIf { slot % 2 == 1 && it.second < 500L }?.let { (thrown, _) ->
+                    when (thrown.kind) {
+                        TrailThrow.BALL -> hipY = baseHipY - torso * 0.34f
+                        TrailThrow.ROCKET -> hipY = baseHipY + torso * 0.24f
+                        TrailThrow.BOMB -> cx = laneX(if (thrown.lane == TrailLane.CENTER) TrailLane.LEFT else TrailLane.CENTER)
+                    }
+                }
+                val kicks = game.heldThrow(slot) != null && hipY == baseHipY && (t + slot * 0.7f) % 2.4f in 0.4f..0.8f
                 // Steps, jumps and ducks the way people do, not in one instant.
                 cx = body.first.toward(cx, STEP_MS)
                 hipY = body.second.toward(hipY, HOP_MS)
@@ -394,7 +406,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 } else {
                     Point(cx + torso * 0.55f, hipY - torso * 0.1f)
                 }
-                buildStandingPose(cx, hipY, torso, lh, rh, mirror)
+                buildStandingPose(cx, hipY, torso, lh, rh, mirror, rightFootTarget = if (kicks) Point(cx + torso * 0.6f, hipY + torso * 0.7f) else null)
             }
             is HorseJumpGame -> {
                 val cue = game.activeCueForSim
