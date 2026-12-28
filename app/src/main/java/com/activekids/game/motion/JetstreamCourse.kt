@@ -67,7 +67,7 @@ internal class JetstreamCourse(private val assets: AssetManager) {
         val obstacle = uniform("obstacle")
         val offset = uniform("offsetZ")
         val opacity = uniform("opacity")
-        val uvScale = uniform("uvScale")
+        val uvRect = uniform("uvRect")
         val accent = uniform("accent")
 
         fun use(frame: RallyFrame, aspect: Float) {
@@ -186,78 +186,107 @@ internal class JetstreamCourse(private val assets: AssetManager) {
         check(error == GL_NO_ERROR) { "Jetstream GL error $error" }
     }
 
-    /** Renders one flight viewport into `(x, y, w, h)` of the default framebuffer. */
-    fun renderTile(frame: RallyFrame, x: Int, y: Int, w: Int, h: Int) {
-        if (w < 2 || h < 2) return
-        val aspect = w.toFloat() / h.toFloat()
-        val rtW = w.coerceIn(2, WIDTH)
-        val rtH = h.coerceIn(2, HEIGHT)
-        val sector = frame.sector
+    private val depthDiscard = intArrayOf(GL_DEPTH_ATTACHMENT)
+
+    internal class FlightView(val frame: RallyFrame, val x: Int, val y: Int, val w: Int, val h: Int, val place: FloatArray)
+
+    /**
+     * Renders all flight tiles in two batched passes (1 FBO pass + 1 screen pass) so mobile tile-based
+     * GPUs never ping-pong MSAA resolves or stall between split-screen players.
+     */
+    fun renderBatch(views: List<FlightView>) {
+        if (views.isEmpty()) return
         bind(0, panorama)
-        bind(1, when (sector) {
-            RallySector.MESA -> sand
-            RallySector.FROST -> snow
-            else -> gravel
-        })
-        bind(2, if (sector == RallySector.JUNGLE) moss else cliff)
         bind(3, metal)
         bind(4, leaves)
         bind(5, scene)
 
+        // Pass 1: draw every tile's sky, canyon terrain & rock into its own sub-rect of the shared FBO.
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer[0])
-        glDisable(GL_SCISSOR_TEST)
         glDisable(GL_BLEND)
         glDepthMask(true)
-        glViewport(0, 0, rtW, rtH)
+        glDisable(GL_SCISSOR_TEST)
         glClear(GL_DEPTH_BUFFER_BIT)
-        glBindVertexArray(0)
-        glDisable(GL_DEPTH_TEST)
-        sky.use(frame, aspect)
-        glDrawArrays(GL_TRIANGLES, 0, 3)
-        glEnable(GL_DEPTH_TEST)
-        terrain.use(frame, aspect)
-        val section = (frame.distance / SECTION_LENGTH).toInt() - 1
-        // Use the appended copy at wraparound. The emulator drops the entire terrain
-        // for one section when the range starts at vertex zero in the primary loop.
-        val first = (section - 1).mod(SECTIONS) + 1
-        val start = (section - first) * SECTION_LENGTH
-        val end = first + VISIBLE_SECTIONS
-        val mesh = terrainMeshes.getOrPut(sector) { Mesh(sector.asset, sectioned = true) }
-        glUniform4f(terrain.obstacle, frame.remaining, frame.obstacle, frame.radius, 0f)
-        glUniform1f(terrain.offset, start)
-        mesh.drawRange(first, end)
-        glUniform1f(terrain.offset, 0f)
-        glUniform4f(terrain.obstacle, frame.remaining, frame.obstacle, frame.radius, 1f)
-        rock.draw()
-        if (frame.sincePass < 18f) {
-            // Keep the trailing edge visible until the whole rock clears the chase camera.
-            glUniform4f(terrain.obstacle, -frame.sincePass, frame.passedObstacle, frame.radius, 1f)
-            rock.draw()
-        }
-
-        // Blur only the environment. Draw the ship and additive exhaust at full strength inside the tile.
-        glBindFramebuffer(GL_FRAMEBUFFER, 0)
-        glViewport(x, y, w, h)
         glEnable(GL_SCISSOR_TEST)
-        glScissor(x, y, w, h)
-        glClear(GL_DEPTH_BUFFER_BIT)
-        glBindVertexArray(0)
-        glDisable(GL_DEPTH_TEST)
-        blur.use(frame, aspect)
-        glUniform1f(blur.opacity, frame.opacity)
-        glUniform2f(blur.uvScale, rtW.toFloat() / WIDTH, rtH.toFloat() / HEIGHT)
-        glDrawArrays(GL_TRIANGLES, 0, 3)
-        glEnable(GL_DEPTH_TEST)
-        ship.use(frame, aspect)
-        glUniform3f(ship.accent, frame.accentR, frame.accentG, frame.accentB)
-        racer.draw()
-        glBindVertexArray(0)
-        glDisable(GL_DEPTH_TEST)
-        glEnable(GL_BLEND)
-        glBlendFunc(GL_ONE, GL_ONE)
-        exhaust.use(frame, aspect)
-        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 3)
-        glDisable(GL_BLEND)
+
+        val rects = Array(views.size) { FloatArray(4) }
+        for ((i, v) in views.withIndex()) {
+            if (v.w < 2 || v.h < 2) continue
+            val (left, top, wide, high) = v.place
+            val fx = (left * WIDTH).toInt().coerceIn(0, WIDTH - 2)
+            val fy = (HEIGHT - ((top + high) * HEIGHT).toInt()).coerceIn(0, HEIGHT - 2)
+            val fw = (((left + wide) * WIDTH).toInt() - fx).coerceIn(2, WIDTH - fx)
+            val fh = (HEIGHT - (top * HEIGHT).toInt() - fy).coerceIn(2, HEIGHT - fy)
+            rects[i][0] = fx.toFloat() / WIDTH
+            rects[i][1] = fy.toFloat() / HEIGHT
+            rects[i][2] = fw.toFloat() / WIDTH
+            rects[i][3] = fh.toFloat() / HEIGHT
+
+            val frame = v.frame
+            val aspect = v.w.toFloat() / v.h.toFloat()
+            val sector = frame.sector
+            bind(1, when (sector) {
+                RallySector.MESA -> sand
+                RallySector.FROST -> snow
+                else -> gravel
+            })
+            bind(2, if (sector == RallySector.JUNGLE) moss else cliff)
+            glViewport(fx, fy, fw, fh)
+            glScissor(fx, fy, fw, fh)
+            glBindVertexArray(0)
+            glDisable(GL_DEPTH_TEST)
+            sky.use(frame, aspect)
+            glDrawArrays(GL_TRIANGLES, 0, 3)
+            glEnable(GL_DEPTH_TEST)
+            terrain.use(frame, aspect)
+            val section = (frame.distance / SECTION_LENGTH).toInt() - 1
+            val first = (section - 1).mod(SECTIONS) + 1
+            val start = (section - first) * SECTION_LENGTH
+            val end = first + VISIBLE_SECTIONS
+            val mesh = terrainMeshes.getOrPut(sector) { Mesh(sector.asset, sectioned = true) }
+            glUniform4f(terrain.obstacle, frame.remaining, frame.obstacle, frame.radius, 0f)
+            glUniform1f(terrain.offset, start)
+            mesh.drawRange(first, end)
+            glUniform1f(terrain.offset, 0f)
+            glUniform4f(terrain.obstacle, frame.remaining, frame.obstacle, frame.radius, 1f)
+            rock.draw()
+            if (frame.sincePass < 18f) {
+                glUniform4f(terrain.obstacle, -frame.sincePass, frame.passedObstacle, frame.radius, 1f)
+                rock.draw()
+            }
+        }
+        // Discard temporary depth in tile SRAM so Mali doesn't write it out to DRAM.
+        glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, depthDiscard, 0)
+
+        // Pass 2: composite radial-blurred canyon + full-strength fighter jet + additive exhaust straight to screen.
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        for ((i, v) in views.withIndex()) {
+            if (v.w < 2 || v.h < 2) continue
+            val frame = v.frame
+            val aspect = v.w.toFloat() / v.h.toFloat()
+            val r = rects[i]
+            glViewport(v.x, v.y, v.w, v.h)
+            glScissor(v.x, v.y, v.w, v.h)
+            glClear(GL_DEPTH_BUFFER_BIT)
+            glBindVertexArray(0)
+            glDisable(GL_DEPTH_TEST)
+            glDisable(GL_BLEND)
+            blur.use(frame, aspect)
+            glUniform1f(blur.opacity, frame.opacity)
+            glUniform4f(blur.uvRect, r[0], r[1], r[2], r[3])
+            glDrawArrays(GL_TRIANGLES, 0, 3)
+            glEnable(GL_DEPTH_TEST)
+            ship.use(frame, aspect)
+            glUniform3f(ship.accent, frame.accentR, frame.accentG, frame.accentB)
+            racer.draw()
+            glBindVertexArray(0)
+            glDisable(GL_DEPTH_TEST)
+            glEnable(GL_BLEND)
+            glBlendFunc(GL_ONE, GL_ONE)
+            exhaust.use(frame, aspect)
+            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 3)
+            glDisable(GL_BLEND)
+        }
         glDisable(GL_SCISSOR_TEST)
         checkGl()
     }

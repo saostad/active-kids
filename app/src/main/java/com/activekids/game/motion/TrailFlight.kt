@@ -292,6 +292,7 @@ internal class TrailFlightParty(
         tileHeight: Float,
         alone: Boolean,
         onRight: Boolean,
+        onTop: Boolean,
         hearts: Int?,
         heartLimit: Int,
         warmUpSeconds: Int,
@@ -305,7 +306,7 @@ internal class TrailFlightParty(
                 run.drawBoardingHud(this, virtualW, virtualH, boardingProgress, alone)
             } else {
                 run.drawFlightHud(
-                    this, virtualW, virtualH, alone, onRight,
+                    this, virtualW, virtualH, alone, onRight, onTop,
                     sector = stage.flightSector(checkpointPassed),
                     missionDone = missionDone, missionGoal = missionGoal,
                     hearts = hearts, heartLimit = heartLimit, warmUpSeconds = warmUpSeconds,
@@ -648,6 +649,7 @@ internal class TrailFlightRun(
         height: Float,
         alone: Boolean,
         onRight: Boolean,
+        onTop: Boolean,
         sector: RallySector,
         missionDone: Int,
         missionGoal: Int,
@@ -715,28 +717,32 @@ internal class TrailFlightRun(
             ArcadeArt.drawDisplayText(canvas, tr("LEAN TO DODGE", "برای عبور خم شو"), mid, radarY + 72f, 30f, Color.WHITE, outlineWidth = 4f)
         }
 
-        // Bottom-right: airspeed + boost fuel gauge.
-        val right = width - pad
+        // Airspeed + boost fuel gauge: placed on the outer bottom corner in 4-player top-left so the center pill stays clear.
+        val speedOnLeft = !alone && onTop && !onRight
         val bottom = height - 42f
         val barW = if (alone) 290f else 210f
-        text(canvas, AppLocale.num(race.speed.roundToInt()), right - 82f, bottom - 46f, if (alone) 76f else 56f, Paint.Align.RIGHT)
-        text(canvas, tr("KM/H", "ک‌م/س"), right, bottom - 50f, 24f, Paint.Align.RIGHT)
-        line(canvas, right - barW, bottom - 22f, right, bottom - 22f, 12f, 0x66000010)
-        line(canvas, right - barW, bottom - 22f, right - barW + barW * race.fuel, bottom - 22f, 12f, accent.toInt())
+        val barLeft = if (speedOnLeft) pad else width - pad - barW
+        val barRight = barLeft + barW
+        text(canvas, AppLocale.num(race.speed.roundToInt()), barRight - 82f, bottom - 46f, if (alone) 76f else 56f, Paint.Align.RIGHT)
+        text(canvas, tr("KM/H", "ک‌م/س"), barRight, bottom - 50f, 24f, Paint.Align.RIGHT)
+        line(canvas, barLeft, bottom - 22f, barRight, bottom - 22f, 12f, 0x66000010)
+        line(canvas, barLeft, bottom - 22f, barLeft + barW * race.fuel, bottom - 22f, 12f, accent.toInt())
         val fuelLabel = when {
             race.boosting -> tr("BOOSTING", "توربو فعال")
             race.charging -> tr("CHARGING", "در حال شارژ")
             race.fuel == 0f -> tr("EMPTY", "خالی")
             else -> tr("BOOST", "توربو")
         }
-        text(canvas, fuelLabel, right - barW, bottom + 14f, 24f, color = accent.toInt())
-        text(canvas, "${AppLocale.num((race.fuel * 100).roundToInt())}%", right, bottom + 14f, 24f, Paint.Align.RIGHT)
+        text(canvas, fuelLabel, barLeft, bottom + 14f, 24f, color = accent.toInt())
+        text(canvas, "${AppLocale.num((race.fuel * 100).roundToInt())}%", barRight, bottom + 14f, 24f, Paint.Align.RIGHT)
 
-        if (hints.show("flight_skim", race.checkpoint)) {
+        if ((alone || !onTop) && hints.show("flight_skim", race.checkpoint)) {
+            val hintX = if (speedOnLeft) width - pad else pad
+            val hintAlign = if (speedOnLeft) Paint.Align.RIGHT else Paint.Align.LEFT
             ArcadeArt.drawDisplayText(
                 canvas,
                 tr("Skim walls to recharge · Arms out to boost", "نزدیک دیوار شارژ شو · دست‌ها باز برای توربو"),
-                pad, bottom + 12f, if (alone) 28f else 22f, 0xFFBAE6FD.toInt(), Paint.Align.LEFT, outlineWidth = 4f,
+                hintX, bottom + 12f, if (alone) 28f else 22f, 0xFFBAE6FD.toInt(), hintAlign, outlineWidth = 4f,
             )
         }
 

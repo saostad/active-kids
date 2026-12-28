@@ -234,6 +234,7 @@ internal class TrailDashGame(
                     flight.drawView(
                         this, flight.runs.getValue(slot), width, height, alone,
                         onRight = at[0] + at[2] / 2f > 0.5f,
+                        onTop = at[1] + at[3] / 2f < 0.5f,
                         hearts = hearts[slot], heartLimit = heartLimit, warmUpSeconds = warmUpSeconds,
                     )
                 }
