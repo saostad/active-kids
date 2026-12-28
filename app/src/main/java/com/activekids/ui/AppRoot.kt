@@ -11,7 +11,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -101,6 +107,7 @@ fun AppRoot(
     cameraStatus: StateFlow<CameraController.Status>,
     trackerStatus: StateFlow<PoseTracker.Status>,
     tvState: StateFlow<TvState>,
+    phoneResting: StateFlow<Boolean>,
     onRequestPermission: () -> Unit,
     simStatus: StateFlow<Boolean>? = null,
     onToggleSim: (() -> Unit)? = null,
@@ -121,7 +128,22 @@ fun AppRoot(
                         SettingsScreen(app.settings, app.playStats, onBack = app.engine::closeSettings)
                     }
                 }
+                RestScreen(phoneResting)
             }
+        }
+    }
+}
+
+/** Black pixels of the phone give off no light and hardly any heat. The touch that lights it up does nothing else. */
+@Composable
+private fun RestScreen(phoneResting: StateFlow<Boolean>) {
+    val resting by phoneResting.collectAsStateWithLifecycle()
+    AnimatedVisibility(resting, enter = fadeIn(tween(700)), exit = fadeOut(tween(150))) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(tr("Touch for controls", "برای کنترل‌ها صفحه را لمس کن"), color = Color(0xFFB8C4D6), fontSize = 14.sp)
         }
     }
 }
@@ -380,7 +402,7 @@ private fun HomeScreen(
             }
         }
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            // When a TV is connected this is a live preview of what the TV shows.
+            // With a TV this shows the menu, and the round only if the phone may not rest.
             AndroidView(factory = { GameView(it, app.engine, (it as? Activity)?.window) }, modifier = Modifier.fillMaxSize())
             // Preview capture (debug builds) records the bare game screen, so the chip stays out of the frame.
             if (!showPanel && !app.engine.previewCapture) {

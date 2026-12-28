@@ -280,6 +280,17 @@ fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, onB
                     item { ChoiceRow(tr("Camera", "دوربین"), CameraChoice.entries, s.camera, { it.label }) { v -> update { it.copy(camera = v) } } }
                     item { ChoiceRow(tr("Resolution", "وضوح تصویر"), AnalysisResolution.entries, s.resolution, { it.label }) { v -> update { it.copy(resolution = v) } } }
                     SettingSpecs.power.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
+                    item("phoneRestsOnTv") {
+                        SwitchRow(
+                            label = tr("Dark phone screen while on TV", "تاریک ماندن گوشی هنگام پخش روی تلویزیون"),
+                            checked = s.phoneRestsOnTv,
+                            help = tr(
+                                "The phone doesn't draw the round a second time and its screen goes black. Keeps the phone cooler and the TV quicker.",
+                                "گوشی بازی را یک بار دیگر برای خودش نمی‌کشد و صفحه‌اش سیاه می‌شود. گوشی خنک‌تر و تلویزیون سریع‌تر می‌ماند.",
+                            ),
+                        ) { v -> update { it.copy(phoneRestsOnTv = v) } }
+                    }
+                    (if (s.phoneRestsOnTv) SettingSpecs.phoneRestSeconds else SettingSpecs.tvPreviewFps).let { spec -> item(spec.key) { NumberRow(spec, s, update) } }
                     item("fastDisplay") {
                         SwitchRow(
                             label = tr("Quick screen response", "پاسخ سریع صفحه"),

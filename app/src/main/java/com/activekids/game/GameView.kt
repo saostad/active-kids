@@ -48,6 +48,21 @@ class GameView(
     internal var watch: DisplayWatch? = null
         private set
 
+    /** Another screen shows the game: no 3D world of its own, and black during a round. */
+    private var spared = false
+    internal var dark = false
+        private set
+
+    internal fun followTv() {
+        val nowSpared = !isTvPresentation && engine.phoneSpared
+        val nowDark = !isTvPresentation && engine.phoneDark
+        if (nowSpared == spared && nowDark == dark) return
+        spared = nowSpared
+        dark = nowDark
+        syncGameLayer()
+        invalidate()
+    }
+
     /** Asks for a new picture, unless leaving one out makes the following ones reach the screen sooner. */
     internal fun refresh() {
         if (watch?.takeLeaveOut() == true && engine.settings.fastDisplay) return
@@ -70,14 +85,14 @@ class GameView(
     }
 
     internal fun syncGameLayer() {
-        val rally = engine.game?.kind == GameKind.JETSTREAM_RALLY
+        val rally = engine.game?.kind == GameKind.JETSTREAM_RALLY && !dark
         if (rally && rallyLayer == null) {
             rallyLayer = JetstreamLayer(context).also { addView(it, JetstreamCourse.WIDTH, JetstreamCourse.HEIGHT) }
         } else if (!rally) {
             rallyLayer?.let(::removeView)
             rallyLayer = null
         }
-        val trail = engine.game?.kind == GameKind.TRAIL_DASH
+        val trail = engine.game?.kind == GameKind.TRAIL_DASH && !spared
         if (trail && trailSurface == null) {
             val lines = engine.settings.trailDetailLines
             trailSurface = TrailSurface(context, if (isTvPresentation || !engine.onTv) lines else minOf(lines, PREVIEW_LINES)).also { addView(it) }
@@ -303,6 +318,7 @@ class GameView(
 
     override fun dispatchDraw(canvas: Canvas) {
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
+        if (dark) return
         val dash = (engine.game as? ObjectiveGame)?.innerGame as? TrailDashGame
         val world = trailSurface
         val worldShown = dash != null && world != null && ridingNow() && !world.failed

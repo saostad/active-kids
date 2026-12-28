@@ -167,6 +167,9 @@ data class AppSettings(
     val trailDetailLines: Int = 1080,
     val maxPictureFps: Int = 120,
     val tvPreviewFps: Int = 15,
+    /** While a TV shows the game the phone draws no round of its own and goes black when nobody touches it. */
+    val phoneRestsOnTv: Boolean = true,
+    val phoneRestSeconds: Int = 20,
     val fastDisplay: Boolean = true,
     val runnerHeartIntervalSeconds: Int = 22,
     val runnerJumpPercent: Float = 25f,
@@ -911,6 +914,15 @@ object SettingSpecs {
         faHelp = "وقتی بازی روی تلویزیون است تصویر خود گوشی چند بار در ثانیه تازه شود. مقدار کمتر گوشی را خنک‌تر و تلویزیون را سریع‌تر نگه می‌دارد.",
         read = { it.tvPreviewFps.toFloat() }, write = { s, v -> s.copy(tvPreviewFps = v.roundToInt()) },
     )
+    val phoneRestSeconds = NumberSpec(
+        "phoneRestSeconds",
+        "Phone goes dark after",
+        "Counts from the last touch on the phone. A touch or a new message lights it up again.",
+        5f, 120f, 5f, enUnit = " s",
+        faLabel = "تاریک شدن گوشی پس از",
+        faHelp = "از آخرین لمس گوشی حساب می‌شود. با لمس صفحه یا یک پیام تازه دوباره روشن می‌شود.",
+        read = { it.phoneRestSeconds.toFloat() }, write = { s, v -> s.copy(phoneRestSeconds = v.roundToInt()) },
+    )
     val runnerHeartIntervalSeconds = NumberSpec(
         "runnerHeartIntervalSeconds",
         "Heart pickup interval",
@@ -1381,8 +1393,10 @@ object SettingSpecs {
         read = { it.idleAutoCloseMinutes.toFloat() },
         write = { s, v -> s.copy(idleAutoCloseMinutes = v.roundToInt()) },
     )
-    val power = listOf(cameraFps, cameraDarkIso, maxPictureFps, tvPreviewFps, trailDetailLines, idleAutoCloseMinutes)
-    val all = playZone + playerLossTolerance + tracking + round + bubblePop + taekwondo + trailDash + partyGames.flatMap { it.specs } + goals + gestureMenu + display + audio + power
+    val power = listOf(cameraFps, cameraDarkIso, maxPictureFps, trailDetailLines, idleAutoCloseMinutes)
+    /** The phone's own screen while a TV shows the game: with [AppSettings.phoneRestsOnTv] and without. */
+    val phoneOnTv = listOf(phoneRestSeconds, tvPreviewFps)
+    val all = playZone + playerLossTolerance + tracking + round + bubblePop + taekwondo + trailDash + partyGames.flatMap { it.specs } + goals + gestureMenu + display + audio + power + phoneOnTv
 }
 
 /** All validation problems, or an empty list when the settings are usable. */

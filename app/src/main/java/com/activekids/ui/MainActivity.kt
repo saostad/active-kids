@@ -14,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -27,9 +28,11 @@ import com.activekids.audio.YouTubeSongImporter
 import com.activekids.core.Notice
 import com.activekids.core.NoticeLevel
 import com.activekids.debug.VirtualPoseDriver
+import com.activekids.display.PhoneRest
 import com.activekids.display.TvDisplayController
 import com.activekids.game.motion.TrailStage
 import com.activekids.game.motion.TrailStart
+import com.activekids.game.ArcadePage
 import com.activekids.game.GameKind
 import com.activekids.game.IdleTimeoutTracker
 import com.activekids.game.motion.GenesisRomInfo
@@ -61,6 +64,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var tv: TvDisplayController
     private var virtualPose: VirtualPoseDriver? = null
     private val idleTracker = IdleTimeoutTracker()
+    private val phoneRest = PhoneRest()
+    private val phoneResting = MutableStateFlow(false)
     private var lastObservedEngineInteractionMs = 0L
     private val permission = MutableStateFlow(CameraPermission.UNKNOWN)
 
@@ -100,6 +105,7 @@ class MainActivity : ComponentActivity() {
                     cameraStatus = camera.status,
                     trackerStatus = tracker.status,
                     tvState = tv.state,
+                    phoneResting = phoneResting,
                     onRequestPermission = ::requestOrOpenSettings,
                     simStatus = simDriver?.running,
                     onToggleSim = {
@@ -140,6 +146,8 @@ class MainActivity : ComponentActivity() {
                         timeoutMinutes = app.settings.settings.value.idleAutoCloseMinutes,
                     )
                     app.engine.setIdleCloseSecondsLeft(result.warningSecondsLeft)
+                    val current = app.settings.settings.value
+                    restPhone(phoneRest.resting(now, current.phoneRestsOnTv && tv.state.value.connected, current.phoneRestSeconds, isPhoneNeeded()))
                     if (result.shouldClose) {
                         app.engine.setIdleCloseSecondsLeft(null)
                         app.engine.stopGame()
@@ -149,6 +157,17 @@ class MainActivity : ComponentActivity() {
                         break
                     }
                     delay(1_000L)
+                }
+            }
+        }
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var known = emptyList<Notice>()
+                app.notices.items.collect { items ->
+                    // The phone is where a parent reads what went wrong, so a new message lights it up.
+                    if (items.any { it !in known }) wakePhone()
+                    known = items
                 }
             }
         }
@@ -342,14 +361,34 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Somebody sets something up or types on the phone, or has to allow the camera. */
+    private fun isPhoneNeeded() = permission.value != CameraPermission.GRANTED || app.engine.status.value.menuPage == ArcadePage.SETTINGS ||
+        ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+
+    private fun wakePhone() {
+        phoneRest.wake(SystemClock.uptimeMillis())
+        restPhone(false)
+    }
+
+    private fun restPhone(rest: Boolean) {
+        if (phoneResting.value == rest) return
+        phoneResting.value = rest
+        app.engine.phoneResting = rest
+        window.attributes = window.attributes.apply {
+            screenBrightness = if (rest) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_OFF else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+    }
+
     override fun onUserInteraction() {
         super.onUserInteraction()
+        wakePhone()
         idleTracker.recordActivity(SystemClock.uptimeMillis())
         app.engine.setIdleCloseSecondsLeft(null)
     }
 
     override fun onStart() {
         super.onStart()
+        wakePhone()
         idleTracker.recordActivity(SystemClock.uptimeMillis())
         app.engine.setIdleCloseSecondsLeft(null)
         tv.start()

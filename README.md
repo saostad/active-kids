@@ -15,8 +15,10 @@ Everything runs on the phone. Video is never saved or uploaded.
 - **Ultrawide camera**: "Rear, widest" picks the shortest-focal-length rear camera and zooms to its
   minimum (below 1× on Pixels). If the phone doesn't offer that to apps, a visible notice says so.
 - **TV output**: when an external display appears, the game opens full screen on it (Android
-  `Presentation`) and the phone shows settings, touch controls, and a live preview. The game opens
-  full screen on the phone when using it by itself or mirroring it. Tap **Phone controls** for Settings.
+  `Presentation`) and the phone shows settings and touch controls. To stay cool the phone doesn't draw the
+  round itself and its screen goes black 20 seconds after the last touch; touch it to bring the controls
+  back. **Dark phone screen while on TV** in **Settings → Camera & tracking** switches that off. The game
+  opens full screen on the phone when using it by itself or mirroring it. Tap **Phone controls** for Settings.
 - **Bubble Pop**: a countdown, then bubbles float up for players to pop with their hands. Per-player
   scores, a timer, a results screen and synthesized sound effects.
 - **Trail Dash**: choose Sonic, Volt, Nova, or Blaze, then run through eight levels of three acts

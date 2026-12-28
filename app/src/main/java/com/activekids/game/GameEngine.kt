@@ -102,6 +102,12 @@ class GameEngine(
     private var lastFrameReceivedMs = 0L
     internal val onTv get() = views.any { it.isTvPresentation }
     private var mirrorDrawnMs = 0L
+    /** Nobody has touched the phone for a while and its screen is black. */
+    internal var phoneResting = false
+    /** A TV shows the game and the phone saves its strength for that. */
+    internal val phoneSpared get() = onTv && settings.phoneRestsOnTv
+    /** The phone draws nothing of the game. In the menu its picture stays, so that a game can be touched. */
+    internal val phoneDark get() = phoneSpared && (phoneResting || !menuVisible)
     private var activeSessionKind: GameKind? = null
     private var activeSessionStartedAtMs = 0L
     private var activeSessionDurationMs = 0L
@@ -991,7 +997,8 @@ class GameEngine(
         val redrawPhoneMirror = !onTv || menuVisible || now - mirrorDrawnMs >= 1000L / s.tvPreviewFps - HALF_VSYNC_MS
         if (redrawPhoneMirror) mirrorDrawnMs = now
         for (v in views) {
-            if (v.isTvPresentation || redrawPhoneMirror) v.refresh()
+            v.followTv()
+            if (v.isTvPresentation || (redrawPhoneMirror && !v.dark)) v.refresh()
         }
 
         if (now - rateCheckedMs >= RATE_CHECK_MS) {

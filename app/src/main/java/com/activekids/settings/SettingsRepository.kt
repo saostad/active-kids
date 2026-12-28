@@ -73,6 +73,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             showPlayerDividerLines = readBool(KEY_SHOW_PLAYER_DIVIDER_LINES, AppSettings().showPlayerDividerLines),
             showDepthZoneGuides = readBool(KEY_SHOW_DEPTH_ZONE_GUIDES, AppSettings().showDepthZoneGuides),
             pauseWhenTooClose = readBool(KEY_PAUSE_WHEN_TOO_CLOSE, AppSettings().pauseWhenTooClose),
+            phoneRestsOnTv = readBool(KEY_PHONE_RESTS_ON_TV, AppSettings().phoneRestsOnTv),
             fastDisplay = readBool(KEY_FAST_DISPLAY, AppSettings().fastDisplay),
             pauseWhenPlayerLeaves = readBool(KEY_PAUSE_WHEN_PLAYER_LEAVES, AppSettings().pauseWhenPlayerLeaves),
             mirrorView = readBool(KEY_MIRROR, AppSettings().mirrorView),
@@ -152,6 +153,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             .putBoolean(KEY_PRIORITIZE_SMALLER_BODIES, s.prioritizeSmallerBodies)
             .putBoolean(KEY_SHOW_PLAYER_DIVIDER_LINES, s.showPlayerDividerLines)
             .putBoolean(KEY_SHOW_DEPTH_ZONE_GUIDES, s.showDepthZoneGuides)
+            .putBoolean(KEY_PHONE_RESTS_ON_TV, s.phoneRestsOnTv)
             .putBoolean(KEY_FAST_DISPLAY, s.fastDisplay)
             .putBoolean(KEY_PAUSE_WHEN_TOO_CLOSE, s.pauseWhenTooClose)
             .putBoolean(KEY_PAUSE_WHEN_PLAYER_LEAVES, s.pauseWhenPlayerLeaves)
@@ -236,6 +238,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
         const val KEY_SHOW_PLAYER_DIVIDER_LINES = "showPlayerDividerLines"
         const val KEY_SHOW_DEPTH_ZONE_GUIDES = "showDepthZoneGuides"
         const val KEY_PAUSE_WHEN_TOO_CLOSE = "pauseWhenTooClose"
+        const val KEY_PHONE_RESTS_ON_TV = "phoneRestsOnTv"
         const val KEY_FAST_DISPLAY = "fastDisplay"
         const val KEY_PAUSE_WHEN_PLAYER_LEAVES = "pauseWhenPlayerLeaves"
         const val KEY_MIRROR = "mirrorView"
