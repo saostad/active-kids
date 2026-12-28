@@ -68,6 +68,16 @@ The following CC0 recordings were trimmed, level-adjusted, and converted to mono
 - The reload, ready, and empty cues use toy shotgun recordings by JumboSizedFish. [Toy Double Barrel Shotgun Sounds](https://opengameart.org/content/toy-double-barrel-shotgun-sounds)
 - The stagger and defeat cues use the zombie clips edited by AbNormalHumanBeing from Proxy Games’ CC0 recordings. [Enemy sounds](https://opengameart.org/content/enemy-sounds)
 
+## Trail Dash explosions, impacts and crashes
+
+The following recordings come from the Red Library of the USC School of Cinematic Arts and Sunset Editorial, published on the Internet Archive under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). `tools/audio/trail_dash.py` trims, mixes and levels them and converts them to mono 22.05 kHz PCM. Fruit Punch's bombs use the explosion too.
+
+- [Explosions](https://archive.org/details/Red_Library_Explosions): `R09-48` Huge Explosion with Wood and Sand Debris, `R30-06` Big Crisp Explosions, and `R30-12` Large Gun Shells Fly By and Explode, for the bomb, the rocket's hit and its flight.
+- [Guns, Artillery](https://archive.org/details/Red_Library_Guns_Artillery): `R12-28` Cannon Shot and Whistling, for the falling bomb.
+- [Fights](https://archive.org/details/Red_Library_Fights): `R15-20` Padded Hits, for the ball.
+- [Impacts](https://archive.org/details/Red_Library_Impacts): `R29-27` Short Impact Sweeteners and `R28-55` Thumps on Large Hollow Wooden Surface, for running into something.
+- [Crashes](https://archive.org/details/Red_Library_Crashes): `R27-15` String Twang - Wood Crash, for smashing through something.
+
 ## Genesis Plus GX Sega Genesis / Mega Drive Emulator Core
 
 - **Source repository**: <https://github.com/libretro/Genesis-Plus-GX> (fetched at build time at pinned commit `51348f65738b0c75f4b8b4488fbc67645e3769af`)

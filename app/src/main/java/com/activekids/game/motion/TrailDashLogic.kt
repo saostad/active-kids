@@ -699,12 +699,12 @@ internal class TrailDashLogic(
         now.lane = if (random.nextFloat() < 0.6f) leader.lane else TrailLane.entries[random.nextInt(3)]
     }
 
-    private fun hurtBoss(r: TrailRunner) {
+    private fun hurtBoss(r: TrailRunner, with: TrailThrow? = null) {
         val now = boss ?: return
         if (now.left == 0) return
         r.bonusPoints += 5
         addPoints(r.slot, 5)
-        _events += TrailEvent(TrailEventType.BOSS_HURT, now.lane, 5, slot = r.slot)
+        _events += TrailEvent(TrailEventType.BOSS_HURT, now.lane, 5, slot = r.slot, throwable = with)
         weaken(now, r.slot)
     }
 
@@ -1257,7 +1257,7 @@ internal class TrailDashLogic(
         // Together against the boss; at each other the rest of the time.
         val atBoss = boss?.let { it.left > 0 } == true
         _events += TrailEvent(TrailEventType.THROWN, r.lane, slot = r.slot, throwable = throwable, friend = if (atBoss) BOSS else -1)
-        if (atBoss) hurtBoss(r)
+        if (atBoss) hurtBoss(r, throwable)
     }
 
     /** A friend kicked [kind] from their place on the course at this runner. */

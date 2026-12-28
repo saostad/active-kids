@@ -171,7 +171,28 @@ internal class TrailRun(
     private var kickMs = 0L
     private var saidThrowByHand = false
 
+    /** What happens when a shot reaches the boss, with the time that is left until then. */
+    private val shots = mutableListOf<Shot>()
+
+    private class Shot(var inMs: Long, val lands: () -> Unit)
+
     private fun cue(sfx: SoundFx.Sfx) = round.cue(sfx)
+
+    private fun shake(strength: Float, ms: Long) = fx.shake(strength * settings.runnerShakePercent / 100f, ms)
+
+    /** Something that was kicked goes off or hits. */
+    private fun bang(kind: TrailThrow) = cue(
+        when (kind) {
+            TrailThrow.BALL -> SoundFx.Sfx.BALL_HIT
+            TrailThrow.ROCKET -> SoundFx.Sfx.ROCKET_HIT
+            TrailThrow.BOMB -> SoundFx.Sfx.BOMB
+        },
+    )
+
+    private fun fire(side: Float, height: Float, at: Float) {
+        sparks.burst(48, side, height, at, 0xFF8A2E, 11f, 0.5f, 700f, along = speed * 0.8f)
+        sparks.burst(26, side, height + 0.3f, at, 0xFFF1A0, 6f, 0.7f, 420f, along = speed * 0.9f, gravity = 1f)
+    }
 
     /** Things the runners have reached. They fly off when hit, or stay on the road behind them. */
     private class Passed(
@@ -265,7 +286,7 @@ internal class TrailRun(
     }
 
     fun loseLastHeart() {
-        fx.shake(14f, 240L)
+        shake(14f, 240L)
         sparks.burst(30, side, 0.9f, distance, accent, 7f, 0.22f, 800f, along = 8f)
     }
 
@@ -326,6 +347,9 @@ internal class TrailRun(
         sparks.update(dtMs)
         zoneShownMs = (zoneShownMs - dtMs).coerceAtLeast(0L)
         kickMs = (kickMs - dtMs).coerceAtLeast(0L)
+        shots.forEach { it.inMs -= dtMs }
+        shots.filter { it.inMs <= 0L }.forEach { it.lands() }
+        shots.removeAll { it.inMs <= 0L }
         val each = passed.iterator()
         val sec = dtMs / 1000f
         while (each.hasNext()) {
@@ -426,12 +450,17 @@ internal class TrailRun(
             val hit = trail.events.any { it.throwable == thrown.kind && (it.type == TrailEventType.KNOCKED || it.type == TrailEventType.SHIELD_BLOCK) }
             when {
                 thrown.kind == TrailThrow.BOMB -> {
-                    sparks.burst(48, item.side, 0.8f, item.at, 0xFF8A2E, 11f, 0.5f, 700f, along = speed * 0.8f)
-                    sparks.burst(26, item.side, 1.1f, item.at, 0xFFF1A0, 6f, 0.7f, 420f, along = speed * 0.9f, gravity = 1f)
+                    fire(item.side, 0.8f, item.at)
+                    bang(thrown.kind)
+                    // Close enough to feel, also for whoever got out of its way.
+                    if (!hit) shake(12f, 380L)
                 }
                 hit -> {
-                    sparks.burst(26, item.side, 1f, item.at, thrown.kind.accentColor.toLong() and 0xFFFFFF, 8f, 0.26f, 620f, along = speed * 0.8f)
-                    passed += Passed(item, if (item.side > 0.5f) -7f else 7f, 9f, speed * 1.2f)
+                    bang(thrown.kind)
+                    if (thrown.kind == TrailThrow.ROCKET) fire(item.side, 0.8f, item.at)
+                    else sparks.burst(26, item.side, 1f, item.at, thrown.kind.accentColor.toLong() and 0xFFFFFF, 8f, 0.26f, 620f, along = speed * 0.8f)
+                    // A rocket is gone after its blast.
+                    if (thrown.kind == TrailThrow.BALL) passed += Passed(item, if (item.side > 0.5f) -7f else 7f, 9f, speed * 1.2f)
                 }
                 else -> passed += Passed(item, vs = -speed * comesBy(thrown.kind), fate = Fate.MISSED)
             }
@@ -719,12 +748,12 @@ internal class TrailRun(
             TrailEventType.ZAP_BLAST -> {
                 cue(SoundFx.Sfx.PERFECT)
                 fx.flash(0xFFFACC15.toInt(), 70, 170L)
-                fx.shake(10f, 200L)
+                shake(10f, 200L)
                 announce(tr("ZAP BLAST! +3", "انفجار رعد! +۳"), middle, 305f, 0xFFFACC15.toInt(), 54f, 1000L)
             }
             TrailEventType.SMASH -> {
-                cue(SoundFx.Sfx.BOMB)
-                fx.shake(10f, 170L)
+                cue(SoundFx.Sfx.SMASH)
+                shake(10f, 220L)
                 say(tr("SMASH! +2", "درهم کوبید! +۲"), 0xFF38BDF8.toInt(), 48f)
             }
             TrailEventType.SHIELD_BLOCK -> {
@@ -754,7 +783,7 @@ internal class TrailRun(
             TrailEventType.LAUNCH -> {
                 cue(SoundFx.Sfx.JET_LAUNCH)
                 sparks.burst(40, x, 0.3f, at, 0xFFE9A0, 8f, 0.24f, 700f, along = speed * 0.7f)
-                fx.shake(8f, 260L)
+                shake(8f, 260L)
                 return false
             }
             TrailEventType.TRICK -> {
@@ -791,17 +820,25 @@ internal class TrailRun(
             }
             TrailEventType.BOSS_APPEARS -> {
                 cue(SoundFx.Sfx.ROAR)
-                fx.shake(14f, 500L)
+                shake(14f, 500L)
                 announce(tr("HERE COMES THE BOSS!", "غول آمد!"), middle, 330f, 0xFFFF8A7A.toInt(), 80f, 1_700L)
                 return false
             }
             TrailEventType.BOSS_HURT -> {
                 cue(SoundFx.Sfx.PERFECT)
-                sparks.burst(46, ev.lane.side, 2.4f, distance + BOSS_METRES, 0xFFE27A, 11f, 0.42f, 800f, along = speed)
-                fx.shake(9f, 220L)
+                shots += Shot(Fate.SHOT.lifeMs) {
+                    bang(ev.throwable ?: TrailThrow.ROCKET)
+                    sparks.burst(46, ev.lane.side, 2.4f, distance + BOSS_METRES, 0xFFE27A, 11f, 0.42f, 800f, along = speed)
+                    shake(10f, 260L)
+                }
             }
             TrailEventType.BOSS_DOWN -> {
                 cue(SoundFx.Sfx.STAR_AWARD)
+                shots += Shot(Fate.SHOT.lifeMs) {
+                    bang(TrailThrow.BOMB)
+                    fire(ev.lane.side, 2.4f, distance + BOSS_METRES)
+                    shake(22f, 650L)
+                }
                 fx.flash(Color.WHITE, 110, 320L)
                 fx.confettiShower(count = 60)
                 announce(tr("YOU BEAT THE BOSS!", "غول را شکست دادی!"), middle, 330f, 0xFFFFE066.toInt(), 84f, 2_000L)
@@ -817,6 +854,7 @@ internal class TrailRun(
             TrailEventType.THROWN -> {
                 cue(SoundFx.Sfx.KICK)
                 val kind = ev.throwable ?: return false
+                if (kind == TrailThrow.ROCKET) cue(SoundFx.Sfx.ROCKET_FLY)
                 kickMs = KICK_SHOWN_MS
                 sparks.burst(24, x, 0.6f, at + 0.6f, kind.accentColor.toLong() and 0xFFFFFF, 7f, 0.2f, 420f, along = speed * 1.3f)
                 if (ev.friend == TrailDashLogic.BOSS) {
@@ -828,6 +866,7 @@ internal class TrailRun(
             TrailEventType.INCOMING -> {
                 cue(SoundFx.Sfx.WARNING)
                 val kind = ev.throwable ?: return false
+                if (kind == TrailThrow.BOMB) cue(SoundFx.Sfx.BOMB_FALL)
                 announce("${AppLocale.playerTag(ev.friend)}: ${kind.label}!", middle, 300f, 0xFFFF8A7A.toInt(), 54f, 1_100L)
                 return false
             }
@@ -839,18 +878,23 @@ internal class TrailRun(
             }
             TrailEventType.FRIEND_HIT -> {
                 cue(SoundFx.Sfx.PERFECT)
+                if (ev.throwable != TrailThrow.BALL) shake(8f, 240L)
                 announce(tr("YOU HIT ${AppLocale.playerTag(ev.friend)}! +${ev.points}", "زدی به ${AppLocale.playerTag(ev.friend)}! +${ev.points}"), middle, 300f, 0xFFFFE066.toInt(), 58f, 1_200L)
             }
             TrailEventType.KNOCKED -> {
-                cue(if (ev.throwable == TrailThrow.BOMB) SoundFx.Sfx.BOMB else SoundFx.Sfx.STREET_KICK_IMPACT)
-                fx.shake(20f, 380L)
+                when (ev.throwable) {
+                    TrailThrow.BOMB -> shake(28f, 600L)
+                    TrailThrow.ROCKET -> shake(22f, 440L)
+                    else -> shake(12f, 260L)
+                }
                 fx.flash(0xFFFFB03A.toInt(), 80, 200L)
                 loseCoins(ev.ringsLost, x, y, at)
                 say(if (ev.ringsLost > 0) tr("BONK! -${ev.ringsLost} COINS", "افتادی! -${ev.ringsLost} سکه") else tr("BONK!", "افتادی!"), 0xFFFFB86B.toInt(), 56f)
                 return false
             }
             TrailEventType.HIT -> {
-                fx.shake(16f, 260L)
+                cue(SoundFx.Sfx.CRASH)
+                shake(16f, 280L)
                 fx.flash(0xFFEF4444.toInt(), 75, 190L)
                 loseCoins(ev.ringsLost, x, y, at)
                 say(

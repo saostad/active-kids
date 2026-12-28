@@ -1,5 +1,6 @@
 package com.activekids.game.motion
 
+import com.activekids.audio.SoundFx
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.effectiveFor
@@ -31,10 +32,12 @@ class TrailPartyTest {
         )
     }
 
-    private inner class Match(stage: TrailStage? = TrailStage.FIRST, seed: Int = 5, checkpoint: Boolean = false, goal: Int = 100) {
+    private inner class Match(stage: TrailStage? = TrailStage.FIRST, seed: Int = 5, checkpoint: Boolean = false, goal: Int = 100, tuned: AppSettings = settings) {
         val actMs = TrailStage.actSeconds(settings) * 1000L
+        /** Sounds that started since a test last cleared them. */
+        val heard = mutableListOf<SoundFx.Sfx>()
         val party = TrailParty(
-            TrailRound(settings, stage, actMs, if (checkpoint) actMs / 2 else 0L, seed, TrailDashAssets.load(null), goal, Random(seed)) {}, TrailCharacter.DASH,
+            TrailRound(tuned, stage, actMs, if (checkpoint) actMs / 2 else 0L, seed, TrailDashAssets.load(null), goal, Random(seed)) { heard += it }, TrailCharacter.DASH,
         )
 
         fun step(poses: Map<Int, MotionPose>, dtMs: Long = 16L): Boolean = party.gather(poses, dtMs) && party.advance(dtMs, poses)
@@ -182,6 +185,81 @@ class TrailPartyTest {
             seen += behind.thrown(behind).size
         }
         assertTrue("Whoever it flies to sees it", seen > 20)
+    }
+
+    private fun Match.shaken(slot: Int) = run(slot).fx.shakeOffset() != 0f to 0f
+
+    /** Plays until [slot] has met what flies at them, and leaves only the sounds of that moment. */
+    private fun Match.takeHit(kind: TrailThrow, slot: Int = 0) {
+        play(2_000L, 0 to 0f, 1 to 0f)
+        val trail = run(slot).trail
+        trail.receive(kind, by = 1 - slot, fromCourseMs = trail.course, fromSide = 0f)
+        while (trail.incoming.isNotEmpty()) {
+            heard.clear()
+            // Standing still they also run into things, and nothing can hit them right after that.
+            run(slot).runner.invulnerableMs = 0L
+            play(16L, 0 to 0f, 1 to 0f)
+        }
+    }
+
+    @Test
+    fun whateverHitsSomeoneIsHeardAndFeltAtThatMoment() {
+        val sounds = mapOf(TrailThrow.BALL to SoundFx.Sfx.BALL_HIT, TrailThrow.ROCKET to SoundFx.Sfx.ROCKET_HIT, TrailThrow.BOMB to SoundFx.Sfx.BOMB)
+        for ((kind, sound) in sounds) {
+            val match = Match()
+            match.takeHit(kind)
+            val events = match.run(0).trail.events.map { it.type }
+            assertTrue("$kind: $events", TrailEventType.KNOCKED in events)
+            assertEquals("$kind", 1, match.heard.count { it == sound })
+            assertTrue("$kind", match.shaken(0))
+            match.play(700L, 0 to 0f, 1 to 0f)
+            assertFalse("$kind still shakes", match.shaken(0))
+        }
+    }
+
+    @Test
+    fun theShakeCanBeTurnedOff() {
+        val match = Match(tuned = settings.copy(runnerShakePercent = 0))
+        match.takeHit(TrailThrow.BOMB)
+        assertTrue(SoundFx.Sfx.BOMB in match.heard)
+        assertFalse(match.shaken(0))
+    }
+
+    @Test
+    fun runningIntoSomethingSoundsLikeACrash() {
+        val match = Match()
+        for (i in 0 until 4_000) {
+            match.heard.clear()
+            match.play(16L, 0 to 0f)
+            if (match.run(0).trail.events.any { it.type == TrailEventType.HIT }) break
+        }
+        assertTrue(SoundFx.Sfx.CRASH in match.heard)
+        assertTrue(match.shaken(0))
+    }
+
+    /** The rocket needs a moment to get to the boss, so the bang must not come with the kick. */
+    @Test
+    fun aShotAtTheBossGoesOffWhenItGetsThere() {
+        val match = Match(TrailStage(TrailZone.EMERALD_COAST, 3), checkpoint = true, goal = settings.runnerBossHits)
+        for (i in 0 until 8_000) {
+            match.play(16L, 0 to 0f)
+            if (match.run(0).trail.boss != null) break
+        }
+        match.play(1_500L, 0 to 0f)
+        match.run(0).runner.heldThrow = TrailThrow.ROCKET
+        var kicked = false
+        for (i in 0 until 60) {
+            match.heard.clear()
+            match.step(mapOf(0 to pose(0, 0f, foot = 0.7f)))
+            kicked = match.run(0).trail.events.any { it.type == TrailEventType.BOSS_HURT }
+            if (kicked) break
+        }
+        assertTrue(kicked)
+        assertTrue(SoundFx.Sfx.KICK in match.heard && SoundFx.Sfx.ROCKET_FLY in match.heard)
+        match.play(300L, 0 to 0f)
+        assertFalse(SoundFx.Sfx.ROCKET_HIT in match.heard)
+        match.play(200L, 0 to 0f)
+        assertTrue(SoundFx.Sfx.ROCKET_HIT in match.heard)
     }
 
     /** One player goes for what the boss drops, the other one doesn't. */

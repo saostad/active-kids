@@ -164,6 +164,7 @@ data class AppSettings(
     val runnerThrowSeconds: Float = 2.4f,
     val runnerKnockSeconds: Float = 1.2f,
     val runnerKnockSafeSeconds: Float = 3f,
+    val runnerShakePercent: Int = 100,
     val trailDetailLines: Int = 1080,
     val maxPictureFps: Int = 120,
     val tvPreviewFps: Int = 15,
@@ -887,6 +888,15 @@ object SettingSpecs {
         faHelp = "بعد از بلند شدن چند ثانیه هیچ چیز به دونده آسیب نزند.",
         read = { it.runnerKnockSafeSeconds }, write = { s, v -> s.copy(runnerKnockSafeSeconds = v) },
     )
+    val runnerShakePercent = NumberSpec(
+        "runnerShakePercent",
+        "Impact shake",
+        "How much the picture shakes at explosions and crashes. Zero turns it off.",
+        0f, 200f, 10f, enUnit = " %",
+        faLabel = "لرزش برخورد",
+        faHelp = "تصویر هنگام انفجار و برخورد چقدر بلرزد. عدد صفر آن را خاموش می‌کند.",
+        read = { it.runnerShakePercent.toFloat() }, write = { s, v -> s.copy(runnerShakePercent = v.roundToInt()) },
+    )
     val trailDetailLines = NumberSpec(
         "trailDetailLines",
         "3D picture detail",
@@ -955,7 +965,7 @@ object SettingSpecs {
         runnerZoneMinutes, runnerCoinGoal, runnerFriendSeconds, runnerBossHits,
         runnerSpeedKmh, runnerSpeedGainPercent, runnerSpecialSeconds, runnerBranchSeconds,
         runnerNearMissMs, runnerTurboCharge, runnerViewSeconds, runnerTeamGoalPercent,
-        runnerThrowEverySeconds, runnerKickPercent, runnerThrowSeconds, runnerKnockSeconds, runnerKnockSafeSeconds, runnerHeartIntervalSeconds, runnerApproachSeconds,
+        runnerThrowEverySeconds, runnerKickPercent, runnerThrowSeconds, runnerKnockSeconds, runnerKnockSafeSeconds, runnerShakePercent, runnerHeartIntervalSeconds, runnerApproachSeconds,
         runnerSpacingSeconds, runnerCrossTrackExtraSeconds, runnerObstacleCueSeconds, runnerStepPercent,
         runnerSteerLeadMs, runnerJumpPercent, runnerJumpSeconds, runnerDuckPercent, runnerStrideSeconds,
     )

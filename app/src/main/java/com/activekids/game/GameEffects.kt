@@ -244,7 +244,9 @@ class GameEffects(private val random: Random = Random.Default) {
         popups.add(PopupText(text, x.within(130f, width - 130f), y.within(290f, height - 70f), color, size, 0L, durationMs, rise))
     }
 
+    /** A small knock never cuts a stronger shake short. */
     fun shake(intensity: Float, durationMs: Long = 220L) {
+        if (intensity <= 0f || shakeRemainingMs > 0L && shakeIntensity * shakeRemainingMs / shakeDurationMs > intensity) return
         shakeIntensity = intensity
         shakeDurationMs = durationMs.coerceAtLeast(1L)
         shakeRemainingMs = durationMs

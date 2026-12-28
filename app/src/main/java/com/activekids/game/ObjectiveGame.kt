@@ -353,7 +353,8 @@ internal class ObjectiveGame(
                 eliminatedBannerText = tr("💔 $who OUT OF HEARTS!  KEEP GOING!", "💔 قلب‌های $who تمام شد!  ادامه بده!")
                 eliminatedBannerMs = 2_600L
                 if (settings.soundOn) sound.play(SoundFx.Sfx.LOSS)
-            } else if (heartLost && settings.soundOn && kind != GameKind.JETSTREAM_RALLY) {
+            } else if (heartLost && settings.soundOn && kind != GameKind.JETSTREAM_RALLY && trail == null) {
+                // Trail Dash has the crash itself.
                 sound.play(SoundFx.Sfx.HIT)
             }
         }

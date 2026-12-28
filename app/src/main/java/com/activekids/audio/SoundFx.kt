@@ -145,6 +145,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         JET_START, JET_LAUNCH, JET_WIN, JET_LOSS,
         TAEKWONDO_PADDLE, TAEKWONDO_BOARD_CRACK, TAEKWONDO_BLOCK, TAEKWONDO_DRUM,
         PIANO_TAP, PIANO_MISS,
+        ROCKET_HIT, ROCKET_FLY, BOMB_FALL, BALL_HIT, CRASH, SMASH,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -905,6 +906,13 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         Sfx.TAEKWONDO_BOARD_CRACK -> "taekwondo_dojo/sfx_board_crack.pcm"
         Sfx.TAEKWONDO_BLOCK -> "taekwondo_dojo/sfx_block_parry.pcm"
         Sfx.TAEKWONDO_DRUM -> "taekwondo_dojo/sfx_buk_drum.pcm"
+        Sfx.BOMB -> "trail_dash/sfx_explosion.pcm"
+        Sfx.ROCKET_HIT -> "trail_dash/sfx_rocket_hit.pcm"
+        Sfx.ROCKET_FLY -> "trail_dash/sfx_rocket_fly.pcm"
+        Sfx.BOMB_FALL -> "trail_dash/sfx_bomb_fall.pcm"
+        Sfx.BALL_HIT -> "trail_dash/sfx_ball_hit.pcm"
+        Sfx.CRASH -> "trail_dash/sfx_crash.pcm"
+        Sfx.SMASH -> "trail_dash/sfx_smash.pcm"
         else -> sfx.animalCall?.let { "animal_safari/call_$it.pcm" }
     }
 
@@ -982,7 +990,13 @@ internal object SoundSamples {
         SoundFx.Sfx.COMBO_UP -> sequence(587.33 to 55, 783.99 to 55, 1174.66 to 110)
         SoundFx.Sfx.POWERUP -> sequence(523.25 to 60, 659.25 to 60, 783.99 to 60, 1046.50 to 60, 1567.98 to 150)
         SoundFx.Sfx.FEVER -> sequence(659.25 to 65, 987.77 to 65, 1318.51 to 65, 1975.53 to 190)
-        SoundFx.Sfx.BOMB -> chirp(210.0, 42.0, 240)
+        SoundFx.Sfx.BOMB -> lavaErupt(700)
+        SoundFx.Sfx.ROCKET_HIT -> lavaErupt(450)
+        SoundFx.Sfx.ROCKET_FLY -> whoosh(700)
+        SoundFx.Sfx.BOMB_FALL -> chirp(1500.0, 700.0, 900)
+        SoundFx.Sfx.BALL_HIT -> kick(200)
+        SoundFx.Sfx.CRASH -> streetImpact(hoofbeat(240), snare(215))
+        SoundFx.Sfx.SMASH -> stoneCrack(300)
         SoundFx.Sfx.PERFECT -> chord(220, 783.99, 987.77, 1174.66, 1567.98)
         SoundFx.Sfx.STAR_AWARD -> sequence(783.99 to 80, 1046.50 to 80, 1567.98 to 200)
         SoundFx.Sfx.CLAP -> chirp(1800.0, 680.0, 95)
