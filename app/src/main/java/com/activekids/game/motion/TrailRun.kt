@@ -127,6 +127,7 @@ internal class TrailRun(
         nearMissMs = settings.runnerNearMissMs.toLong(),
         turboCharge = settings.runnerTurboCharge,
         throwEveryMs = settings.runnerThrowEverySeconds * 1000L,
+        obstaclePercent = TrailTraffic.density(settings),
         openingThrows = settings.runnerOpeningThrows,
         kickFraction = settings.runnerKickPercent / 100f,
         handDelayMs = (settings.runnerHandDelaySeconds * 1000f).toLong(),

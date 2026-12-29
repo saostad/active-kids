@@ -78,6 +78,7 @@ internal data class RallyFrame(
     val gateNumber: Int = 1,
     val finishAhead: Float = Float.POSITIVE_INFINITY,
     val lastStraight: Boolean = false,
+    val openRow: Boolean = false,
     val cameraPosition: Float = position,
     val lift: Float = 0f,
     val cameraLift: Float = 0f,
@@ -471,7 +472,7 @@ internal class JetstreamCourse(
                 val at = split.fork.span
                 drawBarrier(frame, split.fork.action(road), split.fork.x(road, at), split.fork.y(road, at), FlightFork.HALF)
             }
-        } else if (!frame.lastStraight && split?.tripleEntry != true) {
+        } else if (!frame.lastStraight && !frame.openRow && split?.tripleEntry != true) {
             drawObstacle(frame, frame.gateNumber, frame.remaining, frame.trafficX)
             val low = if (frame.obstacle > 0f) -12f else frame.obstacle + frame.radius
             val high = if (frame.obstacle < 0f) 12f else frame.obstacle - frame.radius

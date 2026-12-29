@@ -397,6 +397,7 @@ internal class TrailFlightParty(
             flightElapsedMs == 0L || r.checkpoint % 2 == 0 -> 0f
             r.triple && slot == 0 -> 0f
             r.entry != null -> r.fullLean * (1f + r.skimStart) / 2f * if (slot % 2 == 0) 1f else -1f
+            r.openRow -> 0f
             r.route == FlightRoute.SLALOM -> -kotlin.math.sign(r.obstacle) * r.fullLean * (1f + r.skimStart) / 2f
             else -> r.fullLean * (1f + r.skimStart) / 2f * if (r.checkpoint % 4 == 1) 1f else -1f
         }
@@ -491,7 +492,8 @@ internal class TrailFlightRun(
     private val timingWindow = rules.runnerPerfectMs
     private var precise = false
     private var wasActivated = false
-    val race = JetstreamRace(rules, Random(seed), route, computer?.pace ?: 1f, computer?.row ?: 0, finishMetres)
+    val race = JetstreamRace(rules, Random(seed), route, computer?.pace ?: 1f, computer?.row ?: 0, finishMetres,
+        obstaclePercent = TrailTraffic.density(rules))
     val moves = FlightMoves(rules, slot)
     private val boxSeed = seed
     private val boxPeriod = if (rules.mechanics.runnerBoxSeconds <= 0f) 0 else
@@ -998,9 +1000,10 @@ internal class TrailFlightRun(
             remaining = race.remaining * SCALE,
             finishAhead = (race.finishMetres - race.distance) * SCALE,
             lastStraight = race.lastStraight,
+            openRow = race.openRow,
             obstacle = race.obstacle * 12f,
             radius = race.obstacleRadius * 12f,
-            sincePass = if (race.checkpoint > 1) race.sincePass * SCALE else Float.POSITIVE_INFINITY,
+            sincePass = if (race.checkpoint > 1 && !race.passedOpenRow) race.sincePass * SCALE else Float.POSITIVE_INFINITY,
             passedObstacle = race.passedObstacle * 12f,
             accentR = accentR,
             accentG = accentG,
@@ -1112,7 +1115,7 @@ internal class TrailFlightRun(
         val radarY = if (alone && race.entry != null) 218f else if (alone) 158f else 136f
         val obsX = mid + race.obstacle * radarHalf
         val obsW = radarHalf * race.obstacleRadius
-        val free = race.lastStraight || race.triple || race.branch != null
+        val free = race.openRow || race.lastStraight || race.triple || race.branch != null
         val risk = !free && abs(race.position - race.obstacle) <= race.obstacleRadius + 2.96f * size / 12f
         line(canvas, mid - radarHalf, radarY, mid + radarHalf, radarY, 6f, 0x91FFFFFF.toInt())
         if (!free) line(canvas, (obsX - obsW).coerceAtLeast(mid - radarHalf), radarY, (obsX + obsW).coerceAtMost(mid + radarHalf), radarY, 12f, CORAL)
@@ -1346,7 +1349,7 @@ internal class TrailFlightRun(
         }
         val scale = 42f / (42f + race.remaining)
         paint.color = CORAL
-        canvas.drawCircle(width / 2f + width * 0.34f * race.obstacle * scale, height * (0.42f + 0.30f * scale), race.obstacleRadius * width * 0.34f * scale, paint)
+        if (!race.openRow && !race.lastStraight) canvas.drawCircle(width / 2f + width * 0.34f * race.obstacle * scale, height * (0.42f + 0.30f * scale), race.obstacleRadius * width * 0.34f * scale, paint)
         paint.color = accent.toInt()
         canvas.drawCircle(width / 2f + width * 0.34f * race.position, height * (0.72f - moves.lift * .05f), 34f, paint)
     }

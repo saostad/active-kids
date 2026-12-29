@@ -107,6 +107,7 @@ data class GameMechanics(
     val runnerEffectsPercent: Int = 100,
     val runnerGlassPercent: Int = 75,
     val runnerLanes: Int = 5,
+    val runnerObstaclePercent: Int = 45,
     val runnerDuelSeconds: Float = 3f,
     val runnerShotSpeedKmh: Int = 90,
     val runnerDodgePercent: Int = 60,
@@ -1096,6 +1097,9 @@ object SettingSpecs {
         read = { it.runnerObstacleCueSeconds }, write = { s, v -> s.copy(runnerObstacleCueSeconds = v) },
     )
     val trailDash = listOf(
+        gameNumber("runnerObstaclePercent", "Race obstacles", "Share of regular obstacles in armed races. Lower values leave more time for duels. Keep 100% for the original course.",
+            "تراکم موانع مسابقه", "درصد موانع معمولی در مسابقه با سلاح. با کاهش آن، ربات‌ها بیشتر با هم درگیر می‌شوند. ۱۰۰٪ چیدمان قبلی را برمی‌گرداند.",
+            0f..100f, 5f, " %", { it.mechanics.runnerObstaclePercent.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(runnerObstaclePercent = v.roundToInt())) }),
         gameNumber("runnerLanes", "Running lanes", "Three or five. A full step still reaches the outside lane.",
             "تعداد لاین‌های دویدن", "سه یا پنج. با همان یک قدم به کنارهٔ مسیر می‌رسی.",
             3f..5f, 2f, "", { it.mechanics.runnerLanes.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(runnerLanes = if (v < 4f) 3 else 5)) }),
@@ -1127,8 +1131,8 @@ object SettingSpecs {
         gameNumber("runnerShotSpeedKmh", "Direct shot speed", "Extra speed for bombs and rockets when a rival is straight ahead.",
             "سرعت شلیک مستقیم", "سرعت اضافهٔ بمب و موشک وقتی رقیب در همان لاین جلوتر است.",
             30f..180f, 10f, " km/h", { it.mechanics.runnerShotSpeedKmh.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(runnerShotSpeedKmh = v.roundToInt())) }),
-        gameNumber("runnerDuelSeconds", "Robot duels", "Seconds between attacks in a pack. Easier races give robots more time between shots.",
-            "درگیری ربات‌ها", "فاصلهٔ حمله‌های ربات‌ها به ثانیه. در حالت آسان ربات‌ها دیرتر شلیک می‌کنند.",
+        gameNumber("runnerDuelSeconds", "Robot duels", "Base interval at full obstacle density. Robots fire sooner on open courses, and less often on Easy.",
+            "درگیری ربات‌ها", "فاصلهٔ پایهٔ حمله‌ها به ثانیه. در مسیر خلوت زودتر و در حالت آسان دیرتر شلیک می‌کنند.",
             1f..12f, .5f, " s", { it.mechanics.runnerDuelSeconds }, { s, v -> s.copy(mechanics = s.mechanics.copy(runnerDuelSeconds = v)) }),
         gameNumber("runnerDodgePercent", "Robot dodging", "How much of their skill robots use to spot incoming weapons.",
             "جاخالی ربات‌ها", "درصد مهارتی که ربات‌ها برای دیدن سلاح پرتاب‌شده به کار می‌گیرند.",

@@ -97,6 +97,7 @@ internal class TrailRace<R : TrailRacer>(
     private val aimedAt = IntArray(TrailCharacter.entries.size)
     private val targetedUntil = LongArray(TrailCharacter.entries.size)
     // A human has one shared cooldown across all opponents, even after a successful dodge.
+    private val traffic = TrailTraffic.density(rules)
     private val targetRest = maxOf((rules.runnerThrowSeconds + rules.runnerKnockSafeSeconds) * 1000f,
         rules.runnerThrowEverySeconds * 1000f * GameDifficulty.HARD.goalMultiplier / difficulty.goalMultiplier)
     private val practiceMs = minOf(rules.hazardPracticeSeconds * 1000L, durationMs / 2)
@@ -173,7 +174,7 @@ internal class TrailRace<R : TrailRacer>(
             val field = places.count { it.racing }
             // Keep distant exchanges between rivals. Only challenge a human in
             // the same group, within the distance covered during a dodge.
-            val close = cruising * TrailIncoming.LOCK_MS / 3600f
+            val close = cruising * TrailIncoming.LOCK_MS / 3600f * (traffic / 100f)
             // An opening duel must actually launch at a rival, even if all bots are
             // currently protected. A failed lookup cannot funnel a volley at a child.
             val available = open.filter { other ->
@@ -184,13 +185,18 @@ internal class TrailRace<R : TrailRacer>(
             }
             val varied = available.filter { it.slot != previous }.ifEmpty { available }
             // Prefer a duel on this branch when opponents take different roads.
-            varied.filter { other ->
+            val nearby = varied.filter { other ->
                 when {
                     from is TrailRun && other is TrailRun -> from.trail.road == other.trail.road && from.piloting == other.piloting
                     from is TrailFlightRun && other is TrailFlightRun -> from.race.road == other.race.road
                     else -> false
                 }
             }.ifEmpty { varied }
+            // Return a rival's fire when possible. Rotation still rules out a
+            // repeating pair, and this preference never bypasses human cover.
+            if (traffic == 100) nearby else nearby.filter {
+                it.computer != null && lastOpponent[it.slot] == from.slot
+            }.ifEmpty { nearby }
         }
         return candidates.filter { it.distance >= from.distance }.minByOrNull { it.distance }
             ?: candidates.maxByOrNull { it.distance }
@@ -265,7 +271,15 @@ internal class TrailComputer(
         (1f + style * (character.cadence - 1f))
     private val duel = rules.runnerRaceSize > 2
     private val interval = if (duel) rules.mechanics.runnerDuelSeconds else rules.runnerThrowEverySeconds.toFloat()
-    private val reload = (interval * 1000L / effort).toLong()
+    // Spend part of the freed obstacle time on duels. Human target cooldown,
+    // practice protection and the children's ammo settings remain independent.
+    private val roadShare = if (duel) TrailTraffic.density(rules) / 100f else 1f
+    private val pressure = (1f + roadShare) / 2f
+    // Duelists pay for the shorter reload by watching the road less carefully.
+    // The other tactics, weapon defence and the actual hit rules do not change.
+    private val attention = accuracy * (1f - (1f - roadShare) * affinity(TrailCharacter.Tactic.DUEL))
+    private val opening = (interval * 1000L / effort).toLong()
+    private val reload = (opening * pressure).toLong()
     private var chasePickup = false
     private val boostChance = effort * effort * rules.jetBoostPercent / 100f
     private var boost = false
@@ -281,7 +295,11 @@ internal class TrailComputer(
         val sign = if (column % 2 == 1) -1f else 1f
         sign * ((column + 1) / 2) / radius
     }
-    private var nextKick = boardingMs + reload * slot / rules.runnerRaceSize
+    // In a full grid even the back row gets to release a first weapon
+    // before the front row's projectile arrives. Small fields keep their pace.
+    private val volley = if (rules.runnerRaceSize > grid.size && pressure < 1f)
+        minOf(opening, (rules.runnerThrowSeconds * 1000f).toLong()) else opening
+    private var nextKick = boardingMs + volley * slot / rules.runnerRaceSize
     private var lateCorrection = false
     private var kickUntil = 0L
     private var previousPower = false
@@ -297,8 +315,8 @@ internal class TrailComputer(
     private fun readRow(id: Long, flying: Boolean = false) {
         if (id == lastRow) return
         lastRow = id
-        val succeeds = decisions.nextInt(100) < accuracy
-        lateCorrection = if (flying) !succeeds && decisions.nextInt(100) < accuracy else succeeds && decisions.nextFloat() > effort
+        val succeeds = decisions.nextInt(100) < attention
+        lateCorrection = if (flying) !succeeds && decisions.nextInt(100) < attention else succeeds && decisions.nextFloat() > effort
         correct = succeeds && !lateCorrection
         chasePickup = decisions.nextFloat() < effort + (1f - effort) * affinity(TrailCharacter.Tactic.COLLECT)
         boost = correct && decisions.nextFloat() < boostChance * (1f + affinity(TrailCharacter.Tactic.SPRINT))
@@ -399,6 +417,9 @@ internal class TrailComputer(
         if (race.actionTime && lateCorrection) correct = true
         val steering = when {
             shot?.kind == TrailThrow.BOMB -> if (shot.aim > 0f) -1f else 1f
+            // A clear flyover is a chance to line up, not to steer around a
+            // missing pillar. Keep a pilot's preferred side unless evading.
+            race.openRow -> preferredSide
             !correct -> race.position
             race.triple && preferredSide == 0f -> 0f
             race.entry != null -> if (preferredSide == 0f) -1f else preferredSide

@@ -372,6 +372,7 @@ internal class TrailDashLogic(
     /** How often something to kick at a friend lies on the road. 0 turns it off. */
     private val throwEveryMs: Long = 0L,
     private val openingThrows: Int = 0,
+    private val obstaclePercent: Int = 100,
     private val kickFraction: Float = AppSettings().runnerKickPercent / 100f,
     private val handDelayMs: Long = (AppSettings().runnerHandDelaySeconds * 1000f).toLong(),
     private val handHeight: Float = AppSettings().runnerHandHeightPercent / 100f,
@@ -385,6 +386,7 @@ internal class TrailDashLogic(
     private val visualApproachMs: Long = if (enableAdvancedFeatures) (approachMs * 1.45f).toLong() else approachMs
     private var nextArrivalMs = startCourseMs + approachMs
     private var spawnIndex = 0
+    private var branchRow = 0
     private var previousOnlyOpenLane: TrailLane? = null
     private var nextHeartAtMs = heartIntervalMs?.let { startCourseMs + it } ?: Long.MAX_VALUE
     var runnersMissingHearts: Set<Int> = emptySet()
@@ -874,7 +876,15 @@ internal class TrailDashLogic(
                 for (i in 1..9) coins += TrailCoin(TrailLane.CENTER, ms(section.start + i * TrailSection.LEAP / 10f), road = sky)
             }
             pendingCoins += coins.filter { it.arrivesAtMs > courseMs }.sortedBy { it.arrivesAtMs }
-            pending += obstacles.filter { it.arrivesAtMs > courseMs }.sortedBy { it.arrivesAtMs }
+            // A missing bridge panel always requires a jump. Suppress an entire
+            // optional row without disturbing the branch, its prizes or the seed.
+            val allowed = HashMap<Pair<TrailRoad, Long>, Boolean>()
+            pending += obstacles.filter { obstacle ->
+                val keep = obstacle.kind == TrailObstacleKind.GAP || allowed.getOrPut(obstacle.road to obstacle.arrivesAtMs) {
+                    TrailTraffic.occupied(branchRow++, obstaclePercent)
+                }
+                keep && obstacle.arrivesAtMs > courseMs
+            }.sortedBy { it.arrivesAtMs }
             pendingItems += items.filter { it.arrivesAtMs > courseMs }.sortedBy { it.arrivesAtMs }
         }
 
@@ -1423,6 +1433,7 @@ internal class TrailDashLogic(
             }
             previousOnlyOpenLane = openLane.takeIf { singleOpening && crossing == null }
 
+            val occupied = TrailTraffic.occupied(spawnIndex, obstaclePercent)
             var hurdleLane: TrailLane? = null
             for (obsLane in blockedLanes) {
                 val kind = when {
@@ -1441,7 +1452,7 @@ internal class TrailDashLogic(
                     else -> TrailObstacleKind.BOULDER
                 }
                 if (kind == TrailObstacleKind.LOG && hurdleLane == null) hurdleLane = obsLane
-                pending.addLast(TrailObstacle(obsLane, kind, nextArrivalMs, fullWidth = crossing != null))
+                if (occupied) pending.addLast(TrailObstacle(obsLane, kind, nextArrivalMs, fullWidth = crossing != null))
             }
 
             if (heartRow) {
@@ -1450,13 +1461,13 @@ internal class TrailDashLogic(
             } else if (crossing != null) {
                 for (offset in listOf(-180L, -90L, 0L, 90L, 180L)) {
                     pendingCoins.addLast(TrailCoin(openLane, (nextArrivalMs + offset).coerceAtLeast(courseMs + 1L),
-                        elevated = crossing == TrailObstacleKind.LOG))
+                        elevated = occupied && crossing == TrailObstacleKind.LOG))
                 }
             } else if (!first) {
                 if (!metro && hurdleLane != null && random.nextFloat() < 0.65f) {
                     for (offset in listOf(-180L, -90L, 0L, 90L, 180L)) {
                         val t = (nextArrivalMs + offset).coerceAtLeast(courseMs + 1L)
-                        pendingCoins.addLast(TrailCoin(hurdleLane, t, elevated = true))
+                        pendingCoins.addLast(TrailCoin(hurdleLane, t, elevated = occupied))
                     }
                 } else if (metro || random.nextFloat() < 0.72f) {
                     for (offset in listOf(-240L, -120L, 0L, 120L, 240L)) {

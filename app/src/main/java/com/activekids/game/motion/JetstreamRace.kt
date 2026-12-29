@@ -25,6 +25,7 @@ internal class JetstreamRace(
     private val paceScale: Float = 1f,
     gridRow: Int = 0,
     val finishMetres: Float = Float.POSITIVE_INFINITY,
+    private val obstaclePercent: Int = 100,
 ) {
     // The same checkpoint must be on the same bank for every pilot, even a late join.
     private val courseSeed = random.nextInt()
@@ -95,7 +96,13 @@ internal class JetstreamRace(
     val branch get() = plan.entry(checkpoint - 1)
     var road = TrailRoad.MAIN
         private set
-    val trick get() = if (lastStraight) null else branch?.action(road) ?: route.at(checkpoint)
+    // Leave switches and their branch actions intact. The time grid, fuel,
+    // collectibles and finish stay at the same positions on an open row.
+    val openRow get() = entry == null && branch == null &&
+        !TrailTraffic.occupied(checkpoint - 1, obstaclePercent)
+    var passedOpenRow = false
+        private set
+    val trick get() = if (lastStraight || openRow) null else branch?.action(road) ?: route.at(checkpoint)
     val triple get() = entry?.triple == true
     val bridge get(): FlightBridge? {
         entry?.let { return FlightBridge(it, -remaining * FlightPlan.SCALE, null) }
@@ -162,6 +169,7 @@ internal class JetstreamRace(
         checkpoint = other.checkpoint
         obstacle = other.obstacle
         passedObstacle = other.passedObstacle
+        passedOpenRow = other.passedOpenRow
         lateral = other.lateral
         road = other.road
         sector = other.sector
@@ -219,7 +227,7 @@ internal class JetstreamRace(
             dragMs = (dragMs - step).coerceAtLeast(0.0)
             if (rings != null) collect(from, previous, target, velocity)
             val after = remaining * FlightPlan.SCALE
-            if (!lastStraight && !struck && before > after && after <= obstacleRadius * 12f + 3.85f * rules.jetSizePercent / 100f) {
+            if (!lastStraight && !openRow && !struck && before > after && after <= obstacleRadius * 12f + 3.85f * rules.jetSizePercent / 100f) {
                 contact.sweep(this, previous, before, after, lift, bank, velocity)?.let(::strike)
             }
             left -= step
@@ -292,7 +300,7 @@ internal class JetstreamRace(
             // A shield or a gap has no solid collider.
             strike(FlightHit(checkpoint, 0f, 2.59f, FlightMaterial.FIELD, speed / 1800f, 0f, true))
         }
-        if (!struck && !touchedWall) {
+        if (!openRow && !struck && !touchedWall) {
             score++
             streak++
             if (ringCount == FlightRings.COUNT) sets++
@@ -308,6 +316,7 @@ internal class JetstreamRace(
         entry?.let { road = it.choose(position) }
         struck = false
         touchedWall = false
+        passedOpenRow = openRow
         passedObstacle = obstacle
         activated = false
         rollArmed = false
