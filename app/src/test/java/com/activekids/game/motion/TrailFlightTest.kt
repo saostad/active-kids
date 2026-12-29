@@ -243,6 +243,78 @@ class TrailFlightTest {
     }
 
     @Test
+    fun projectedJetDoesNotBounceBetweenNineteenHzSamples() {
+        // Reproduce a slow sideways lean on a 60 Hz TV and a 120 Hz panel.
+        // Check the actual camera-relative jet position, not only the camera filter.
+        for (hz in listOf(60, 120)) {
+            val p = party(custom = settings.copy(jetBoardingSeconds = 0f))
+            p.tick(pose())
+            var last = 0L
+            var sample = -1L
+            var input = 0f
+            val xs = ArrayList<Float>()
+            for (i in 1..hz) {
+                val now = i * 1000L / hz
+                if (now / 53L != sample) {
+                    sample = now / 53L
+                    input = minOf(70f, sample * 5f)
+                }
+                p.tick(pose(leanX = input).copy(sampleIntervalMs = 53L), ms = now - last)
+                xs += p.frame(0).jetX
+                last = now
+            }
+            val backtrack = xs.zipWithNext { a, b -> (a - b).coerceAtLeast(0f) }.sum()
+            val peak = xs.max()
+            assertTrue("$hz Hz peak $peak, backtrack $backtrack", backtrack < .02f)
+            assertTrue("Must start responding on the first sample", xs[hz / 16] > 0f)
+            assertEquals(2.45f * .7f, xs.last(), .04f)
+        }
+    }
+
+    @Test
+    fun oldAndNewWingspansAreMeasuredFromTheActualMesh() {
+        val p = party(custom = settings.copy(jetBoardingSeconds = 0f))
+        p.tick(pose())
+        val frame = p.frame(0)
+        val mesh = ByteBuffer.wrap(File("src/main/assets/jetstream/interceptor.mesh").readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+        fun projectedWidth(scale: Float): Float {
+            var min = 1f
+            var max = 0f
+            for (offset in 0 until mesh.limit() step 20) {
+                val z = 13f + mesh.getFloat(offset + 8) * scale
+                val u = .5f + flightLens(frame.thrust) * mesh.getFloat(offset) * scale / (2f * z)
+                min = minOf(min, u)
+                max = maxOf(max, u)
+            }
+            return max - min
+        }
+        assertTrue(projectedWidth(1f) in 0.26f..0.27f)
+        assertTrue(projectedWidth(frame.jetScale) in 0.18f..0.20f)
+        assertTrue(projectedWidth(frame.jetScale) < projectedWidth(1f) * .75f)
+    }
+
+    @Test
+    fun pitchAndWingTrailsFreezeAndMissingHipsCannotSnapThePilotToTheOtherSide() {
+        val p = party(custom = settings.copy(jetBoardingSeconds = 0f))
+        p.tick(pilot(960f))
+        repeat(16) { p.tick(pilot(960f, lean = 60f)) }
+        val before = p.frame(0)
+        val snapshot = before.wake.copyOf()
+        repeat(3) { p.tick(pilot(600f).copy(measuredHip = false, measuredTorso = false)) }
+        assertEquals(before.position, p.frame(0).position, .001f)
+        repeat(6) { p.tick(pilot(960f, rise = (it + 1) * 18f)) }
+        val up = p.frame(0)
+        assertTrue(up.pitch > 0f && up.lift > 0f)
+        assertTrue(snapshot.contentEquals(before.wake))
+        assertTrue(up.wake.size == 4 * FlightWake.POINTS)
+        assertEquals(up.distance, up.wake[2], .001f)
+        p.tick(pilot(960f), ms = 0)
+        assertTrue(up === p.frame(0))
+        repeat(21) { p.tick(pilot(960f)) }
+        assertTrue(p.frame(0).pitch < 0f)
+    }
+
+    @Test
     fun smoothingDoesNotChangeSteeringOrOutcomesAndKeepsTheJetInView() {
         val direct = settings.copy(jetBoardingSeconds = 0f, jetSteerSpeed = 6f, jetCameraSmoothingMs = 0f)
         val a = party(custom = direct)

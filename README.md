@@ -39,8 +39,9 @@ Everything runs on the phone. Video is never saved or uploaded.
   legs are out of view, raise one hand when prompted. Jump over balls, duck under rockets and
   step sideways away from bombs. A hit drains boost and briefly slows the jet without costing a
   heart. **Things to kick at friends** sets the reload time and zero disables throws.
-  **Camera smoothing**
-  in **Trail Dash · Jet Flight** steadies the view without changing steering. Rebuild flight
+  In **Trail Dash · Jet Flight**, **Jet size** changes the view without changing collisions.
+  **Camera smoothing** steadies steering between tracking samples and **Jet tilt response**
+  controls how quickly the jet banks and pitches. Rebuild flight
   scenery with `python3 tools/blender/jetstream_course.py`.
   Every act has a checkpoint in the middle, and the game goes on from there next time. One level
   takes 12 minutes; adjust **Length of a level**, the goals, **Running speed**, **Steering

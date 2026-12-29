@@ -22,7 +22,6 @@ import com.activekids.settings.GameDifficulty
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
@@ -457,13 +456,16 @@ internal class TrailFlightRun(
     private var neutralLean = 0f
     private var neutralHipX = 0f
     private var calibrated = false
-    private val smoothingMs = rules.jetCameraSmoothingMs
-    private var cameraPosition = 0f
-    // Velocity in normalized camera time (one unit = smoothingMs).
-    private var cameraVelocity = 0f
-    private var bank = 0f
-    private var thrust = 0f
+    private val chase = FlightChase(rules)
+    private val wake = FlightWake()
+    private val size = rules.jetSizePercent / 100f
+    // Keep enough room for the runner in the cockpit on the runway.
+    private val boardingScale = .5f + size * .5f
+    private val cameraPosition get() = chase.position
+    private val bank get() = chase.bank
+    private val thrust get() = chase.thrust
     private var shakeMs = 0L
+    private var shakeDuration = 0L
     private var shakeStrength = 0f
     private var hitFlashMs = 0L
     private var runwayDistance = RUNWAY_START
@@ -477,7 +479,7 @@ internal class TrailFlightRun(
 
     fun join(other: TrailFlightRun) {
         race.joinAt(other.race)
-        cameraPosition = race.position
+        chase.join(race.position)
     }
 
     fun calibrate(pose: MotionPose) {
@@ -504,9 +506,9 @@ internal class TrailFlightRun(
         if (progress >= TrailFlightParty.BOARD_LAND) {
             val climb = ((progress - TrailFlightParty.BOARD_LAND) / (1f - TrailFlightParty.BOARD_LAND)).coerceIn(0f, 1f)
             val jetY = 7.2f * climb * climb
-            sparks.burst(4, 0f, jetY + 0.5f, jetAt - 2.0f, 0x35E6FF, 4.5f, 0.28f, 260f, along = -26f, gravity = 0.5f)
-            sparks.burst(2, -1.6f, jetY + 0.5f, jetAt - 1.4f, accent, 3.5f, 0.22f, 220f, along = -24f, gravity = 0.5f)
-            sparks.burst(2, 1.6f, jetY + 0.5f, jetAt - 1.4f, accent, 3.5f, 0.22f, 220f, along = -24f, gravity = 0.5f)
+            sparks.burst(4, 0f, jetY + 0.5f, jetAt - 2.0f * boardingScale, 0x35E6FF, 4.5f, 0.28f, 260f, along = -26f, gravity = 0.5f)
+            sparks.burst(2, -1.6f * boardingScale, jetY + 0.5f, jetAt - 1.4f * boardingScale, accent, 3.5f, 0.22f, 220f, along = -24f, gravity = 0.5f)
+            sparks.burst(2, 1.6f * boardingScale, jetY + 0.5f, jetAt - 1.4f * boardingScale, accent, 3.5f, 0.22f, 220f, along = -24f, gravity = 0.5f)
         }
         val runnerViews = boardingRunners(progress)
         world.advance(dtMs, runwayDistance, runwayZone, TrailLook.Light.DAY, null, TrailLook.Light.DAY, TrailRoad.MAIN, runnerViews, boosting = progress >= TrailFlightParty.BOARD_LAND)
@@ -577,7 +579,7 @@ internal class TrailFlightRun(
             side = 0f,
             height = jetHeight,
             at = jetDistance,
-            size = 1.05f,
+            size = 1.05f * boardingScale,
             glow = jetGlow,
             spin = jetPitch,
             shadow = 2.6f,
@@ -627,30 +629,17 @@ internal class TrailFlightRun(
         val prevBoosting = race.boosting
 
         // Dual control: torso lean steers primarily, while stepping sideways also gently assists steering.
-        val leanDelta = if (pose.measuredTorso) pose.lean - neutralLean else 0f
-        val stepAssist = if (pose.torsoHeight > 1f) ((pose.hipCenter.x - neutralHipX) / pose.torsoHeight) * STEP_ASSIST_WEIGHT else 0f
-        val combinedLean = leanDelta + stepAssist * race.fullLean
+        // A shoulder-only pose may put synthetic hips directly under the shoulders.
+        // Hold the current lane until steering can actually be measured again.
+        val combinedLean = if (pose.measuredTorso && pose.measuredHip && pose.torsoHeight > 1f) {
+            val step = (pose.hipCenter.x - neutralHipX) / pose.torsoHeight
+            pose.lean - neutralLean + step * STEP_ASSIST_WEIGHT * race.fullLean
+        } else race.position * race.fullLean
         race.advance(dtMs, combinedLean, race.armsOut(pose))
 
         if (dtMs > 0L) {
-            // Exact critically damped follow for a held target. Only the view has inertia:
-            // the jet, radar, score and collisions all use the current steering sample.
-            val previous = cameraPosition
-            if (smoothingMs == 0f) {
-                cameraPosition = race.position
-            } else {
-                val t = dtMs / smoothingMs
-                val decay = exp(-t)
-                val error = cameraPosition - race.position
-                val change = (cameraVelocity + error) * t
-                // Leave room for both wings during a full-speed reversal at maximum smoothing.
-                cameraPosition = race.position + ((error + change) * decay).coerceIn(-MAX_CAMERA_LAG, MAX_CAMERA_LAG)
-                cameraVelocity = (cameraVelocity - change) * decay
-            }
-            val sweep = ((cameraPosition - previous) * 1000f / dtMs).coerceIn(-4f, 4f)
-            val angle = (-race.position * .76f - sweep * .14f).coerceIn(-1.08f, 1.08f)
-            bank += (angle - bank) * (dtMs / (dtMs + 80f))
-            thrust += ((if (race.boosting) 1f else 0f) - thrust) * (dtMs / (dtMs + 130f))
+            chase.advance(dtMs, race.position, moves.lift, race.boosting)
+            wake.push(12f * cameraPosition, -3.91f + moves.lift, race.distance * SCALE, bank)
             if (shakeMs > 0L) shakeMs = (shakeMs - dtMs).coerceAtLeast(0L)
             if (hitFlashMs > 0L) hitFlashMs = (hitFlashMs - dtMs).coerceAtLeast(0L)
         }
@@ -678,6 +667,7 @@ internal class TrailFlightRun(
         if (hit) {
             fx.burst(shipX, SHIP_Y, ParticleStyle.EMBER, 26, 0xFFFF6A3D.toInt())
             shakeMs = if (hitRock) 360L else 240L
+            shakeDuration = shakeMs
             shakeStrength = (if (hitRock) 0.042f else 0.025f) * shakeScale
             hitFlashMs = 240L
         }
@@ -710,6 +700,7 @@ internal class TrailFlightRun(
         race.tagged()
         moves.hit()
         shakeMs = 240L
+        shakeDuration = shakeMs
         shakeStrength = .025f * shakeScale
         hitFlashMs = 240L
         fx.burst(GameSpace.WIDTH * shipOnScreen(), SHIP_Y, ParticleStyle.EMBER, 26, CORAL)
@@ -730,7 +721,7 @@ internal class TrailFlightRun(
         val gap = (friend.race.distance - race.distance) * SCALE
         val z = 13f + gap / (1f + abs(gap) / 80f)
         if (z <= 5f) return null
-        val overlap = (1f - abs(friend.race.position - race.position) * 2f).coerceAtLeast(0f)
+        val overlap = (1f - abs(friend.cameraPosition - cameraPosition) * 2f).coerceAtLeast(0f)
         val near = overlap * (1f - gap.coerceAtLeast(0f) / 24f).coerceAtLeast(0f)
         val wing = if (count == 2) {
             if (slot < friend.slot) 1 else -1
@@ -740,23 +731,25 @@ internal class TrailFlightRun(
             else -> -1
         }
         // At a wall, stack the formation vertically instead of sending a wingman into the cliff.
-        val side = 12f * friend.race.position + wing * 6.6f * near
+        val side = 12f * friend.cameraPosition + wing * 6.6f * near
         val lane = side.coerceIn(-11f, 11f)
         val ahead = z - 13f
         val at = race.distance * SCALE
         val x = lane - 9.55f * cameraPosition + bend(at + ahead) - bend(at) - flightHeading(at) * ahead
         val rise = (sin((at + ahead) / 61f) - sin(at / 61f) - ahead / 61f * cos(at / 61f)) * 2.5f
         val y = -3.91f + friend.moves.lift + rise + (if (wing == 0) 5.2f else 2.3f) * near + abs(side - lane) * .42f
-        val size = .68f * ((z - 5f) / 6f).coerceIn(0f, 1f)
-        return FlightRival(friend.slot, friend.accent.toInt(), x, y, z, size, friend.bank)
+        val otherSize = friend.size * .82f * ((z - 5f) / 6f).coerceIn(0f, 1f)
+        return FlightRival(friend.slot, friend.accent.toInt(), x, y, z, otherSize, friend.bank, friend.chase.pitch)
     }
 
     fun flightFrame(sector: RallySector, elapsedMs: Long, flash: Float, pilots: List<TrailFlightRun>): RallyFrame {
         val racing = this in pilots && pilots.size > 1
         rank = if (racing) 1 + pilots.count { it.race.distance > race.distance } else 0
         val (sx, sy) = if (shakeMs > 0L && shakeStrength > 0f) {
-            val env = (shakeMs / 360f).coerceIn(0f, 1f) * shakeStrength
-            Pair(sin(elapsedMs * 0.09f) * env, cos(elapsedMs * 0.13f) * env)
+            // A single damped recoil on impact. No high-frequency side shake.
+            val t = shakeMs.toFloat() / shakeDuration
+            val recoil = sin(t * PI).toFloat() * t * shakeStrength
+            Pair(-cameraPosition * recoil * .25f, recoil)
         } else 0f to 0f
         return RallyFrame(
             sector = sector,
@@ -764,6 +757,10 @@ internal class TrailFlightRun(
             distance = race.distance * SCALE,
             position = race.position,
             cameraPosition = cameraPosition,
+            jetScale = size,
+            skimming = race.skimming,
+            pitch = chase.pitch,
+            wake = wake.snapshot(),
             speed = race.speed,
             bank = bank,
             thrust = thrust,
@@ -793,9 +790,9 @@ internal class TrailFlightRun(
 
     // Project the jet centre just as pilot() and project() do in flight.glsl.
     private fun shipOnScreen(): Float {
-        val angle = -.106f * cameraPosition
-        val x = 12f * race.position - 9.55f * cameraPosition
-        return .5f + (x * cos(angle) + (3.91f - moves.lift) * sin(angle)) * (1.015f - .09f * thrust) / 26f
+        val angle = flightRoll(cameraPosition)
+        val x = 2.45f * cameraPosition
+        return .5f + (x * cos(angle) + (3.91f - moves.lift) * sin(angle)) * flightLens(thrust) / 26f
     }
 
     fun drawBoardingHud(canvas: Canvas, width: Float, height: Float, progress: Float, alone: Boolean) {
@@ -883,7 +880,7 @@ internal class TrailFlightRun(
         val risk = abs(race.position - race.obstacle) <= race.obstacleRadius
         line(canvas, mid - radarHalf, radarY, mid + radarHalf, radarY, 6f, 0x91FFFFFF.toInt())
         line(canvas, (obsX - obsW).coerceAtLeast(mid - radarHalf), radarY, (obsX + obsW).coerceAtMost(mid + radarHalf), radarY, 12f, CORAL)
-        val shipAt = mid + race.position * radarHalf
+        val shipAt = mid + cameraPosition * radarHalf
         line(canvas, shipAt - 11f, radarY + 24f, shipAt + 1f, radarY + 9f, 6f, accent.toInt())
         line(canvas, shipAt + 11f, radarY + 24f, shipAt - 1f, radarY + 9f, 6f, accent.toInt())
 
@@ -935,10 +932,19 @@ internal class TrailFlightRun(
         val barW = if (alone) 290f else 210f
         val barLeft = if (speedOnLeft) pad else width - pad - barW
         val barRight = barLeft + barW
-        text(canvas, AppLocale.num(race.speed.roundToInt()), barRight - 82f, bottom - 46f, if (alone) 76f else 56f, Paint.Align.RIGHT)
+        rect.set(barLeft - 16f, bottom - 111f, barRight + 16f, bottom + 26f)
+        paint.color = 0xB909162C.toInt()
+        canvas.drawRoundRect(rect, 22f, 22f, paint)
+        text(canvas, AppLocale.num(race.speed.roundToInt()), barRight - 82f, bottom - 46f, if (alone) 66f else 56f, Paint.Align.RIGHT)
         text(canvas, tr("KM/H", "ک‌م/س"), barRight, bottom - 50f, 24f, Paint.Align.RIGHT)
-        line(canvas, barLeft, bottom - 22f, barRight, bottom - 22f, 12f, 0x66000010)
-        line(canvas, barLeft, bottom - 22f, barLeft + barW * race.fuel, bottom - 22f, 12f, accent.toInt())
+        val fuelColor = if (race.slowed) CORAL else accent.toInt()
+        val segment = barW / 10f
+        for (i in 0 until 10) {
+            val x = barLeft + segment * i
+            val fill = (race.fuel * 10f - i).coerceIn(0f, 1f)
+            line(canvas, x, bottom - 22f, x + segment - 4f, bottom - 22f, 11f, 0x49ABCFFF)
+            if (fill > 0f) line(canvas, x, bottom - 22f, x + (segment - 4f) * fill, bottom - 22f, 11f, fuelColor)
+        }
         val fuelLabel = when {
             race.slowed -> tr("HIT", "ضربه خوردی")
             race.boosting -> tr("BOOSTING", "توربو فعال")
@@ -946,7 +952,7 @@ internal class TrailFlightRun(
             race.fuel == 0f -> tr("EMPTY", "خالی")
             else -> tr("BOOST", "توربو")
         }
-        text(canvas, fuelLabel, barLeft, bottom + 14f, 24f, color = accent.toInt())
+        text(canvas, fuelLabel, barLeft, bottom + 14f, 24f, color = fuelColor)
         text(canvas, "${AppLocale.num((race.fuel * 100).roundToInt())}%", barRight, bottom + 14f, 24f, Paint.Align.RIGHT)
 
         if ((alone || !onTop) && hints.show("flight_skim", race.checkpoint)) {
@@ -959,27 +965,11 @@ internal class TrailFlightRun(
             )
         }
 
-        // Wingtip sparks when skimming canyon wall.
-        if (race.skimming) {
-            val side = if (race.position > 0) 1 else -1
-            val sx = width * (shipOnScreen() + side * .096f)
-            for (i in 0 until 18) {
-                val phase = (race.distance / 94f + i * .618f) % 1f
-                val dx = side * (120f + i * 16f)
-                val dy = 240f - (i * 137 % 380)
-                line(
-                    canvas, sx + dx * phase, height * 0.80f + dy * phase,
-                    sx + dx * (phase + .075f), height * 0.80f + dy * (phase + .075f),
-                    3f, if (i % 3 == 0) 0xCAFF9D36.toInt() else 0xAFFFE595.toInt(),
-                )
-            }
-        }
-
         if (checkpointBannerMs > 0L) {
             ArcadeArt.drawDisplayText(canvas, tr("CHECKPOINT! · ${sector.title}", "نقطه ذخیره! · ${sector.title}"), mid, height * 0.34f, if (alone) 54f else 40f, 0xFF7CF5A0.toInt(), outlineWidth = 6f)
         }
         if (hitFlashMs > 0L) {
-            val alpha = ((hitFlashMs / 240f).coerceIn(0f, 1f) * 115f).roundToInt()
+            val alpha = ((hitFlashMs / 240f).coerceIn(0f, 1f) * 60f).roundToInt()
             paint.color = Color.argb(alpha, 255, 65, 59)
             canvas.drawRect(0f, 0f, width, height, paint)
         }
@@ -1001,9 +991,9 @@ internal class TrailFlightRun(
         val s = sin(frame.roll)
         var badges = 0
         for (jet in frame.rivals) {
-            val scale = width * .5f * (1.015f - .09f * frame.thrust) / jet.z
+            val scale = width * .5f * flightLens(frame.thrust) / jet.z
             val x = width * (.5f + frame.shakeX * .5f) + (c * jet.x - s * jet.y) * scale
-            var y = height * (.4175f - frame.shakeY * .5f) - (s * jet.x + c * jet.y + 2.4f * jet.size) * scale
+            var y = height * (flightHorizon(width / height) - frame.shakeY * .5f) - (s * jet.x + c * jet.y + 2.4f * jet.size) * scale
             if (x !in 0f..width || y !in 0f..height) continue
             while ((0 until badges).any { abs(badgeX[it] - x) < 100f && abs(badgeY[it] - y) < 54f }) y -= 54f
             if (y < 50f || abs(x - width / 2f) < 230f && y < 310f) continue
@@ -1056,8 +1046,6 @@ internal class TrailFlightRun(
 
     companion object {
         private const val SCALE = 0.46f
-        // Half-frustum at the tail minus wing span and fully steered jet offset, in lane units.
-        private const val MAX_CAMERA_LAG = .45f
         private const val SHIP_Y = 755f
         private const val RUNWAY_START = 16f
         private const val JET_ANCHOR = 52f
