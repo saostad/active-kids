@@ -243,13 +243,6 @@ def orbit():
             for i in range(3):
                 box(x+side*25,y+13*i,z+60,8,8,45,PANEL)
                 box(x+side*25,y+13*i,z+37,5,4,2,BEACON)
-    for z in range(0,768,192):
-        # Isolated docking collars with open space on both sides of the track.
-        for i in range(32):
-            a = i*math.tau/32
-            box(26*cos(a),5+26*sin(a),z,3.5,5.2,6,PANEL,a)
-            box(26*cos(a),5+26*sin(a),z-3.1,1.1,4,.45,AMBER if i%4 else BLUE,a)
-
 
 def reactor():
     floor(19)

@@ -406,15 +406,16 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
         glDepthMask(false)
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
-        gate.use(frame, aspect)
-        if (split != null && (crossing || split.tripleEntry)) {
+        if (split != null && crossing) {
             for (road in split.fork.section.roads.keys) {
                 val at = split.fork.span
-                val trick = if (!crossing) null else if (road == split.road) frame.trick else split.fork.action(road)
-                drawGate(frame, trick, split.fork.x(road, at), if (crossing) split.fork.y(road, at) else 0f,
+                val trick = if (road == split.road) frame.trick ?: continue else split.fork.action(road)
+                drawMarkings(frame, aspect, trick, split.fork.x(road, at), split.fork.y(road, at),
                     FlightFork.HALF, if (road == split.road) frame.breach else 0f)
             }
-        } else drawGate(frame, frame.trick, 0f, 0f, 0f, frame.breach)
+        } else if (frame.trick != null) {
+            drawMarkings(frame, aspect, frame.trick, 0f, 0f, 0f, frame.breach)
+        }
         frame.hit?.let { hit ->
             debris.use(frame, aspect)
             val tint = hit.material.tint
@@ -450,19 +451,18 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
         glDisable(GL_BLEND)
     }
 
-    private fun drawGate(frame: RallyFrame, trick: FlightTrick?, x: Float, y: Float, half: Float, breach: Float) {
-        glUniform1f(gate.lift, trick?.lift ?: 0f)
+    private fun drawMarkings(frame: RallyFrame, aspect: Float, trick: FlightTrick, x: Float, y: Float, half: Float, breach: Float) {
+        gate.use(frame, aspect)
+        glUniform1f(gate.lift, trick.lift)
         glUniform4f(gate.path, x, y, half, 0f)
-        glUniform4f(gate.obstacle, frame.remaining, frame.obstacle, frame.radius, GATE_SEGMENTS.toFloat())
+        glUniform4f(gate.obstacle, frame.remaining, frame.obstacle, frame.radius, 0f)
         val barrier = when (trick) {
-            null -> 0f
             FlightTrick.RELAY -> 1f
             FlightTrick.BREAK -> 3f
             else -> 2f
         }
         glUniform2f(gate.barrier, barrier, breach)
-        val pair = half == 0f && frame.obstacle == 0f || barrier > 0f
-        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 2 * (GATE_SEGMENTS + 1), if (pair) 2 else 1)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
     }
 
     private fun drawBarrier(frame: RallyFrame, trick: FlightTrick?, center: Float, elevation: Float, half: Float) {
@@ -485,7 +485,6 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
 
     private companion object {
         const val HAZARDS = 4
-        const val GATE_SEGMENTS = 48
         // The mesh baker partitions each loop into 48 m sections. Include one behind
         // the camera, the 334 m projection depth and margins for overhanging geometry.
         private const val SECTIONS = 16

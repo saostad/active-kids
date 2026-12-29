@@ -456,7 +456,7 @@ internal class TrailFlightRun(
     var points = 0
         private set
     private val runwayPlan = TrailPlan(seed, 0.02f, 1_000_000f, 0f, 0f)
-    private val world = TrailWorld(TrailCourse(Random(seed), runwayPlan), seed).apply {
+    private val world = TrailWorld(TrailCourse(Random(seed), runwayPlan), seed, runway = true).apply {
         start(runwayZone, TrailLook.Light.DAY, RUNWAY_START)
     }
     private val sparks = TrailSparks(Random(seed + 7))
@@ -621,7 +621,6 @@ internal class TrailFlightRun(
         )
         // Stationary launchpad under the parked jet, plus guiding rings along the approach runway.
         items += TrailWorld.Item("pad", 0f, 0.04f, JET_ANCHOR, 1.55f, glow = 0.35f, shadow = 0f)
-        items += TrailWorld.Item("arch", 0f, 0f, JET_ANCHOR + 5.5f, 1.2f, glow = 0.35f, shadow = 0f)
         for (i in 1..6) {
             val at = RUNWAY_START + i * 5.2f
             if (at < JET_ANCHOR - 3f) {
@@ -629,7 +628,7 @@ internal class TrailFlightRun(
                 items += TrailWorld.Item("ring", 2.7f, 1.15f, at, 0.72f, yaw = runwayTimeMs / 380f + i, shadow = 0.5f)
             }
         }
-        // Takeoff runway beacons ahead of the launch arch.
+        // Takeoff runway beacons ahead of the parked jet.
         for (i in 1..5) {
             items += TrailWorld.Item("pad", 0f, 0.04f, JET_ANCHOR + 12f * i, 1.15f, glow = 0.28f, shadow = 0f)
         }

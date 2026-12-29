@@ -636,6 +636,19 @@ class TrailFlightTest {
     }
 
     @Test
+    fun runwaysKeepTheirLaunchPadsWithoutLightHoopsAcrossTheFlightLine() {
+        for (act in 1..TrailStage.ACTS) {
+            val p = party(stage = TrailStage(TrailZone.JETSTREAM, act))
+            repeat(12) {
+                p.tick(pilot(960f), ms = 270)
+                val meshes = checkNotNull(p.picture?.tiles?.single()?.frame).meshes
+                assertTrue("act $act missing launch pad", "pad" in meshes)
+                assertFalse("act $act has a runway hoop", meshes.any { it == "arch" || it == "z8b" || it == "z8d" })
+            }
+        }
+    }
+
+    @Test
     fun boardingRunsCharacterLeapsIntoJetAndHandsOffToCanyonFlight() {
         val cued = mutableListOf<SoundFx.Sfx>()
         val p = party(cued = cued)

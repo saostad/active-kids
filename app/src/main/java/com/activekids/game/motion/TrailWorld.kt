@@ -309,7 +309,7 @@ internal class Scene {
 }
 
 /** Turns the state of a run into [TrailFrame]s: the camera, the scenery of each level and everything on the road. */
-internal class TrailWorld(private val course: TrailCourse, private val seed: Int) {
+internal class TrailWorld(private val course: TrailCourse, private val seed: Int, private val runway: Boolean = false) {
     private val plan get() = course.plan
     private val sights = TrailSights(plan, seed)
 
@@ -634,7 +634,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                         else -> put("z7d", x * 1.4f, 19f, s, size * 1.2f, yaw, 1f, 0f, 0f)
                     }
                     else -> if (r < 0.2f && side > 0) {
-                        if (!open) continue
+                        if (!open || runway) continue
                         // Rings of light to run through.
                         put(if (r < 0.1f) "z8b" else "z8d", 0f, -4.4f, at - base, 1.35f * grown, 0f, 0f, 0f, 0f)
                     } else if (r > 0.6f) {

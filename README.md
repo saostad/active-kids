@@ -31,16 +31,16 @@ Everything runs on the phone. Video is never saved or uploaded.
   chosen character sprints down the runway, leaps into their colour-matched fighter jet and blasts
   off into a different route. Lean or step to steer, spread both arms to boost and lower them
   near the edge to recharge. Rebuild the score and turbine sounds with `python3 tools/audio/jetstream.py`.
-  In **9-1**, pick a gold hoop around the sandstone towers, then follow a river through jungle ruins.
+  In **9-1**, steer past the sandstone towers, then follow a river through jungle ruins.
   In **9-2**, weave through the wide openings between the icebergs and enter the crystal caverns.
   In **9-3**, fly between satellites and through the reactor. Missing a bonus relay costs boost.
   In all three acts, jump over the low obstacles, duck under the hanging ones and kick to fire
   a rocket through a target shield. The coloured arrows show when to move. A check mark
-  confirms the move will be held through the gate. **Jump and duck timing** adjusts the lead time.
+  confirms the move will be held past the obstacle. **Jump and duck timing** adjusts the lead time.
   If a friend's shot needs a conflicting movement, that barrier opens without the stunt bonus.
   Follow the gold rings on the steering rows. Collecting three and clearing that row refills
   boost and adds a personal point. The radar shows the final lane of incoming ships and rovers.
-  Jump with both arms spread at a high gate to roll over the crest and get free acceleration.
+  Jump with both arms spread over a launch ramp to roll over the crest and get free acceleration.
   **Roll boost** sets the duration, capped so the jet levels out before the next rings.
   Set it to zero to disable rolls. The camera stays upright throughout the trick.
   Pick a bridge at the fork. The choice sticks until the routes merge. Duck on the left,
@@ -70,7 +70,7 @@ Everything runs on the phone. Video is never saved or uploaded.
   costs coins and time but no heart.
   Up to four players can run or fly together. The screen splits into one view per player as they join,
   and everybody takes their own roads or flight paths. The coins, the animals, the boss and the flight
-  gates are a team effort; the mission grows with every friend (**Extra mission per friend**).
+  obstacles are a team effort; the mission grows with every friend (**Extra mission per friend**).
 - **Freeze Dance**: dance to a synthesized beat, then hold still when the music stops. Up to four players.
 - **Penguin Parade**: lean with both feet planted to collect fish and avoid snowbanks. Solo.
 - **Meteor Shield**: block meteors with your hands. Two players each defend a side of the moon base.

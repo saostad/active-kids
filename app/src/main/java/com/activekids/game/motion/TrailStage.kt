@@ -11,7 +11,7 @@ enum class TrailMission(private val enTitle: String, private val faTitle: String
     COINS("Collect coins", "سکه جمع کن"),
     FRIENDS("Free the animals", "حیوان‌ها را آزاد کن"),
     BOSS("Beat the boss", "غول آخر را شکست بده"),
-    FLIGHT("Clear flight gates", "از دروازه‌های پرواز رد شو");
+    FLIGHT("Clear obstacles", "از موانع رد شو");
 
     val title: String get() = tr(enTitle, faTitle)
 }
