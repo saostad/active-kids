@@ -92,7 +92,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
     private val frozenDanceCx = arrayOfNulls<Float>(4)
     private val flightGates = IntArray(4)
     private val trailBody = Array(4) { Glide() to Glide() }
-    private val meteorBodyCx = FloatArray(4) { GameSpace.WIDTH / 2f }
+    private val meteorBodyCx = FloatArray(4) { Float.NaN }
     private var penguinHopAt = -1000L
     private val lavaBodyCx = FloatArray(4) { Float.NaN }
     private val volleyBodyCx = FloatArray(4) { Float.NaN }
@@ -126,6 +126,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         bubbleBodyCx.fill(Float.NaN)
         keeperBodyCx.fill(Float.NaN)
         fruitBodyCx.fill(Float.NaN)
+        meteorBodyCx.fill(Float.NaN)
         engine.simulatedInputActive = true
         engine.simulatedRosterActive = testRoster
         rosterFirstJoinMs = null
@@ -751,48 +752,42 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 buildStandingPose(baseCx, baseHipY, torso, lh, rh, mirror)
             }
             is MeteorShieldGame -> {
-                val visibleMeteors = game.pendingMeteors.filter { it.slot == slot }.map { game.meteorPoint(it) }.filter { it.y >= 0f }
-                val target = visibleMeteors.maxByOrNull { it.y }
-                val bounds = when {
-                    totalPlayers == 1 -> 260f..1660f
-                    slot == 0 -> 220f..780f
-                    else -> 1140f..1700f
-                }
-                if (target != null) {
-                    val step = (target.x.coerceIn(bounds) - meteorBodyCx[slot]).coerceIn(-36f, 36f)
-                    meteorBodyCx[slot] = (meteorBodyCx[slot] + step).coerceIn(bounds)
-                }
-                val cx = meteorBodyCx[slot]
-                when {
-                    buttOnly -> {
-                        val hipY = target?.y?.coerceIn(470f, 890f) ?: baseHipY
-                        buildStandingPose(
-                            cx, hipY, torso,
-                            Point(cx - torso * 0.55f, hipY - torso * 0.05f),
-                            Point(cx + torso * 0.55f, hipY - torso * 0.05f),
-                            mirror,
-                        )
+                val defenders = game.defendersForSim
+                val owner = defenders.getOrNull(slot)
+                // A simulated defender needs time to notice a rock, and sometimes reacts too late.
+                val target = game.pendingMeteors.filter { m ->
+                    val reactionY = when ((m.impact / m.travelDurationMs + slot) % 5L) {
+                        0L -> 555f
+                        1L -> 290f
+                        2L -> 410f
+                        3L -> 190f
+                        else -> 665f
                     }
-                    feetOnly -> {
-                        val lf = target?.takeIf { it.x <= cx }
-                        val rf = target?.takeIf { it.x > cx }
-                        buildStandingPose(
-                            cx, baseHipY, torso,
-                            Point(cx - torso * 0.55f, baseHipY - torso * 0.05f),
-                            Point(cx + torso * 0.55f, baseHipY - torso * 0.05f),
-                            mirror, leftFootTarget = lf, rightFootTarget = rf,
-                        )
-                    }
-                    else -> {
-                        val lx = target?.takeIf { it.x <= cx }?.x ?: (cx - torso * 0.7f)
-                        val ly = target?.takeIf { it.x <= cx }?.y ?: (baseHipY - torso * 1.1f)
-                        val rx = target?.takeIf { it.x > cx }?.x ?: (cx + torso * 0.7f)
-                        val ry = target?.takeIf { it.x > cx }?.y ?: (baseHipY - torso * 1.1f)
-                        val lh = smoothHand(slot, 0, lx, ly, 58f)
-                        val rh = smoothHand(slot, 1, rx, ry, 58f)
-                        buildStandingPose(cx, baseHipY, torso, lh, rh, mirror)
-                    }
+                    m.slot == owner && game.meteorPoint(m).y >= reactionY
+                }.minByOrNull { it.impact }?.let { game.meteorPoint(it) }
+                val width = GameSpace.WIDTH / maxOf(totalPlayers, defenders.size)
+                val bounds = (slot * width + torso)..((slot + 1) * width - torso)
+                val home = width * (slot + 0.5f)
+                val start = meteorBodyCx[slot].takeIf { it.isFinite() } ?: home
+                val side = if ((target?.x ?: home) < home) -1f else 1f
+                val offset = if (buttOnly) 0f else side * torso * 0.70f
+                val goalX = if (target == null) home else (target.x - offset).coerceIn(bounds)
+                val cx = start + (goalX - start).coerceIn(-16f, 16f)
+                meteorBodyCx[slot] = cx
+                fun reach(i: Int, sign: Float): Point {
+                    val x = cx + sign * 0.36f * torso
+                    val y = baseHipY - torso
+                    val goal = target?.takeIf { !buttOnly && !feetOnly && side == sign }
+                        ?: Point(cx + sign * torso * 0.65f, baseHipY - torso * 0.55f)
+                    val pt = smoothHand(slot, i, goal.x, goal.y, 47f)
+                    val scale = minOf(1f, 1.18f * torso / pt.distanceTo(Point(x, y)).coerceAtLeast(1f))
+                    return Point(x + scale * (pt.x - x), y + scale * (pt.y - y))
                 }
+                val kick = target?.takeIf { feetOnly && it.y > baseHipY }?.let {
+                    Point(it.x.coerceIn(cx - torso, cx + torso), it.y.coerceIn(baseHipY + 95f, baseHipY + torso))
+                }
+                buildStandingPose(cx, baseHipY, torso, reach(0, -1f), reach(1, 1f), mirror,
+                    leftFootTarget = kick?.takeIf { side < 0f }, rightFootTarget = kick?.takeIf { side > 0f })
             }
             else -> {
                 // Menu / Neutral standing pose with subtle natural breathing

@@ -3,6 +3,8 @@ package com.activekids.game.motion
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import com.activekids.ActiveKidsApp
+import com.activekids.i18n.tr
 import java.io.IOException
 
 internal class MeteorShieldAssets(
@@ -21,9 +23,9 @@ internal class MeteorShieldAssets(
             synchronized(this) {
                 cached?.takeIf { cachedContext === appCtx }?.let { return it }
                 val loaded = MeteorShieldAssets(
-                    nebula = decode(appCtx, "nebula.webp"),
+                    nebula = decode(appCtx, "outpost.webp"),
                     meteor = decode(appCtx, "meteor.webp"),
-                    station = decode(appCtx, "station.webp"),
+                    station = null,
                     interceptor = decode(appCtx, "interceptor.webp"),
                     crystal = decode(appCtx, "crystal.webp"),
                 )
@@ -35,7 +37,12 @@ internal class MeteorShieldAssets(
 
         private fun decode(context: Context, name: String): Bitmap? = try {
             context.assets.open("meteor_shield/$name").use(BitmapFactory::decodeStream)
-        } catch (_: IOException) {
+                ?: throw IOException("Unreadable artwork")
+        } catch (e: IOException) {
+            (context.applicationContext as? ActiveKidsApp)?.notices?.fallback("meteor-art",
+                tr("Moon artwork unavailable. Reinstall to restore it.", "تصاویر ماه در دسترس نیست. برنامه را دوباره نصب کنید."),
+                "meteor", "Load $name", e.javaClass.simpleName, "simple background or object")
+
             null
         }
 

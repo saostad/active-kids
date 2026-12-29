@@ -31,6 +31,52 @@ class PlayabilitySimulationTest {
     )
 
     @Test
+    fun meteorDefendersHaveTimeToReactAndCanRecoverFromAMissOnEveryDifficulty() {
+        val game = GameKind.METEOR_SHIELD
+        for (level in GameDifficulty.entries) for (count in 1..2) {
+            val play = settings.withAllDifficulties(level)
+            val tuned = play.effectiveFor(game)
+            val radius = GameSpace.HEIGHT * tuned.meteorRadiusPercent / 100f
+            val lane = GameSpace.WIDTH / count
+            val margin = radius + 70f / count
+            val zones = (0 until count).associateWith { (it * lane + margin)..((it + 1) * lane - margin) }
+            for (moving in listOf(false, true)) {
+                val field = MeteorShieldLogic(ms(tuned.meteorTravelSeconds), ms(tuned.meteorSpacingSeconds),
+                    radius, Random(314), enableSpecialMeteors = true, movePercent = tuned.meteorGuardPercent)
+                val objective = ObjectiveLogic(game.roundGoal(play))
+                val scores = IntArray(count)
+                val xs = FloatArray(count) { (it + 0.5f) * lane }
+                var time = 0L
+                var frame = 0
+                while (time < 30_000L && objective.result == null) {
+                    val dt = minOf(30_000L - time, frames[frame++ % frames.size])
+                    val poses = zones.mapValues { (slot, _) ->
+                        // Wait half a second, deliberately skip the opening rock and move at finite speed.
+                        val rock = field.meteors.filter { it.slot == slot && it.impact > ms(tuned.meteorTravelSeconds) &&
+                            time - (it.impact - it.travelDurationMs) >= 500L }.minByOrNull { it.impact }
+                        if (rock != null && moving) {
+                            val target = field.center(rock).x
+                            val step = dt * 1.4f
+                            xs[slot] += (target - xs[slot]).coerceIn(-step, step)
+                        }
+                        listOf(Point(xs[slot], 660f))
+                    }
+                    field.advance(dt, zones, poses, objective.heartRecoveryEligible(zones.keys))
+                    field.events.forEach { scores[it.slot] += it.points }
+                    time += dt
+                    objective.advance(GameSummary("Playing", ((30_999L - time) / 1000).toInt(), scores.toList(),
+                        field.baseHits, zones.keys.associateWith(field::baseHitsFor)), dt)
+                }
+                val note = "$level players=$count moving=$moving scores=${scores.toList()} misses=${field.baseHits}"
+                if (moving) {
+                    assertEquals(note, RoundResult.WON, objective.result)
+                    assertTrue(note, scores.all { it > 0 })
+                } else assertEquals(note, 0, scores.sum())
+            }
+        }
+    }
+
+    @Test
     fun keepingGoalRequiresMovementButAllowsLateReactionsAndMissedShots() {
         for (difficulty in GameDifficulty.entries) {
             val play = settings.withAllDifficulties(difficulty)

@@ -6,8 +6,7 @@ import android.graphics.Color
 import android.graphics.LightingColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
+import com.activekids.game.HeartRecoveryGame
 import android.graphics.RectF
 import android.graphics.Shader
 import androidx.core.graphics.ColorUtils
@@ -42,7 +41,9 @@ internal data class Meteor(
 )
 
 internal enum class MeteorEventType { BLOCKED, CRYSTAL_REPAIR, BASE_HIT }
-internal data class MeteorEvent(val type: MeteorEventType, val slot: Int, val point: Point, val points: Int = 0)
+internal data class MeteorEvent(val type: MeteorEventType, val slot: Int, val point: Point, val points: Int = 0,
+    val limb: Int? = null, val healed: Boolean = false,
+)
 
 internal class MeteorShieldLogic(
     private val travelMs: Long,
@@ -50,7 +51,12 @@ internal class MeteorShieldLogic(
     val radius: Float,
     private val random: Random = Random.Default,
     private val enableSpecialMeteors: Boolean = false,
+    private val movePercent: Float = 0f,
 ) {
+    // Indexed by enrolled seat and anatomical limb. A missing wrist must leave a hole.
+    private val guards = mutableMapOf<Pair<Int, Int>, Guard>()
+    private class Guard(var previous: Point, var anchor: Point, var charged: Boolean, var continuous: Boolean = false)
+    private data class Contact(val fraction: Float, val limb: Int, val at: Point)
     private val pending = mutableListOf<Meteor>()
     private val _events = mutableListOf<MeteorEvent>()
     val meteors: List<Meteor> get() = pending
@@ -86,9 +92,9 @@ internal class MeteorShieldLogic(
         return elapsed >= meteor.impact - dur
     }
 
-    fun center(meteor: Meteor): Point {
+    fun center(meteor: Meteor, time: Long = elapsed): Point {
         val dur = if (meteor.travelDurationMs > 0L) meteor.travelDurationMs else travelMs
-        val progress = (1f - (meteor.impact - elapsed).toFloat() / dur).coerceIn(0f, 1f)
+        val progress = (1f - (meteor.impact - time).toFloat() / dur).coerceIn(0f, 1f)
         val mx = meteor.startX + (meteor.x - meteor.startX) * progress
         return Point(mx, -radius + (BASE_Y + radius) * progress)
     }
@@ -135,16 +141,72 @@ internal class MeteorShieldLogic(
         return (targetX + drift).coerceIn(range.start, range.endInclusive)
     }
 
-    fun advance(dt: Long, zones: Map<Int, ClosedFloatingPointRange<Float>>, hands: Map<Int, List<Point>>): List<Int> {
+    fun guardRadius(limb: Int) = radius * (if (limb < 2) 0.66f else 0.52f)
+
+    fun charged(slot: Int, limb: Int) = guards[slot to limb]?.charged == true
+
+    private fun intercept(m: Meteor, points: List<Point?>, dt: Long): Contact? {
+        val start = maxOf(elapsed - dt, m.impact - m.travelDurationMs)
+        val end = minOf(elapsed, m.impact)
+        if (end < start || start >= m.impact) return null
+        val a = center(m, start)
+        val b = center(m, end)
+        val rockRadius = if (m.kind == MeteorKind.MEGA) radius * 1.18f else radius
+        var first: Contact? = null
+        for (i in points.indices) {
+            val current = points[i] ?: continue
+            val guard = guards.getValue(m.slot to i)
+            if (!guard.charged) continue
+            val combined = rockRadius + guardRadius(i)
+            if (!guard.continuous) {
+                if (elapsed < m.impact && current.distanceTo(b) <= combined && first == null) first = Contact(1f, i, b)
+                continue
+            }
+            val previous = guard.previous
+            val vx = (current.x - previous.x) / dt.coerceAtLeast(1L)
+            val vy = (current.y - previous.y) / dt.coerceAtLeast(1L)
+            val t = firstDiscContact(
+                current.x - vx * (elapsed - start) - a.x, current.y - vy * (elapsed - start) - a.y,
+                current.x - vx * (elapsed - end) - b.x, current.y - vy * (elapsed - end) - b.y, combined,
+            ) ?: continue
+            if (t == 1f && end == m.impact) continue
+            if (first == null || t < first.fraction) {
+                first = Contact(t, i, Point(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t))
+            }
+        }
+        return first
+    }
+
+    fun advance(
+        dt: Long, zones: Map<Int, ClosedFloatingPointRange<Float>>, hands: Map<Int, List<Point?>>,
+        eligible: Set<Int> = emptySet(),
+    ): List<Int> {
         _events.clear()
+        guards.keys.removeAll { (slot, limb) -> slot !in zones || hands[slot]?.getOrNull(limb) == null }
         if (zones.isEmpty()) return emptyList()
+        // Do not leave a solo target behind the new boundary, or penalize a missing partner.
+        pending.removeAll { m -> zones[m.slot]?.let { m.x !in it || m.startX !in it } != false }
+        for ((slot, limbs) in hands) {
+            if (slot !in zones) continue
+            for ((i, p) in limbs.withIndex()) {
+                if (p == null) continue
+                val g = guards.getOrPut(slot to i) { Guard(p, p, movePercent == 0f) }
+                if (g.previous.distanceTo(p) > GameSpace.HEIGHT / 3f) {
+                    g.continuous = false
+                    g.previous = p
+                    g.anchor = p
+                    g.charged = movePercent == 0f
+                }
+                if (g.anchor.distanceTo(p) >= radius * movePercent / 100f) g.charged = true
+            }
+        }
         elapsed += dt
         while (nextSpawnMs <= elapsed) {
             val (slot, range) = zones.entries.elementAt(nextOwner % zones.size)
             val kind = when {
                 !enableSpecialMeteors || meteorCount < 2 -> MeteorKind.NORMAL
-                meteorCount % 6 == 5 -> MeteorKind.CRYSTAL
-                wave >= 2 && meteorCount % 4 == 3 -> MeteorKind.MEGA
+                meteorCount % 6 == 5 - (meteorCount / 6 % 2) -> MeteorKind.CRYSTAL
+                wave >= 2 && meteorCount % 4 == 3 - (meteorCount / 4 % 2) -> MeteorKind.MEGA
                 else -> MeteorKind.NORMAL
             }
             val effectiveTravelMs = if (!enableSpecialMeteors) {
@@ -183,29 +245,37 @@ internal class MeteorShieldLogic(
         }
         val cleared = mutableListOf<Int>()
         pending.removeAll { meteor ->
-            val point = center(meteor)
-            val hitRadius = if (meteor.kind == MeteorKind.MEGA) radius * 1.18f else radius
-            if (isVisible(meteor) && elapsed < meteor.impact && hands[meteor.slot].orEmpty().any { it.distanceTo(point) <= hitRadius }) {
-                cleared += meteor.slot
+            val contact = intercept(meteor, hands[meteor.slot].orEmpty(), dt)
+            if (contact != null) {
+                val slot = meteor.slot
+                val guard = guards.getValue(slot to contact.limb)
+                guard.anchor = hands.getValue(slot)[contact.limb]!!
+                guard.charged = movePercent == 0f
+                cleared += slot
                 streak++
                 bestStreak = maxOf(bestStreak, streak)
-                if (meteor.kind == MeteorKind.CRYSTAL) {
-                    if (baseHits > 0) baseHits--
-                    val slotHits = hitsBySlot[meteor.slot] ?: 0
-                    if (slotHits > 0) hitsBySlot[meteor.slot] = slotHits - 1
-                    _events += MeteorEvent(MeteorEventType.CRYSTAL_REPAIR, meteor.slot, point, 2)
-                } else {
-                    val pts = if (meteor.kind == MeteorKind.MEGA) 2 else 1
-                    _events += MeteorEvent(MeteorEventType.BLOCKED, meteor.slot, point, pts)
+                val crystal = meteor.kind == MeteorKind.CRYSTAL
+                val heal = crystal && slot in eligible && baseHitsFor(slot) > 0
+                if (heal) {
+                    baseHits--
+                    hitsBySlot[slot] = baseHitsFor(slot) - 1
                 }
+                val type = if (crystal) MeteorEventType.CRYSTAL_REPAIR else MeteorEventType.BLOCKED
+                val points = if (meteor.kind == MeteorKind.NORMAL) 1 else 2
+                _events += MeteorEvent(type, slot, contact.at, points, contact.limb, heal)
                 true
             } else if (elapsed >= meteor.impact) {
+                if (meteor.kind == MeteorKind.CRYSTAL) return@removeAll true
                 baseHits++
                 hitsBySlot[meteor.slot] = (hitsBySlot[meteor.slot] ?: 0) + 1
                 streak = 0
-                _events += MeteorEvent(MeteorEventType.BASE_HIT, meteor.slot, point, 0)
+                _events += MeteorEvent(MeteorEventType.BASE_HIT, meteor.slot, center(meteor))
                 true
             } else false
+        }
+        for ((key, guard) in guards) {
+            guard.previous = hands.getValue(key.first)[key.second]!!
+            guard.continuous = true
         }
         return cleared
     }
@@ -225,83 +295,35 @@ internal class MeteorShieldPresence(
     val resolvedPoses: Map<Int, MotionPose> get() = _resolvedPoses
     private val _absentLongSlots = LinkedHashSet<Int>()
     val absentLongSlots: Set<Int> get() = _absentLongSlots
-    private val lastPoses = HashMap<Int, MotionPose>()
+    private val lastX = HashMap<Int, Float>()
     private val missingMs = HashMap<Int, Long>()
 
     fun lockRolesIfEmpty(poses: Map<Int, MotionPose>) {
-        if (roles.isEmpty() && poses.isNotEmpty()) {
-            roles = poses.entries.sortedBy { it.value.hipCenter.x }.map { it.key }
-            poses.forEach { (slot, pose) ->
-                lastPoses[slot] = pose
-                missingMs[slot] = 0L
-            }
-        }
+        if (roles.isEmpty()) roles = poses.keys.sortedBy { poses.getValue(it).hipCenter.x }
+        for ((slot, pose) in poses) lastX[slot] = pose.hipCenter.x
     }
 
     fun evaluate(poses: Map<Int, MotionPose>, eliminatedSlots: Set<Int>, dtMs: Long): Boolean {
         _resolvedPoses.clear()
         _absentLongSlots.clear()
-        if (roles.isEmpty()) {
-            poses.forEach { (slot, pose) ->
-                _resolvedPoses[slot] = pose
-                lastPoses[slot] = pose
-                missingMs[slot] = 0L
-            }
-            return _resolvedPoses.isNotEmpty()
-        }
-        val activeRoles = roles.filter { it !in eliminatedSlots }
-        if (activeRoles.isEmpty()) return false
-
-        for (slot in activeRoles) {
-            val pose = poses[slot] ?: continue
+        for ((slot, pose) in poses) {
+            if (slot in eliminatedSlots) continue
             _resolvedPoses[slot] = pose
-            lastPoses[slot] = pose
+            lastX[slot] = pose.hipCenter.x
             missingMs[slot] = 0L
         }
-
-        val unassigned = poses.entries.filter { (s, _) -> s !in roles && s !in eliminatedSlots }.toMutableList()
-        for (slot in activeRoles) {
-            if (slot in _resolvedPoses || unassigned.isEmpty()) continue
-            val anchorX = lastPoses[slot]?.hipCenter?.x ?: (GameSpace.WIDTH * 0.5f)
-            val bestIdx = unassigned.indices.minByOrNull { abs(unassigned[it].value.hipCenter.x - anchorX) } ?: continue
-            if (bestIdx >= 0) {
-                val migrated = unassigned.removeAt(bestIdx).value
-                _resolvedPoses[slot] = migrated
-                lastPoses[slot] = migrated
-                missingMs[slot] = 0L
-            }
+        // Only a new enrollment can change sides. Crossing the centre never swaps identities.
+        val joined = _resolvedPoses.keys - roles.toSet()
+        if (joined.isNotEmpty()) roles = (roles + joined).sortedBy { lastX.getValue(it) }
+        var grace = false
+        for (slot in roles) {
+            if (slot in eliminatedSlots || slot in _resolvedPoses) continue
+            val missing = (missingMs[slot] ?: 0L) + dtMs
+            missingMs[slot] = missing
+            if (missing >= dropMs) _absentLongSlots += slot
+            if (missing < graceMs) grace = true
         }
-
-        if (unassigned.isNotEmpty() && activeRoles.all { it in _resolvedPoses }) {
-            val added = ArrayList<Int>(unassigned.size)
-            for ((newSlot, newPose) in unassigned) {
-                _resolvedPoses[newSlot] = newPose
-                lastPoses[newSlot] = newPose
-                missingMs[newSlot] = 0L
-                added += newSlot
-            }
-            if (added.isNotEmpty()) {
-                roles = (roles + added).sorted()
-            }
-        }
-
-        for (slot in activeRoles) {
-            if (slot in _resolvedPoses) continue
-            val m = (missingMs[slot] ?: 0L) + dtMs
-            missingMs[slot] = m
-            if (m < graceMs) {
-                lastPoses[slot]?.let { _resolvedPoses[slot] = it }
-            }
-        }
-
-        if (_resolvedPoses.isNotEmpty()) {
-            for (slot in activeRoles) {
-                if (slot !in _resolvedPoses && (missingMs[slot] ?: 0L) >= dropMs) {
-                    _absentLongSlots += slot
-                }
-            }
-        }
-        return _resolvedPoses.isNotEmpty()
+        return _resolvedPoses.isNotEmpty() || grace
     }
 
     companion object {
@@ -314,19 +336,24 @@ internal class MeteorShieldGame(
     settings: AppSettings,
     sound: SoundFx,
     context: Context? = null,
-) : TimedMotionGame(settings.copy(maxPlayers = settings.maxPlayers.coerceAtMost(2)), sound) {
+) : TimedMotionGame(settings.copy(maxPlayers = settings.maxPlayers.coerceAtMost(2)), sound), HeartRecoveryGame {
+    private var eligible = emptySet<Int>()
+    private var atRisk = false
+    override fun updateHeartEligibility(eligible: Set<Int>) { this.eligible = eligible }
+    override fun updateHeartsAtRisk(atRisk: Boolean) { this.atRisk = atRisk }
     override val kind = GameKind.METEOR_SHIELD
     override val countdownCaption: String
         get() = tr(
-            "Touch falling meteors to shield your base.",
-            "به شهاب‌سنگ‌ها دست بزن تا از پایگاهت دفاع کنی!",
+            "Move to charge your shields and block meteors.",
+            "حرکت کن تا سپرها شارژ شوند و جلوی شهاب‌سنگ‌ها را بگیر!",
         )
-    override val scoreSound = SoundFx.Sfx.SHIELD
+    override val scoreSound = null
     private val meteorField = MeteorShieldLogic(
         (settings.meteorTravelSeconds * 1000).toLong(),
         (settings.meteorSpacingSeconds * 1000).toLong(),
         GameSpace.HEIGHT * settings.meteorRadiusPercent / 100f,
         enableSpecialMeteors = true,
+        movePercent = settings.meteorGuardPercent,
     )
     override val mistakes get() = meteorField.baseHits
     override val playerMistakes
@@ -343,24 +370,23 @@ internal class MeteorShieldGame(
     private val megaBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         colorFilter = LightingColorFilter(0xFFFFD8A8.toInt(), 0x004A1400)
     }
-    /** Fruit Punch-style deep-space wash over the bright nebula, so the skeleton and meteors stand out. */
-    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x04060F, topAlpha = 0x40, bottomAlpha = 0x80, edgeAlpha = 0x90)
-    private val nebulaPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
-        alpha = 148
-        xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x040914, topAlpha = 0x36, bottomAlpha = 0x1C, edgeAlpha = 0x30)
+    private val nebulaPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = stage.sceneryAlpha }
+    private val wake = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(0f, 0f, 0f, -1f,
+            intArrayOf(0xFFFFF4BC.toInt(), 0xDEFF9F37.toInt(), 0x7AFA5427, 0x00DA381A),
+            null, Shader.TileMode.CLAMP)
     }
-    private val baseHullPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = LinearGradient(
-            0f, MeteorShieldLogic.BASE_Y, 0f, GameSpace.HEIGHT,
-            0xEC0C1E3A.toInt(), 0xF5071124.toInt(),
-            Shader.TileMode.CLAMP,
-        )
+    private val ion = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(0f, 0f, 0f, -1f, 0xFFDBFFFF.toInt(), 0x0030E6FF, Shader.TileMode.CLAMP)
+    }
+    private val flare = android.graphics.Path().apply {
+        moveTo(-0.82f, -0.10f)
+        cubicTo(-0.58f, -0.46f, -0.24f, -0.49f, 0f, -1f)
+        cubicTo(0.38f, -0.47f, 0.54f, -0.55f, 0.82f, -0.10f)
+        close()
     }
     private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val tailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
@@ -370,13 +396,12 @@ internal class MeteorShieldGame(
     private val escortX = floatArrayOf(GameSpace.WIDTH * 0.5f, GameSpace.WIDTH * 0.75f)
     private val escortAngleDeg = floatArrayOf(0f, 0f)
     private var escortsInitialized = false
-    private val presence = MeteorShieldPresence()
+    private val presence = MeteorShieldPresence(settings.playerLossToleranceMs, settings.playerLossToleranceMs)
     private val roles: List<Int> get() = presence.roles
-    private var lastHands: Map<Int, List<Point>> = emptyMap()
-    private var lastFeet: Map<Int, List<Point>> = emptyMap()
-    private var lastButts: Map<Int, Point> = emptyMap()
+    private var limbs: Map<Int, List<Point?>> = emptyMap()
     private val handTrails = Array(10) { HandTrail(7) }
 
+    internal val defendersForSim get() = roles
     internal val pendingMeteors: List<Meteor> get() = meteorField.meteors
     internal fun meteorPoint(m: Meteor) = meteorField.center(m)
 
@@ -397,13 +422,6 @@ internal class MeteorShieldGame(
         presence.evaluate(poses, eliminatedSlots, dtMs)
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
-        presence.lockRolesIfEmpty(poses)
-        if (presence.resolvedPoses.isEmpty()) {
-            presence.evaluate(poses, eliminatedSlots, 0L)
-        }
-        for (slot in presence.absentLongSlots) {
-            meteorField.clearSlotMeteors(slot)
-        }
         val roleCount = roles.size.coerceAtLeast(1)
         if (!escortsInitialized) {
             roles.forEachIndexed { rIdx, _ ->
@@ -420,34 +438,24 @@ internal class MeteorShieldGame(
             val max = (index + 1) * zoneWidth - margin
             slot to (min..max)
         }.toMap()
-        val hands = if (limbMode.usesHands) activePoses.mapValues { (_, pose) -> pose.handPoints() } else emptyMap()
-        val feet = if (limbMode.usesFeet) activePoses.mapValues { (_, pose) -> pose.footPoints() } else emptyMap()
-        val butts = if (limbMode.usesButt) activePoses.mapValues { (_, pose) -> pose.buttPoint() } else emptyMap()
-        val limbs = activePoses.mapValues { (_, pose) -> pose.limbPoints(limbMode) }
-        lastHands = hands
-        lastFeet = feet
-        lastButts = butts
-        roles.forEachIndexed { rIdx, slot ->
-            if (slot in eliminatedSlots) return@forEachIndexed
-            hands[slot].orEmpty().forEachIndexed { hIdx, pt ->
-                val tIdx = rIdx * 5 + hIdx
-                if (tIdx < handTrails.size) handTrails[tIdx].record(pt.x, pt.y)
-            }
-            feet[slot].orEmpty().forEachIndexed { fIdx, pt ->
-                val tIdx = rIdx * 5 + 2 + fIdx
-                if (tIdx < handTrails.size) handTrails[tIdx].record(pt.x, pt.y)
-            }
-            butts[slot]?.let { pt ->
-                val tIdx = rIdx * 5 + 4
-                if (tIdx < handTrails.size) handTrails[tIdx].record(pt.x, pt.y)
-            }
+        limbs = activePoses.mapValues { (_, pose) ->
+            listOf(
+                pose.left.hand.takeIf { limbMode.usesHands }, pose.right.hand.takeIf { limbMode.usesHands },
+                (pose.leftLeg?.foot ?: pose.leftLeg?.ankle).takeIf { limbMode.usesFeet },
+                (pose.rightLeg?.foot ?: pose.rightLeg?.ankle).takeIf { limbMode.usesFeet },
+                pose.hipCenter.takeIf { limbMode.usesButt && pose.measuredHip },
+            )
         }
-
-        val cleared = meteorField.advance(dtMs, zones, limbs)
+        for (slot in roles) for (i in 0 until 5) {
+            val pt = limbs[slot]?.get(i)
+            val trail = handTrails[slot * 5 + i]
+            if (pt == null) trail.clear() else trail.record(pt.x, pt.y)
+        }
+        val cleared = meteorField.advance(dtMs, zones, limbs, if (atRisk) eligible else emptySet())
         val moveStep = (dtMs / 1000f * 6.5f).coerceAtMost(1f)
-        val shipY = MeteorShieldLogic.BASE_Y - 58f
+        val shipY = MeteorShieldLogic.BASE_Y + 52f
         roles.forEachIndexed { rIdx, slot ->
-            if (slot in eliminatedSlots || rIdx !in escortX.indices) return@forEachIndexed
+            if (slot !in limbs || rIdx !in escortX.indices) return@forEachIndexed
             val zoneCx = GameSpace.WIDTH * (rIdx + 0.5f) / roleCount
             var urgent: Meteor? = null
             for (m in meteorField.meteors) {
@@ -470,27 +478,21 @@ internal class MeteorShieldGame(
             }
             escortAngleDeg[rIdx] += (targetAngle - escortAngleDeg[rIdx]) * moveStep
         }
+        var accent: SoundFx.Sfx? = null
         for (ev in meteorField.events) {
-            val hitRange = meteorField.radius * 1.25f
-            val byHand = limbMode.usesHands && hands[ev.slot].orEmpty().any { it.distanceTo(ev.point) <= hitRange }
-            val byFoot = limbMode.usesFeet && feet[ev.slot].orEmpty().any { it.distanceTo(ev.point) <= hitRange } && !byHand
-            val byButt = limbMode.usesButt && (butts[ev.slot]?.distanceTo(ev.point) ?: Float.MAX_VALUE) <= hitRange && !byHand && !byFoot
+            val byButt = ev.limb == 4
+            val byFoot = ev.limb == 2 || ev.limb == 3
             when (ev.type) {
                 MeteorEventType.CRYSTAL_REPAIR -> {
                     scores[ev.slot] += ev.points
-                    cue(SoundFx.Sfx.POWERUP)
-                    if (byButt) cue(SoundFx.Sfx.BOING)
+                    accent = SoundFx.Sfx.POWERUP
                     fx.burst(ev.point.x, ev.point.y, ParticleStyle.SPARKLE, 16, if (byButt) 0xFFFF8FAB.toInt() else 0xFF38BDF8.toInt(), 360f, 18f)
-                    val repairMsg = when {
-                        byButt -> tr("BUTT REPAIR +2!", "تعمیر با نشیمنگاه +۲!")
-                        byFoot -> tr("KICK REPAIR +2!", "تعمیر با لگد +۲!")
-                        else -> tr("SHIELD REPAIR +2!", "تعمیر سپر +۲!")
-                    }
+                    val repairMsg = if (ev.healed) tr("+1 ♥  +2", "+۱ ♥  +۲") else tr("+2", "+۲")
                     fx.popup(repairMsg, ev.point.x, ev.point.y - 24f, if (byButt) 0xFFFF8FAB.toInt() else 0xFF7DD3FC.toInt(), 46f)
                 }
                 MeteorEventType.BLOCKED -> {
                     scores[ev.slot] += ev.points
-                    if (byButt) cue(SoundFx.Sfx.BOING)
+                    if (accent == null) accent = SoundFx.Sfx.SHIELD
                     val c = when {
                         byButt -> 0xFFFF8FAB.toInt()
                         byFoot -> 0xFFFFE066.toInt()
@@ -498,24 +500,16 @@ internal class MeteorShieldGame(
                     }
                     fx.burst(ev.point.x, ev.point.y, ParticleStyle.RING, 1, c, size = meteorField.radius, lifeMs = 340L)
                     fx.burst(ev.point.x, ev.point.y, ParticleStyle.EMBER, 12, 0xFFFFB74D.toInt(), 350f, 14f)
-                    val msg = when {
-                        ev.points > 1 && byButt -> tr("MEGA BUTT BLOCK +2!", "مگا دفاع نشیمنگاهی +۲!")
-                        byButt -> tr("BUTT BLOCK!", "دفاع با نشیمنگاه!")
-                        ev.points > 1 && byFoot -> tr("MEGA KICK +2!", "مگا لگد +۲!")
-                        ev.points > 1 -> tr("MEGA BLOCK +2!", "مگا دفاع +۲!")
-                        byFoot -> tr("KICK BLOCK!", "دفاع با لگد!")
-                        else -> tr("BLOCK!", "دفاع!")
-                    }
+                    val msg = if (ev.points > 1) tr("+2", "+۲") else tr("+1", "+۱")
                     fx.popup(msg, ev.point.x, ev.point.y - 20f, c, 40f)
                 }
                 MeteorEventType.BASE_HIT -> {
-                    fx.shake(18f, 260L)
-                    fx.flash(0xFFEF4444.toInt(), 85, 200L)
                     fx.burst(ev.point.x, MeteorShieldLogic.BASE_Y, ParticleStyle.EMBER, 18, 0xFFFB7185.toInt(), 400f, 18f)
                     fx.popup(tr("BASE HIT!", "پایگاه آسیب دید!"), ev.point.x, MeteorShieldLogic.BASE_Y - 70f, 0xFFFCA5A5.toInt(), 46f)
                 }
             }
         }
+        accent?.let { cue(it) }
         return cleared.isNotEmpty()
     }
 
@@ -528,8 +522,6 @@ internal class MeteorShieldGame(
         val nowSec = nowMs / 1000f
         val t = (nowMs % 5000L) / 5000f
 
-        // Cosmic vignette, additive nebula sky layer, and twinkling multi-tone starfield
-        ArcadeArt.drawAmbientVignette(canvas, 0x86080E22.toInt(), 0x940A162E.toInt(), kind.accentColor)
         val nebulaBmp = assets.nebula
         if (nebulaBmp != null) {
             canvas.drawBitmap(nebulaBmp, null, fullScreenRect, nebulaPaint)
@@ -547,9 +539,6 @@ internal class MeteorShieldGame(
         stage.shade(canvas)
 
         if (roles.size == 2) {
-            if (!latestSettings.showPlayerDividerLines) {
-                shapes.line(canvas, 0x7799BBFF, Point(center, 225f), Point(center, MeteorShieldLogic.BASE_Y), 7f)
-            }
             val zoneWidth = GameSpace.WIDTH / 2f
             roles.forEachIndexed { index, slot ->
                 when {
@@ -561,7 +550,7 @@ internal class MeteorShieldGame(
                         shapes.rect(canvas, 0x33120916, index * zoneWidth, 170f, (index + 1) * zoneWidth, MeteorShieldLogic.BASE_Y, 0f)
                         ArcadeArt.drawDisplayText(canvas, tr("P${slot + 1} STEPPED AWAY", "${AppLocale.playerTag(slot)} بیرون کادر رفت"), GameSpace.WIDTH * (index + 0.5f) / 2, 232f, 36f, 0xFF94A3B8.toInt(), outlineWidth = 4f)
                     }
-                    else -> {
+                    !hints.exhausted(promptHintKey()) -> {
                         ArcadeArt.drawDisplayText(canvas, tr("P${slot + 1} SHIELD ZONE", "منطقه سپر ${AppLocale.playerTag(slot)}"), GameSpace.WIDTH * (index + 0.5f) / 2, 232f, 40f, Palette.player(slot), outlineWidth = 4f)
                     }
                 }
@@ -594,53 +583,24 @@ internal class MeteorShieldGame(
             }
         }
 
-        // Orbital Lunar Base, Energy Shield Arcs & Escort Interceptors
-        val domeColor = when {
-            meteorField.baseHits >= 5 -> 0xFFFB7185.toInt()
-            meteorField.baseHits >= 2 -> 0xFFFACC15.toInt()
-            else -> 0xFF38BDF8.toInt()
-        }
-        spriteRect.set(0f, MeteorShieldLogic.BASE_Y, GameSpace.WIDTH, GameSpace.HEIGHT)
-        canvas.drawRoundRect(spriteRect, 16f, 16f, baseHullPaint)
-        shapes.line(canvas, ColorUtils.setAlphaComponent(domeColor, 85), Point(0f, MeteorShieldLogic.BASE_Y), Point(GameSpace.WIDTH, MeteorShieldLogic.BASE_Y), 14f)
-        shapes.line(canvas, domeColor, Point(0f, MeteorShieldLogic.BASE_Y), Point(GameSpace.WIDTH, MeteorShieldLogic.BASE_Y), 6f)
-
-        val stationBmp = assets.station
-        val healthySegments = 5 - meteorField.baseHits.coerceIn(0, 5)
-        for (i in STATION_X.indices) {
-            val bx = STATION_X[i]
-            if (stationBmp != null) {
-                val cy = MeteorShieldLogic.BASE_Y + 6f
-                paint.color = ColorUtils.setAlphaComponent(domeColor, 58)
-                canvas.drawCircle(bx, cy, 82f, paint)
-                arcRect.set(bx - 78f, cy - 78f, bx + 78f, cy + 78f)
-                val baseStart = (nowMs % 18_000L) * 0.02f * if (i == 1) -1f else 1f
-                arcPaint.strokeWidth = 5.5f
-                for (seg in 0 until 5) {
-                    arcPaint.color = if (seg < healthySegments) domeColor else 0x44FB7185
-                    canvas.drawArc(arcRect, baseStart + seg * 72f + 6f, 56f, false, arcPaint)
-                }
-                val spin = (nowMs % 36_000L) * 0.01f * if (i == 1) -1f else 1f
-                canvas.withSave {
-                    translate(bx, cy)
-                    rotate(spin)
-                    spriteRect.set(-66f, -69f, 66f, 69f)
-                    drawBitmap(stationBmp, null, spriteRect, bitmapPaint)
-                }
-            } else {
-                shapes.circle(canvas, 0xFF1E3A5F.toInt(), Point(bx, MeteorShieldLogic.BASE_Y + 12f), 64f)
-                shapes.circle(canvas, ColorUtils.setAlphaComponent(domeColor, 175), Point(bx, MeteorShieldLogic.BASE_Y - 6f), 14f)
-            }
+        // Ground beacons follow the two defenders. Keep the landing strip transparent.
+        val zone = GameSpace.WIDTH / roles.size.coerceAtLeast(1)
+        roles.forEachIndexed { i, slot ->
+            val colour = if (slot in limbs) Palette.player(slot) else 0xFF899BB9.toInt()
+            val start = Point(i * zone + 5f, MeteorShieldLogic.BASE_Y)
+            val end = Point((i + 1) * zone - 5f, start.y)
+            shapes.line(canvas, ColorUtils.setAlphaComponent(colour, 50), start, end, 16f)
+            shapes.line(canvas, colour, start, end, 3f)
         }
 
         val shipBmp = assets.interceptor
         if (shipBmp != null) {
-            val shipY = MeteorShieldLogic.BASE_Y - 58f
+            val shipY = MeteorShieldLogic.BASE_Y + 52f
             val shipW = 68f
             val shipH = shipW * shipBmp.height / shipBmp.width.coerceAtLeast(1)
             val pulse = 0.7f + 0.3f * sin(nowSec * 36f)
             roles.forEachIndexed { rIdx, slot ->
-                if (slot in eliminatedSlots || rIdx !in escortX.indices) return@forEachIndexed
+                if (slot !in limbs || rIdx !in escortX.indices) return@forEachIndexed
                 val sx = escortX[rIdx]
                 paint.color = ColorUtils.setAlphaComponent(Palette.player(slot), 55)
                 canvas.drawCircle(sx, shipY, 44f, paint)
@@ -654,11 +614,6 @@ internal class MeteorShieldGame(
                 }
             }
         }
-        ArcadeArt.drawOutlinedText(
-            canvas,
-            tr("LUNAR BASE  •  SHIELD HITS: ${meteorField.baseHits}", "پایگاه ماه  •  آسیب سپر: ${AppLocale.num(meteorField.baseHits)}"),
-            center, 1044f, 38f, 0xFFE2E8F0.toInt(), outlineWidth = 4f,
-        )
 
         // Incoming trajectory guides + meteor / crystal sprites
         val meteorBmp = assets.meteor
@@ -678,29 +633,26 @@ internal class MeteorShieldGame(
 
             val dx = meteor.x - meteor.startX
             val dy = MeteorShieldLogic.BASE_Y + meteorField.radius
-            val len = hypot(dx, dy).coerceAtLeast(1f)
-            val tailX = point.x - (dx / len) * r * 2.9f
-            val tailY = point.y - (dy / len) * r * 2.9f
-            tailPaint.color = when (meteor.kind) {
-                MeteorKind.CRYSTAL -> 0x665EEAD4
-                MeteorKind.MEGA -> 0xAAFF7043.toInt()
-                MeteorKind.NORMAL -> 0x88FF9E54.toInt()
+            val icy = meteor.kind == MeteorKind.CRYSTAL
+            val phase = nowSec * 7f + meteor.impact % 17
+            canvas.withSave {
+                translate(point.x, point.y)
+                rotate(-atan2(dx, dy) * 180f / PI.toFloat())
+                for (i in -1..1) {
+                    withSave {
+                        translate(i * r * 0.34f, 0f)
+                        rotate(i * 6f + sin(phase + i) * 3f)
+                        scale(if (i == 0) r else r * 0.48f, r * (3.9f - abs(i) + 0.35f * cos(phase * 2f + i)))
+                        drawPath(flare, if (icy) ion else wake)
+                    }
+                }
+                for (i in 1..12) {
+                    val age = (phase * 0.12f + 0.38f * i) % 1f
+                    paint.color = ColorUtils.setAlphaComponent(if (icy) 0xFF95FAFF.toInt() else 0xFFFFBF68.toInt(), (220 * (1f - age)).toInt())
+                    val side = sin(i * 2.41f) * (1.04f + age * 0.2f)
+                    drawCircle(side * r, -r * age * 3.6f, 1f + (1f - age) * 4.5f, paint)
+                }
             }
-            tailPaint.strokeWidth = r * 1.15f
-            canvas.drawLine(tailX, tailY, point.x, point.y, tailPaint)
-            tailPaint.color = when (meteor.kind) {
-                MeteorKind.CRYSTAL -> 0xBBE0F2FE.toInt()
-                MeteorKind.MEGA -> 0xCCFFE082.toInt()
-                MeteorKind.NORMAL -> 0xAAFFD180.toInt()
-            }
-            tailPaint.strokeWidth = r * 0.45f
-            canvas.drawLine(
-                point.x - (dx / len) * r * 1.85f,
-                point.y - (dy / len) * r * 1.85f,
-                point.x,
-                point.y,
-                tailPaint,
-            )
 
             val seed = (meteor.impact xor meteor.x.toBits().toLong())
             if (meteor.kind == MeteorKind.CRYSTAL) {
@@ -730,7 +682,7 @@ internal class MeteorShieldGame(
                         )
                     }
                     if (hints.show("meteor-repair", meteor)) {
-                        ArcadeArt.drawDisplayText(canvas, tr("REPAIR +2", "تعمیر +۲"), point.x, point.y + r * 0.92f, 24f, 0xFF7DD3FC.toInt(), outlineWidth = 3.5f)
+                        ArcadeArt.drawDisplayText(canvas, if (atRisk && meteor.slot in eligible) tr("REPAIR +2", "تعمیر +۲") else tr("+2", "+۲"), point.x, point.y + r * 1.5f, 32f, 0xFF7DD3FC.toInt(), outlineWidth = 3.5f)
                     }
                 } else {
                     shapes.glowCircle(canvas, color, ColorUtils.setAlphaComponent(color, 70), point, r)
@@ -750,7 +702,7 @@ internal class MeteorShieldGame(
                 }
 
                 if (meteorBmp != null) {
-                    val spinSpeed = 50f + (abs(seed % 46L)).toFloat()
+                    val spinSpeed = (50f + abs(seed % 46L)) * (meteorField.radius / r)
                     val dir = if ((seed and 1L) == 0L) 1f else -1f
                     val deg = (nowSec * spinSpeed * dir) % 360f
                     val drawSize = r * (if (meteor.kind == MeteorKind.MEGA) 2.52f else 2.34f)
@@ -771,47 +723,30 @@ internal class MeteorShieldGame(
             }
         }
 
-        // Plasma Hand, Foot & Butt Shields
-        val shieldArcSpin = (nowMs % 3600L) * 0.1f
-        roles.forEachIndexed { rIdx, slot ->
-            if (slot in eliminatedSlots) return@forEachIndexed
-            val pColor = Palette.player(slot)
-            if (limbMode.usesHands) {
-                lastHands[slot].orEmpty().forEachIndexed { hIdx, pt ->
-                    val tIdx = rIdx * 5 + hIdx
-                    if (tIdx < handTrails.size) handTrails[tIdx].draw(canvas, pColor, 18f)
-                    shapes.circle(canvas, ColorUtils.setAlphaComponent(pColor, 85), pt, 56f)
-                    shapes.ring(canvas, Color.WHITE, pt, 56f, 4f)
-                    shapes.ring(canvas, pColor, pt, 44f, 7f)
-                    arcRect.set(pt.x - 65f, pt.y - 65f, pt.x + 65f, pt.y + 65f)
-                    arcPaint.color = ColorUtils.setAlphaComponent(pColor, 185)
+        // A charged guard has a white rim. A spent one fills again as its limb moves.
+        for ((slot, points) in limbs) {
+            val colour = Palette.player(slot)
+            for ((i, pt) in points.withIndex()) {
+                if (pt == null) continue
+                val ready = meteorField.charged(slot, i)
+                val size = meteorField.guardRadius(i)
+                handTrails[slot * 5 + i].draw(canvas, colour, size * 0.32f)
+                shapes.circle(canvas, ColorUtils.setAlphaComponent(colour, if (ready) 90 else 27), pt, size)
+                shapes.ring(canvas, colour, pt, size, if (ready) 6f else 3f)
+                if (ready) {
+                    val ring = size + 7f
+                    arcRect.set(pt.x - ring, pt.y - ring, pt.x + ring, pt.y + ring)
+                    arcPaint.color = Color.WHITE
                     arcPaint.strokeWidth = 4f
-                    canvas.drawArc(arcRect, shieldArcSpin, 80f, false, arcPaint)
-                    canvas.drawArc(arcRect, shieldArcSpin + 180f, 80f, false, arcPaint)
-                }
-            }
-            if (limbMode.usesFeet) {
-                lastFeet[slot].orEmpty().forEachIndexed { fIdx, pt ->
-                    val tIdx = rIdx * 5 + 2 + fIdx
-                    if (tIdx < handTrails.size) handTrails[tIdx].draw(canvas, 0xFFFFE066.toInt(), 16f)
-                    shapes.circle(canvas, ColorUtils.setAlphaComponent(pColor, 85), pt, 48f)
-                    shapes.ring(canvas, 0xFFFFE066.toInt(), pt, 48f, 4.5f)
-                    shapes.ring(canvas, pColor, pt, 38f, 6f)
-                }
-            }
-            if (limbMode.usesButt) {
-                lastButts[slot]?.let { pt ->
-                    val tIdx = rIdx * 5 + 4
-                    if (tIdx < handTrails.size) handTrails[tIdx].draw(canvas, 0xFFFF8FAB.toInt(), 22f)
-                    val radius = if (limbMode == com.activekids.settings.LimbInputMode.BUTT_ONLY) 54f else 44f
-                    ArcadeArt.drawButtBumper(canvas, pt.x, pt.y, radius, pColor, emphasized = limbMode == com.activekids.settings.LimbInputMode.BUTT_ONLY)
+                    val spin = (nowMs % 3600L) * 0.1f
+                    canvas.drawArc(arcRect, spin, 86f, false, arcPaint)
+                    canvas.drawArc(arcRect, spin + 180f, 86f, false, arcPaint)
                 }
             }
         }
     }
 
     private companion object {
-        val STATION_X = floatArrayOf(380f, 960f, 1540f)
         val STAR_COLORS = intArrayOf(0xFFE0E7FF.toInt(), 0xFF7DD3FC.toInt(), 0xFFFDE68A.toInt())
     }
 }
