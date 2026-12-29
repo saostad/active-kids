@@ -307,7 +307,10 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                     rightFootTarget = Point(baseCx + torso * 0.28f + 18f, footY - jump))
             }
             is TaekwondoDojoGame -> {
-                buildPoseFromGuide(baseCx, baseHipY, torso, game.activeGuide, mirror)
+                val lane = GameSpace.WIDTH / totalPlayers
+                val inRange = engine.settings.minPlayerTorsoHeight * GameSpace.HEIGHT
+                val size = minOf(torso, maxOf(lane / 3.45f, inRange + 1f))
+                buildPoseFromGuide(lane * (slot + .5f), baseHipY, size, game.activeGuide, mirror)
             }
             is BubblePopGame -> {
                 val lane = GameSpace.WIDTH / totalPlayers

@@ -446,6 +446,21 @@ internal enum class TaekwondoMove(
     val shortTitle: String get() = tr(enShortTitle, faShortTitle)
 }
 
+/** Normalised coordinates of the exact fist or foot demonstrated by the coach. */
+internal fun TaekwondoMove.target(side: Int, comboPunch: Boolean = false): Point {
+    val end = when {
+        comboPunch -> guideChamber.leftArm.end
+        category == TaekwondoCategory.KICK || category == TaekwondoCategory.COMBO -> guideStrike.leftLeg.end
+        else -> guideStrike.leftArm.end
+    }
+    return if (side > 0) end.copy(x = -end.x) else end
+}
+
+internal fun TaekwondoMove.pad(pose: MotionPose, side: Int, comboPunch: Boolean = false): Point {
+    val tip = target(side, comboPunch)
+    return Point(pose.hipCenter.x + tip.x * pose.torsoHeight, pose.hipCenter.y + tip.y * pose.torsoHeight)
+}
+
 internal data class TaekwondoTrackUpdate(
     val repScored: Boolean,
     val stanceAligned: Boolean,
@@ -464,8 +479,7 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
     private data class LimbSample(val timeMs: Long, val nx: Float, val ny: Float)
 
     private var move = initialMove
-    private var returnedToGuard = true
-    private var lastSide = 0
+    private var returnedToGuard = false
     private var preferredSide = -1
     private var axePrimedSide = 0
     private var comboStage = 0
@@ -475,8 +489,7 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
 
     fun reset(nextMove: TaekwondoMove) {
         move = nextMove
-        returnedToGuard = true
-        lastSide = 0
+        returnedToGuard = false
         preferredSide = -1
         axePrimedSide = 0
         comboStage = 0
@@ -487,7 +500,10 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
 
     private fun recordLimb(idx: Int, pt: Point?, hipCenter: Point, torso: Float) {
         val q = limbHistories[idx]
-        if (pt == null || torso <= 1f) return
+        if (pt == null || torso <= 1f) {
+            q.clear()
+            return
+        }
         val nx = (pt.x - hipCenter.x) / torso
         val ny = (pt.y - hipCenter.y) / torso
         q.addLast(LimbSample(clockMs, nx, ny))
@@ -518,8 +534,12 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
         else -> TaekwondoStrikePower.CLEAN
     }
 
-    fun update(dtMs: Long, pose: MotionPose?, tolerance: Float): TaekwondoTrackUpdate {
+    fun update(dtMs: Long, pose: MotionPose?, tolerance: Float, padSide: Int? = null): TaekwondoTrackUpdate {
         if (pose == null || pose.torsoHeight <= 0f) {
+            returnedToGuard = false
+            comboStage = 0
+            axePrimedSide = 0
+            limbHistories.forEach { it.clear() }
             return TaekwondoTrackUpdate(
                 repScored = false,
                 stanceAligned = false,
@@ -539,8 +559,18 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
         val hipCenter = pose.hipCenter
         val ll = pose.leftLeg
         val rl = pose.rightLeg
-        val lf = ll?.foot ?: ll?.ankle ?: ll?.knee
-        val rf = rl?.foot ?: rl?.ankle ?: rl?.knee
+        val lf = ll?.foot ?: ll?.ankle
+        val rf = rl?.foot ?: rl?.ankle
+
+        fun onPad(side: Int, punch: Boolean = false): Boolean {
+            if (padSide == null) return true
+            if (side != padSide) return false
+            val kick = !punch && (move.category == TaekwondoCategory.KICK || move.category == TaekwondoCategory.COMBO)
+            val tip = if (kick) {
+                if (side < 0) lf else rf
+            } else if (side < 0) lh else rh
+            return tip != null && tip.distanceTo(move.pad(pose, side, punch)) <= torso * tolerance
+        }
 
         recordLimb(0, lh, hipCenter, torso)
         recordLimb(1, rh, hipCenter, torso)
@@ -550,8 +580,10 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
         if (move.trackingKind == TaekwondoTrackingKind.HOLD_STANCE) {
             val stanceTol = maxOf(tolerance * 1.5f, 0.45f).coerceAtMost(0.60f)
             val status = move.guideStrike.evaluateLimbs(pose, stanceTol)
-            val aligned = status.allMatched || status.matchedCount >= 4
+            val visible = lh != null && rh != null && ll?.ankle != null && rl?.ankle != null
+            val aligned = visible && status.matchedCount >= 4
             val cue = when {
+                !visible -> tr("Show both hands and feet", "هر دو دست و پا را در کادر نگه دار")
                 status.allMatched -> tr("All green! Strong Taekwondo stance!", "همه سبز شد! ایستادن تکواندوی عالی!")
                 aligned -> tr("Great form! Hold steady!", "فرم عالیه! محکم نگه دار!")
                 !status.leftLeg || !status.rightLeg -> if (move == TaekwondoMove.HORSE_STANCE) {
@@ -746,7 +778,7 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
                     val leftKick = (ll.hip.x - lf.x) / torso >= 0.56f && (rf.y - lf.y) / torso >= 0.18f
                     val rightKick = (rf.x - rl.hip.x) / torso >= 0.56f && (lf.y - rf.y) / torso >= 0.18f
                     if (comboStage == 0) {
-                        if ((leftPunch || rightPunch) && returnedToGuard && cooldownMs == 0L) {
+                        if ((leftPunch || rightPunch) && returnedToGuard && cooldownMs == 0L && onPad(if (leftPunch) -1 else 1, punch = true)) {
                             comboStage = 1
                             preferredSide = if (leftPunch) -1 else 1
                             cooldownMs = 150L
@@ -770,6 +802,9 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
         }
 
         if (missingHint != null) {
+            returnedToGuard = false
+            axePrimedSide = 0
+            comboStage = 0
             return TaekwondoTrackUpdate(
                 repScored = false,
                 stanceAligned = false,
@@ -788,7 +823,7 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
         var struckSide = 0
         var power = TaekwondoStrikePower.CLEAN
         var peakSpeed = 0f
-        if (detectedSide != 0 && cooldownMs == 0L && (returnedToGuard || detectedSide != lastSide)) {
+        if (detectedSide != 0 && cooldownMs == 0L && returnedToGuard && onPad(detectedSide)) {
             scored = true
             struckSide = detectedSide
             peakSpeed = when (move.category) {
@@ -800,7 +835,6 @@ internal class TaekwondoMoveDetector(initialMove: TaekwondoMove = TaekwondoMove.
                 else -> peakVelocity(if (detectedSide < 0) 0 else 1)
             }
             power = classifyPower(peakSpeed)
-            lastSide = detectedSide
             preferredSide = -detectedSide
             returnedToGuard = false
             comboStage = 0

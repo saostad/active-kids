@@ -156,8 +156,8 @@ class TaekwondoDojoTest {
                 move.trackingKind == TaekwondoTrackingKind.HOLD_STANCE -> move.guideStrike
                 else -> when (phase++ % 3) {
                     0 -> move.guideReady
-                    1 -> move.guideChamber
-                    else -> if ((phase / 3) % 2 == 0) move.guideStrike else move.guideStrike.mirrored()
+                    1 -> if (logic.padSide(0) < 0) move.guideChamber else move.guideChamber.mirrored()
+                    else -> if (logic.padSide(0) < 0) move.guideStrike else move.guideStrike.mirrored()
                 }
             }.toTestPose(220f)
             logic.advance(350L, mapOf(0 to pose))
@@ -221,6 +221,148 @@ class TaekwondoDojoTest {
             assertFalse("${move.name} cue", move.cue.contains("KIAI", ignoreCase = true))
             assertFalse("${move.name} oss", ossWord.containsMatchIn(move.cue))
             assertFalse("${move.name} hint", ossWord.containsMatchIn(move.motionHint))
+        }
+    }
+
+    @Test
+    fun followingTheAnimatedCoachEarnsBothSidesOfAllTwelveMoves() {
+        val failures = mutableListOf<String>()
+        for (move in TaekwondoMove.entries) for (dt in listOf(8L, 16L, 33L, 50L)) {
+            val logic = TaekwondoDojoLogic(listOf(move), 2, 1000, 5000, 10000, .30f, 1)
+            logic.jumpTo(0, TaekwondoStage.PRACTICE)
+            while (logic.stage == TaekwondoStage.PRACTICE && logic.stageElapsedMs < 5000L) {
+                logic.advance(dt, mapOf(0 to logic.guide.toTestPose(180f)))
+            }
+            if (logic.masteredMoves != 1) failures += "$move at $dt ms with ${logic.totalStrikes[0]} reps"
+        }
+        assertTrue(failures.toString(), failures.isEmpty())
+    }
+
+    @Test
+    fun completingOnlyTheWhiteBeltLessonsCannotAwardBlack() {
+        val white = TaekwondoCurriculumPlanner.buildCurriculum(TaekwondoBelt.WHITE_BELT)
+        val logic = TaekwondoDojoLogic(white, 2, 1000, 400, 10000, .30f, 1)
+        logic.jumpTo(white.lastIndex, TaekwondoStage.COMPLETE)
+        assertEquals(TaekwondoBeltTier.WHITE, logic.earnedBeltTier())
+    }
+
+    @Test
+    fun standingIdleThroughAllTwelveTechniquesDoesNotEarnAPromotion() {
+        val logic = TaekwondoDojoLogic(TaekwondoMove.entries, 4, 3500, 5000, 30000, .30f, 1)
+        val guard = TaekwondoMove.FIGHTING_GUARD.guideStrike.toTestPose()
+        while (!logic.isComplete && logic.sessionElapsedMs < 500000) {
+            logic.advance(80, mapOf(0 to guard))
+        }
+        assertTrue(logic.isComplete)
+        assertFalse(logic.boardBroken)
+        assertFalse(logic.passed)
+        assertNull(logic.promotion)
+        assertTrue(logic.masteredMoves <= 2)
+    }
+
+    @Test
+    fun aHalfFormedStanceCannotBeMasteredByWaitingAndAPauseCostsNothing() {
+        val move = TaekwondoMove.HORSE_STANCE
+        val good = move.guideStrike.toTestPose(200f)
+        val noArms = good.copy(left = good.left.copy(hand = null), right = good.right.copy(hand = null))
+        val logic = TaekwondoDojoLogic(listOf(move), 2, 1000, 400, 10000, .30f, 1)
+        logic.jumpTo(0, TaekwondoStage.PRACTICE)
+        logic.advance(600, mapOf(0 to good))
+        val progress = logic.stanceRatio(0)
+        logic.advance(0, mapOf(0 to noArms))
+        assertEquals(progress, logic.stanceRatio(0), 0f)
+        logic.advance(4000, mapOf(0 to noArms))
+        assertEquals(0, logic.masteredMoves)
+        logic.advance(1000, mapOf(0 to good))
+        assertEquals(1, logic.masteredMoves)
+    }
+
+    @Test
+    fun theCoachStillWorksWithFootTipsOffsetFromAnklesAndDelayedInput() {
+        val failures = mutableListOf<String>()
+        for (move in TaekwondoMove.entries) for (scale in listOf(139f, 225f)) {
+            val logic = TaekwondoDojoLogic(listOf(move), 2, 1300, 5000, 15000, .22f, 1)
+            logic.jumpTo(0, TaekwondoStage.PRACTICE)
+            val queue = ArrayDeque<MotionPose>()
+            while (logic.stage == TaekwondoStage.PRACTICE && logic.stageElapsedMs < 6000L) {
+                val pose = logic.guide.toTestPose(scale)
+                fun offset(leg: Leg, x: Float) = leg.copy(foot = leg.ankle!!.let { Point(it.x + x, it.y + 12f) })
+                queue.addLast(pose.copy(leftLeg = offset(pose.leftLeg!!, -18f), rightLeg = offset(pose.rightLeg!!, 18f)))
+                val input = if (queue.size > 12) mapOf(0 to queue.removeFirst()) else emptyMap()
+                logic.advance(33, input)
+            }
+            if (logic.masteredMoves != 1) failures += "$move scale=$scale reps=${logic.totalStrikes[0]}"
+        }
+        assertTrue(failures.toString(), failures.isEmpty())
+    }
+
+    @Test
+    fun heldStrikeOnEntryOrAfterOcclusionIsNotANewRep() {
+        val move = TaekwondoMove.MIDDLE_PUNCH
+        val detector = TaekwondoMoveDetector(move)
+        val held = move.guideStrike.toTestPose(200f)
+        assertFalse(detector.update(20, held, .30f).repScored)
+        detector.update(300, move.guideReady.toTestPose(200f), .30f)
+        detector.update(50, null, .30f)
+        assertFalse(detector.update(20, held, .30f).repScored)
+        detector.update(300, move.guideReady.toTestPose(200f), .30f)
+        assertTrue(detector.update(100, held, .30f).repScored)
+    }
+
+    @Test
+    fun boardIsBrokenOnlyOnTheDisplayedSideAtItsActualHeight() {
+        val move = TaekwondoMove.SIDE_KICK
+        val ready = move.guideReady.toTestPose(200f)
+        val left = move.guideStrike.toTestPose(200f)
+        for (invalid in listOf("opposite", "above")) {
+            val logic = TaekwondoDojoLogic(listOf(move), 2, 1000, 400, 10000, .30f, 2)
+            logic.jumpTo(0, TaekwondoStage.BOARD_BREAK)
+            val right = move.guideStrike.mirrored().toTestPose(200f)
+            val correct = if (logic.boardTargetSide == 1) right else left
+            val miss = if (invalid == "opposite") {
+                if (correct === left) right else left
+            } else {
+                fun lift(leg: Leg): Leg {
+                    val tip = leg.ankle!!.copy(y = leg.hip.y - 185f)
+                    return leg.copy(ankle = tip, foot = tip)
+                }
+                if (correct === left) left.copy(leftLeg = lift(left.leftLeg!!))
+                else right.copy(rightLeg = lift(right.rightLeg!!))
+            }
+            logic.advance(320, mapOf(1 to ready))
+            logic.advance(90, mapOf(1 to miss))
+            assertFalse(invalid, logic.boardBroken)
+            logic.advance(320, mapOf(1 to ready))
+            logic.advance(90, mapOf(1 to correct))
+            assertTrue(logic.boardBroken)
+            assertEquals(logic.boardTargetSide, logic.boardBrokenSide)
+            assertEquals(1, logic.boardBreakerSlot)
+        }
+    }
+
+    @Test
+    fun theFirstFinisherCannotSkipAPartnersPractice() {
+        val move = TaekwondoMove.MIDDLE_PUNCH
+        val logic = TaekwondoDojoLogic(listOf(move), 2, 1000, 400, 10000, .30f, 2)
+        logic.jumpTo(0, TaekwondoStage.PRACTICE)
+        val ready = move.guideReady.toTestPose(200f)
+        val left = move.guideStrike.toTestPose(200f)
+        val right = move.guideStrike.mirrored().toTestPose(200f)
+        for (strike in listOf(left, right)) {
+            logic.advance(320, mapOf(0 to ready, 1 to ready))
+            logic.advance(110, mapOf(0 to strike, 1 to ready))
+        }
+        assertEquals(TaekwondoStage.PRACTICE, logic.stage)
+        assertEquals(2, logic.totalStrikes[0])
+        for (strike in listOf(left, right)) {
+            logic.advance(320, mapOf(0 to ready, 1 to ready))
+            logic.advance(110, mapOf(0 to strike, 1 to strike))
+        }
+        assertEquals(listOf(2, 2), logic.totalStrikes.toList())
+        assertEquals(TaekwondoStage.MOVE_MASTERED, logic.stage)
+        val feedback = logic.consumeEvents().filterIsInstance<TaekwondoEvent.REP_SCORED>()
+        for (slot in 0..1) {
+            assertEquals(logic.powerScore[slot], feedback.filter { it.slot == slot }.sumOf { it.points })
         }
     }
 
@@ -377,6 +519,11 @@ class TaekwondoDojoTest {
         assertEquals(0, game.summary().scores.getOrElse(1) { 0 })
         assertEquals(listOf(1), roster.missingSlots)
         assertEquals(null, roster.nextOpenSlot)
+        game.debugJumpTo("HORSE_STANCE", "MOVE_MASTERED")
+        val credit = game.summary().scores[0]
+        assertTrue(credit > 0)
+        game.update(150L, emptyList(), transform, settings)
+        assertEquals(credit, game.summary().scores[0])
     }
 
     @Test
@@ -389,6 +536,12 @@ class TaekwondoDojoTest {
         assertEquals(TaekwondoBelt.ALL_BELTS, defaults.taekwondoBelt)
         assertEquals(4, defaults.taekwondoRepsPerMove)
         assertEquals(5, defaults.taekwondoDemoSeconds)
+        val hold = SettingSpecs.all.single { it.key == "taekwondoHoldSeconds" }
+        assertNull(hold.validate(defaults.taekwondoHoldSeconds))
+        assertNotNull(hold.validate(0f))
+        val practice = SettingSpecs.all.single { it.key == "taekwondoPracticeSeconds" }
+        assertNull(practice.validate(defaults.taekwondoPracticeSeconds))
+        assertNotNull(practice.validate(120f))
 
         val repsSpec = SettingSpecs.all.first { it.key == "taekwondoRepsPerMove" }
         assertNull(repsSpec.validate(2f))

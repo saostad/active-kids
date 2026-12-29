@@ -3,6 +3,8 @@ package com.activekids.game.motion
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import com.activekids.ActiveKidsApp
+import com.activekids.i18n.tr
 import java.io.IOException
 
 /** Cached photorealistic dojang equipment & hall cutouts for Taekwondo Dojo. */
@@ -40,7 +42,11 @@ internal class TaekwondoDojoAssets(
 
         private fun decode(context: Context, name: String): Bitmap? = try {
             context.assets.open("taekwondo_dojo/$name").use(BitmapFactory::decodeStream)
-        } catch (_: IOException) {
+                ?: throw IOException("Unreadable artwork")
+        } catch (e: IOException) {
+            (context.applicationContext as? ActiveKidsApp)?.notices?.fallback("dojo-art",
+                tr("Dojo artwork missing. Reinstall to restore it.", "تصاویر باشگاه در دسترس نیست. برنامه را دوباره نصب کنید."),
+                "dojo", "Load $name", e.javaClass.simpleName, "simple equipment or background")
             null
         }
 

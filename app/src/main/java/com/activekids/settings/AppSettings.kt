@@ -145,6 +145,8 @@ data class AppSettings(
     val pianoSpeedLevel: PianoSpeedLevel = PianoSpeedLevel.NORMAL,
     val taekwondoRepsPerMove: Int = 4,
     val taekwondoDemoSeconds: Int = 5,
+    val taekwondoHoldSeconds: Float = 3.5f,
+    val taekwondoPracticeSeconds: Float = 30f,
     val runnerZoneMinutes: Int = 12,
     val runnerCoinGoal: Int = 90,
     val runnerFriendSeconds: Int = 8,
@@ -1498,6 +1500,12 @@ object SettingSpecs {
     ) + GoalSetting.entries.map { it.spec }
     val taekwondo = listOf(
         poseTolerancePercent,
+        gameNumber("taekwondoHoldSeconds", "Stance hold", "Time in the correct stance to complete a hold.",
+            "زمان حفظ حالت", "مدت لازم برای حفظ حالت درست بدن.",
+            1f..8f, 0.5f, " s", { it.taekwondoHoldSeconds }, { s, v -> s.copy(taekwondoHoldSeconds = v) }),
+        gameNumber("taekwondoPracticeSeconds", "Practice time", "Maximum time for everyone to finish each technique.",
+            "زمان تمرین", "حداکثر زمان برای تمام کردن هر حرکت توسط بازیکنان حاضر.",
+            20f..60f, 5f, " s", { it.taekwondoPracticeSeconds }, { s, v -> s.copy(taekwondoPracticeSeconds = v) }),
         NumberSpec(
             "taekwondoRepsPerMove",
             "Strikes per move",
