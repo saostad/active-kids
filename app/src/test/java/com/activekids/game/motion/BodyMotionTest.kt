@@ -213,6 +213,65 @@ class BodyMotionTest {
         }
     }
 
+    /** Real phone intervals under load. A short hop costs a tall player much less
+     * as a fraction of torso height. Cover the time of takeoff between camera samples. */
+    @Test
+    fun shortHopsWithALowCameraRateForChildrenAndAdults() {
+        var misses = 0
+        for (child in children) for (cropped in 0..2) {
+            var missed = 0
+            var count = 0
+            for (camera in cameras) for (ms in listOf(67L, 83L, 100L, 117L)) for (phase in listOf(0L,ms/2)) {
+                val trail = TrailDashLogic(60_000, 60_000, .55f, .25f, 600, enableAdvancedFeatures = true)
+                fun frame(lift: Float): MotionPose {
+                    val pose = child.pose(camera, hip = child.standingHip + lift, feet = lift).copy(sampleIntervalMs = ms)
+                    return when (cropped) {
+                        1 -> pose.copy(measuredTorso = false, measuredHip = true)
+                        2 -> pose.copy(leftLeg = null, rightLeg = null)
+                        else -> pose
+                    }
+                }
+                trail.calibrate(0, frame(0f))
+                val runner = checkNotNull(trail.runner(0))
+                var hops = 0
+                for (t in -ms * 8 + phase..1500L step ms) {
+                    val y = .079f * TrailMotion.arc(t / 280f)
+                    val start = runner.jumpStartedAtMs
+                    trail.advance(ms, frame(y))
+                    if (runner.jumpStartedAtMs != start) hops++
+                }
+                assertTrue("Duplicated a short hop", hops <= 1)
+                if (hops == 0) missed++
+                count++
+            }
+            println("Short hops height=${child.stature} crop=$cropped missed=$missed/$count")
+            misses += missed
+        }
+        assertEquals(0, misses)
+    }
+
+    @Test
+    fun noJumpWhenWalkingInEitherDirectionAtPhoneTrackingSpeeds() {
+        var falseHops = 0
+        for (child in children) for (camera in cameras) for (ms in listOf(67L,100L,117L)) for (crop in listOf(false,true)) {
+            val trail = TrailDashLogic(60_000, 60_000, .55f, .25f, 600, enableAdvancedFeatures = true)
+            trail.calibrate(0, child.pose(camera))
+            val r = checkNotNull(trail.runner(0))
+            for (t in -500L..3100L step ms) {
+                val offset = if (t < 1300L) ease(t / 1300f) else 1f - ease((t - 1300L) / 1300f)
+                val d = camera.distance + 1.15f * offset
+                val p = child.pose(Camera(camera.height, camera.tiltDownDegrees, d)).copy(sampleIntervalMs = ms)
+                val before = r.jumpStartedAtMs
+                trail.advance(ms, if (crop) p.copy(leftLeg = null, rightLeg = null) else p)
+                if (before != r.jumpStartedAtMs) {
+                    falseHops++
+                    println("Spurious $camera $ms $crop ${child.stature} $t")
+                }
+            }
+        }
+        assertEquals(0,falseHops)
+    }
+
     @Test
     fun trailStepsInDepthDoNotJumpAndTwoHopsAtTheNewDistanceCountTwice() {
         var failures = 0

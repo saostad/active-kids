@@ -41,7 +41,7 @@ internal class TrailTakeoff {
         locked = false
         groundedMs = 0L
         peak = null
-        if (pose != null && pose.measuredTorso && pose.measuredHip) {
+        if (pose != null && pose.measuredHip) {
             history.add(Sample(pose.takeoffSample ?: pose, time, 0f))
         }
     }
@@ -52,7 +52,7 @@ internal class TrailTakeoff {
         time += dt
         val fresh = pose.captureMs == null || pose.captureMs != lastCapture
         lastCapture = pose.captureMs
-        if (!pose.measuredTorso || !pose.measuredHip || (pose.sampleIntervalMs ?: 0L) > rules.runnerTakeoffWindowMs) {
+        if (!pose.measuredHip || (pose.sampleIntervalMs ?: 0L) > rules.runnerTakeoffWindowMs) {
             // A synthetic hip or a tracking gap cannot carry a push across two observations.
             history.clear()
             groundedMs = 0L
@@ -88,7 +88,10 @@ internal class TrailTakeoff {
         }
 
         if (!fresh) return false
-        while (history.isNotEmpty() && time - history.first().at > rules.runnerTakeoffWindowMs) history.removeFirst()
+        // At 10–12 camera samples per second the whole upward motion can be split
+        // across two observations. Keep both intervals even when the display is faster.
+        val window = maxOf(rules.runnerTakeoffWindowMs.toLong(), (pose.sampleIntervalMs ?: 0L) * 2)
+        while (history.isNotEmpty() && time - history.first().at > window) history.removeFirst()
         val last = history.lastOrNull()
         // Drawing the same camera result again does not create another rising edge.
         if (last != null && last.hip == now.hip && last.shoulder == now.shoulder &&
@@ -97,6 +100,9 @@ internal class TrailTakeoff {
             return false
         }
         val standing = motion.aboveStanding(input)
+        // With feet out of frame require more rise than the noise floor of
+        // both body points, without demanding a full-height jump from a tall player.
+        val strongRise = maxOf(foot, minOf(height, foot * kotlin.math.sqrt(2f))) * torso
         for (before in history) {
             val hips = before.hip - now.hip
             val shoulders = before.shoulder - now.shoulder
@@ -110,7 +116,7 @@ internal class TrailTakeoff {
             val feet = before.footRise(now)
             // On retreat from a high camera, the torso shrinks and the feet move
             // faster up the picture than the hips. A push-off extends the legs first.
-            if (feet != null && feet > hips && hips > shoulders && scaleShift > rise * foot) continue
+            if ((feet == null || feet > hips) && hips > shoulders && scaleShift > rise * foot) continue
             val extending = before.lowered >= foot && motion.lowered < before.lowered
             val push = motion.takeoff && !motion.gettingUp && extending
             // A short, fast push can be visible before the 60 ms velocity history
@@ -119,15 +125,25 @@ internal class TrailTakeoff {
                 rise - feet >= threshold && fast && motion.riseSpeed > 0f &&
                 standing + rise * tuning.leadMs / (seconds * 1000f) >= 0f
             val visible = before.hasFeet || now.hasFeet
-            val confirmed = if (visible) {
+            val bothFeet = before.left != null && before.right != null && now.left != null && now.right != null
+            val lifted = feet != null && feet >= threshold && (bothFeet || fast || rise >= strongRise)
+            val confirmed = if (!pose.measuredTorso) {
+                // One shoulder or one hip can leave the picture for a taller player.
+                // Never infer a takeoff from a synthetic hip or one lifted knee.
+                bothFeet && lifted && !motion.gettingUp
+            } else if (visible) {
                 // A planted foot rules out a step. A real push from bent legs can
                 // register before the first camera picture with both feet clear.
-                push || predicted || (feet != null && feet >= threshold && (fast || rise >= height * torso))
+                push || predicted || lifted && !motion.gettingUp
             } else {
                 // With no legs in view require measured, rapid upper-body motion.
-                fast && !motion.gettingUp && (standing >= threshold || before.lowered >= foot && standing >= -threshold)
+                val above = standing >= threshold && rise >= strongRise && scaleShift <= threshold
+                !motion.gettingUp && (above || fast && (standing >= threshold || before.lowered >= foot && standing >= -threshold))
             }
-            if (if (pushOnly) motion.takeoff else confirmed) {
+            // Pilots also use the shared push-off command for climb gates.
+            // Confirm small physical hops even if the gate needs an early input.
+            val earlyClimb = pushOnly && motion.takeoff
+            if (earlyClimb || confirmed && (!pushOnly || pose.sampleIntervalMs != null)) {
                 source = when {
                     predicted -> "push"
                     motion.takeoff -> "takeoff"
