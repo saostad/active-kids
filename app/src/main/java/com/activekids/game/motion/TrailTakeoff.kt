@@ -9,6 +9,11 @@ internal class TrailTakeoff {
     private class Sample(pose: MotionPose, var at: Long, val lowered: Float) {
         val hip = pose.hipCenter.y
         val shoulder = pose.shoulderCenter.y
+        val span = pose.left.shoulder.distanceTo(pose.right.shoulder)
+        val hipSpan = pose.leftLeg?.hip?.let { left -> pose.rightLeg?.hip?.let { left.distanceTo(it) } }
+        val knees = pose.leftLeg?.knee?.let { left ->
+            pose.rightLeg?.knee?.let { right -> (left.y + right.y) / 2f }
+        }
         val left = pose.leftLeg?.let { it.ankle ?: it.foot }?.y
         val right = pose.rightLeg?.let { it.ankle ?: it.foot }?.y
         val hasFeet = left != null || right != null
@@ -116,7 +121,21 @@ internal class TrailTakeoff {
             val feet = before.footRise(now)
             // On retreat from a high camera, the torso shrinks and the feet move
             // faster up the picture than the hips. A push-off extends the legs first.
-            if ((feet == null || feet > hips) && hips > shoulders && scaleShift > rise * foot) continue
+            if ((feet == null || feet > hips) && hips > shoulders && scaleShift > rise * foot) {
+                // With cropped ankles, small vertical landmark errors can look like
+                // perspective. Retreat also changes the apparent shoulder width.
+                // Require a measured, steady span and a clear rise above standing.
+                if (feet != null || !pose.measuredTorso || standing < threshold ||
+                    rise < strongRise || scaleShift > threshold) continue
+                val noise = rise / torso * foot
+                val shrinkingHips = before.hipSpan == null || now.hipSpan == null ||
+                    before.hipSpan - now.hipSpan > before.hipSpan * noise
+                val shrinkingLegs = before.knees == null || now.knees == null ||
+                    before.knees - now.knees > hips
+                val shrinkingShoulders = before.span - now.span > before.span * noise
+                if (before.span <= 0f || abs(before.span - now.span) >= before.span * foot ||
+                    shrinkingShoulders && (shrinkingHips || shrinkingLegs)) continue
+            }
             val extending = before.lowered >= foot && motion.lowered < before.lowered
             val push = motion.takeoff && !motion.gettingUp && extending
             // A short, fast push can be visible before the 60 ms velocity history

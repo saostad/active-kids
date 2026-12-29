@@ -253,7 +253,7 @@ class BodyMotionTest {
     @Test
     fun noJumpWhenWalkingInEitherDirectionAtPhoneTrackingSpeeds() {
         var falseHops = 0
-        for (child in children) for (camera in cameras) for (ms in listOf(67L,100L,117L)) for (crop in listOf(false,true)) {
+        for (child in children) for (camera in cameras) for (ms in listOf(67L,100L,117L)) for (crop in 0..2) {
             val trail = TrailDashLogic(60_000, 60_000, .55f, .25f, 600, enableAdvancedFeatures = true)
             trail.calibrate(0, child.pose(camera))
             val r = checkNotNull(trail.runner(0))
@@ -262,7 +262,12 @@ class BodyMotionTest {
                 val d = camera.distance + 1.15f * offset
                 val p = child.pose(Camera(camera.height, camera.tiltDownDegrees, d)).copy(sampleIntervalMs = ms)
                 val before = r.jumpStartedAtMs
-                trail.advance(ms, if (crop) p.copy(leftLeg = null, rightLeg = null) else p)
+                trail.advance(ms, when (crop) {
+                    1 -> p.copy(leftLeg = null, rightLeg = null)
+                    2 -> p.copy(leftLeg = p.leftLeg?.copy(ankle = null, foot = null),
+                        rightLeg = p.rightLeg?.copy(ankle = null, foot = null))
+                    else -> p
+                })
                 if (before != r.jumpStartedAtMs) {
                     falseHops++
                     println("Spurious $camera $ms $crop ${child.stature} $t")
