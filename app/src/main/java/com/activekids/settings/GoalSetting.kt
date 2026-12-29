@@ -5,7 +5,7 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 enum class GoalSetting(private val enTitle: String, private val faTitle: String, private val defaultRate: Int) {
-    BUBBLE_POP("Bubble Pop", "ترکاندن حباب", 10),
+    BUBBLE_POP("Bubble Pop", "ترکاندن حباب", 36),
     TRAIL_DASH("Trail Dash", "مسیر دویدن", 11),
     HORSE_JUMP("Horse Jump", "پرش با اسب", 5),
     COASTER_RUSH("Coaster Rush", "ترن هوایی", 7),

@@ -15,6 +15,9 @@ data class BubblePopConfig(
     val riseMs: Long,
     val players: Int,
     val buttHitsSpiky: Boolean = false,
+    val motionPercent: Int = com.activekids.settings.DEFAULT_BUBBLE_MOTION_PERCENT,
+    val friendPercent: Int = com.activekids.settings.DEFAULT_BUBBLE_FRIEND_PERCENT,
+    val handTargets: Boolean = true,
 )
 
 enum class BubbleKind { NORMAL, GOLDEN, RAINBOW, CLUSTER, SPIKY, MINI }
@@ -31,7 +34,13 @@ class Bubble(
     val swayPhase: Float = 0f,
     val swayAmp: Float = 0f,
     var ageMs: Long = 0L,
-)
+    val drift: Float = 0f,
+    val sideEntry: Boolean = false,
+) {
+    val startY = y
+    var previousX = x
+    var previousY = y
+}
 
 class PopEffect(
     val x: Float,
@@ -54,7 +63,18 @@ data class BubblePopDetail(
     val byButt: Boolean = false,
 )
 
-data class HandPoint(val slot: Int, val x: Float, val y: Float, val isFoot: Boolean = false, val isButt: Boolean = false)
+data class HandPoint(
+    val slot: Int, val x: Float, val y: Float, val isFoot: Boolean = false, val isButt: Boolean = false,
+    val right: Boolean = false, val trackId: Int = slot,
+) {
+    // Left/right hands, left/right feet and hip centre keep their own history across occlusions.
+    internal val index get() = slot * LIMBS + when {
+        isButt -> 4
+        isFoot -> if (right) 3 else 2
+        else -> if (right) 1 else 0
+    }
+    companion object { const val LIMBS = 5 }
+}
 
 enum class BubblePhase { COUNTDOWN, PLAYING, FINISHED }
 
@@ -77,7 +97,12 @@ class BubblePopLogic(
     private var phaseElapsedMs = 0L
     private var spawnCarry = 0f
     private var nextId = 0L
+    private var spawnOrder = 0
     private var lastTick = Int.MAX_VALUE
+    private val previous = arrayOfNulls<HandPoint>(config.players * HandPoint.LIMBS)
+    private val anchor = arrayOfNulls<HandPoint>(previous.size)
+    private val visible = BooleanArray(previous.size)
+    private val minTravel = config.handRadius * config.motionPercent / 100f
 
     private val _bubbles = mutableListOf<Bubble>()
     val bubbles: List<Bubble> get() = _bubbles
@@ -117,7 +142,7 @@ class BubblePopLogic(
             BubblePhase.FINISHED -> 0
         }
 
-    fun update(dtMs: Long, hands: List<HandPoint>): List<BubbleEvent> {
+    fun update(dtMs: Long, hands: List<HandPoint>, activePlayers: Int = 1): List<BubbleEvent> {
         val events = mutableListOf<BubbleEvent>()
         _lastPopDetails.clear()
         _pops.forEach { it.ageMs += dtMs }
@@ -141,7 +166,7 @@ class BubblePopLogic(
             BubblePhase.PLAYING -> {
                 phaseElapsedMs += dtMs
                 if (feverRemainingMs > 0L) feverRemainingMs = (feverRemainingMs - dtMs).coerceAtLeast(0L)
-                spawn(dtMs)
+                spawn(dtMs, activePlayers.coerceIn(1, config.players))
                 move(dtMs)
                 collide(hands, events)
                 if (phaseElapsedMs >= config.roundMs) {
@@ -155,14 +180,16 @@ class BubblePopLogic(
         return events
     }
 
-    private fun spawn(dtMs: Long) {
+    private fun spawn(dtMs: Long, lanes: Int) {
         val waveBoost = when (wave) {
             3 -> 1.45f
             2 -> 1.18f
             else -> 1f
         } * (if (feverActive) 1.35f else 1f)
 
-        spawnCarry += dtMs * config.spawnPerSecond * waveBoost / 1000f
+        val teamRate = config.spawnPerSecond * (1 + (lanes - 1) * config.friendPercent / 100f)
+        val rate = minOf(teamRate, com.activekids.settings.SettingSpecs.bubblesPerSecond.max)
+        spawnCarry += dtMs * rate * waveBoost / 1000f
         while (spawnCarry >= 1f) {
             spawnCarry -= 1f
             val kind = pickBubbleKind()
@@ -175,19 +202,43 @@ class BubblePopLogic(
             }
             val r = config.bubbleRadius * sizeScale
             val margin = r + 35f
-            val x = margin + random.nextFloat() * (width - 2 * margin).coerceAtLeast(0f)
+            val field = (width - 2 * margin).coerceAtLeast(0f)
+            val span = field / lanes
+            val lane = random.nextFloat()
+            // The second tide crosses the lagoon. The last alternates vents near
+            // the centre and fans outward. Each bubble keeps its path at a wave change.
+            // Send safe targets across the upper body as well. Foot and hip
+            // rounds keep every target on a route that passes through their reach.
+            val across = config.handTargets && wave == 2 && kind != BubbleKind.SPIKY &&
+                (spawnOrder / lanes + spawnOrder % lanes) % 2 == 0
+            val fromLeft = if (across) spawnOrder / 2 % 2 == 0 else spawnOrder / lanes % 2 == 0
+            val laneStart = margin + span * (spawnOrder++ % lanes)
+            val start = when (wave) {
+                2 -> lane * 0.24f
+                3 -> 0.32f + lane * 0.18f
+                else -> lane
+            }
+            val x = if (across) (if (fromLeft) -r else width + r)
+                else laneStart + span * (if (wave == 1 || fromLeft) start else 1f - start)
+            val drift = when {
+                across -> (if (fromLeft) 1 else -1) * (width + 2 * r)
+                wave == 2 -> (if (fromLeft) 1 else -1) * span * (1f - 2 * start)
+                wave == 3 -> (if (fromLeft) -1 else 1) * span * (start - lane * 0.22f)
+                else -> 0f
+            }
             val speedMult = when (kind) {
                 BubbleKind.GOLDEN -> 1.32f
                 BubbleKind.RAINBOW -> 1.12f
                 BubbleKind.SPIKY -> 0.92f
                 else -> 0.88f + 0.28f * random.nextFloat()
             } * (if (wave == 3) 1.15f else 1f)
-            val speed = (height + 2 * r) / config.riseMs * speedMult
+            val originY = if (across) height * (0.64f + lane * .19f) else height + r
+            val speed = (originY + r) / config.riseMs * speedMult
             val sway = if (nextId < 2L) 0f else 18f + random.nextFloat() * 34f
             _bubbles += Bubble(
                 id = nextId++,
                 x = x,
-                y = height + r,
+                y = originY,
                 radius = r,
                 speedPerMs = speed,
                 colorIndex = random.nextInt(BUBBLE_COLORS),
@@ -195,6 +246,8 @@ class BubblePopLogic(
                 baseX = x,
                 swayPhase = random.nextFloat() * 6.28f,
                 swayAmp = sway,
+                drift = drift,
+                sideEntry = across,
             )
         }
     }
@@ -214,24 +267,37 @@ class BubblePopLogic(
 
     private fun move(dtMs: Long) {
         _bubbles.forEach { b ->
+            b.previousX = b.x
+            b.previousY = b.y
             b.ageMs += dtMs
             b.y -= b.speedPerMs * dtMs
-            if (b.swayAmp > 0f) {
-                val targetX = b.baseX + sin(b.swayPhase + b.ageMs / 650f) * b.swayAmp
-                b.x = targetX.coerceIn(b.radius + 12f, (width - b.radius - 12f).coerceAtLeast(b.radius + 12f))
+            if (b.swayAmp > 0f || b.drift != 0f) {
+                val progress = (b.startY - b.y) / (b.startY + b.radius)
+                val targetX = b.baseX + b.drift * progress + sin(b.swayPhase + b.ageMs / 650f) * b.swayAmp
+                b.x = if (b.sideEntry) targetX
+                    else targetX.coerceIn(b.radius + 12f, (width - b.radius - 12f).coerceAtLeast(b.radius + 12f))
             }
         }
         _bubbles.removeAll { it.y + it.radius < 0 }
     }
 
     private fun collide(hands: List<HandPoint>, events: MutableList<BubbleEvent>) {
+        visible.fill(false)
         for (hand in hands) {
-            if (hand.slot !in scores.indices) continue
+            if (hand.slot !in scores.indices || !hand.x.isFinite() || !hand.y.isFinite()) continue
+            val index = hand.index
+            visible[index] = true
+            val from = previous[index]?.takeIf { it.trackId == hand.trackId }
+            previous[index] = hand
+            val start = anchor[index]
+            val moved = from == null || start == null || hypot(hand.x - start.x, hand.y - start.y) >= minTravel
+            if (moved) anchor[index] = hand
             // Match the painter’s order when several bubbles overlap under one hand.
             val hit = _bubbles.lastOrNull {
+                (moved || it.kind == BubbleKind.SPIKY) &&
                 !(hand.isFoot && it.kind == BubbleKind.SPIKY && it.y > height - it.radius) &&
                     !(hand.isButt && it.kind == BubbleKind.SPIKY && !config.buttHitsSpiky) &&
-                    hypot(it.x - hand.x, it.y - hand.y) < it.radius + config.handRadius
+                    touches(it, from, hand)
             } ?: continue
             _bubbles.remove(hit)
 
@@ -288,6 +354,27 @@ class BubblePopLogic(
             )
             events += BubbleEvent.Popped(hand.slot, hit.id)
         }
+        for (index in previous.indices) if (!visible[index]) {
+            previous[index] = null
+            anchor[index] = null
+        }
+    }
+
+    /** Closest point of the limb's path relative to the moving bubble during this tick. */
+    private fun touches(b: Bubble, from: HandPoint?, hand: HandPoint): Boolean {
+        val reach = b.radius + config.handRadius
+        val x = hand.x - b.x
+        val y = hand.y - b.y
+        if (x * x + y * y < reach * reach) return true
+        if (from == null || b.ageMs == 0L) return false
+        val dx = from.x - b.previousX - x
+        val dy = from.y - b.previousY - y
+        val distance2 = dx * dx + dy * dy
+        if (distance2 == 0f) return false
+        val t = (-(x * dx + y * dy) / distance2).coerceIn(0f, 1f)
+        val nearX = x + t * dx
+        val nearY = y + t * dy
+        return nearX * nearX + nearY * nearY < reach * reach
     }
 
     private fun spawnClusterMinis(parent: Bubble) {

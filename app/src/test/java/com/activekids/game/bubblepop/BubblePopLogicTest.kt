@@ -32,6 +32,85 @@ class BubblePopLogicTest {
     }
 
     @Test
+    fun fastSwipeAcrossABubbleCountsEvenWhenBothSamplesMiss() {
+        val game = logic()
+        game.update(510, emptyList())
+        val bubble = game.bubbles.single().apply { x = 800f; y = 480f }
+        game.update(16, listOf(HandPoint(0, 710f, 480f)))
+        assertEquals(listOf(BubbleEvent.Popped(0, bubble.id)), game.update(16, listOf(HandPoint(0, 890f, 480f))))
+    }
+
+    @Test
+    fun motionDoesNotCrossPlayersMissingSamplesOrLimbs() {
+        for (other in listOf(
+            HandPoint(1, 890f, 480f), HandPoint(0, 890f, 480f, isFoot = true),
+            HandPoint(0, 890f, 480f, right = true), HandPoint(0, 890f, 480f, trackId = 12), null,
+        )) {
+            val game = logic()
+            game.update(510, emptyList())
+            game.bubbles.single().apply { x = 800f; y = 480f }
+            game.update(16, listOf(HandPoint(0, 710f, 480f)))
+            if (other == null) game.update(16, emptyList())
+            game.update(16, listOf(other ?: HandPoint(0, 890f, 480f)))
+            assertEquals(1, game.bubbles.size)
+        }
+    }
+
+    @Test
+    fun aMotionlessGroupCannotWinFromBubblesDriftingThroughTheirFeet() {
+        val game = logic(BubblePopConfig(30_000, 0, 1.2f, 97f, 54f, 6000, 4))
+        val feet = (0..3).flatMap { slot ->
+            listOf(HandPoint(slot, 240f + slot * 480f, 940f, isFoot = true), HandPoint(slot, 310f + slot * 480f, 580f))
+        }
+        repeat(1875) { game.update(16, feet, activePlayers = 4) }
+        assertEquals(0, game.scores.sum())
+    }
+
+    @Test
+    fun fourPlayersGetOneVentEachAndOnlyPresentPlayersIncreaseTheRate() {
+        val game = logic(config(players = 4).copy(friendPercent = 50))
+        game.update(810L, emptyList(), activePlayers = 4)
+        assertEquals(4, game.bubbles.size)
+        assertEquals(listOf(0, 1, 2, 3), game.bubbles.map { (it.baseX / 480f).toInt() })
+        game.update(500L, emptyList(), activePlayers = 1)
+        assertEquals(5, game.bubbles.size)
+    }
+
+    @Test
+    fun waveChangesAffectThePathsOfNewBubblesOnly() {
+        val full = logic(config(roundMs = 30_000))
+        repeat(54) { full.update(500L, emptyList()) }
+        assertTrue(full.bubbles.take(5).all { it.drift == 0f })
+        val crossing = full.bubbles.filter { it.ageMs in 8000L..14000L }
+        assertTrue(crossing.isNotEmpty())
+        assertTrue(crossing.all { (it.baseX - 960f) * it.drift < 0f })
+        assertTrue(full.bubbles.takeLast(5).all { (it.baseX - 960f) * it.drift > 0f })
+    }
+
+    @Test
+    fun sideCurrentsLeaveLowTargetsForKicksAndNeverThrowASpikeAtAHand() {
+        for (arms in listOf(true, false)) {
+            val game = logic(config(roundMs = 30_000).copy(handTargets = arms))
+            repeat(40) { game.update(500, emptyList()) }
+            val across = game.bubbles.filter { it.sideEntry }
+            assertEquals(arms, across.isNotEmpty())
+            assertTrue(across.none { it.kind == BubbleKind.SPIKY })
+            assertTrue(game.bubbles.any { !it.sideEntry && it.ageMs < 4000L })
+        }
+    }
+
+    @Test
+    fun smallTrackingNoiseDoesNotScoreAndZeroMotionAllowsContactOnlyPlay() {
+        for (motion in listOf(0, 35)) {
+            val game = logic(config().copy(motionPercent = motion))
+            game.update(510, listOf(HandPoint(0, 800f, 480f)))
+            game.bubbles.single().apply { x = 800f; y = 480f }
+            repeat(10) { game.update(16, listOf(HandPoint(0, 798f + (it % 2) * 4, 480f))) }
+            assertEquals(if (motion == 0) 1 else 0, game.scores.first())
+        }
+    }
+
+    @Test
     fun handTouchingBubblePopsItAndScoresThatPlayer() {
         val game = logic()
         repeat(6) { game.update(100, emptyList()) } // one bubble after 600 ms

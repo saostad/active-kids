@@ -145,7 +145,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         JET_START, JET_LAUNCH, JET_WIN, JET_LOSS, JET_RING_LOW, JET_RING_MID, JET_RING_HIGH,
         TAEKWONDO_PADDLE, TAEKWONDO_BOARD_CRACK, TAEKWONDO_BLOCK, TAEKWONDO_DRUM,
         PIANO_TAP, PIANO_MISS,
-        ROCKET_HIT, ROCKET_FLY, BOMB_FALL, BALL_HIT, CRASH, SMASH, TRAIL_BOMB,
+        ROCKET_HIT, ROCKET_FLY, BOMB_FALL, BALL_HIT, CRASH, SMASH, TRAIL_BOMB, REEF_POP, REEF_PAIR, REEF_SPIKE,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -980,6 +980,9 @@ internal object SoundSamples {
         SoundFx.Sfx.STREET_PLAYER_IMPACT -> streetImpact(hoofbeat(240), snare(215))
         SoundFx.Sfx.BUBBLE_SHOT -> chirp(920.0, 82.0, 175)
         SoundFx.Sfx.POP -> chirp(1240.0, 310.0, 140)
+        SoundFx.Sfx.REEF_POP -> droplet(398.0, 170)
+        SoundFx.Sfx.REEF_PAIR -> droplet(532.0, 210)
+        SoundFx.Sfx.REEF_SPIKE -> droplet(190.0, 205)
         SoundFx.Sfx.JET_RING_LOW -> chord(105, 659.25, 1318.51)
         SoundFx.Sfx.JET_RING_MID -> chord(105, 830.61, 1661.22)
         SoundFx.Sfx.JET_RING_HIGH -> chord(155, 987.77, 1975.53)
@@ -1366,6 +1369,17 @@ internal object SoundSamples {
             val body = sin(2 * PI * 185.0 * index / SAMPLE_RATE) * exp(-10.0 * t)
             val snap = minOf(1.0, t * 50.0) * (1.0 - t) * exp(-5.0 * t)
             ((0.55 * noise + 0.45 * body) * snap * AMPLITUDE).toInt().toShort()
+        }
+    }
+
+    /** Short rising bubble resonance with a soft attack and no trailing click. */
+    private fun droplet(hz: Double, ms: Int): ShortArray {
+        val count = ms * SAMPLE_RATE / 1000
+        return ShortArray(count) { i ->
+            val t = i.toDouble() / count
+            val phase = 2 * PI * hz * i / SAMPLE_RATE * (1 + .48 * t)
+            val envelope = (1 - exp(-t * 54)) * exp(-t * 5) * (1 - t)
+            ((sin(phase) + .12 * sin(phase * 2.03)) * envelope * AMPLITUDE * .65).toInt().toShort()
         }
     }
 

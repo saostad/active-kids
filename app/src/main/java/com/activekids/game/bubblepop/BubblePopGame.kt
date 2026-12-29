@@ -23,7 +23,6 @@ import com.activekids.game.HandTrail
 import com.activekids.game.Hands
 import com.activekids.game.Palette
 import com.activekids.game.ParticleStyle
-import com.activekids.game.motion.SeeThroughStage
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
@@ -48,6 +47,9 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx, context: 
             riseMs = (settings.bubbleRiseSeconds * 1000).toLong(),
             players = settings.maxPlayers,
             buttHitsSpiky = limbMode == LimbInputMode.BUTT_ONLY,
+            motionPercent = settings.bubbleMotionPercent,
+            friendPercent = settings.bubbleFriendPercent,
+            handTargets = limbMode.usesHands,
         ),
         GameSpace.WIDTH,
         GameSpace.HEIGHT,
@@ -60,12 +62,14 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx, context: 
     /** Game time for animation (sunbeams, rainbow ring, urchin spin): it only advances in [update], so it freezes on pause. */
     private var clockMs = 0L
     private val art = BubblePopAssets.load(context)
-    private val reefStage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x03142A, topAlpha = 0x48, bottomAlpha = 0x8C)
-    private val feverStage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x1E0A2E, topAlpha = 0x50, bottomAlpha = 0x96)
+    private val reef = ReefScene(art.reef, settings.sceneryOpacityPercent)
+    private val joined = mutableListOf<Int>()
     private val sprite = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val spriteDst = RectF()
     private var hands: List<HandPoint> = emptyList()
-    private val handTrails = Array(settings.maxPlayers.coerceAtLeast(1) * 5) { HandTrail(8) }
+    private val handTrails = Array(settings.maxPlayers.coerceAtLeast(1) * HandPoint.LIMBS) { HandTrail(8) }
+    private val trailOwner = arrayOfNulls<Int>(handTrails.size)
+    private val current = BooleanArray(handTrails.size)
     private val fx = GameEffects()
 
     internal val activeBubbles: List<Bubble> get() = logic.bubbles
@@ -84,7 +88,20 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx, context: 
     private val spikePath = Path()
 
     override fun update(dtMs: Long, players: List<TrackedPlayer>, transform: FrameTransform?, settings: AppSettings) {
-        hands = if (transform == null) emptyList() else players.flatMap {
+        if (transform != null) {
+            // Insert each new seat in picture order. Crossing arms must not reorder the scoreboard.
+            for (player in players) {
+                if (player.slot !in logic.scores.indices || player.slot in joined) continue
+                val x = Hands.buttPoint(player, transform, settings.landmarkVisibility)?.x
+                val before = joined.indexOfFirst { slot ->
+                    val other = players.firstOrNull { it.slot == slot } ?: return@indexOfFirst false
+                    val otherX = Hands.buttPoint(other, transform, settings.landmarkVisibility)?.x
+                    x != null && otherX != null && otherX > x
+                }
+                joined.add(if (before < 0) joined.size else before, player.slot)
+            }
+        }
+        hands = if (transform == null) emptyList() else players.filterNot { it.isCoasting }.flatMap {
             Hands.points(it, transform, settings.landmarkVisibility, settings.limbInputMode)
         }
         clockMs += dtMs
@@ -96,12 +113,19 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx, context: 
                 val rx = 60f + (clockMs % 1800L)
                 fx.ambientDrop(rx, GameSpace.HEIGHT - 20f, ParticleStyle.BUBBLE_DROP, 0x8893C5FD.toInt(), vx = 0f, vy = -85f, size = 7f, lifeMs = 2200L)
             }
-            hands.forEachIndexed { idx, hand ->
-                if (idx < handTrails.size) handTrails[idx].record(hand.x, hand.y)
+            current.fill(false)
+            for (hand in hands) {
+                val i = hand.index
+                if (i !in handTrails.indices) continue
+                current[i] = true
+                if (trailOwner[i] != hand.trackId) handTrails[i].clear()
+                trailOwner[i] = hand.trackId
+                handTrails[i].record(hand.x, hand.y)
             }
+            for (i in current.indices) if (!current[i]) trailOwner[i] = null
         }
 
-        val events = logic.update(dtMs, hands)
+        val events = logic.update(dtMs, hands, players.count { !it.isCoasting })
         if (musicActive && !announcedStart) {
             announcedStart = true
             if (settings.soundOn) sound.play(SoundFx.Sfx.GO)
@@ -112,19 +136,22 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx, context: 
             fx.popup(tr("WAVE ${logic.wave}!", "موج ${logic.wave}!"), GameSpace.WIDTH / 2f, 290f, 0xFF7DD3FC.toInt(), 64f, 1100L)
             if (settings.soundOn) sound.play(SoundFx.Sfx.POWERUP)
         }
+        // A cluster can split under several limbs in one tick. Give it one audible accent.
+        if (settings.soundOn && logic.lastPopDetails.isNotEmpty()) {
+            val pops = logic.lastPopDetails
+            sound.play(when {
+                pops.any { it.triggeredFever } -> SoundFx.Sfx.FEVER
+                pops.any { it.kind == BubbleKind.SPIKY } -> SoundFx.Sfx.REEF_SPIKE
+                pops.size > 1 || pops.any { it.kind == BubbleKind.GOLDEN || it.streak % 5 == 0 } -> SoundFx.Sfx.REEF_PAIR
+                else -> SoundFx.Sfx.REEF_POP
+            })
+        }
         for (detail in logic.lastPopDetails) {
+            val labelX = detail.x.coerceIn(160f, GameSpace.WIDTH - 160f)
+            val labelY = (detail.y - 18f).coerceIn(285f, GameSpace.HEIGHT - 80f)
             if (detail.kind == BubbleKind.SPIKY) {
                 fx.burst(detail.x, detail.y, ParticleStyle.EMBER, 14, 0xFFFB7185.toInt(), speed = 340f, size = 14f)
-                fx.shake(12f, 220L)
-                fx.flash(0xFFEF4444.toInt(), 65, 160L)
-                fx.popup(
-                    if (detail.byButt) tr("OUCH! SPIKY BUTT!", "آخ! حباب خاردار!") else tr("OUCH! STREAK LOST", "آخ! زنجیره قطع شد"),
-                    detail.x,
-                    detail.y - 20f,
-                    0xFFFCA5A5.toInt(),
-                    42f,
-                )
-                if (settings.soundOn) sound.play(SoundFx.Sfx.HIT)
+                fx.popup(tr("Oops!", "آخ!"), labelX, labelY, 0xFFFCA5A5.toInt(), 42f)
             } else {
                 val color = when {
                     detail.kind == BubbleKind.GOLDEN -> 0xFFFFD166.toInt()
@@ -140,64 +167,22 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx, context: 
                 if (detail.triggeredFever) {
                     fx.confettiShower(GameSpace.WIDTH, 32)
                     fx.flash(0xFFEC4899.toInt(), 75, 220L)
-                    val feverMsg = if (detail.byButt) {
-                        tr("RAINBOW BOOTY FEVER ×2!", "تب رنگین‌کمانی ویژه ×۲!")
-                    } else {
-                        tr("RAINBOW FEVER ×2!", "تب رنگین‌کمانی ×۲!")
-                    }
-                    fx.popup(feverMsg, detail.x, detail.y - 30f, 0xFFFFE066.toInt(), 58f, 1200L)
-                    if (settings.soundOn) sound.play(SoundFx.Sfx.FEVER)
-                } else if (detail.kind == BubbleKind.GOLDEN) {
-                    fx.burst(detail.x, detail.y, ParticleStyle.SPARKLE, 12, 0xFFFFE066.toInt(), speed = 360f, size = 18f)
-                    val goldMsg = when {
-                        detail.byButt -> tr("+${detail.points} GOLD BUTT POP!", "+${detail.points} طلایی ویژه!")
-                        detail.byFoot -> tr("+${detail.points} GOLD KICK!", "+${detail.points} شوت طلایی!")
-                        else -> tr("+${detail.points} GOLD!", "+${detail.points} طلایی!")
-                    }
-                    fx.popup(goldMsg, detail.x, detail.y - 18f, 0xFFFFD166.toInt(), 52f)
-                    if (settings.soundOn) sound.play(SoundFx.Sfx.STAR_AWARD)
+                    fx.popup(tr("Rainbow ×2", "رنگین‌کمان ×۲"), labelX, labelY, 0xFFFFE066.toInt(), 43f)
                 } else {
-                    val label = when {
-                        detail.byButt && detail.streak >= 4 -> tr(
-                            "BOOTY STREAK ×${detail.streak}! +${detail.points}",
-                            "زنجیره ویژه ×${detail.streak}! +${detail.points}",
-                        )
-                        detail.byButt -> tr("BUTT POP! +${detail.points}", "ضربه ویژه! +${detail.points}")
-                        detail.byFoot && detail.streak >= 4 -> tr(
-                            "KICK +${detail.points}  ×${detail.streak}",
-                            "شوت +${detail.points}  ×${detail.streak}",
-                        )
-                        detail.byFoot -> tr("KICK +${detail.points}", "شوت +${detail.points}")
-                        detail.streak >= 4 -> "+${detail.points}  ×${detail.streak}"
-                        else -> "+${detail.points}"
+                    if (detail.kind == BubbleKind.GOLDEN) {
+                        fx.burst(detail.x, detail.y, ParticleStyle.SPARKLE, 12, 0xFFFFE066.toInt(), speed = 360f, size = 18f)
                     }
-                    val popColor = when {
-                        detail.byButt -> 0xFFFF8FAB.toInt()
-                        detail.byFoot -> 0xFFFFE066.toInt()
-                        else -> color
-                    }
-                    fx.popup(label, detail.x, detail.y - 15f, popColor, 44f)
-                    if (detail.streak > 0 && detail.streak % 5 == 0 && settings.soundOn) {
-                        sound.play(SoundFx.Sfx.COMBO_UP)
-                    }
+                    fx.popup("+${AppLocale.num(detail.points)}", labelX, labelY, color, 44f)
                 }
             }
         }
-        var popIdx = 0
         for (event in events) {
             when (event) {
                 is BubbleEvent.CountdownTick -> {
                     if (settings.soundOn) sound.play(SoundFx.Sfx.TICK)
                     VoiceCue.forCountdown(event.secondsLeft)?.let { sound.speak(it, interrupt = true) }
                 }
-                is BubbleEvent.Popped -> {
-                    val detail = logic.lastPopDetails.getOrNull(popIdx++)
-                    if (settings.soundOn) {
-                        val sfx = if (detail?.byButt == true && detail.kind != BubbleKind.SPIKY) SoundFx.Sfx.BOING else SoundFx.Sfx.POP
-                        sound.play(sfx)
-                    }
-                }
-                BubbleEvent.Go, BubbleEvent.Finished -> Unit
+                is BubbleEvent.Popped, BubbleEvent.Go, BubbleEvent.Finished -> Unit
             }
         }
     }
@@ -217,37 +202,16 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx, context: 
     )
 
     override fun draw(canvas: Canvas) {
-        val (sx, sy) = fx.shakeOffset()
-        canvas.withSave {
-            if (sx != 0f || sy != 0f) translate(sx, sy)
-            drawAmbientReef(this)
-            drawBubbles(this)
-            drawPops(this)
-            drawHands(this)
-        }
+        reef.draw(canvas, clockMs, logic.feverActive)
+        drawBubbles(canvas)
+        drawPops(canvas)
+        drawHands(canvas)
         fx.draw(canvas)
         drawHud(canvas)
         when (logic.phase) {
             BubblePhase.COUNTDOWN -> drawCountdown(canvas)
             BubblePhase.FINISHED -> drawResults(canvas)
             BubblePhase.PLAYING -> Unit
-        }
-    }
-
-    private fun drawAmbientReef(canvas: Canvas) {
-        (if (logic.feverActive) feverStage else reefStage).shade(canvas)
-        val t = (clockMs % 6000L) / 6000f
-        // Subtle sunbeams at top edges
-        fill.color = 0x107DD3FC
-        for (i in 0..2) {
-            val bx = 260f + i * 620f + sin(t * 2f * PI.toFloat() + i) * 35f
-            spikePath.rewind()
-            spikePath.moveTo(bx - 60f, 0f)
-            spikePath.lineTo(bx + 60f, 0f)
-            spikePath.lineTo(bx + 180f, 520f)
-            spikePath.lineTo(bx - 160f, 520f)
-            spikePath.close()
-            canvas.drawPath(spikePath, fill)
         }
     }
 
@@ -391,25 +355,24 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx, context: 
     }
 
     private fun drawHands(canvas: Canvas) {
-        hands.forEachIndexed { idx, h ->
+        for (h in hands) {
+            val idx = h.index
+            if (idx !in handTrails.indices) continue
             val pColor = Palette.player(h.slot)
             if (h.isButt) {
                 val r = handRadius * if (limbMode == LimbInputMode.BUTT_ONLY) 1.05f else 0.88f
-                if (idx < handTrails.size) handTrails[idx].draw(canvas, 0xFFFF8FAB.toInt(), r * 0.55f)
+                handTrails[idx].draw(canvas, 0xFFFF8FAB.toInt(), r * 0.55f)
                 ArcadeArt.drawButtBumper(canvas, h.x, h.y, r, pColor, emphasized = limbMode == LimbInputMode.BUTT_ONLY)
             } else {
-                val r = if (h.isFoot) handRadius * 0.92f else handRadius
-                if (idx < handTrails.size) handTrails[idx].draw(canvas, if (h.isFoot) 0xFFFFE066.toInt() else pColor, r * 0.55f)
-                fill.color = ColorUtils.setAlphaComponent(pColor, 48)
-                canvas.drawCircle(h.x, h.y, r * 1.28f, fill)
-                fill.color = ColorUtils.setAlphaComponent(pColor, 105)
+                val r = handRadius
+                handTrails[idx].draw(canvas, if (h.isFoot) 0xFFFFE066.toInt() else pColor, r * 0.55f)
+                fill.color = ColorUtils.setAlphaComponent(pColor, 42)
                 canvas.drawCircle(h.x, h.y, r, fill)
-                stroke.color = if (h.isFoot) 0xFFFFE066.toInt() else Color.WHITE
-                stroke.strokeWidth = if (h.isFoot) 5f else 4f
+                stroke.color = ColorUtils.setAlphaComponent(pColor, 195)
+                stroke.strokeWidth = 3f
                 canvas.drawCircle(h.x, h.y, r, stroke)
-                stroke.color = if (h.isFoot) Color.WHITE else pColor
-                stroke.strokeWidth = 7f
-                canvas.drawCircle(h.x, h.y, r * 0.80f, stroke)
+                fill.color = if (h.isFoot) 0xFFFFE066.toInt() else Color.WHITE
+                canvas.drawCircle(h.x, h.y, r * 0.23f, fill)
             }
         }
     }
@@ -432,12 +395,14 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx, context: 
         }
 
         val scores = logic.scores
-        val pillW = 200f
-        val gap = 22f
-        val totalW = scores.size * pillW + (scores.size - 1).coerceAtLeast(0) * gap
+        if (joined.size <= 1) return
+        val pillW = 180f
+        val gap = 12f
+        val totalW = joined.size * pillW + (joined.size - 1).coerceAtLeast(0) * gap
         val startX = cx - totalW / 2f
-        scores.forEachIndexed { slot, score ->
-            val l = startX + slot * (pillW + gap)
+        joined.forEachIndexed { index, slot ->
+            val score = scores[slot]
+            val l = startX + index * (pillW + gap)
             val r = l + pillW
             val pColor = Palette.player(slot)
             ArcadeArt.drawGlassPill(canvas, l, 118f, r, 174f, 22f, 0xD8101C30.toInt(), pColor, 2.5f)

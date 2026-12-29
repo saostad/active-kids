@@ -8,6 +8,9 @@ becomes the parent control panel. ESP32 accessories (wristbands, hit pads, LED t
 
 Everything runs on the phone. Video is never saved or uploaded.
 
+See the [game design and playtest guide](GAME_DESIGN.md) for the reference clips, lessons from
+Trail Dash and the checklist for reviewing each game on the emulator and TV.
+
 ## What works now
 
 - **Body tracking**: CameraX feeds MediaPipe Pose Landmarker (lite/full models, GPU with CPU fallback),
@@ -19,8 +22,10 @@ Everything runs on the phone. Video is never saved or uploaded.
   round itself and its screen goes black 20 seconds after the last touch; touch it to bring the controls
   back. **Dark phone screen while on TV** in **Settings → Camera & tracking** switches that off. The game
   opens full screen on the phone when using it by itself or mirroring it. Tap **Phone controls** for Settings.
-- **Bubble Pop**: a countdown, then bubbles float up for players to pop with their hands. Per-player
-  scores, a timer, a results screen and synthesized sound effects.
+- **Bubble Pop**: move to burst bubbles rising through a reef, crossing the water and fanning out.
+  In Settings → Game rules → Bubble Pop, **Pop movement** sets how much movement counts.
+  Set it to zero for stationary touches. **Extra bubbles per friend** controls how much the
+  arrival rate grows with additional players. Foot and hip modes keep targets within low reach.
 - **Trail Dash**: choose Sonic, Volt, Nova, or Blaze. There are 30 acts across eight original
   running worlds, World 9 **Jetstream Sky** and World 10 **Tidal Isles**. The first act of each
   new chapter is open immediately from the runner picker or stage selector.
@@ -35,7 +40,7 @@ Everything runs on the phone. Video is never saved or uploaded.
   Snowline Express and Copper Run use raised rails that follow the road through banked turns
   and switches. The rooftop path has its own metal panels. Snow, cinders and suspended ore
   buckets move on the round clock and freeze when the round pauses.
-  Tap **Islands** below Jet Flight for **10-1 Windward Bluffs**. Leap across the inlet,
+  Tap **Islands** below Back for **10-1 Windward Bluffs**. Leap across the inlet,
   then take a high road over the cliffs. **10-2 Regatta Pier** opens with a three-way fork
   among sailboats. **10-3 Storm Beacon** ends in a battle with a mechanical crab.
   Jump the full-width pontoons and duck under the low sails. Island progress unlocks

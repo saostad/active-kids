@@ -98,6 +98,9 @@ enum class LimbInputMode(
     val usesButt: Boolean get() = this == HANDS_FEET_BUTT || this == BUTT_ONLY
 }
 
+internal const val DEFAULT_BUBBLE_MOTION_PERCENT = 35
+internal const val DEFAULT_BUBBLE_FRIEND_PERCENT = 50
+
 /** Every tunable that changes how the app behaves. Defaults live here; the Settings screen edits them. */
 data class AppSettings(
     val language: AppLanguage = AppLanguage.DEFAULT,
@@ -134,6 +137,8 @@ data class AppSettings(
     val bubbleSizePercent: Float = 9f,
     val handRadiusPercent: Float = 5f,
     val bubbleRiseSeconds: Float = 6f,
+    val bubbleMotionPercent: Int = DEFAULT_BUBBLE_MOTION_PERCENT,
+    val bubbleFriendPercent: Int = DEFAULT_BUBBLE_FRIEND_PERCENT,
     val poseTolerancePercent: Float = 30f,
     val taekwondoBelt: TaekwondoBelt = TaekwondoBelt.ALL_BELTS,
     val pianoSong: PianoSong = PianoSong.NO_BATIDAO,
@@ -726,7 +731,23 @@ object SettingSpecs {
         write = { s, v -> s.copy(helperHintRepeats = v.roundToInt()) },
     )
     val round = listOf(roundSeconds, minimumWinSeconds, countdownSeconds, heartRecoverySeconds, helperHintRepeats)
-    val bubblePop = listOf(bubblesPerSecond, bubbleSizePercent, handRadiusPercent, bubbleRiseSeconds)
+    val bubbleMotionPercent = NumberSpec(
+        "bubbleMotionPercent", "Pop movement",
+        "How far a limb must move as a percentage of hand reach. Zero allows stationary touches.",
+        0f, 100f, 5f, enUnit = " %",
+        faLabel = "حرکت برای ترکاندن",
+        faHelp = "حداقل جابه‌جایی به درصد شعاع برخورد دست. با صفر، تماس بدون حرکت هم امتیاز دارد.",
+        read = { it.bubbleMotionPercent.toFloat() }, write = { s, v -> s.copy(bubbleMotionPercent = v.roundToInt()) },
+    )
+    val bubbleFriendPercent = NumberSpec(
+        "bubbleFriendPercent", "Extra bubbles per friend",
+        "Extra bubbles for each additional player. The total stays within the maximum spawn rate.",
+        0f, 100f, 5f, enUnit = " %",
+        faLabel = "حباب اضافه برای هر دوست",
+        faHelp = "با ورود هر بازیکن، سرعت تولید حباب تا سقف مجاز بیشتر می‌شود.",
+        read = { it.bubbleFriendPercent.toFloat() }, write = { s, v -> s.copy(bubbleFriendPercent = v.roundToInt()) },
+    )
+    val bubblePop = listOf(bubblesPerSecond, bubbleSizePercent, handRadiusPercent, bubbleRiseSeconds, bubbleMotionPercent, bubbleFriendPercent)
     val runnerStrideSeconds = NumberSpec(
         "runnerStrideSeconds",
         "Running animation cycle",

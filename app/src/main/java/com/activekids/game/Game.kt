@@ -430,7 +430,9 @@ object Hands {
         fun pick(primary: Int, fallback: Int, isFoot: Boolean): HandPoint? {
             val chosen = lm.getOrNull(primary)?.takeIf { it.visibility >= minVisibility }
                 ?: lm.getOrNull(fallback)?.takeIf { it.visibility >= minVisibility }
-            return chosen?.let { HandPoint(player.slot, transform.mapX(it.x), transform.mapY(it.y), isFoot = isFoot) }
+            val right = primary == PoseLandmarks.RIGHT_INDEX || primary == PoseLandmarks.RIGHT_FOOT_INDEX
+            return chosen?.let { HandPoint(player.slot, transform.mapX(it.x), transform.mapY(it.y),
+                isFoot = isFoot, right = right, trackId = player.trackId) }
         }
         val hands = if (includeHands) PAIRS.mapNotNull { (tip, wrist) -> pick(tip, wrist, isFoot = false) } else emptyList()
         val feet = if (includeFeet) FOOT_PAIRS.mapNotNull { (toe, ankle) -> pick(toe, ankle, isFoot = true) } else emptyList()
@@ -465,6 +467,6 @@ object Hands {
             }
             else -> return null
         }
-        return HandPoint(player.slot, transform.mapX(hx), transform.mapY(hy), isFoot = false, isButt = true)
+        return HandPoint(player.slot, transform.mapX(hx), transform.mapY(hy), isButt = true, trackId = player.trackId)
     }
 }

@@ -94,6 +94,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
     private val meteorBodyCx = FloatArray(4) { GameSpace.WIDTH / 2f }
     private val lavaBodyCx = FloatArray(4) { Float.NaN }
     private val volleyBodyCx = FloatArray(4) { Float.NaN }
+    private val bubbleBodyCx = FloatArray(4) { Float.NaN }
 
     private val backdrop: Bitmap by lazy { createLivingRoomBackdrop() }
     private val rosterBackdrops by lazy {
@@ -117,6 +118,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         this.seats = seats.coerceIn(1, 4)
         lavaBodyCx.fill(Float.NaN)
         volleyBodyCx.fill(Float.NaN)
+        bubbleBodyCx.fill(Float.NaN)
         engine.simulatedInputActive = true
         engine.simulatedRosterActive = testRoster
         rosterFirstJoinMs = null
@@ -300,15 +302,31 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 buildPoseFromGuide(baseCx, baseHipY, torso, game.activeGuide, mirror)
             }
             is BubblePopGame -> {
-                val safeBubbles = game.activeBubbles.filter { it.kind != BubbleKind.SPIKY && it.y in 210f..920f }
-                val leftTarget = safeBubbles.filter { it.x <= baseCx + 90f }.minByOrNull { Point(it.x, it.y).distanceTo(smoothedHands[slot][0]) }
-                val rightTarget = safeBubbles.filter { it.x >= baseCx - 90f && it.id != leftTarget?.id }.minByOrNull { Point(it.x, it.y).distanceTo(smoothedHands[slot][1]) }
+                val lane = GameSpace.WIDTH / totalPlayers
+                val home = (slot + .5f) * lane
+                val safeBubbles = game.activeBubbles.filter {
+                    it.kind != BubbleKind.SPIKY && it.y in 210f..890f && kotlin.math.abs(it.x - home) <= lane / 2
+                }
+                // Take a step instead of stretching an arm all the way across the TV.
+                val last = bubbleBodyCx[slot].takeIf(Float::isFinite) ?: home
+                val aim = safeBubbles.minByOrNull { it.y }?.x ?: home
+                val space = (lane * .5f - torso * .75f).coerceAtLeast(0f)
+                val stop = aim.coerceIn(home - space, home + space)
+                val cx = last + (stop - last).coerceIn(-16f, 16f)
+                bubbleBodyCx[slot] = cx
+                fun reach(side: Float, point: Point): Point {
+                    val shoulder = Point(cx + side * torso * .36f, baseHipY - torso)
+                    val scale = (torso * 1.18f / point.distanceTo(shoulder).coerceAtLeast(1f)).coerceAtMost(1f)
+                    return Point(shoulder.x + (point.x - shoulder.x) * scale, shoulder.y + (point.y - shoulder.y) * scale)
+                }
+                val leftTarget = safeBubbles.filter { it.x <= cx + 90f }.minByOrNull { Point(it.x, it.y).distanceTo(smoothedHands[slot][0]) }
+                val rightTarget = safeBubbles.filter { it.x >= cx - 90f && it.id != leftTarget?.id }.minByOrNull { Point(it.x, it.y).distanceTo(smoothedHands[slot][1]) }
                 when {
                     buttOnly -> {
                         val bTarget = safeBubbles.filter { it.y in 440f..880f }
-                            .minByOrNull { Point(it.x, it.y).distanceTo(Point(baseCx, baseHipY)) }
+                            .minByOrNull { Point(it.x, it.y).distanceTo(Point(cx, baseHipY)) }
                             ?: safeBubbles.firstOrNull()
-                        val targetCx = bTarget?.x ?: (baseCx + sin(t * 2.1f) * 140f)
+                        val targetCx = bTarget?.x ?: (cx + sin(t * 2.1f) * 140f)
                         val targetHipY = bTarget?.y?.coerceIn(470f, 860f) ?: baseHipY
                         val hipPt = smoothHand(slot, 0, targetCx, targetHipY, 45f)
                         buildStandingPose(
@@ -319,24 +337,24 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                         )
                     }
                     feetOnly -> {
-                        val lowTarget = safeBubbles.filter { it.y >= baseHipY - 30f }.minByOrNull { it.y } ?: leftTarget ?: rightTarget
-                        val lf = lowTarget?.takeIf { it.x <= baseCx }?.let { Point(it.x, it.y) }
-                        val rf = lowTarget?.takeIf { it.x > baseCx }?.let { Point(it.x, it.y) }
+                        val lowTarget = safeBubbles.filter { it.y >= baseHipY && kotlin.math.abs(it.x - cx) <= torso }.minByOrNull { it.y }
+                        val lf = lowTarget?.takeIf { it.x <= cx }?.let { Point(it.x, it.y) }
+                        val rf = lowTarget?.takeIf { it.x > cx }?.let { Point(it.x, it.y) }
                         buildStandingPose(
-                            baseCx, baseHipY, torso,
-                            Point(baseCx - torso * 0.55f, baseHipY - torso * 0.05f),
-                            Point(baseCx + torso * 0.55f, baseHipY - torso * 0.05f),
+                            cx, baseHipY, torso,
+                            Point(cx - torso * 0.55f, baseHipY - torso * 0.05f),
+                            Point(cx + torso * 0.55f, baseHipY - torso * 0.05f),
                             mirror, leftFootTarget = lf, rightFootTarget = rf,
                         )
                     }
                     else -> {
-                        val lx = leftTarget?.x ?: (baseCx - torso * 0.72f + sin(t * 2.3f) * 80f)
+                        val lx = leftTarget?.x ?: (cx - torso * 0.72f + sin(t * 2.3f) * 80f)
                         val ly = leftTarget?.y ?: (baseHipY - torso * 0.9f)
-                        val rx = rightTarget?.x ?: (baseCx + torso * 0.72f + sin(t * 2.1f + 1f) * 80f)
+                        val rx = rightTarget?.x ?: (cx + torso * 0.72f + sin(t * 2.1f + 1f) * 80f)
                         val ry = rightTarget?.y ?: (baseHipY - torso * 0.9f)
                         val lh = smoothHand(slot, 0, lx, ly, 42f)
                         val rh = smoothHand(slot, 1, rx, ry, 42f)
-                        buildStandingPose(baseCx, baseHipY, torso, lh, rh, mirror)
+                        buildStandingPose(cx, baseHipY, torso, reach(-1f, lh), reach(1f, rh), mirror)
                     }
                 }
             }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.activekids.ActiveKidsApp
+import com.activekids.i18n.tr
 import java.io.IOException
 
 /**
@@ -16,6 +17,7 @@ internal class BubblePopAssets(
     val gold: Bitmap?,
     val rainbow: Bitmap?,
     val spiky: Bitmap?,
+    val reef: Bitmap?,
 ) {
     companion object {
         /** Share of a bubble sprite's width the bubble itself fills (sphere radius 1 under a 2.5-unit camera). */
@@ -41,10 +43,12 @@ internal class BubblePopAssets(
                     gold = decode("bubble_gold"),
                     rainbow = decode("bubble_rainbow"),
                     spiky = decode("bubble_spiky"),
+                    reef = decode("reef"),
                 )
                 if (missing.isNotEmpty()) {
-                    (appCtx as? ActiveKidsApp)?.notices?.fallback("bubble-pop-art", "Bubble Pop is using simplified bubbles.",
-                        "bubble-pop", "load bubble sprites", "missing or invalid bitmap", "vector bubbles",
+                    (appCtx as? ActiveKidsApp)?.notices?.fallback("bubble-pop-art",
+                        tr("Bubble Pop artwork is incomplete. Reinstall to restore it.", "تصویرهای بازی حباب کامل نیست. برنامه را دوباره نصب کنید."),
+                        "bubble-pop", "load bubble artwork", "missing or invalid bitmap", "simplified artwork",
                         mapOf("assets" to missing.joinToString(",")))
                 }
                 cachedContext = appCtx
@@ -53,6 +57,6 @@ internal class BubblePopAssets(
             }
         }
 
-        internal val EMPTY = BubblePopAssets(List(BubblePopLogic.BUBBLE_COLORS) { null }, null, null, null)
+        internal val EMPTY = BubblePopAssets(List(BubblePopLogic.BUBBLE_COLORS) { null }, null, null, null, null)
     }
 }
