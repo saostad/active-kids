@@ -52,7 +52,12 @@ internal class TrailSection(
     /** Half the length of a hole in the sky road. */
     val gapHalf: Float = 0f,
     gapFractions: List<Float> = listOf(0.40f, 0.62f),
+    val halfWidth: Float = HALF,
 ) {
+    // Preserve the clear space between the outer kerbs when two decks widen.
+    private val separation = 2f * (halfWidth - HALF)
+    private val sideDistance = SIDE + separation
+    private val highDistance = HIGH_SIDE + separation
     val end = start + length
     val splits = kind == TrailSpecial.FORK || kind == TrailSpecial.TRIPLE || kind == TrailSpecial.HIGH_ROAD
     val sky: TrailRoad? = roads.entries.firstOrNull { it.value == TrailRoadKind.SKY }?.key
@@ -62,7 +67,7 @@ internal class TrailSection(
 
     /** Ground and air commit a lane at the same fork line. */
     fun choose(lane: TrailLane, side: Float, jumping: Boolean): TrailRoad = when (kind) {
-        TrailSpecial.TRIPLE -> TrailRoad.entries[lane.ordinal]
+        TrailSpecial.TRIPLE -> TrailRoad.entries[1 + lane.offset.coerceIn(-1, 1)]
         TrailSpecial.HIGH_ROAD -> if (jumping) checkNotNull(sky) else TrailRoad.MAIN
         else -> if (side > 0f) TrailRoad.RIGHT else TrailRoad.LEFT
     }
@@ -74,7 +79,7 @@ internal class TrailSection(
         if (!splits || road == TrailRoad.MAIN || s <= start || s >= end) return 0f
         if (kind == TrailSpecial.HIGH_ROAD && road != sky) return 0f
         val way = if (road == TrailRoad.LEFT) -1f else 1f
-        return way * if (kind == TrailSpecial.HIGH_ROAD) HIGH_SIDE * parted(s, LEAP) else SIDE * parted(s, PART)
+        return way * if (kind == TrailSpecial.HIGH_ROAD) highDistance * parted(s, LEAP) else sideDistance * parted(s, PART)
     }
 
     /** How high a road is, or the runner's way through the air where the road is missing. */
@@ -129,19 +134,19 @@ internal class TrailSection(
 
     /** The edges of a road from its own middle. Where two roads touch, each ends at the line between them. */
     fun edges(road: TrailRoad, s: Float): Pair<Float, Float> {
-        if (kind != TrailSpecial.FORK && kind != TrailSpecial.TRIPLE) return -HALF to HALF
-        if (road == TrailRoad.MAIN && (s < start || s > end)) return -HALF to HALF
-        val apart = SIDE * parted(s, PART)
-        val line = if (kind == TrailSpecial.TRIPLE) max(LANE_LINE, min(HALF, apart / 2f)) else 0f
+        if (kind != TrailSpecial.FORK && kind != TrailSpecial.TRIPLE) return -halfWidth to halfWidth
+        if (road == TrailRoad.MAIN && (s < start || s > end)) return -halfWidth to halfWidth
+        val apart = sideDistance * parted(s, PART)
+        val line = if (kind == TrailSpecial.TRIPLE) max(LANE_LINE, min(halfWidth, apart / 2f)) else 0f
         return when (road) {
-            TrailRoad.LEFT -> -HALF to min(HALF, apart - line)
+            TrailRoad.LEFT -> -halfWidth to min(halfWidth, apart - line)
             TrailRoad.MAIN -> -line to line
-            TrailRoad.RIGHT -> max(-HALF, line - apart) to HALF
+            TrailRoad.RIGHT -> max(-halfWidth, line - apart) to halfWidth
         }
     }
 
     /** How much wider than one road all of it is, to each side. */
-    fun spread(s: Float): Float = if (!splits) 0f else if (kind == TrailSpecial.HIGH_ROAD) HIGH_SIDE * parted(s, LEAP) else SIDE * parted(s, PART)
+    fun spread(s: Float): Float = if (!splits) 0f else if (kind == TrailSpecial.HIGH_ROAD) highDistance * parted(s, LEAP) else sideDistance * parted(s, PART)
 
     /** How deep the land falls away below the road. */
     fun gorge(s: Float): Float =
@@ -187,7 +192,12 @@ internal class TrailPlan(
     private val finish: Float? = null,
     val glass: Float = 0f,
     val bridgeDetail: Int = 0,
+    val bridgeLines: Int = Int.MAX_VALUE,
+    val lanes: List<TrailLane> = TrailLane.classic,
 ) {
+    val extraWidth = (lanes.size - TrailLane.classic.size) / 2 * TrailWorld.LANE
+    val halfWidth = TrailSection.HALF + extraWidth
+    val widthScale = halfWidth / TrailSection.HALF
     val tour = if (zone == TrailZone.WORLD_TOUR) WorldTour(act, checkNotNull(finish)) else null
     /** Never turn missing road into a pane. Loops and jumps keep their solid approach and landing. */
     fun glassAt(s: Float): Float {
@@ -280,7 +290,7 @@ internal class TrailPlan(
                 TrailSpecial.BIG_JUMP -> TrailSection.RAMP + flight + TrailSection.LANDING
                 else -> branch.coerceAtLeast(MIN_BRANCH)
             },
-            roads, flight, gapHalf = (perSecond * 0.15f).coerceIn(3.9f, 5f),
+            roads, flight, halfWidth = halfWidth, gapHalf = (perSecond * 0.15f).coerceIn(3.9f, 5f),
         )
     }
 
@@ -341,8 +351,8 @@ internal class TrailPlan(
                 out[index + 5] = lift
                 if (lift > 0f) return
             }
-            out[index + 6] = -TrailSection.HALF
-            out[index + 7] = TrailSection.HALF
+            out[index + 6] = -halfWidth
+            out[index + 7] = halfWidth
             return
         }
         for (road in TrailRoad.entries) {

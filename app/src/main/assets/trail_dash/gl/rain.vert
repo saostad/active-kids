@@ -21,7 +21,7 @@ void main() {
     p += (x+rail.x)*right;
     float cycle = fract(h.y+uEye.w*(1.1+.28*h.z));
     bool deck = x>rail.z && x<rail.w;
-    if (deck) p += (rail.y+.025+step(3.56,abs(x))*.16)*up;
+    if (deck) p += (rail.y+.025+step(3.56 + uExtraWidth,abs(x))*.16)*up;
     else p.y = land[0].low.a + uStorm.y*seaHeight(p.xz,uEye.w)+.06;
     local = vec2(gl_VertexID & 1, gl_VertexID >> 1)*2.-1.;
     float fade = (1.-smoothstep(24.,43.,at-uRunner.x))*smoothstep(-3.,1.,at-uRunner.x);

@@ -134,7 +134,7 @@ class TrailDashLogicTest {
         repeat(480) {
             trail.advance(250L, center)
             trail.obstacles.groupBy { it.arrivesAtMs }.forEach { (arrival, obstacles) ->
-                rows[arrival] = TrailLane.entries.toSet() - obstacles.map { it.lane }.toSet()
+                rows[arrival] = trail.lanes.toSet() - obstacles.map { it.lane }.toSet()
             }
         }
         var extraGaps = 0
@@ -342,13 +342,9 @@ class TrailDashLogicTest {
             val targetLane = when {
                 maxRings >= 3 -> obs.firstOrNull()?.lane ?: trail.lane
                 ring != null && obs.none { it.lane == ring.lane } -> ring.lane
-                else -> TrailLane.entries.first { l -> obs.none { it.lane == l } }
+                else -> trail.lanes.first { l -> obs.none { it.lane == l } }
             }
-            val hx = when (targetLane) {
-                TrailLane.LEFT -> 810f
-                TrailLane.CENTER -> 950f
-                TrailLane.RIGHT -> 1090f
-            }
+            val hx = 950f + targetLane.offset * 140f
             trail.advance(dt, Point(hx, 700f))
             if (trail.rings > maxRings) maxRings = trail.rings
             if (trail.rings >= 3 && trail.stumbleMs == 0L && trail.speedMultiplier > 1.0f) {
@@ -389,13 +385,9 @@ class TrailDashLogicTest {
                     obs.first { it.kind == TrailObstacleKind.BOULDER }.lane
                 pad != null -> pad.lane
                 box != null -> box.lane
-                else -> TrailLane.entries.first { l -> obs.none { it.lane == l } }
+                else -> trail.lanes.first { l -> obs.none { it.lane == l } }
             }
-            val hx = when (targetLane) {
-                TrailLane.LEFT -> 810f
-                TrailLane.CENTER -> 950f
-                TrailLane.RIGHT -> 1090f
-            }
+            val hx = 950f + targetLane.offset * 140f
             val raiseHand = trail.heldPowerUp == TrailPowerUp.TURBO_BOOST
             val pose = MotionPose(
                 left = Arm(Point(hx - 60f, 500f), Point(hx - 80f, 660f)),
@@ -438,12 +430,8 @@ class TrailDashLogicTest {
                 val box = trail.trackItems.firstOrNull {
                     it.kind == TrailTrackItemKind.ITEM_BOX && trail.itemProgress(it) in 0.45f..0.96f
                 }
-                val lane = box?.lane ?: TrailLane.entries.first { l -> obs.none { it.lane == l } }
-                val hx = when (lane) {
-                    TrailLane.LEFT -> 810f
-                    TrailLane.CENTER -> 950f
-                    TrailLane.RIGHT -> 1090f
-                }
+                val lane = box?.lane ?: trail.lanes.first { l -> obs.none { it.lane == l } }
+                val hx = 950f + lane.offset * 140f
                 val held = trail.heldPowerUp
                 val raise = held != null
                 val pose = MotionPose(
@@ -485,7 +473,7 @@ class TrailDashLogicTest {
         }
         assertTrue(byArrival.size >= 40)
         for ((ts, lanesBlocked) in byArrival) {
-            assertTrue("Row at $ts blocked all 3 lanes: $lanesBlocked", lanesBlocked.size < TrailLane.entries.size)
+            assertTrue("Row at $ts blocked all 3 lanes: $lanesBlocked", lanesBlocked.size < trail.lanes.size)
         }
     }
 
@@ -625,13 +613,9 @@ class TrailDashLogicTest {
             val targetLane = when {
                 trail.turboSmashMs > 0L && obs.isNotEmpty() -> obs.first().lane
                 pad != null -> pad.lane
-                else -> TrailLane.entries.first { l -> obs.none { it.lane == l } }
+                else -> trail.lanes.first { l -> obs.none { it.lane == l } }
             }
-            val hx = when (targetLane) {
-                TrailLane.LEFT -> 810f
-                TrailLane.CENTER -> 950f
-                TrailLane.RIGHT -> 1090f
-            }
+            val hx = 950f + targetLane.offset * 140f
             val hadSmashBefore = trail.turboSmashMs > 0L
             trail.advance(100L, Point(hx, 700f))
             if (trail.events.any { it.type == TrailEventType.BOOST_PAD }) {
@@ -679,13 +663,9 @@ class TrailDashLogicTest {
                 val targetLane = when {
                     trail.shieldActive && obs.isNotEmpty() -> obs.first().lane
                     box != null && box.powerUp == TrailPowerUp.RING_MAGNET -> box.lane
-                    else -> TrailLane.entries.first { l -> obs.none { it.lane == l } }
+                    else -> trail.lanes.first { l -> obs.none { it.lane == l } }
                 }
-                val hx = when (targetLane) {
-                    TrailLane.LEFT -> 810f
-                    TrailLane.CENTER -> 950f
-                    TrailLane.RIGHT -> 1090f
-                }
+                val hx = 950f + targetLane.offset * 140f
                 val raise = trail.heldPowerUp == TrailPowerUp.RING_MAGNET
                 val pose = MotionPose(
                     left = Arm(Point(hx - 60f, 500f), Point(hx - 80f, 660f)),
@@ -743,12 +723,8 @@ class TrailDashLogicTest {
         var p2EarnedAfterOut = 0
         for (i in 0 until 60) {
             val obs = duo.obstacles.filter { duo.progress(it) in 0.48f..0.98f }
-            val safeLane = TrailLane.entries.first { l -> obs.none { it.lane == l } }
-            val shift2 = when (safeLane) {
-                TrailLane.LEFT -> -120f
-                TrailLane.CENTER -> 0f
-                TrailLane.RIGHT -> 120f
-            }
+            val safeLane = duo.lanes.first { l -> obs.none { it.lane == l } }
+            val shift2 = safeLane.offset * 120f
             val gained = duo.advancePlayers(
                 100L,
                 mapOf(

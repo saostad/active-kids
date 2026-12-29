@@ -42,7 +42,7 @@ internal class BridgeStorm private constructor(
             val lamp = FloatArray(4)
             val s = tower - base
             if (s in -3f..TrailWorld.LAST) {
-                val x = SIDE + (plan.at(tower)?.spread(tower) ?: 0f)
+                val x = SIDE + plan.extraWidth + (plan.at(tower)?.spread(tower) ?: 0f)
                 val grow = TrailWorld.grown(s)
                 scene.put("storm_watch", x, 0f, s, grow)
                 scene.put(if (layer >= 5) "storm_lens" else "storm_pane", x, LENS * grow, s, grow)
@@ -67,7 +67,7 @@ internal class BridgeStorm private constructor(
                 val spread = section?.spread(at) ?: 0f
                 if (i.mod(5) == 0 && section?.kind != TrailSpecial.BIG_JUMP) {
                     val sign = if (i.mod(2) == 0) -1f else 1f
-                    val x = sign * (19f + spread + 8f * sin(i * 2.37f))
+                    val x = sign * (19f + plan.extraWidth + spread + 8f * sin(i * 2.37f))
                     if (sign < 0f || kotlin.math.abs(at - tower) > 18f) {
                         scene.put(if (i.mod(3) == 0) "storm_stack" else "storm_reef", x, -1f, ahead,
                             TrailWorld.grown(ahead) * (1.1f + .45f * sin(i * 4.21f)), i * 1.67f, Scene.SEA)
@@ -75,7 +75,7 @@ internal class BridgeStorm private constructor(
                 }
                 if (ahead > 84f || section != null || plan.glassAt(at) <= 0f) continue
                 val fade = TrailSection.smooth((84f - ahead) / 18f)
-                for (dir in listOf(-1f, 1f)) scene.put("storm_railing", dir * 3.95f, 0f, ahead, fade)
+                for (dir in listOf(-1f, 1f)) scene.put("storm_railing", dir * (3.95f + plan.extraWidth), 0f, ahead, fade)
                 if (i.mod(2) == 0) scene.put("storm_brace", 0f, 0f, ahead, fade)
             }
             val daylight = 1f + .12f * sin(time * .00093f) + .11f * sin(time * .0017f)

@@ -66,7 +66,7 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
         for (slot in ceil(section.start / 9f).toInt()..floor(section.end / 9f).toInt()) {
             val at = slot * 9f
             val s = at - base
-            val room = section.spread(at) - 7f
+            val room = section.spread(at) - 7f - plan.extraWidth
             if (s < 1f || s > TrailWorld.LAST || room < 0.5f) continue
             val mesh = ISLAND[z - 1].let { it[(chance(slot, 51) * it.size).toInt()] }
             scene.put(mesh, (chance(slot, 52) * 2f - 1f) * room, -0.8f, s, (0.85f + 0.4f * chance(slot, 53)) * TrailWorld.grown(s), chance(slot, 54) * 6.28f, Scene.LAND)
@@ -77,7 +77,7 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
         // Starts where the other roads are far enough away for its walls.
         fun apart(s: Float) = section.spread(s) * if (section.kind == TrailSpecial.FORK) 2f else 1f
         var from = section.start
-        while (apart(from) < CAVE_ROOM && from < section.end) from += 2f
+        while (apart(from) < CAVE_ROOM + 2f * plan.extraWidth && from < section.end) from += 2f
         val pieces = ((section.start + section.end - from - from) / PIECE).toInt()
         val ground = Scene.on(road)
         for (i in 0 until pieces) {
@@ -86,7 +86,7 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
             if (s < -6f || s > TrailWorld.LAST - 6f) continue
             scene.put("cave$z", 0f, 0f, s, ground = ground)
             if (i % 2 == 0 && s > 1f) for (side in listOf(-1f, 1f)) {
-                scene.halo(side * 4.2f + section.offset(road, at), 1.7f + section.height(road, at), s, 2.4f, LAMPS[z - 1], 0.30f)
+                scene.halo(side * 4.2f * plan.widthScale + section.offset(road, at), 1.7f + section.height(road, at), s, 2.4f, LAMPS[z - 1], 0.30f)
             }
         }
     }
@@ -97,7 +97,7 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
             val s = at - base
             if (s < 1f || s > TrailWorld.LAST || section.height(road, at) < 2.5f || !section.paved(road, at) || section.gaps.any { abs(it - at) < section.gapHalf + 2f }) continue
             if (z == 5 && s > 5.5f && section.gaps.none { abs(it - at) < section.gapHalf + 6f }) {
-                for (lane in -1..1) scene.put("z5e", lane * TrailWorld.LANE, -3.24f, s - 5.5f, ground = Scene.on(road))
+                for (lane in plan.lanes) scene.put("z5e", lane.offset * TrailWorld.LANE, -3.24f, s - 5.5f, ground = Scene.on(road))
             }
             scene.put("pier", 0f, -1.2f, s, ground = Scene.on(road))
         }
@@ -162,7 +162,7 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
             val grown = TrailWorld.grown(s)
             fun friends(mesh: String, count: Int, size: Float) = repeat(count) { i ->
                 val hop = abs(sin(t * 6.5f + i * 1.1f + slot)) * 0.7f * near
-                val side = way * (5.1f + i * 1.15f + chance(slot * 8 + i, 71) * 0.5f)
+                val side = way * (5.1f + plan.extraWidth + i * 1.15f + chance(slot * 8 + i, 71) * 0.5f)
                 scene.put(mesh, side, -0.75f + hop, s + i * 1.3f, size * (1f + 0.2f * chance(slot * 8 + i, 72)) * grown, yaw = way * 0.5f * near, ground = Scene.LAND,
                     sway = 0.28f * sin(t * 9f + i) * (0.25f + 0.75f * near), stretch = 0.12f * near * sin(t * 13f + i * 2.2f))
             }
@@ -173,7 +173,7 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
             }
             fun flutter(mesh: String, count: Int, size: Float, height: Float, beat: Float) = repeat(count) { i ->
                 val a = t * (0.9f + 0.2f * i) + i * 2.1f + slot
-                scene.put(mesh, way * (5.6f + 1.6f * i / count) + 0.9f * cos(a), height + 0.6f * sin(a * 1.7f) + 3.5f * near * near, s + 1.5f * sin(a), size * grown, yaw = a, wing = beat * sin(t * 17f + i * 2f))
+                scene.put(mesh, way * (5.6f + plan.extraWidth + 1.6f * i / count) + 0.9f * cos(a), height + 0.6f * sin(a * 1.7f) + 3.5f * near * near, s + 1.5f * sin(a), size * grown, yaw = a, wing = beat * sin(t * 17f + i * 2f))
             }
             val r = chance(slot, 73)
             when (zoneAt(at).sceneryNumber) {

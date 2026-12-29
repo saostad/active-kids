@@ -29,13 +29,13 @@ void main() {
             return;
         }
         if (vRoad.z < .5) {
-            // Three laminated panes across, alternating polished and brushed joints.
+            // One laminated pane per lane, alternating polished and brushed joints.
             vec2 d = abs(fract(vec2(x / 2.3, s / 6.)) - .5) * vec2(2.3, 6.);
             float fw = clamp(fwidth(s), .008, .4);
             float joint = 1. - smoothstep(.026, .055 + fw, d.y);
             float seam = 1. - smoothstep(.021, .046 + fwidth(x), d.x);
             float frame = max(seam, joint * (1.-.82*blur));
-            float rim = smoothstep(3.29, 3.48, abs(x));
+            float rim = smoothstep(3.29, 3.48, abs(x)-uExtraWidth);
             float pin = 1. - smoothstep(.052, .091 + fw, length(d - vec2(.115,.14)));
             frame = max(frame, max(pin * (1.-blur), rim));
             // The sky reflection changes with the viewing angle. Keep the centre clear.
@@ -98,7 +98,7 @@ void main() {
                 gloss = .86;
             }
         } else if (pattern > 2.5) {
-            // Gauge and sleeper spacing are shared with the three runner lanes.
+            // Gauge and sleeper spacing are shared with the running lanes.
             side = abs(x - 2.3*floor(x/2.3+.5));
             float ballast = texture(uNoise,vec2(s*.31,x*.37)).g;
             float crossTie = abs(fract(s*.75)-.5);
@@ -117,7 +117,7 @@ void main() {
         base = mix(l.roadB.rgb, l.roadA.rgb, check);
         base *= 0.86 + 0.28 * texture(uNoise, vec2(x, s) * 0.071).g;
         if (pattern > 4.5) {
-            float edge = smoothstep(2.9,3.52,abs(x));
+            float edge = smoothstep(2.9,3.52,abs(x)-uExtraWidth);
             if (pattern < 5.5) {
                 float worn = 1.-smoothstep(.53,.96,abs(x-2.3*floor(x/2.3+.5)));
                 float turf = texture(uNoise,vec2(x*.74,s*.41)).b;
@@ -163,13 +163,15 @@ void main() {
             }
         }
         // Lane lines and arrows that run ahead.
-        float lanes = line(abs(x), 1.15, 0.045) * step(0.35, fract(s / 4.0) + blur);
+        float divider = line(abs(x), 1.15, 0.045);
+        if (uExtraWidth > 0.) divider += line(abs(x), 3.45, 0.045);
+        float lanes = divider * step(0.35, fract(s / 4.0) + blur);
         base = mix(base, vec3(1.0), lanes * 0.8 * (1.-step(2.5,pattern)));
         float arrow = fract((s - abs(fract((x + 3.45) / 2.3) - 0.5) * 1.7) / 12.0 - uEye.w * 0.9);
         float mine = (1.0 - smoothstep(0.95, 1.2, abs(x - uPlace.y))) * step(abs(float(vRibbon) - uPlace.x), 0.5);
         float sweep = smoothstep(0.90, 0.97, arrow) * step(arrow, 0.985);
         glow += sweep * mine * (0.10 + 0.55 * uRunner.w);
-        glow += line(abs(x), 3.42, 0.06) * 0.85;
+        glow += line(abs(x), 3.42 + uExtraWidth, 0.06) * 0.85;
     } else if (vRoad.z < 1.5) {
         float band = clamp((abs(fract(s / 3.0) - 0.5) * 2.0 - 0.5) / max(fwidth(s / 3.0) * 2.0, 0.02), -1.0, 1.0) * 0.5 + 0.5;
         base = mix(l.kerbA.rgb, l.kerbB.rgb, mix(band, 0.5, blur));
@@ -200,7 +202,7 @@ void main() {
     } else if (l.roadB.a > 2.5 && l.roadB.a < 4.5) {
         // Pools of light on the track are locked to the 12 m support spacing.
         float span = abs(mod(s+6.,12.)-6.);
-        float edgeShade = smoothstep(1.85,4.18,abs(x));
+        float edgeShade = smoothstep(1.85,4.18,abs(x)-uExtraWidth);
         if (l.roadB.a > 3.5) {
             float pool = exp2(-.23*span*span);
             lit *= vec3(.63,.68,.91) + pool*vec3(.68,.32,.065);

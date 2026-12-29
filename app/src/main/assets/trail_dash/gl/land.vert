@@ -12,7 +12,7 @@ void main() {
     landFrame(s, at, right);
     vLand = s < uAhead.w ? 0 : 1;
     vec3 shape = s < uAhead.w ? uShape[0] : uShape[1];
-    float side = sign(aSpot.x) * (4.4 + pow(abs(aSpot.x), 2.1) * 170.0);
+    float side = sign(aSpot.x) * (4.4 + uExtraWidth + pow(abs(aSpot.x), 2.1) * 170.0);
     int i; float t;
     node(s, i, t);
     float spread = mix(texelFetch(uPath, ivec2(3, i), 0).w, texelFetch(uPath, ivec2(3, i + 1), 0).w, t);

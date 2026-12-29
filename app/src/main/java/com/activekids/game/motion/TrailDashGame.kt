@@ -184,6 +184,8 @@ internal class TrailDashGame(
     internal fun activeObstacles(slot: Int): Iterable<TrailObstacle> = run(slot)?.trail?.obstacles ?: emptyList()
     internal fun activeCoins(slot: Int): Iterable<TrailCoin> = run(slot)?.trail?.coins ?: emptyList()
     internal fun activeTrackItems(slot: Int): Iterable<TrailTrackItem> = run(slot)?.trail?.trackItems ?: emptyList()
+    internal val runningLanes get() = TrailLane.course(settings.mechanics.runnerLanes)
+    internal val laneStep get() = settings.runnerStepPercent / 100f / (runningLanes.size / 2)
     internal fun currentLane(slot: Int = 0): TrailLane = runs[slot]?.runner?.lane ?: TrailLane.CENTER
     internal fun heldPowerUp(slot: Int = 0): TrailPowerUp? = runs[slot]?.runner?.heldPowerUp
     internal fun heldThrow(slot: Int = 0): TrailThrow? = runs[slot]?.takeIf { it.trail.hasTarget }?.runner?.heldThrow

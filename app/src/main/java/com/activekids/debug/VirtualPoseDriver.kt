@@ -444,11 +444,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 val blockingHere = approaching.firstOrNull { it.blocks(laneNow) }
                 val fork = game.debugFork(slot)
                 val laneX = { targetLane: TrailLane ->
-                    when (targetLane) {
-                        TrailLane.LEFT -> baseCx - torso * 0.74f
-                        TrailLane.RIGHT -> baseCx + torso * 0.74f
-                        TrailLane.CENTER -> baseCx
-                    }
+                    baseCx + targetLane.offset * torso * game.laneStep
                 }
                 if (blockingHere != null) {
                     val prog = game.debugObstacleProgress(slot, blockingHere)
@@ -456,9 +452,9 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                         TrailObstacleKind.LOG, TrailObstacleKind.GAP -> if (prog in 0.66f..0.95f) hipY -= torso * 0.34f
                         TrailObstacleKind.VINE -> if (prog > 0.66f) hipY += torso * 0.24f
                         TrailObstacleKind.BOULDER -> {
-                            val open = TrailLane.entries.firstOrNull { cand ->
+                            val open = game.runningLanes.firstOrNull { cand ->
                                 approaching.none { it.lane == cand && it.kind != TrailObstacleKind.LOG }
-                            } ?: TrailLane.entries.first { it != blockingHere.lane }
+                            } ?: game.runningLanes.first { it != blockingHere.lane }
                             cx = laneX(open)
                         }
                     }
@@ -467,7 +463,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                     val (section, metres) = fork
                     val pick = (section.start / 100f).toInt() + slot
                     if (section.kind == TrailSpecial.HIGH_ROAD) { if (metres < 8f) hipY -= torso * 0.34f }
-                    else cx = laneX(if (section.kind == TrailSpecial.FORK) (if (pick % 2 == 0) TrailLane.LEFT else TrailLane.RIGHT) else TrailLane.entries[pick % 3])
+                    else cx = laneX(if (section.kind == TrailSpecial.FORK) (if (pick % 2 == 0) TrailLane.LEFT else TrailLane.RIGHT) else TrailLane.classic[pick % 3])
                 } else {
                     val safeItem = game.activeTrackItems(slot).firstOrNull { item ->
                         game.debugItemProgress(slot, item) in 0.35f..0.90f && game.debugOnPath(slot, item.road, item.arrivesAtMs) &&

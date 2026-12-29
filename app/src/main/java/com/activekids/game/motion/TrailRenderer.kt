@@ -56,6 +56,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
         fun use(frame: TrailFrame) {
             glUseProgram(id)
             for ((i, name) in VIEW.withIndex()) glUniform4fv(at(name), 1, frame.view, i * 4)
+            glUniform1f(at("uExtraWidth"), frame.extraWidth)
             val storm = frame.storm
             if (storm == null) {
                 glUniform2f(at("uStorm"), 0f, 0f)
@@ -95,6 +96,10 @@ internal class TrailRenderer(private val assets: AssetManager) {
     private val emptyVao = vertexArray()
     private val roadMesh: Mesh
     private val trackMesh: Mesh
+    private val wideRoad by lazy { roadStrip(rails = false, lanes = TrailLane.wide) }
+    private val wideTracks by lazy { roadStrip(rails = true, lanes = TrailLane.wide) }
+    private val spanning = setOf("arch", "goal", "gantry", "tide_flags", "tide_piles", "tide_sail",
+        "tide_boom", "z5c", "z7c", "lift_span", "metro_wire", "storm_brace", "pier")
     private val landMesh: Mesh
     private val noiseTex: Int
     private var flightCourse: JetstreamCourse? = null
@@ -181,7 +186,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
         return out.toShortArray()
     }
 
-    private fun roadStrip(rails: Boolean): Mesh {
+    private fun roadStrip(rails: Boolean, lanes: List<TrailLane> = TrailLane.classic): Mesh {
         // Side, height, sideways part of the normal, part. Pairs so every face keeps its own normal.
         val profile = mutableListOf(
             floatArrayOf(-4.15f, -1.25f, -1f, 2f), floatArrayOf(-4.15f, 0.16f, -1f, 2f),
@@ -194,12 +199,18 @@ internal class TrailRenderer(private val assets: AssetManager) {
             // The underside shows inside a loop.
             floatArrayOf(4.15f, -1.25f, 0f, 3f), floatArrayOf(-4.15f, -1.25f, 0f, 3f),
         )
+        if (lanes.size > TrailLane.classic.size) {
+            // Translate the entire kerb cross section. The rail gauge stays in metres.
+            for (v in profile) if (kotlin.math.abs(v[0]) > TrailWorld.LANE) {
+                v[0] += kotlin.math.sign(v[0]) * TrailWorld.LANE
+            }
+        }
         if (rails) {
             // The raised steel heads are part of the road strip. Every vertex
             // follows its branch, including bends, banking and missing spans.
             val bed = buildList {
-                for (lane in -1..1) for (side in listOf(-1f, 1f)) {
-                    val x = lane * TrailWorld.LANE + side * .61f
+                for (lane in lanes) for (side in listOf(-1f, 1f)) {
+                    val x = lane.offset * TrailWorld.LANE + side * .61f
                     add(floatArrayOf(x - .11f, 0f, 0f, 0f))
                     add(floatArrayOf(x - .09f, .083f, -.94f, 0f))
                     add(floatArrayOf(x - .065f, .108f, 0f, 0f))
@@ -433,7 +444,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
                 glBindTexture(GL_TEXTURE_2D_ARRAY, materialMaps)
             }
             if (frame.storm != null && frame.storm.level >= 8 && frame.storm.weight > 0f) {
-                post.begin(width, height, w, h)
+                post.begin(width, height, w, h, frame.bridgeLines)
                 view(i, frame)
                 post.finish(frame, x, y, w, h)
             } else {
@@ -496,12 +507,19 @@ internal class TrailRenderer(private val assets: AssetManager) {
         private val soft = Target()
         private fun quarter(pixels: Int) = (pixels + 3) / 4
 
-        fun begin(width: Int, height: Int, w: Int, h: Int) {
-            full.size(width, height)
-            horizontal.size(quarter(width), quarter(height))
+        private var activeW = 0
+        private var activeH = 0
+        fun begin(width: Int, height: Int, w: Int, h: Int, lines: Int) {
+            // Only the expensive water/light pass is resolution-limited. The final grade,
+            // effect composite and the HUD are sampled on the original output grid.
+            val scale = minOf(height, lines).toFloat() / height
+            activeW = maxOf(1, (w * scale).roundToInt())
+            activeH = maxOf(1, (h * scale).roundToInt())
+            full.size(maxOf(1, (width * scale).roundToInt()), minOf(height, lines))
+            horizontal.size(quarter(full.width), quarter(full.height))
             soft.size(horizontal.width, horizontal.height)
             glBindFramebuffer(GL_FRAMEBUFFER, full.buffer)
-            glViewport(0, 0, w, h)
+            glViewport(0, 0, activeW, activeH)
             glDepthMask(true)
             glClear(GL_DEPTH_BUFFER_BIT or GL_COLOR_BUFFER_BIT)
         }
@@ -511,12 +529,12 @@ internal class TrailRenderer(private val assets: AssetManager) {
             glDisable(GL_DEPTH_TEST)
             glDisable(GL_BLEND)
             glBindVertexArray(emptyVao)
-            val qw = quarter(w)
-            val qh = quarter(h)
+            val qw = quarter(activeW)
+            val qh = quarter(activeH)
             glViewport(0, 0, qw, qh)
             glBindFramebuffer(GL_FRAMEBUFFER, horizontal.buffer)
             glUseProgram(blur.id)
-            full.source(blur, w, h)
+            full.source(blur, activeW, activeH)
             glUniform2f(blur.at("uStep"), 4f / full.width, 0f)
             glUniform1i(blur.at("uExtract"), 1)
             glDrawArrays(GL_TRIANGLES, 0, 3)
@@ -528,7 +546,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
             glBindFramebuffer(GL_FRAMEBUFFER, 0)
             glViewport(x, y, w, h)
             grade.use(frame)
-            full.source(grade, w, h)
+            full.source(grade, activeW, activeH)
             soft.source(grade, qw, qh, true)
             glDrawArrays(GL_TRIANGLES, 0, 3)
         }
@@ -546,6 +564,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
 
         // Nearest things first: what they cover never has to be shaded.
         thing.use(frame)
+        glUniform1f(thing.at("uAcross"), 1f)
         bodies(frame)
         glUniform1i(thing.at("uJoints"), 0)
         glUniform4f(thing.at("uTint"), 0f, 0f, 0f, 0f)
@@ -564,6 +583,11 @@ internal class TrailRenderer(private val assets: AssetManager) {
                     }
                     program = material
                 }
+                // Span the full deck without changing ceiling height, hurdle height or tunnel depth.
+                val across = if (frame.extraWidth > 0f && (name in spanning || name.startsWith("cave"))) {
+                    (TrailSection.HALF + frame.extraWidth) / TrailSection.HALF
+                } else 1f
+                glUniform1f(material.at("uAcross"), across)
                 drawThings(mesh, first, frame.counts[i], material)
                 first += frame.counts[i]
             }
@@ -641,7 +665,9 @@ internal class TrailRenderer(private val assets: AssetManager) {
         road.use(frame)
         glUniform1f(road.at("uStart"), frame.roadStart)
         glUniform1i(road.at("uMetro"), if (surface == TrailLook.SNOW_TRACK) 1 else 0)
-        val strip = if (tracks) trackMesh else roadMesh
+        val strip = if (frame.extraWidth > 0f) {
+            if (tracks) wideTracks else wideRoad
+        } else if (tracks) trackMesh else roadMesh
         glBindVertexArray(strip.vao)
         glUniform2f(road.at("uPlace"), frame.road.ordinal.toFloat(), frame.lane)
         glDrawElementsInstanced(GL_TRIANGLES, strip.indices, GL_UNSIGNED_SHORT, 0, TrailRoad.entries.size)

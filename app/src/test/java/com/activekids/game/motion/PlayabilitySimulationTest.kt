@@ -187,7 +187,7 @@ class PlayabilitySimulationTest {
                     height = (if (next.kind == TrailObstacleKind.LOG) -.42f else .36f) * progress
                 } else if (next != null && time >= decideAt) {
                     val blocked = trail.obstacles.filter { it.arrivesAtMs == row }.map { it.lane }
-                    val free = TrailLane.entries - blocked.toSet()
+                    val free = TrailLane.classic - blocked.toSet()
                     goal = free.map { it.ordinal - 1f }.minByOrNull { kotlin.math.abs(it - x) } ?: x
                 }
                 x += (goal - x).coerceIn(-16f / 400f, 16f / 400f)

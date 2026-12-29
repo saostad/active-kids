@@ -69,7 +69,37 @@ class TrailThrowTest {
     }
 
     @Test
-    fun threeMysteryBoxesPerRowGiveOneRealWeaponWithoutDiscardingTheOldOne() {
+    fun eachPhysicalLaneSelectsOnlyItsOwnPrizeWithTheSameFullStep() {
+        val spec = com.activekids.settings.SettingSpecs.trailDash.single { it.key == "runnerLanes" }
+        assertEquals(5, base.mechanics.runnerLanes)
+        assertEquals(5f, spec.snap(4f), 0f)
+        for (count in listOf(3, 5)) {
+            val settings = spec.write(base, count.toFloat())
+            val lanes = TrailLane.course(count)
+            assertEquals(count, settings.mechanics.runnerLanes)
+            for (lane in lanes) {
+                val match = Match(settings = settings)
+                match.play(96L)
+                val trail = match.run(0).trail
+                val boxes = trail.trackItems.filter { it.kind == TrailTrackItemKind.THROW }
+                val row = boxes.filter { it.arrivesAtMs == boxes.first().arrivesAtMs }
+                assertEquals(lanes, row.map { it.lane })
+                val target = row.single { it.lane == lane }
+                val step = lane.offset * settings.runnerStepPercent / (80f * (count / 2))
+                repeat(200) {
+                    if (trail.courseMs < target.arrivesAtMs) match.step(pose(0, lane = step), pose(1))
+                }
+                assertEquals("$count $lane", lane, match.runner(0).lane)
+                assertEquals(lane.offset.toFloat(), match.runner(0).visualLaneOffset, .015f)
+                val picked = match.events.single { it.type == TrailEventType.THROW_PICKUP && it.slot == 0 }
+                assertEquals(lane, picked.lane)
+                assertEquals(target.throwable, picked.throwable)
+            }
+        }
+    }
+
+    @Test
+    fun fiveMysteryBoxesPerRowGiveOneRealWeaponWithoutDiscardingTheOldOne() {
         val m = Match(settings = base.copy(runnerOpeningThrows = 12))
         m.play(96L)
         val me = m.runner(0)
@@ -323,8 +353,8 @@ class TrailThrowTest {
 
     @Test
     fun aBallFollowsWhoeverStepsAsideTooEarlyAndABombStays() {
-        for (kind in TrailThrow.entries) {
-            val match = Match()
+        for (count in listOf(3, 5)) for (kind in TrailThrow.entries) {
+            val match = Match(settings = base.copy(mechanics = base.mechanics.copy(runnerLanes = count)))
             match.play(2_000L)
             match.lead(1)
             match.kick(0, kind)
@@ -332,13 +362,15 @@ class TrailThrowTest {
             val thrown = match.run(1).trail.incoming.single()
             assertEquals(1f, thrown.flown, 0f)
             repeat(20) { match.step(pose(0), pose(1, lane = 1f)) }
-            assertEquals("$kind", if (kind == TrailThrow.BOMB) TrailLane.CENTER else TrailLane.RIGHT, thrown.lane)
+            assertEquals("$kind", if (kind == TrailThrow.BOMB) TrailLane.CENTER else if (count == 3) TrailLane.RIGHT else TrailLane.FAR_RIGHT, thrown.lane)
         }
     }
 
     @Test
     fun theOneInFrontKicksAtTheNextBehind() {
-        val match = Match()
+        // Space out the opening hazards. Impact protection would deliberately
+        // exclude the nearest racer in the middle of the targeting check.
+        val match = Match(settings = base.copy(runnerApproachSeconds = 6f, runnerSpacingSeconds = 4f))
         match.play(2_000L, 3)
         match.lead(2, 3)
         match.lead(1, 3)

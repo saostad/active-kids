@@ -1304,7 +1304,7 @@ internal class TrailFlightRun(
         val s = sin(frame.roll)
         var badges = 0
         for (jet in frame.rivals) {
-            if (opponents.size > TrailLane.entries.size + 1 && opponents.any { it.slot == jet.slot && it.computer != null }) continue
+            if (opponents.size > TrailLane.classic.size + 1 && opponents.any { it.slot == jet.slot && it.computer != null }) continue
             val scale = width * .5f * flightLens(frame.thrust) / jet.z
             val x = width * (.5f + frame.shakeX * .5f) + (c * jet.x - s * jet.y) * scale
             var y = height * (flightHorizon(width / height) - frame.shakeY * .5f) - (s * jet.x + c * jet.y + 2.4f * jet.size) * scale

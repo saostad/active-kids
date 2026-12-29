@@ -4,7 +4,8 @@ uniform vec2 uExtent, uGlowExtent, uMargin;
 out vec4 color;
 void main() {
     vec2 uv = (.5 + .5*vView);
-    vec3 base = texture(uScene,uv * uExtent).rgb;
+    vec2 halfTexel = .5 / vec2(textureSize(uScene,0));
+    vec3 base = texture(uScene,clamp(uv * uExtent,halfTexel,uExtent-halfTexel)).rgb;
     vec3 glow = texture(uBloom,clamp(uv * uGlowExtent,uMargin,uGlowExtent-uMargin)).rgb;
     vec3 c = base + uStorm.y * glow * (.93 - .70*base);
     if (weather(9.)) {

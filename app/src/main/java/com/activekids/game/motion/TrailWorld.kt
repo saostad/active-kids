@@ -45,6 +45,8 @@ internal class TrailFrame(
     val actions: FloatArray = TrailEffects.EMPTY,
     val hasGlass: Boolean = false,
     val storm: BridgeStorm? = null,
+    val extraWidth: Float = 0f,
+    val bridgeLines: Int = Int.MAX_VALUE,
 ) {
     class Body(val mesh: String, val character: Int, val place: FloatArray, val pose: Float, val tint: FloatArray, val highlighted: Boolean = false)
 
@@ -462,7 +464,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         val path = FloatArray(TrailCourse.NODES * TrailCourse.NODE_FLOATS)
         val hasGlass = course.copyNodes(firstNode, path)
         val at = distance - base
-        val view = camera(path, at, speed, shake, wide / high)
+        val view = camera(path, at, speed, shake, wide / high, runners.firstOrNull())
         view[3] = timeMs / 1000f
         view[15] = if (next == null) 1e6f else borderAt - base
         view[16] = at
@@ -624,7 +626,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         storm?.light(light)
         return TrailFrame(
             view, light, currentLook.land + nextLook.land,
-            path, base.mod(96f), meshes, counts, things.toArray(), bodies, shadows.toArray() + glows.toArray(), shadowCount, streaks.toArray(), road, lane, wide, high, actions, hasGlass, storm,
+            path, base.mod(96f), meshes, counts, things.toArray(), bodies, shadows.toArray() + glows.toArray(), shadowCount, streaks.toArray(), road, lane, wide, high, actions, hasGlass, storm, plan.extraWidth, plan.bridgeLines,
         )
     }
 
@@ -637,8 +639,8 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
     private fun smooth(t: Float) = t.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
 
     /** Behind and above the runner, following the road through bends and loops. */
-    private fun camera(path: FloatArray, at: Float, speed: Float, shake: Pair<Float, Float>, aspect: Float): FloatArray {
-        fun spot(s: Float, side: Float, height: Float, part: Int = -1): FloatArray {
+    private fun camera(path: FloatArray, at: Float, speed: Float, shake: Pair<Float, Float>, aspect: Float, player: RunnerView?): FloatArray {
+        fun spot(s: Float, side: Float, height: Float, part: Int = -1, onRoad: TrailRoad? = null): FloatArray {
             val n = (s / TrailCourse.STEP).coerceIn(0f, TrailCourse.NODES - 1.001f)
             val a = n.toInt() * TrailCourse.NODE_FLOATS
             val b = a + TrailCourse.NODE_FLOATS
@@ -646,7 +648,8 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             return FloatArray(3) { k ->
                 fun v(o: Int) = path[a + o + k] * (1f - t) + path[b + o + k] * t
                 fun beside(road: TrailRoad, what: Int) = v(TrailCourse.RIBBONS + road.ordinal * 4 + what - k)
-                if (part >= 0) v(part) else v(0) + v(4) * (side + follow { beside(it, 0) }) + v(8) * (height + follow { beside(it, 1) })
+                fun offset(part: Int) = if (onRoad != null) beside(onRoad, part) else follow { beside(it, part) }
+                if (part >= 0) v(part) else v(0) + v(4) * (side + offset(0)) + v(8) * (height + offset(1))
             }
         }
         // Speed pulls the camera back and opens the lens.
@@ -667,7 +670,28 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         up = FloatArray(3) { up[it] * c - right[it] * s }
         right = rolled
         // A narrow view opens the lens, or the outer lanes would be missing.
-        val tall = tan((56f + 5f * speed + 12f * boost) * PI.toFloat() / 360f) * sqrt((WIDE_ENOUGH / aspect).coerceIn(1f, 1.6f))
+        // Preserve the vertical scale in a solo view. Split views need a little
+        // more room for the outside shoulder while the camera follows a step.
+        val lens = if (plan.extraWidth == 0f) 1f else maxOf(1f, WIDE_ENOUGH / aspect).coerceAtMost(1.25f)
+        val tall = lens * tan((56f + 5f * speed + 12f * boost) * PI.toFloat() / 360f) * sqrt((WIDE_ENOUGH / aspect).coerceIn(1f, 1.6f))
+        if (plan.extraWidth > 0f && player != null) {
+            // Let the chase camera ease through a switch, but never lag so far
+            // behind that the outside runner or its shoulders leave the screen.
+            // Fit both endpoints of the standing and jumping silhouette. The
+            // limits are road-relative, so the camera doesn't bob with each hop.
+            val floor = spot(at, player.side, 0f, onRoad = player.road)
+            val top = spot(at, player.side, TrailSection.RAMP_HEIGHT, onRoad = player.road)
+            fun along(p: FloatArray, axis: FloatArray): Float = (p[0]-eye[0])*axis[0] +
+                (p[1]-eye[1])*axis[1] + (p[2]-eye[2])*axis[2]
+            val depth = along(floor, ahead)
+            val limit = maxOf(0f, minOf(depth, along(top, ahead)) * tall * aspect - TrailSection.LANE_LINE)
+            val left = along(floor, right)
+            val rightEdge = along(top, right)
+            val lateral = if (abs(left) > abs(rightEdge)) left else rightEdge
+            val shift = lateral - lateral.coerceIn(-limit, limit)
+            val drop = minOf(0f, along(floor, up) + depth * tall - TrailSection.LANE_LINE / 2f)
+            for (i in 0..2) eye[i] += right[i] * shift + up[i] * drop
+        }
         return floatArrayOf(
             eye[0], eye[1], eye[2], 0f, right[0], right[1], right[2], tall * aspect,
             up[0], up[1], up[2], tall, ahead[0], ahead[1], ahead[2], 0f, 0f, 0f, 0f, 0f,
@@ -733,7 +757,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                     put("z2e", dir * -span, y - 5f, z, grown * 1.3f, slot * .72f)
                     put("z2c", dir * -span, y + 3f, z, grown * .65f, slot * .72f)
                 }
-                for (edge in listOf(-1f, 1f)) halo(edge * 4.3f, y, z, .38f * grown, 0xA8F7FF, .85f)
+                for (edge in listOf(-1f, 1f)) halo(edge * (4.3f + plan.extraWidth), y, z, .38f * grown, 0xA8F7FF, .85f)
             }
         }
         if (here.zone == TrailZone.TIDAL_ISLES || next?.zone == TrailZone.TIDAL_ISLES) {
@@ -741,7 +765,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             slots(12f) { slot, at, grown ->
                 if (zoneAt(at) != TrailZone.TIDAL_ISLES) return@slots
                 val s = at - base
-                val spread = plan.at(at)?.spread(at) ?: 0f
+                val spread = plan.extraWidth + (plan.at(at)?.spread(at) ?: 0f)
                 val side = if (slot % 2 == 0) -1f else 1f
                 if (plan.glassAt(at) > 0f) {
                     put("shore_stack", side * (spread + 18f), -2f, s, grown, side * .42f, Scene.SEA)
@@ -784,7 +808,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             val z = zoneAt(at).sceneryNumber
             if (z != 5 && z != 7) return@slots
             val s = at - base
-            val spread = plan.at(at)?.spread(at) ?: 0f
+            val spread = plan.extraWidth + (plan.at(at)?.spread(at) ?: 0f)
             for (dir in listOf(-1f, 1f)) {
                 if (z == 5) {
                     val block = slot * 2 + dir.toInt()
@@ -812,13 +836,13 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                 val wired = s + span < LAST && zoneAt(at + span).sceneryNumber == z && plan.near(at, span + 8f, 8f) == null
                 if (wired) put(if (z == 7) "lift_span" else "metro_wire", 0f, 0f, s)
                 for (side in listOf(-1f, 1f)) {
-                    if (z == 7) halo(side * 4.19f, 4.4f, s, 2.45f * grown, 0xFF9B32, .62f)
-                    else halo(side * 4.06f, 5.48f, s - .3f, .84f * grown, 0x32FFCA, .52f)
+                    if (z == 7) halo(side * 4.19f * plan.widthScale, 4.4f, s, 2.45f * grown, 0xFF9B32, .62f)
+                    else halo(side * 4.06f * plan.widthScale, 5.48f, s - .3f, .84f * grown, 0x32FFCA, .52f)
                     if (z == 7 && wired) {
                         // Opposite directions on the two sides of one continuous haul rope.
                         val travel = timeMs * .004f * side
                         val local = (travel + side * span - at).mod(4f * span)
-                        if (local < span) put("ore_bucket", side * 3.2f, 6.42f, s + local)
+                        if (local < span) put("ore_bucket", side * 3.2f * plan.widthScale, 6.42f, s + local)
                     }
                 }
             }
@@ -829,7 +853,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             val z = zoneAt(at).sceneryNumber
             val side = if (slot % 2 == 0) -1f else 1f
             val r = chance(slot, 1)
-            val spread = plan.at(at)?.spread(at) ?: 0f
+            val spread = plan.extraWidth + (plan.at(at)?.spread(at) ?: 0f)
             val far = 34f + spread * 1.4f + chance(slot, 2) * 52f
             val size = (0.9f + chance(slot, 3) * 0.7f) * grown
             val yaw = chance(slot, 4) * 6.28f
@@ -860,7 +884,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                 return@slots
             }
             // Where the road splits, everything beside it moves out of the way.
-            val spread = plan.at(at)?.spread(at) ?: 0f
+            val spread = plan.extraWidth + (plan.at(at)?.spread(at) ?: 0f)
             for (side in listOf(-1f, 1f)) {
                 val key = slot * 2 + if (side > 0) 1 else 0
                 val r = chance(key, 11)
@@ -900,7 +924,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             if (tour?.inAir(at) == true || (plan.bridgeDetail > 0 && tour?.zoneAt(at) == TrailZone.EMERALD_COAST)) return@slots
             val z = zoneAt(at).sceneryNumber
             if (z == 8 || z == 9) return@slots
-            val spread = plan.at(at)?.spread(at) ?: 0f
+            val spread = plan.extraWidth + (plan.at(at)?.spread(at) ?: 0f)
             for (side in listOf(-1f, 1f)) {
                 val key = slot * 2 + if (side > 0) 1 else 0
                 if (chance(key, 21) < 0.45f) continue

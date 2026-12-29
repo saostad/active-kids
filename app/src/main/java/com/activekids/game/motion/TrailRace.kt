@@ -10,7 +10,7 @@ import kotlin.math.abs
 import kotlin.random.Random
 
 /** Start, checkpoint and finish share a single distance scale. A resumed jet starts at local zero. */
-internal class RaceCourse(val length: Float, val offset: Float = 0f) {
+internal class RaceCourse(val length: Float, val offset: Float = 0f, val flying: Boolean = false) {
     val finish = length - offset
     fun progress(distance: Float) = ((distance + offset) / length).coerceIn(0f, 1f)
     fun remaining(distance: Float) = (finish - distance).coerceAtLeast(0f)
@@ -18,7 +18,7 @@ internal class RaceCourse(val length: Float, val offset: Float = 0f) {
         fun ground(actMs: Long, rate: Float) = RaceCourse(actMs * rate)
         fun flight(actMs: Long, startMs: Long, rules: AppSettings): RaceCourse {
             val rate = rules.jetSpeedKmh / 3600f
-            return RaceCourse(actMs * rate, startMs * rate)
+            return RaceCourse(actMs * rate, startMs * rate, flying = true)
         }
     }
 }
@@ -84,7 +84,7 @@ internal class TrailRace<R : TrailRacer>(
             retire(slot)
         }
         for (slot in wanted) computers.getOrPut(slot) {
-            create(slot, TrailComputer(slot, rules, seed, durationMs, boardingMs, difficulty, leadCharacter.forRunner(slot)))
+            create(slot, TrailComputer(slot, rules, seed, durationMs, boardingMs, difficulty, leadCharacter.forRunner(slot), course.flying))
         }
     }
 
@@ -211,6 +211,7 @@ internal class TrailComputer(
     private val slot: Int, private val rules: AppSettings, seed: Int, durationMs: Long, boardingMs: Long = 0L,
     difficulty: GameDifficulty = rules.difficultyFor(GameKind.TRAIL_DASH.name),
     private val character: TrailCharacter = TrailCharacter.DASH,
+    flying: Boolean = false,
 ) {
     private val decisions = Random(seed xor (slot + 1).shl(16))
     private val defense = Random(seed xor (slot + 1).shl(20))
@@ -227,7 +228,9 @@ internal class TrailComputer(
         GameDifficulty.HARD -> 1f
     }
     // Spread a large pack around its chosen pace. No rubber banding or shared decisions.
-    private val spread = if (rules.runnerRaceSize > TrailLane.entries.size + 1)
+    private val grid = if (flying) TrailLane.classic else TrailLane.course(rules.mechanics.runnerLanes)
+    private val radius = grid.size / 2
+    private val spread = if (rules.runnerRaceSize > TrailLane.classic.size + 1)
         (slot - rules.runnerRaceSize / 2f) / (rules.runnerRaceSize / 2f) else 0f
     val pace = (cruise + (1f - cruise) * spread).coerceAtMost(1f)
     private val effort = difficulty.goalMultiplier / GameDifficulty.HARD.goalMultiplier
@@ -247,11 +250,10 @@ internal class TrailComputer(
     private var lastRow = Long.MIN_VALUE
     private var correct = true
     // Larger fields launch in rows. The distance to the first hazard bounds the grid.
-    val row = if (rules.runnerRaceSize <= TrailLane.entries.size + 1) 0 else slot / TrailLane.entries.size
-    private val preferredSide = when (slot % TrailLane.entries.size) {
-        1 -> -1f
-        2 -> 1f
-        else -> 0f
+    val row = if (rules.runnerRaceSize <= TrailLane.classic.size + 1) 0 else slot / grid.size
+    private val preferredSide = (slot % grid.size).let { column ->
+        val sign = if (column % 2 == 1) -1f else 1f
+        sign * ((column + 1) / 2) / radius
     }
     private var nextKick = boardingMs + reload * slot / rules.runnerRaceSize
     private var lateCorrection = false
@@ -312,7 +314,11 @@ internal class TrailComputer(
             nextDecision = clock + (stride * .5f).toLong()
             val item = trail.trackItems.firstOrNull { until(it.arrivesAtMs) in 0f..near && trail.onPath(it.road, it.arrivesAtMs) }
             val coin = trail.coins.firstOrNull { until(it.arrivesAtMs) in 0f..near && trail.onPath(it.road, it.arrivesAtMs) }
-            val pick = if (chasePickup && correct) item?.lane ?: coin?.lane else null
+            // Every lane has a box in a supply row. Keep racing for the nearest one
+            // instead of having the entire field follow the first box in the list.
+            val pick = if (chasePickup && correct) {
+                if (item?.kind == TrailTrackItemKind.THROW) runner.lane else item?.lane ?: coin?.lane
+            } else null
             target = when {
                 toFork != null && toFork in 0f..near && fork.kind != TrailSpecial.HIGH_ROAD ->
                     when {
@@ -322,20 +328,20 @@ internal class TrailComputer(
                     }
                 row != null && time < maxOf(jumpTime, stride * 2) -> {
                     val blocked = trail.obstacles.filter { it.arrivesAtMs == row.arrivesAtMs && it.road == row.road }
-                    val open = TrailLane.entries.filter { lane -> blocked.none { it.blocks(lane) } }
+                    val open = trail.lanes.filter { lane -> blocked.none { it.blocks(lane) } }
                     val lane = when {
                         !correct -> row.lane
                         open.isEmpty() -> runner.lane
                         pick in open -> checkNotNull(pick)
-                        else -> open.minBy { abs(it.ordinal - 1f - step) }
+                        else -> open.minBy { abs(it.offset.toFloat() / radius - step) }
                     }
-                    lane.ordinal - 1f
+                    lane.offset.toFloat() / radius
                 }
-                pick != null -> pick.ordinal - 1f
+                pick != null -> pick.offset.toFloat() / radius
                 else -> preferredSide
             }
         }
-        if (shot?.kind == TrailThrow.BOMB) target = if (shot.lane == TrailLane.LEFT) 1f else -1f
+        if (shot?.kind == TrailThrow.BOMB) target = if (shot.lane.offset < 0) 1f else -1f
         val turn = dtMs / stride
         step += (target - step).coerceIn(-turn, turn)
         val obstacle = row?.takeIf { (correct || lateCorrection && time <= jumpTime * effort / 2) && time <= jumpTime / 2 }?.let {
@@ -346,7 +352,10 @@ internal class TrailComputer(
             (fork?.kind == TrailSpecial.HIGH_ROAD && toFork != null && toFork in 0f..jumpTime / 2)
         val use = runner.heldPowerUp != null && !previousPower
         previousPower = use
-        return pose(side = step, up = jump, down = !jump && dodge == TrailObstacleKind.VINE, hand = use,
+        // The pose helper also makes exaggerated test steps. In five-lane play a
+        // half step must land exactly at the inside lane, not overshoot it.
+        val travel = if (radius == 1) step else step * rules.runnerStepPercent / (100f + rules.runnerStepPercent)
+        return pose(side = travel, up = jump, down = !jump && dodge == TrailObstacleKind.VINE, hand = use,
             boost = run.piloting && boost && hearts > 1,
             kick = kick(runner.heldThrow != null && trail.hasTarget && !jump && !runner.ducking))
     }

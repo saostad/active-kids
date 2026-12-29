@@ -53,11 +53,11 @@ internal data class FlightRival(
 /** A three-way choice before the gate. Draw and collect from the same swept position. */
 internal class FlightBoxes(val ahead: Float) {
     companion object {
-        fun lane(position: Float) = ((position + 1f) * TrailLane.entries.size / 2f).toInt().coerceIn(0, TrailLane.entries.lastIndex)
+        fun lane(position: Float) = ((position + 1f) * TrailLane.classic.size / 2f).toInt().coerceIn(0, TrailLane.classic.lastIndex)
         // Cargo is drawn at 2.5 world units per model metre. Include actual wing reach.
         fun touches(index: Int, position: Float, lift: Float, size: Float) =
             abs(center(index) - position * 12f) <= 1.65f + 2.96f * size && abs(lift) <= 1.54f + .65f * size
-        fun center(index: Int) = ((index + .5f) * 2f / TrailLane.entries.size - 1f) * 12f
+        fun center(index: Int) = ((index + .5f) * 2f / TrailLane.classic.size - 1f) * 12f
     }
 }
 
@@ -403,7 +403,7 @@ internal class JetstreamCourse(
                 val z = boxes.ahead
                 val bend = frame.sector.bend(frame.distance + z) - frame.sector.bend(frame.distance) - frame.heading * z
                 val y = -3.91f - frame.cameraLift + frame.sector.rise(frame.distance, z, frame.span)
-                for (lane in TrailLane.entries) {
+                for (lane in TrailLane.classic) {
                     val phase = frame.time * 3f + lane.ordinal * .7f
                     val x = FlightBoxes.center(lane.ordinal) - frame.cameraPosition * 9.55f + bend
                     glUniform4f(cargo.craft, x, y + .27f * sin(phase), 13f + z, 1f)

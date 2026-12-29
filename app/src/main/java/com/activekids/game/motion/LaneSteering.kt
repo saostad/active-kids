@@ -15,7 +15,8 @@ import kotlin.math.sign
  *
  * Distances are in torso heights, so they mean the same for every player and camera position.
  */
-internal class LaneSteering {
+internal class LaneSteering(private val lanes: List<TrailLane> = TrailLane.classic) {
+    private val radius = lanes.size / 2
     private class Sample(val timeMs: Long, val hip: Float, val lean: Float)
 
     private val recent = ArrayDeque<Sample>()
@@ -32,7 +33,7 @@ internal class LaneSteering {
     var lane = TrailLane.CENTER
         private set
 
-    /** Where the runner is across the track: -1 left lane, 0 center, 1 right lane. */
+    /** Continuous lane units from the centre. The outer lane takes one full body step. */
     var offset = 0f
         private set
 
@@ -72,22 +73,29 @@ internal class LaneSteering {
         sinceChangeMs += dtMs
         // A rough prediction may wobble for a moment, but nobody turns around that quickly.
         val enter = if (sinceChangeMs < SETTLE_MS && sign(heading).toInt() == leftSide) 1f else ENTER
-        val side = when {
-            // Swinging back to the center must not carry the runner into the far lane.
-            abs(heading) >= enter && now * sign(heading) >= COMMITTED -> sign(heading).toInt()
-            lane != TrailLane.CENTER && heading * laneSide >= RELEASE -> laneSide
-            else -> 0
+        // Work in steps for prediction, then resolve each lane boundary independently.
+        // Crossing back through the centre must not carry the runner to the other side.
+        val direction = sign(heading).toInt()
+        val projected = abs(heading) * radius
+        val measured = now * direction * radius
+        var side = 0
+        for (boundary in 0 until radius) {
+            val held = laneSide * direction > boundary
+            if (held && projected >= boundary + RELEASE ||
+                projected >= boundary + enter && measured >= boundary + COMMITTED) {
+                side = direction * (boundary + 1)
+            }
         }
         if (side != laneSide) {
             leftSide = laneSide
             sinceChangeMs = 0L
-            lane = TrailLane.entries[side + 1]
+            lane = lanes[side + radius]
         }
 
-        val target = settle(heading)
+        val target = settle(heading * radius)
         // A damped spring starts and stops softly, so even a sudden jump of the tracking becomes a glide.
         val stiff = 2f / FOLLOW_MS
-        val behind = (offset - target).coerceIn(-MAX_SLIDE * FOLLOW_MS, MAX_SLIDE * FOLLOW_MS)
+        val behind = (offset - target).coerceIn(-MAX_SLIDE * radius * FOLLOW_MS, MAX_SLIDE * radius * FOLLOW_MS)
         val goal = offset - behind
         val pull = (slide + stiff * behind) * dtMs
         val fade = exp(-stiff * dtMs)
@@ -97,20 +105,22 @@ internal class LaneSteering {
             offset = target
             slide = 0f
         }
-        val sweep = slide * 1000f * BANK_PER_SPEED
+        val sweep = slide * 1000f * BANK_PER_SPEED / radius
         bank += ((sweep + lean * BANK_PER_LEAN).coerceIn(-1f, 1f) - bank) * (1f - exp(-dtMs / BANK_MS))
     }
 
-    private val laneSide get() = lane.ordinal - TrailLane.CENTER.ordinal
+    private val laneSide get() = lane.offset
 
-    /** Holds the runner near the middle of its lane and passes quickly through the space between two lanes. */
+    /** Keep the spring target on the same side of the divider as the collision lane. */
     private fun settle(heading: Float): Float {
-        val side = if (lane == TrailLane.CENTER) sign(heading) else laneSide.toFloat()
-        val out = (heading * side).coerceIn(0f, 1f)
-        val edge = if (lane == TrailLane.CENTER) ENTER else RELEASE
+        val side = if (laneSide == 0) sign(heading) else sign(laneSide.toFloat())
+        val centre = abs(laneSide)
+        val outward = centre < radius && heading * side >= centre
+        val from = if (outward) centre else centre - 1
+        val out = (heading * side - from).coerceIn(0f, 1f)
+        val edge = if (outward) ENTER else RELEASE
         val across = if (out < edge) 0.5f * (out / edge).pow(HOLD) else 1f - 0.5f * ((1f - out) / (1f - edge)).pow(HOLD)
-        // In the center the runner leans out up to the line, never over it.
-        return side * if (lane == TrailLane.CENTER) across.coerceAtMost(0.5f) else across.coerceAtLeast(0.5f)
+        return side * (from + if (outward) across.coerceAtMost(.5f) else across.coerceAtLeast(.5f))
     }
 
     private fun measureSpeed(hip: Float, lean: Float, sampleIntervalMs: Long?) {

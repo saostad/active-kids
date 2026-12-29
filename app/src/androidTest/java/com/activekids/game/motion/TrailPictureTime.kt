@@ -183,8 +183,11 @@ class TrailPictureTime : Instrumentation() {
         val samples = if (bridgeTiming) listOf(0, 9) else if (bridgeClip) listOf(9) else (0..9).toList()
         var reference: List<Float>? = null
         for (level in samples) {
+            // The reference replay predates five lanes. A motion pass uses the current
+            // defaults so it can also catch regressions in the shipped race layout.
+            val defaults = com.activekids.settings.GameMechanics()
             val settings = com.activekids.settings.AppSettings(runnerZoneMinutes = 6,
-                mechanics = com.activekids.settings.GameMechanics(runnerBridgeDetail = level))
+                mechanics = if (bridgeClip) defaults else defaults.copy(runnerBridgeDetail = level, runnerLanes = 3, runnerBridgeLines = h))
             val duration = TrailStage.actSeconds(settings) * 1000L
             val round = TrailRound(settings, TrailStage(TrailZone.WORLD_TOUR, 1), duration, 0, 17, TrailDashAssets.load(null)) {}
             val party = TrailParty(round, TrailCharacter.ORBIT)

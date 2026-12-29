@@ -46,6 +46,7 @@ internal class TrailRound(
             every = every, finish = course.finish,
             branch = settings.runnerBranchSeconds * 1000f * metresPerMs, zone = stage?.zone, act = stage?.act ?: 1,
             glass = settings.mechanics.runnerGlassPercent / 100f, bridgeDetail = settings.mechanics.runnerBridgeDetail,
+            lanes = TrailLane.course(settings.mechanics.runnerLanes), bridgeLines = settings.mechanics.runnerBridgeLines,
         )
     }
 }
@@ -228,7 +229,7 @@ internal class TrailRun(
     /** Metres from the start of the course. */
     override val distance get() = (trail.course * metresPerMs).toFloat()
     private fun metres(courseMs: Long) = courseMs * metresPerMs
-    private val TrailLane.side get() = (ordinal - TrailLane.CENTER.ordinal) * TrailWorld.LANE
+    private val TrailLane.side get() = offset * TrailWorld.LANE
     val accent get() = character.accent
     private val side get() = runner.visualLaneOffset * TrailWorld.LANE
     /** 0..1 on the way through a tumble. */
@@ -322,7 +323,7 @@ internal class TrailRun(
         if (plan.tour != null) {
             thrust = piloting && pose.wingsOut(settings) && fuel > 0f && runner.knockedMs == 0L
             if (thrust) fuel = (fuel - dtMs).coerceAtLeast(0f)
-            else if (piloting && abs(runner.visualLaneOffset) >= settings.jetSkimPercent / 100f) {
+            else if (piloting && abs(runner.visualLaneOffset) / (plan.lanes.size / 2) >= settings.jetSkimPercent / 100f) {
                 fuel = minOf(settings.jetBoostSeconds * 1000f, fuel + dtMs * settings.jetBoostSeconds / settings.jetRechargeSeconds)
             }
         }
@@ -481,7 +482,7 @@ internal class TrailRun(
             effects.emit(TrailEffects.Kind.LIFT, side, .08f, at, trail.road, speed * .42f)
         } else if (r.lane != laneBefore) {
             effects.emit(TrailEffects.Kind.SKID, side, .1f, at, trail.road, speed * .74f,
-                strength = .8f, tilt = (r.lane.ordinal - laneBefore.ordinal).toFloat())
+                strength = .8f, tilt = (r.lane.offset - laneBefore.offset).toFloat())
             cue(SoundFx.Sfx.MOVE)
         }
         if (!wasBoosting && boosting) {
@@ -511,7 +512,7 @@ internal class TrailRun(
             if (o.arrivesAtMs > now && !blasted) break
             val item = show(o) ?: continue
             passed += if (blasted || o.lane in struck && trail.onPath(o.road, o.arrivesAtMs)) {
-                val away = if (o.lane == TrailLane.CENTER) (if (Random.nextBoolean()) 1f else -1f) else o.lane.side / TrailWorld.LANE
+                val away = if (o.lane == TrailLane.CENTER) (if (Random.nextBoolean()) 1f else -1f) else o.lane.offset.coerceIn(-1, 1).toFloat()
                 sparks.burst(if (blasted) 34 else 22, o.lane.side, 1f, item.at, if (blasted) 0xFFF36B else 0xFFA03A, 7f, 0.24f, 620f, along = speed * 0.7f)
                 // A heavy train never tumbles through the sky like a loose hurdle.
                 if (item.railVehicle || o.fullWidth) continue
@@ -729,7 +730,7 @@ internal class TrailRun(
             TrailTrackItemKind.POT -> TrailWorld.Item("pot", side, 0f, at, 1.05f, yaw = 0.15f * sin(t * 9f) * near, road = item.road, shadow = 0.6f)
             TrailTrackItemKind.THROW -> {
                 val phase = t * 3f + item.lane.ordinal * .7f
-                TrailWorld.Item("relay_${item.lane.ordinal}", side, 1f + .14f * sin(phase), at,
+                TrailWorld.Item("relay_${item.lane.boxColor}", side, 1f + .14f * sin(phase), at,
                     1.08f, yaw = .32f * sin(phase * .71f), spin = .08f * cos(phase),
                     road = item.road, shadow = .9f, halo = 0xACF5FF, haloSize = .72f)
             }
@@ -1105,14 +1106,14 @@ internal class TrailRun(
             canvas.drawLine((a[0] + b[0]) / 2f, a[1], c[0], c[1], strokePaint)
             strokePaint.strokeCap = Paint.Cap.ROUND
         }
-        for (i in 60 downTo 5) quad(0f, 3.5f, i * 2f, i * 2f + 2.1f, if ((i + (distance / 2f).toInt()) % 2 == 0) 0xFF46536E.toInt() else 0xFF303A52.toInt())
+        for (i in 60 downTo 5) quad(0f, 3.5f + plan.extraWidth, i * 2f, i * 2f + 2.1f, if ((i + (distance / 2f).toInt()) % 2 == 0) 0xFF46536E.toInt() else 0xFF303A52.toInt())
         fun mark(side: Float, height: Float, at: Float, size: Float, color: Int) {
             val p = now.project(side, height, at - distance + runnerNode) ?: return
             paint.color = color
             canvas.drawRoundRect(p[0] - size * p[2], p[1] - size * p[2], p[0] + size * p[2], p[1] + size * p[2], size * p[2] * 0.4f, size * p[2] * 0.4f, paint)
         }
         for (o in trail.obstacles.reversed()) if (trail.onPath(o.road, o.arrivesAtMs)) {
-            for (lane in TrailLane.entries) if (o.blocks(lane)) when (o.kind) {
+            for (lane in trail.lanes) if (o.blocks(lane)) when (o.kind) {
                 TrailObstacleKind.LOG -> mark(lane.side, 0.45f, metres(o.arrivesAtMs), 0.45f, 0xFFF43F5E.toInt())
                 TrailObstacleKind.BOULDER -> mark(lane.side, 1f, metres(o.arrivesAtMs), 1f, 0xFFF97316.toInt())
                 TrailObstacleKind.VINE -> mark(lane.side, 2f, metres(o.arrivesAtMs), 0.6f, 0xFFE879F9.toInt())

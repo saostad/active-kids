@@ -33,7 +33,7 @@ class TrailActTest {
         private val mpm = tuned.runnerSpeedKmh / 3_600f
         private val every = tuned.runnerSpecialSeconds * 1000f * mpm
         private val startMs = if (checkpoint) actMs / 2 else 0L
-        val plan = TrailPlan(seed, mpm, (startMs + 3_000f) * mpm + every * 0.8f, every, tuned.runnerBranchSeconds * 1000f * mpm, stage.zone, stage.act, finish = actMs * mpm)
+        val plan = TrailPlan(seed, mpm, (startMs + 3_000f) * mpm + every * 0.8f, every, tuned.runnerBranchSeconds * 1000f * mpm, stage.zone, stage.act, finish = actMs * mpm, lanes = TrailLane.course(tuned.mechanics.runnerLanes))
         val trail = TrailDashLogic(
             approachMs = (tuned.runnerApproachSeconds * 1000f).toLong(), spacingMs = (tuned.runnerSpacingSeconds * 1000f).toLong(),
             stepFraction = tuned.runnerStepPercent / 100f, jumpFraction = tuned.runnerJumpPercent / 100f, jumpMs = (tuned.runnerJumpSeconds * 1000f).toLong(),
@@ -78,14 +78,16 @@ class TrailActTest {
                 slip = random.nextFloat() > skill
             }
             val fork = trail.aim?.first?.takeIf { it.start - course * plan.metresPerMs < 40f }
+            fun reach(lane: TrailLane) = if (trail.lanes.size == 3) lane.offset.toFloat()
+                else lane.offset * tuned.runnerStepPercent / 200f
             if (now >= decideAt && !slip) goalX = when {
                 fork != null && fork.kind != TrailSpecial.HIGH_ROAD -> ((fork.start / 50f).toInt() % 3 - 1).toFloat().let { if (fork.kind == TrailSpecial.FORK && it == 0f) 1f else it }
                 rowSoon -> {
-                    val free = TrailLane.entries.filter { lane -> blocked.none { it.lane == lane } }
+                    val free = trail.lanes.filter { lane -> blocked.none { it.lane == lane } }
                     if (blocked.any { it.kind == TrailObstacleKind.GAP }) goalX
-                    else (free.firstOrNull { it == wanted?.first } ?: free.minBy { abs(it.ordinal - 1f - x) }).ordinal - 1f
+                    else reach(free.firstOrNull { it == wanted?.first } ?: free.minBy { abs(reach(it) - x) })
                 }
-                wanted != null -> wanted.first.ordinal - 1f
+                wanted != null -> reach(wanted.first)
                 else -> goalX
             }
             x += (goalX - x).coerceIn(-step / 400f, step / 400f)
@@ -145,6 +147,16 @@ class TrailActTest {
         for (act in 1..3) {
             val idle = Act(TrailStage(TrailZone.EMERALD_COAST, act), skill = -1f).apply { play() }
             assertTrue(idle.summary, !idle.won)
+        }
+    }
+
+    @Test
+    fun threeLaneRacesRemainPlayableAfterChangingTheSetting() {
+        val classic = settings.copy(mechanics = settings.mechanics.copy(runnerLanes = 3))
+        for (zone in TrailZone.running) {
+            val played = Act(TrailStage(zone, 1), base = classic).apply { play() }
+            assertEquals(TrailLane.classic, played.trail.lanes)
+            assertTrue(played.summary, played.won)
         }
     }
 

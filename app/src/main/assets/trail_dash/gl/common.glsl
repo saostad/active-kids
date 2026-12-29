@@ -4,6 +4,7 @@ precision highp int;
 
 // Shared by every Trail Dash shader. The road is a table of frames; things on it are given by
 // their offset to the side, their height and their distance, and bend with it.
+uniform float uExtraWidth;
 uniform vec4 uEye;    // position, time in seconds
 uniform vec4 uRight;  // camera right, tan(half width)
 uniform vec4 uUp;     // camera up, tan(half height)

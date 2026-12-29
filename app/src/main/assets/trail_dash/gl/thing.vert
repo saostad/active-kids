@@ -4,7 +4,7 @@ layout(location = 2) in vec4 aColor;    // glow in a
 layout(location = 3) in vec4 iPlace;    // side, height, distance, size
 layout(location = 4) in vec4 iTurn;     // yaw, set (0 road, 1 land, 2 land from sea level, 3 to 5 one of the three roads), glow, spin forward
 layout(location = 5) in vec4 iMove;     // wings, stride, sway, stretch
-uniform float uScale;
+uniform float uScale, uAcross;
 uniform highp float uOutline;
 uniform int uJoints;
 uniform vec4 uBones[42];
@@ -19,6 +19,8 @@ void main() {
     vec3 p = aPosition.xyz * uScale;
     vModel = p;
     vec3 n = aNormal.xyz;
+    p.x *= uAcross;
+    n.x /= uAcross;
     if (uJoints > 0) {
         int j = int(aPosition.w * 32767.0 + 0.5) * 3;
         vec4 q = vec4(p, 1.0);

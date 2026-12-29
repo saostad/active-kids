@@ -89,7 +89,7 @@ class TrailResponseTest {
 
     /** Plays [body] (hip offset in torso heights at a time) and reports the lane and position on screen. */
     private fun play(tracker: Tracker, untilMs: Long, seed: Int = 1, settings: AppSettings = AppSettings(), jitter: Float = 0.012f, lag: Float = 0.12f,
-                     body: (Long) -> Float, seen: (Long, TrailLane, Float) -> Unit) {
+                     lanes: List<TrailLane> = TrailLane.classic, body: (Long) -> Float, seen: (Long, TrailLane, Float) -> Unit) {
         val random = Random(seed)
         val transform = FrameTransform(1920f, 1080f, 640f, 480f, false)
         val torso = 0.2f
@@ -97,6 +97,7 @@ class TrailResponseTest {
         val trail = TrailDashLogic(
             approachMs = 100_000L, spacingMs = 100_000L, stepFraction = settings.runnerStepPercent / 100f,
             jumpFraction = settings.runnerJumpPercent / 100f, jumpMs = 600L, random = random, enableAdvancedFeatures = true,
+            plan = TrailPlan(seed, .03f, 0f, 0f, 0f, lanes = lanes),
         )
         fun sample(at: Long): MotionPose {
             fun noise() = (random.nextFloat() - 0.5f) * 2f * jitter * torso
@@ -198,6 +199,21 @@ class TrailResponseTest {
                 0.85f * lane * minimumJerk((at - 300f) / 600f) + 0.06f * sin(2f * PI.toFloat() * at / 640f)
             }) { time, now, _ ->
                 if (time > 1_400L) assertEquals("${tracker.name} at $time ms", lane + 1, now.ordinal)
+            }
+        }
+    }
+
+    @Test
+    fun fiveLaneCentresStaySteadyWithRunningSwayAndOneFullStepReachesEitherEdge() {
+        val full = AppSettings().runnerStepPercent / 100f
+        for (tracker in trackers) for (lane in TrailLane.wide) for (seed in 1..5) {
+            play(tracker, 5_000L, seed, lanes = TrailLane.wide, body = { at ->
+                full * lane.offset / 2 * minimumJerk((at - 300f) / 600f)
+            }) { time, now, offset ->
+                if (time > 1_400L) {
+                    assertEquals("${tracker.name} at $time ms", lane, now)
+                    assertTrue("Left $lane at $offset", abs(offset - lane.offset) < .5f)
+                }
             }
         }
     }

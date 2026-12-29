@@ -32,7 +32,7 @@ class TrailWorldTest {
     private class Shot(val frame: TrailFrame, val distance: Float, val zone: TrailZone, val road: TrailRoad, val runner: TrailWorld.RunnerView, val checkpointAt: Float)
 
     /** Runs through each ground level for 40 seconds with a checkpoint in the middle. */
-    private fun travel(wide: Float = GameSpace.WIDTH, high: Float = GameSpace.HEIGHT, see: (Shot) -> Unit) {
+    private fun travel(wide: Float = GameSpace.WIDTH, high: Float = GameSpace.HEIGHT, plan: TrailPlan = this.plan, see: (Shot) -> Unit) {
         val world = TrailWorld(TrailCourse(Random(4), plan), 4)
         val step = 40L
         var forks = 0
@@ -51,7 +51,8 @@ class TrailWorldTest {
                 road = section?.roads?.keys?.toList()?.takeIf { it.isNotEmpty() }?.let { it[forks++ % it.size] } ?: TrailRoad.MAIN
             }
             val flying = plan.flying(road, distance)
-            val runner = runner(road, if (tick / 80 % 3 == 0) -2.3f else 2.3f, airborne = flying || tick % 11 == 0, ducking = tick % 7 == 0)
+            val edge = TrailWorld.LANE + plan.extraWidth
+            val runner = runner(road, if (tick / 80 % 3 == 0) -edge else edge, airborne = flying || tick % 11 == 0, ducking = tick % 7 == 0)
             world.advance(
                 step, distance, zone, if (passed) TrailLook.Light.NIGHT else TrailLook.Light.DAY, checkpoint.takeIf { !passed && it - distance < 300f }, TrailLook.Light.NIGHT,
                 road, listOf(runner), boosting = tick % 90 < 30,
@@ -68,9 +69,17 @@ class TrailWorldTest {
     @Test
     fun theRunnerStaysInHalfAPicture() = staysInThePicture(1_440f, 1_620f)
 
-    private fun staysInThePicture(wide: Float, high: Float) {
+    @Test
+    fun outsideLanesStayVisibleOnFiveLaneRoadsAndInSplitScreen() {
+        val course = TrailPlan(4, .05f, 150f, 214f, 275f, lanes = TrailLane.wide)
+        assertEquals(6.45f, course.halfWidth, .001f)
+        staysInThePicture(GameSpace.WIDTH, GameSpace.HEIGHT, course)
+        staysInThePicture(1440f, 1620f, course)
+    }
+
+    private fun staysInThePicture(wide: Float, high: Float, plan: TrailPlan = this.plan) {
         val seen = HashSet<Pair<TrailSpecial?, TrailRoad>>()
-        travel(wide, high) { shot ->
+        travel(wide, high, plan) { shot ->
             val special = plan.at(shot.distance)
             seen += special?.kind to shot.road
             val where = "${shot.zone} at ${shot.distance} m, ${special?.kind} ${shot.road} ${special?.let { shot.distance - it.start }}"
@@ -172,7 +181,7 @@ class TrailWorldTest {
         used += listOf("tide_boom", "tide_sail", "tide_crab")
         used += listOf("pad", "box", "heart", "spring", "pot", "orb", "goal", "bunny", "chick", "penguin", "dragon", "dragonbody")
         used += TrailThrow.entries.map { it.mesh }
-        used += TrailLane.entries.map { "relay_${it.ordinal}" }
+        used += TrailLane.entries.map { "relay_${it.boxColor}" }
         for (layer in listOf(1, 9)) {
             val route = TrailPlan(17, .03f, 270f, 210f, 270f, TrailZone.WORLD_TOUR, 1,
                 finish = 3600f, glass = .75f, bridgeDetail = layer)

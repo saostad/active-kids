@@ -47,7 +47,7 @@ internal class TrailIncoming(
     var lane = lane
         internal set
     /** Glides after [lane]: -1 left, 1 right. */
-    var side = lane.ordinal - 1f
+    var side = lane.offset.toFloat()
         internal set
     var ageMs = 0L
         internal set
