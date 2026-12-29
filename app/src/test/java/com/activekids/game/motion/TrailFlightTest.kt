@@ -117,6 +117,37 @@ class TrailFlightTest {
     }
 
     @Test
+    fun aJetBombLiftsTheTargetAndAWingmanInBothPlayersViews() {
+        val p = party(custom = settings.copy(jetBoardingSeconds = 0f, jetSpacingMeters = 800f))
+        val people = arrayOf(pilot(400f), pilot(960f), pilot(1480f))
+        p.tick(*people)
+        val source = p.runs.getValue(0)
+        val target = p.runs.getValue(1)
+        val other = p.runs.getValue(2)
+        val shot = FlightShot(0, TrailThrow.BOMB, 1200L, target.race.position)
+        target.moves.incoming = shot
+        shot.trace = checkNotNull(source.attacks).fire(shot.kind, target)
+        repeat(100) { if (target.moves.incoming != null) p.tick(*people) }
+        assertEquals(TrailAttack.Result.HIT, shot.trace?.result)
+        assertEquals(listOf(other), shot.trace?.alsoHit)
+        assertFalse(source.race.slowed)
+        assertTrue(other.race.slowed)
+        assertTrue(target.race.slowed)
+        repeat(8) { p.tick(*people) }
+        assertTrue(p.frame(1).lift > 0f)
+        assertTrue(p.frame(2).lift > 0f)
+        assertTrue(p.frame(1).bank != p.frame(0).bank)
+        assertTrue(p.frame(0).rivals.any { it.slot == 1 && it.bank != 0f })
+        assertTrue(target.distance < source.distance && other.distance < source.distance)
+        val before = target.blastPhase
+        p.advance(0, mapOf(0 to people[0], 1 to people[1], 2 to people[2]))
+        assertEquals(before, target.blastPhase, 0f)
+        repeat(56) { p.tick(*people) }
+        assertEquals(1f, target.blastPhase, 0f)
+        assertEquals(0f, p.frame(1).lift, 0f)
+    }
+
+    @Test
     fun flyingPastAProjectileAndBlockingItHaveDistinctSoundsAndNoImpact() {
         for (shield in listOf(false, true)) {
             val cues = mutableListOf<SoundFx.Sfx>()

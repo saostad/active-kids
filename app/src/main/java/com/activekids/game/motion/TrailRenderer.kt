@@ -182,7 +182,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
             floatArrayOf(3.62f, 0.16f, 0f, 1f), floatArrayOf(4.15f, 0.16f, 0f, 1f),
             floatArrayOf(4.15f, 0.16f, 1f, 2f), floatArrayOf(4.15f, -1.25f, 1f, 2f),
             // The underside shows inside a loop.
-            floatArrayOf(4.15f, -1.25f, 0f, 2f), floatArrayOf(-4.15f, -1.25f, 0f, 2f),
+            floatArrayOf(4.15f, -1.25f, 0f, 3f), floatArrayOf(-4.15f, -1.25f, 0f, 3f),
         )
         if (rails) {
             // The raised steel heads are part of the road strip. Every vertex
@@ -441,15 +441,9 @@ internal class TrailRenderer(private val assets: AssetManager) {
                 first += frame.counts[i]
             }
         }
-        road.use(frame)
-        glUniform1f(road.at("uStart"), frame.roadStart)
         val surface = frame.lands[7]
-        glUniform1i(road.at("uMetro"), if (surface == TrailLook.SNOW_TRACK) 1 else 0)
         val tracks = surface == TrailLook.SNOW_TRACK || surface == TrailLook.MINE_TRACK
-        val strip = if (tracks) trackMesh else roadMesh
-        glBindVertexArray(strip.vao)
-        glUniform2f(road.at("uPlace"), frame.road.ordinal.toFloat(), frame.lane)
-        glDrawElementsInstanced(GL_TRIANGLES, strip.indices, GL_UNSIGNED_SHORT, 0, TrailRoad.entries.size)
+        if (!frame.hasGlass) drawRoad(frame, surface, tracks)
         land.use(frame)
         // Handed over on their own: some drivers read zeros from the block in a vertex shader.
         for (i in 0..1) {
@@ -462,6 +456,13 @@ internal class TrailRenderer(private val assets: AssetManager) {
         glBindVertexArray(emptyVao)
         glDrawArrays(GL_TRIANGLES, 0, 3)
 
+        // Composite the panes over the actual scenery with depth writes still on.
+        // Runners, pickups and the opaque edges continue to occlude particles.
+        if (frame.hasGlass) {
+            glEnable(GL_BLEND)
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+            drawRoad(frame, surface, tracks)
+        }
         glDepthMask(false)
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
@@ -501,6 +502,16 @@ internal class TrailRenderer(private val assets: AssetManager) {
             glVertexAttribDivisor(i, TrailEffects.PARTICLES)
         }
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, values.size / TrailEffects.FLOATS * TrailEffects.PARTICLES)
+    }
+
+    private fun drawRoad(frame: TrailFrame, surface: Float, tracks: Boolean) {
+        road.use(frame)
+        glUniform1f(road.at("uStart"), frame.roadStart)
+        glUniform1i(road.at("uMetro"), if (surface == TrailLook.SNOW_TRACK) 1 else 0)
+        val strip = if (tracks) trackMesh else roadMesh
+        glBindVertexArray(strip.vao)
+        glUniform2f(road.at("uPlace"), frame.road.ordinal.toFloat(), frame.lane)
+        glDrawElementsInstanced(GL_TRIANGLES, strip.indices, GL_UNSIGNED_SHORT, 0, TrailRoad.entries.size)
     }
 
     private fun quads(attributes: Int, count: Int) {

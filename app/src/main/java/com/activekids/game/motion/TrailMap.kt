@@ -251,6 +251,14 @@ internal class TrailMap(private val assets: TrailDashAssets, private val route: 
                 val y = ys[racer.slot]
                 paint.style = Paint.Style.FILL
                 val r = route.radius[racer.slot]
+                if (racer.blastProgress < 1f) {
+                    val arc = TrailMotion.arc(racer.blastProgress)
+                    paint.style = Paint.Style.STROKE
+                    paint.color = 0xFFFF871C.toInt()
+                    paint.strokeWidth = 5f
+                    drawCircle(x, y, r + 4f + 9f * arc, paint)
+                    paint.style = Paint.Style.FILL
+                }
                 if (r < 19f) {
                     paint.color = 0xFF071931.toInt()
                     drawCircle(x, y, r + 1f, paint)

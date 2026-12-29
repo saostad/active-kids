@@ -45,6 +45,7 @@ internal class TrailRound(
             first = (startMs + settings.runnerApproachSeconds * 1000f) * metresPerMs + every * 0.8f,
             every = every, finish = course.finish,
             branch = settings.runnerBranchSeconds * 1000f * metresPerMs, zone = stage?.zone, act = stage?.act ?: 1,
+            glass = settings.mechanics.runnerGlassPercent / 100f,
         )
     }
 }
@@ -228,18 +229,18 @@ internal class TrailRun(
     val accent get() = character.accent
     private val side get() = runner.visualLaneOffset * TrailWorld.LANE
     /** 0..1 on the way through a tumble. */
-    private val tumble get() = runner.knockedMs.takeIf { it > 0L }?.let { 1f - it.toFloat() / knockMs }
+    private val tumble get() = runner.knockPhase.takeIf { runner.knockedMs > 0L }
     /** A bomb throws the runner into the air; everything else knocks them down. */
     private val blown get() = tumble != null && runner.knockedBy == TrailThrow.BOMB
     private val hop: Float
-        get() = tumble?.let { if (blown) BLOWN_METRES * 4f * it * (1f - it) else 0.35f * abs(sin(it * 9f)) * (1f - it) } ?: runner.jumpProgress(trail.elapsedMs).let {
+        get() = tumble?.let { if (blown) TrailMotion.blastLift(it, runner.knockDurationMs, settings.runnerGravity) else 0.35f * abs(sin(it * 9f)) * (1f - it) } ?: runner.jumpProgress(trail.elapsedMs).let {
             if (it >= 1f) 0f else if (runner.sprung) TrailDashLogic.SPRING_METRES * 4f * it * (1f - it) else TrailMotion.arc(it) * HOP_METRES
         }
     private val airborne get() = blown || tumble == null && runner.jumpProgress(trail.elapsedMs) < 1f || trail.flying
     val piloting get() = plan.tour?.inAir(distance) == true
     private var fuel = settings.jetBoostSeconds * 1000f
     private var thrust = false
-    val boosting get() = thrust || momentum.active || runner.boostMs > 0L || runner.turboActive(true)
+    val boosting get() = runner.knockedMs == 0L && (thrust || momentum.active || runner.boostMs > 0L || runner.turboActive(true))
 
     /** Where to write a message about the runner. */
     private fun spot(height: Float): Pair<Float, Float> {
@@ -559,7 +560,6 @@ internal class TrailRun(
                 }
                 TrailAttack.Result.EVADED -> passed += Passed(item, vs = -speed * comesBy(thrown.kind), fate = Fate.MISSED)
                 TrailAttack.Result.SHIELD, null -> Unit
-
             }
         }
     }
@@ -750,6 +750,7 @@ internal class TrailRun(
             blink = computer != null && r.invulnerableMs > 0L && r.knockedMs == 0L && r.stumbleMs == 0L && (r.invulnerableMs / 80L) % 2L == 1L, accent = accent and 0xFFFFFF, spin = spin, slot = slot,
             jetScale = if (piloting) settings.jetSizePercent / 100f * .60f else 0f,
             jetBlend = plan.tour?.boarding(distance, jumpDurationMs * metresPerMs) ?: 0f,
+            blasted = blown,
             tumble = tumble, kicking = kickMs > 0L, scale = runnerScale, flip = flip, highlighted = highlighted, steeringBank = r.bankAngle,
             recoil = if (r.stumbleMs == 0L) 0f else TrailMotion.recoil(1f - r.stumbleMs.toFloat() / stumbleDuration),
         )
@@ -1274,7 +1275,6 @@ internal class TrailRun(
         private const val FIRST_LINE = 295f
         private const val HOP_METRES = 2.15f
         /** How high a bomb throws a runner, and how high things fly on their way to a friend. */
-        private const val BLOWN_METRES = 3.6f
         private const val BACK_FLIGHT = 0.5f
         private const val KICK_SHOWN_MS = 340L
         private const val MAGNET_METRES = 16f

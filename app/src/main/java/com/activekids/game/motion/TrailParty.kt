@@ -186,6 +186,8 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
                 }
                 TrailEventType.KNOCKED, TrailEventType.SHIELD_BLOCK, TrailEventType.DODGED -> {
                     val source = moving.firstOrNull { it !== run && it.slot == ev.friend }
+                    // One result for the thrower. Each splashed racer still reacts independently.
+                    if (ev.secondary && (run.computer != null || source?.computer == null)) continue
                     if (run.computer == null || source != null && source.computer == null) {
                         val outcome = when (ev.type) {
                             TrailEventType.KNOCKED -> TrailAttack.Result.HIT
@@ -194,7 +196,7 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
                         }
                         round.cue(kind.impactSound(outcome))
                     }
-                    if (ev.type == TrailEventType.KNOCKED) source?.hasHit(run, kind)
+                    if (ev.type == TrailEventType.KNOCKED && !ev.secondary) source?.hasHit(run, kind)
                 }
                 else -> Unit
             }
@@ -224,7 +226,10 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
                 shot.trace?.target = victim
                 val protected = race.inPractice() && victim.computer == null && shot.by in race.computers
                 victim.trail.detonate(shot, protected)
-                if (shot.result == TrailAttack.Result.HIT) for (run in runs.values) if (run.running) run.explode(shot)
+                if (shot.result == TrailAttack.Result.HIT) {
+                    for (run in runs.values) if (run.running) run.explode(shot)
+                    splash(active, victim, shot)
+                }
                 iterator.remove()
                 continue
             }
@@ -239,10 +244,30 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
         }
     }
 
+    private fun splash(active: List<TrailRun>, victim: TrailRun, shot: TrailIncoming) {
+        val radius = round.settings.mechanics.runnerBombRadius
+        if (radius <= 0f) return
+        // Interpolate everyone to the instant of first contact. A long frame must not enlarge
+        // the blast or miss someone who has already run a few metres past it.
+        val at = shot.arrivesAtMs.toDouble()
+        val contact = ((at - victim.previousCourse) / (victim.trail.course - victim.previousCourse)).coerceIn(0.0, 1.0)
+        for (run in active) {
+            if (run === victim || run.slot == shot.by || !run.trail.canBeSplashed()) continue
+            if (run.trail.road != victim.trail.road || run.piloting != victim.piloting) continue
+            if (race.inPractice() && run.computer == null && shot.by in race.computers) continue
+            val along = run.previousCourse + (run.trail.course - run.previousCourse) * contact
+            val force = TrailMotion.blastForce(radius, (run.runner.visualLaneOffset - shot.side) * TrailWorld.LANE,
+                0f, ((along - at) * round.metresPerMs).toFloat())
+            if (force > 0f && run.trail.splash(shot, force)) shot.trace?.alsoHit?.add(run)
+        }
+    }
+
     internal fun firstContact(active: List<TrailRun>, shot: TrailIncoming): TrailRun? {
         var victim: TrailRun? = null
         var earliest = Double.POSITIVE_INFINITY
         for (run in active) {
+            // A kicked bomb cannot intercept its own launcher when two racers cross together.
+            if (run.slot == shot.by) continue
             val start = run.previousCourse
             val end = run.trail.course
             if (start >= shot.arrivesAtMs || end < shot.arrivesAtMs || !run.trail.touchesBomb(shot)) continue

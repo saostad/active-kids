@@ -305,11 +305,22 @@ internal class TrailFlightParty(
                 target.momentum.earn(TrailMomentum.Move.DODGE)
                 target.reward(tr("DODGED!", "جاخالی!"))
                 if (target.computer == null || source.computer == null) cue(shot.kind.impactSound(TrailAttack.Result.EVADED))
-            } else if (shot.protectedLaunch) {
+            } else if (shot.protectedLaunch || target.moves.protectedMs > 0L) {
+                shot.trace?.result = TrailAttack.Result.SHIELD
                 cue(shot.kind.impactSound(TrailAttack.Result.SHIELD))
             } else {
-                target.momentum.crash()
-                target.tagged()
+                if (shot.kind == TrailThrow.BOMB) {
+                    for (other in pilots) {
+                        if (other === source || other === target || other.moves.protectedMs > 0L) continue
+                        if (source.computer != null && other.computer == null && field.inPractice()) continue
+                        val force = target.blastForce(other)
+                        if (force <= 0f) continue
+                        other.tagged(shot.kind, force)
+                        shot.trace?.alsoHit?.add(other)
+                        if (other.computer == null) cue(shot.kind.impactSound(TrailAttack.Result.HIT))
+                    }
+                }
+                target.tagged(shot.kind)
                 source.reward(tr("HIT!", "زدی!"))
                 if (target.computer == null || source.computer == null) cue(shot.kind.impactSound(TrailAttack.Result.HIT))
             }
@@ -516,7 +527,18 @@ internal class TrailFlightRun(
     private val chase = FlightChase(rules)
     private val wake = FlightWake()
     private val rollsEnabled = rules.jetRollSeconds > 0f
-    private val altitude get() = if (race.rolling) maxOf(moves.lift, race.arcHeight) else moves.lift
+    private val blastRadius = rules.mechanics.runnerBombRadius
+    private val gravity = rules.runnerGravity
+    private val knockMs = (rules.runnerKnockSeconds * 1000f).toLong()
+    private var blastMs = 0L
+    private var blastDuration = 0L
+    val blastPhase get() = if (blastMs == 0L) 1f else 1f - blastMs.toFloat() / blastDuration
+    private val blastSpin get() = if (blastMs > 0L) -TrailMotion.flip(blastPhase) else 0f
+    private val altitude get() = when {
+        blastMs > 0L -> TrailMotion.blastLift(blastPhase, blastDuration, gravity)
+        race.rolling -> maxOf(moves.lift, race.arcHeight)
+        else -> moves.lift
+    }
     private val relativeLift get() = altitude - chase.elevation
     private var ringPulse = 0f
     private val ringFadeMs = rules.runnerJumpSeconds * 1000f
@@ -724,7 +746,8 @@ internal class TrailFlightRun(
         val relay = race.trick == FlightTrick.RELAY && !race.bypassed
 
         val chosen = race.branch?.section?.roads?.get(race.road)
-        race.advance(dtMs, steering.read(dtMs, pose, race), race.armsOut(pose), altitude, bank)
+        blastMs = (blastMs - dtMs).coerceAtLeast(0L)
+        race.advance(dtMs, steering.read(dtMs, pose, race), race.armsOut(pose), altitude, bank + blastSpin)
         if ((bridgeEntry && race.checkpoint != prevCheckpoint) ||
             (beforeMidpoint && race.distance >= halfway && !fromCheckpoint)) moves.restock()
         bridge = race.bridge
@@ -845,8 +868,20 @@ internal class TrailFlightRun(
         if (!crowded) fx.popup("$label +${AppLocale.num(amount)}", x, SHIP_Y - 120f, accent.toInt())
     }
 
-    fun tagged() {
-        race.tagged()
+    fun blastForce(other: TrailFlightRun): Float {
+        if (race.road != other.race.road || race.sector != other.race.sector) return 0f
+        return TrailMotion.blastForce(blastRadius, (other.race.position - race.position) * 12f,
+            other.altitude - altitude, (other.distance - distance) * SCALE)
+    }
+
+    fun tagged(kind: TrailThrow, force: Float = 1f) {
+        momentum.crash()
+        val duration = (knockMs * kotlin.math.sqrt(force)).toLong().coerceAtLeast(1L)
+        if (kind == TrailThrow.BOMB) {
+            blastDuration = duration
+            blastMs = duration
+        }
+        race.tagged(duration)
         moves.hit()
         shakeMs = 240L
         shakeDuration = shakeMs
@@ -886,7 +921,7 @@ internal class TrailFlightRun(
         val rise = sector.rise(at, ahead, (race.remaining + race.sincePass) * SCALE) + (friend.bridge?.height ?: 0f) - (bridge?.height ?: 0f)
         val y = -3.91f + friend.altitude - chase.elevation + rise + (if (wing == 0) 5.2f else 2.3f) * near + abs(side - lane) * .42f
         val otherSize = friend.size * .82f * ((z - 5f) / 6f).coerceIn(0f, 1f)
-        return FlightRival(friend.slot, friend.accent.toInt(), x, y, z, otherSize, friend.bank + friend.race.spin, friend.chase.pitch)
+        return FlightRival(friend.slot, friend.accent.toInt(), x, y, z, otherSize, friend.bank + friend.race.spin + friend.blastSpin, friend.chase.pitch)
     }
 
     fun flightFrame(sector: RallySector, elapsedMs: Long, flash: Float, pilots: List<TrailFlightRun>): RallyFrame {
@@ -903,6 +938,9 @@ internal class TrailFlightRun(
         val impactAge = impactMs / 1000f
         val kick = if (collision == null) 0f else collision.impulse * TrailMotion.recoil(impactMs.toFloat() / shakeDuration)
         effects.draft = momentum.draft
+        val visible = if (racing) pilots.mapNotNull { friend ->
+            if (friend === this) null else rival(friend, pilots.size, sector)
+        } else emptyList()
         return RallyFrame(
             sector = sector,
             bridge = bridge,
@@ -919,7 +957,7 @@ internal class TrailFlightRun(
             pitch = chase.pitch + .26f * kick + character.bound * .12f * style * sin(elapsedMs * .004f * character.cadence),
             wake = wake.snapshot(),
             speed = race.speed,
-            bank = bank + race.spin - (collision?.wing ?: 0f) * kick,
+            bank = bank + race.spin + blastSpin - (collision?.wing ?: 0f) * kick,
             thrust = thrust,
             remaining = race.remaining * SCALE,
             finishAhead = (race.finishMetres - race.distance) * SCALE,
@@ -942,13 +980,11 @@ internal class TrailFlightRun(
             span = (race.remaining + race.sincePass) * SCALE,
             trick = race.trick.takeUnless { race.bypassed },
             breach = breachProgress,
-            rivals = if (racing) pilots.mapNotNull { friend ->
-                if (friend === this) null else rival(friend, pilots.size, sector)
-            } else emptyList(),
+            rivals = visible,
             shots = if (racing) pilots.mapNotNull { target ->
                 val shot = target.moves.incoming ?: return@mapNotNull null
                 if (shot.by != slot && target !== this) return@mapNotNull null
-                FlightProjectile(shot.kind, shot.progress, target === this, shot.aim)
+                FlightProjectile(shot.kind, shot.progress, target === this, shot.aim, visible.firstOrNull { it.slot == target.slot })
             } else emptyList(),
         ).also { view = it }
     }

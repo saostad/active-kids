@@ -43,6 +43,7 @@ internal class TrailFrame(
     private val wide: Float = GameSpace.WIDTH,
     private val high: Float = GameSpace.HEIGHT,
     val actions: FloatArray = TrailEffects.EMPTY,
+    val hasGlass: Boolean = false,
 ) {
     class Body(val mesh: String, val character: Int, val place: FloatArray, val pose: Float, val tint: FloatArray, val highlighted: Boolean = false)
 
@@ -359,6 +360,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         val steeringBank: Float = bank,
         val jetScale: Float = 0f,
         val jetBlend: Float = 1f,
+        val blasted: Boolean = false,
     )
 
     /** A thing with a place on a road, [at] metres from the start of the course. The last four bend its moving parts, see thing.vert. */
@@ -457,7 +459,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         val firstNode = floor((distance - VIEW_BEHIND) / TrailCourse.STEP).toInt()
         val base = firstNode * TrailCourse.STEP
         val path = FloatArray(TrailCourse.NODES * TrailCourse.NODE_FLOATS)
-        course.copyNodes(firstNode, path)
+        val hasGlass = course.copyNodes(firstNode, path)
         val at = distance - base
         val view = camera(path, at, speed, shake, wide / high)
         view[3] = timeMs / 1000f
@@ -555,7 +557,14 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                 val glow = if (r.boosting) .09f else 0f
                 fun place(height: Float, yaw: Float, spin: Float) =
                     floatArrayOf(r.side, r.hop + height * r.scale + (if (inCart) .34f else 0f), s, BODY * r.scale, yaw, Scene.on(r.road), 0f, spin, 0f, 0f, 0f, 0f)
-                bodies += if (r.flip != null && !inCart) {
+                bodies += if (r.blasted && r.tumble != null) {
+                    // Keep the racer's silhouette during a backward somersault. A tucked
+                    // runner should still be identifiable above the blast.
+                    val turn = place(.12f, r.bank * .35f, -TrailMotion.flip(r.tumble))
+                    turn[8] = .84f
+                    TrailFrame.Body(name, r.character.ordinal, turn, LAND + TrailMotion.arc(r.tumble),
+                        c + (.58f * (1f - r.tumble)), true)
+                } else if (r.flip != null && !inCart) {
                     // Rotate a tucked, articulated body about its centre. The camera never inherits the turn.
                     val amount = TrailMotion.arc(r.flip)
                     val pose = LAND + (1f - amount)
@@ -585,6 +594,11 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                 }
             }
             // Stars go round the head of somebody who was hit.
+            if (r.blasted) {
+                val strength = 1f - checkNotNull(r.tumble)
+                scene.halo(x, y + .8f, s, 1.65f, 0xFF761C, .68f * strength)
+                wakeOf(r.slot, base, at, .63f * strength, TrailLook.linear(0xFF970B), streaks)
+            }
             if (r.tumble != null) for (i in 0 until 4) {
                 val a = timeMs / 110f + i * PI.toFloat() / 2f
                 scene.halo(x + 0.75f * cos(a), y + 1.55f + 0.12f * sin(a * 2f), s + 0.75f * sin(a), 0.34f, 0xFFE45A, 1.3f)
@@ -593,7 +607,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             if (r.boosting && !r.highlighted) {
                 scene.halo(x, y + .25f, s, .7f, 0xFFAC38, .65f)
             }
-            if (!r.highlighted || runway) wakeOf(r.slot, base, at, if (r.boosting) .38f else .08f, c, streaks)
+            if (!r.blasted && (!r.highlighted || runway)) wakeOf(r.slot, base, at, if (r.boosting) .38f else .08f, c, streaks)
         }
         sparks.draw(plan, base, glows)
         wind(at, timeMs, streaks)
@@ -610,7 +624,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         val mix = if (next == null) 0f else smooth((distance - borderAt + 75f) / 90f)
         return TrailFrame(
             view, FloatArray(sky.size) { sky[it] * (1f - mix) + nextSky[it] * mix }, currentLook.land + nextLook.land,
-            path, base.mod(96f), meshes, counts, things.toArray(), bodies, shadows.toArray() + glows.toArray(), shadowCount, streaks.toArray(), road, lane, wide, high, actions,
+            path, base.mod(96f), meshes, counts, things.toArray(), bodies, shadows.toArray() + glows.toArray(), shadowCount, streaks.toArray(), road, lane, wide, high, actions, hasGlass,
         )
     }
 
@@ -692,6 +706,21 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         // Cloud banks under the flight line, temple islands and pairs of small runway lights.
         // They sit outside the playable lanes and never turn into a wall of markers.
         if (tour != null) {
+            // View through the bridge floor. Objects stay below the collision plane
+            // and travel with the world, so a side step reveals real parallax.
+            slots(24f) { slot, at, grown ->
+                if (plan.glassAt(at) <= 0f) return@slots
+                val side = if (slot % 2 == 0) 1f else -1f
+                val x = side * (1f + chance(slot, 83) * 3f)
+                val z = at - base
+                when (tour.zoneAt(at)) {
+                    TrailZone.SKY_SANCTUARY -> put("z2d", x, -4.2f, z, grown * .82f, slot * .67f)
+                    TrailZone.STARLIGHT_CIRCUIT -> put("z8c", x, -8f, z, grown * .38f, .35f * slot)
+                    TrailZone.EMERALD_COAST, TrailZone.TIDAL_ISLES ->
+                        put("tide_skiff", x, -5.2f, z, grown * .42f, side * 1.18f, spin = .055f * sin(timeMs * .001f + slot))
+                    else -> Unit
+                }
+            }
             slots(18f) { slot, at, grown ->
                 if (!tour.inAir(at)) return@slots
                 val dir = if (slot % 2 == 0) 1f else -1f
@@ -714,6 +743,10 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                 val s = at - base
                 val spread = plan.at(at)?.spread(at) ?: 0f
                 val side = if (slot % 2 == 0) -1f else 1f
+                if (plan.glassAt(at) > 0f) {
+                    put("shore_stack", side * (spread + 18f), -2f, s, grown, side * .42f, Scene.SEA)
+                    return@slots
+                }
                 val wide = spread + 6f
                 val r = chance(slot, 91)
                 when (plan.act) {
@@ -819,6 +852,13 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         slots(8.5f) { slot, at, grown ->
             if (tour?.inAir(at) == true) return@slots
             val z = zoneAt(at).sceneryNumber
+            if (plan.glassAt(at) > 0f) {
+                if (z == 1 && slot.mod(3) == 0) {
+                    val beach = (if (slot % 2 == 0) -1 else 1) * (20f + (plan.at(at)?.spread(at) ?: 0f))
+                    put("tide_islet", beach, -1.1f, at - base, grown, slot.toFloat(), Scene.SEA)
+                }
+                return@slots
+            }
             // Where the road splits, everything beside it moves out of the way.
             val spread = plan.at(at)?.spread(at) ?: 0f
             for (side in listOf(-1f, 1f)) {
@@ -856,7 +896,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             }
         }
         if (LAST > distance - base) slots(2.6f) { slot, at, grown ->
-            if (at - base > 85f) return@slots
+            if (at - base > 85f || plan.glassAt(at) > 0f) return@slots
             if (tour?.inAir(at) == true) return@slots
             val z = zoneAt(at).sceneryNumber
             if (z == 8 || z == 9) return@slots

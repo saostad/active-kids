@@ -49,7 +49,7 @@ internal data class FlightRival(
     val slot: Int, val color: Int, val x: Float, val y: Float, val z: Float, val size: Float, val bank: Float, val pitch: Float,
 )
 
-internal data class FlightProjectile(val kind: TrailThrow, val progress: Float, val incoming: Boolean, val aim: Float)
+internal data class FlightProjectile(val kind: TrailThrow, val progress: Float, val incoming: Boolean, val aim: Float, val target: FlightRival? = null)
 
 private val DEFAULT_JET_SCALE = AppSettings().jetSizePercent / 100f
 
@@ -399,9 +399,11 @@ internal class JetstreamCourse(
             }
             for (shot in frame.shots) {
                 val t = shot.progress
-                val z = if (shot.incoming) 14f + 42f * (1f - t) else 13f + 80f * t
-                val x = if (shot.incoming) 12f * shot.aim - 9.55f * frame.cameraPosition else frame.jetX * (1f - t)
-                val y = if (!shot.incoming) frame.jetY else when (shot.kind) {
+                val target = shot.target
+                val z = if (shot.incoming) 14f + 42f * (1f - t) else 13f + ((target?.z ?: 93f) - 13f) * t
+                val x = if (shot.incoming) 12f * shot.aim - 9.55f * frame.cameraPosition
+                    else frame.jetX * (1f - t) + (target?.x ?: 0f) * t
+                val y = if (!shot.incoming) frame.jetY * (1f - t) + (target?.y ?: frame.jetY) * t else when (shot.kind) {
                     TrailThrow.BALL -> -4f
                     TrailThrow.ROCKET -> -2.7f
                     TrailThrow.BOMB -> -5.3f

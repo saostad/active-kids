@@ -11,6 +11,19 @@ internal object TrailMotion {
         return 4f * t * (1f - t)
     }
 
+    /** Secondary impulse falls away with 3D distance. The direct hit always receives full force. */
+    fun blastForce(radius: Float, dx: Float, dy: Float, dz: Float): Float {
+        if (radius <= 0f) return 0f
+        val d2 = dx * dx + dy * dy + dz * dz
+        return (1f - d2 / (radius * radius)).coerceAtLeast(0f)
+    }
+
+    /** Ballistic launch returning to the same elevation. Keep the apex inside the chase camera. */
+    fun blastLift(phase: Float, durationMs: Long, gravity: Float): Float {
+        val seconds = durationMs * .001f
+        return minOf(TrailSection.SKY_HEIGHT / 2f, gravity * seconds * seconds / 8f) * arc(phase)
+    }
+
     /** A launch from height h with initial vertical velocity v. Resolve impacts at the
      * actual time of floor contact. Each rebound keeps only the material's share of speed. */
     fun bounce(age: Float, h: Float, v: Float, gravity: Float, restitution: Float): Float {

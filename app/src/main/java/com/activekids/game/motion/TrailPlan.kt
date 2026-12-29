@@ -185,8 +185,19 @@ internal class TrailPlan(
     private val zone: TrailZone? = null,
     val act: Int = 1,
     private val finish: Float? = null,
+    val glass: Float = 0f,
 ) {
     val tour = if (zone == TrailZone.WORLD_TOUR) WorldTour(act, checkNotNull(finish)) else null
+    /** Never turn missing road into a pane. Loops and jumps keep their solid approach and landing. */
+    fun glassAt(s: Float): Float {
+        if (tour == null || glass <= 0f) return 0f
+        val width = tour.bridgeAt(s)
+        if (width <= 0f) return 0f
+        val section = near(s, TrailDashLogic.ARCH_ROOM, TrailDashLogic.ARCH_ROOM)
+        if (section != null && !section.splits) return 0f
+        return width * glass
+    }
+
     private val random = Random(seed)
     private val sections = ArrayList<TrailSection>()
     private val order = ArrayDeque<TrailSpecial>()

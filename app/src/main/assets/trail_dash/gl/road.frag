@@ -2,6 +2,7 @@ in vec3 vPosition;
 in vec3 vNormal;
 in vec3 vRoad;
 in float vRoof;
+in float vGlass;
 flat in int vRibbon;
 uniform vec2 uPlace; // the road the runner is on, or will take, and the place on it
 uniform float uStart; // distance of the first node, repeating every 96 m
@@ -21,6 +22,38 @@ void main() {
     vec3 base;
     float glow = 0.0, gloss = 0.35;
     float blur = clamp(fwidth(s) * 0.55, 0.0, 1.0);
+    if (vGlass > 0.) {
+        // No solid slab underneath a transparent pane. Keep the outside fascia.
+        if (vRoad.z > 2.5) {
+            color = vec4(0.);
+            return;
+        }
+        if (vRoad.z < .5) {
+            // Three laminated panes across, alternating polished and brushed joints.
+            vec2 d = abs(fract(vec2(x / 2.3, s / 6.)) - .5) * vec2(2.3, 6.);
+            float fw = clamp(fwidth(s), .008, .4);
+            float joint = 1. - smoothstep(.026, .055 + fw, d.y);
+            float seam = 1. - smoothstep(.021, .046 + fwidth(x), d.x);
+            float frame = max(seam, joint * (1.-.82*blur));
+            float rim = smoothstep(3.29, 3.48, abs(x));
+            float pin = 1. - smoothstep(.052, .091 + fw, length(d - vec2(.115,.14)));
+            frame = max(frame, max(pin * (1.-blur), rim));
+            // The sky reflection changes with the viewing angle. Keep the centre clear.
+            vec3 ray = reflect(-view, n);
+            float grazing = pow(1. - clamp(dot(view,n),0.,1.), 4.);
+            vec3 sky = sqrt(mix(zone.skyLow.rgb, zone.skyHigh.rgb, clamp(ray.y,0.,1.)));
+            float sun = pow(max(dot(ray,zone.sunWay.xyz),0.), 78.);
+            vec3 tint = mix(vec3(.07,.45,.63), sky, .44 + .45 * grazing);
+            float glint = 1. - smoothstep(.19,.32+fw,abs(mod(s + x * .82,12.)-8.));
+            tint += (.14 * glint + .62 * sun) * (1.-blur);
+            vec3 metal = mix(vec3(.07,.24,.35), vec3(.58,.99,1.), max(seam,rim));
+            metal += vec3(.75,.86,.93) * pin;
+            float alpha = 1. - vGlass * (1. - .62 * grazing) * (1. - frame);
+            vec3 pane = mix(tint, metal, frame);
+            color = vec4(sqrt(fogged(pane * pane, vPosition)) * alpha, alpha);
+            return;
+        }
+    }
     if (vRoad.z < 0.5) {
         float pattern = l.roadB.a;
         vec2 cell = vec2((x + 3.45) / 1.15, s / 1.5);
@@ -159,5 +192,9 @@ void main() {
         }
     }
     lit += l.accent.rgb * glow;
+    if (vGlass > 0.) {
+        vec3 edgeLight = mix(vec3(.01,.055,.10), vec3(.035,.74,.91), smoothstep(3.75,3.93,abs(x)));
+        lit = mix(lit, edgeLight, smoothstep(0.,.15,vGlass));
+    }
     color = vec4(sqrt(fogged(lit, vPosition)), 1.0);
 }

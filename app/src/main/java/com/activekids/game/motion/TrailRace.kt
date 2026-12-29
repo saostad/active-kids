@@ -36,6 +36,11 @@ internal interface TrailRacer {
     var finishTimeMs: Double?
     val running get() = !out && !away
     val racing get() = running && finishTimeMs == null
+    val blastProgress: Float get() = when (this) {
+        is TrailRun -> if (runner.knockedBy == TrailThrow.BOMB) runner.knockPhase else 1f
+        is TrailFlightRun -> blastPhase
+        else -> 1f
+    }
     val draftSide: Float get() = when (this) {
         is TrailRun -> runner.visualLaneOffset * TrailWorld.LANE / TrailSection.LANE_LINE
         is TrailFlightRun -> race.position / JetstreamRace.WING_RADIUS

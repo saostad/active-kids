@@ -142,6 +142,7 @@ internal data class TrailEvent(
     val throwable: TrailThrow? = null,
     /** The friend on the other end of a throw. */
     val friend: Int = -1,
+    val secondary: Boolean = false,
 )
 
 internal data class TrailObstacle(
@@ -257,6 +258,9 @@ internal class TrailRunner(val slot: Int, jumpMs: Long, kickFraction: Float, pri
     /** Tumbling after a friend's hit: the time left, and what it was. */
     var knockedMs = 0L
         internal set
+    var knockDurationMs = 0L
+        internal set
+    val knockPhase get() = if (knockDurationMs <= 0) 1f else 1f - knockedMs.toFloat() / knockDurationMs
     var knockedBy: TrailThrow? = null
         internal set
     /** Without feet in the picture nobody can kick, so a raised hand throws as well. */
@@ -778,8 +782,16 @@ internal class TrailDashLogic(
             1f + speedGain * (steady * STEADY_RATE + boost)
         }
         pace += ((target + jetThrust) * paceScale - pace) * (dtMs / (dtMs + RATE_FOLLOW_MS))
-        val held = sortedRunners.any { it.knockedMs > 0L && !it.eliminated }
-        drag += ((if (held) KNOCKED_DRAG else 1f) - drag) * (dtMs / (dtMs + if (held) FALL_MS else RATE_FOLLOW_MS))
+        val struck = sortedRunners.firstOrNull { it.knockedMs > 0L && !it.eliminated }
+        val held = struck != null
+        // Momentum carries a launched racer up the road. The large speed loss comes
+        // on the way down, so nearby racers can see the arc before overtaking.
+        val braking = when {
+            struck == null -> 0f
+            struck.knockedBy == TrailThrow.BOMB -> TrailSection.smooth(struck.knockPhase * 2f)
+            else -> 1f
+        }
+        drag += (1f - (1f - KNOCKED_DRAG) * braking - drag) * (dtMs / (dtMs + if (held) FALL_MS else RATE_FOLLOW_MS))
         if (!held && drag > 0.995f) drag = 1f
         val tour = plan?.tour
         val from = if (tour != null) place else 0f
@@ -1213,7 +1225,18 @@ internal class TrailDashLogic(
 
     fun detonate(shot: TrailIncoming, practice: Boolean) = meet(leader, shot, contact = true, practice = practice)
 
-    private fun meet(r: TrailRunner, it: TrailIncoming, contact: Boolean = false, practice: Boolean = false) {
+    fun canBeSplashed() = !airborne(leader) && leader.invulnerableMs <= 0L && !leader.eliminated
+
+    /** Each nearby racer resolves its own cover, shield, coins and knockdown. Never rewrite the
+     * triggering racer's result, or let a second contact cause another explosion. */
+    fun splash(shot: TrailIncoming, force: Float): Boolean {
+        val contact = TrailIncoming(TrailThrow.BOMB, shot.by, shot.fromCourseMs, shot.fromSide, shot.arrivesAtMs, leader.lane)
+        meet(leader, contact, contact = true, force = force, secondary = true)
+        return contact.result == TrailAttack.Result.HIT
+    }
+
+    private fun meet(r: TrailRunner, it: TrailIncoming, contact: Boolean = false, practice: Boolean = false,
+                     force: Float = 1f, secondary: Boolean = false) {
         val overIt = r.sprung && r.jumpProgress(elapsedMs) in 0.08f..0.92f
         val dodged = !contact && (r.lane != it.lane || overIt || when (it.kind) {
             TrailThrow.BALL -> airborne(r)
@@ -1229,7 +1252,7 @@ internal class TrailDashLogic(
                 else -> TrailAttack.Result.EVADED
             }
             it.trace?.result = it.result
-            _events += TrailEvent(type, r.lane, points, ringsLost = lost, slot = r.slot, throwable = it.kind, friend = it.by)
+            _events += TrailEvent(type, r.lane, points, ringsLost = lost, slot = r.slot, throwable = it.kind, friend = it.by, secondary = secondary)
         }
         when {
             practice -> tell(TrailEventType.SHIELD_BLOCK)
@@ -1249,9 +1272,10 @@ internal class TrailDashLogic(
                 r.rings -= lost
                 r.streak = 0
                 r.boostMs = 0L
-                r.knockedMs = knockMs
+                r.knockDurationMs = (knockMs * kotlin.math.sqrt(force)).toLong().coerceAtLeast(1)
+                r.knockedMs = r.knockDurationMs
                 r.knockedBy = it.kind
-                r.invulnerableMs = maxOf(r.invulnerableMs, knockMs + knockSafeMs)
+                r.invulnerableMs = maxOf(r.invulnerableMs, r.knockedMs + knockSafeMs)
                 tell(TrailEventType.KNOCKED, lost = lost)
             }
         }

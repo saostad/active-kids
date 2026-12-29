@@ -177,10 +177,10 @@ internal class JetstreamRace(
 
     fun refill() { fuelMs = capacityMs }
 
-    fun tagged() {
+    fun tagged(durationMs: Long) {
         rollLeft = 0.0
         rollArmed = false
-        dragMs = rules.runnerKnockSeconds * 1000.0
+        dragMs = maxOf(dragMs, durationMs.toDouble())
         fuelMs = 0.0
     }
 

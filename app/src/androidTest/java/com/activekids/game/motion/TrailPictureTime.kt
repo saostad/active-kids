@@ -30,12 +30,14 @@ class TrailPictureTime : Instrumentation() {
     private var views = 1
     private var levelCards = false
     private var gallery = false
+    private var bombProof = false
     private var flightOnly = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         levelCards = arguments?.getString("levelCards") == "true"
         gallery = arguments?.getString("gallery") == "true"
+        bombProof = arguments?.getString("bombProof") == "true"
         flightOnly = arguments?.getString("flightOnly") == "true"
         views = arguments?.getString("views")?.toInt() ?: 1
         start()
@@ -61,7 +63,7 @@ class TrailPictureTime : Instrumentation() {
         val count = IntArray(1)
         val wanted = intArrayOf(
             EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
-            EGL_DEPTH_SIZE, 24, EGL_SAMPLE_BUFFERS, if (levelCards) 0 else 1, EGL_SAMPLES, if (levelCards) 0 else 4, EGL_NONE,
+            EGL_DEPTH_SIZE, 24, EGL_SAMPLE_BUFFERS, if (levelCards || bombProof) 0 else 1, EGL_SAMPLES, if (levelCards || bombProof) 0 else 4, EGL_NONE,
         )
         check(eglChooseConfig(display, wanted, 0, found, 0, 1, count, 0) && count[0] > 0) { "no EGL config" }
         val context = eglCreateContext(display, found[0], EGL_NO_CONTEXT, intArrayOf(EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE), 0)
@@ -80,9 +82,10 @@ class TrailPictureTime : Instrumentation() {
                 else -> listOf(Triple(zone, null, 1))
             }
         }
-        if (levelCards) captureLevels(renderer, report) else if (gallery) captureGates(renderer, report)
+        if (bombProof) captureBomb(renderer, report)
+        else if (levelCards) captureLevels(renderer, report) else if (gallery) captureGates(renderer, report)
         for ((zone, sector, act) in scenes) {
-            if (gallery || levelCards) break
+            if (gallery || levelCards || bombProof) break
             if (flightOnly && sector == null) continue
             val z = zone.ordinal
             val name = sector?.name ?: if (zone == TrailZone.TIDAL_ISLES) "${zone.name}_$act" else zone.name
@@ -155,6 +158,69 @@ class TrailPictureTime : Instrumentation() {
         eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)
         eglDestroySurface(display, surface)
         eglDestroyContext(display, context)
+    }
+
+    /** -e bombProof true records a repeatable opening volley. Only the starting item,
+     * reactions and grid speed are arranged. All contacts, motion and the HUD come from play. */
+    private fun captureBomb(renderer: TrailRenderer, report: StringBuilder) {
+        val settings = com.activekids.settings.AppSettings(runnerRaceSize = 12, runnerComputerSkill = 0,
+            runnerComputerPacePercent = 97, runnerSpeedGainPercent = 0, runnerApproachSeconds = 6f,
+            runnerThrowSeconds = 1.6f, runnerThrowEverySeconds = 40, runnerZoneMinutes = 6)
+        val assets = TrailDashAssets.load(targetContext)
+        val duration = TrailStage.actSeconds(settings) * 1000L
+        val round = TrailRound(settings, TrailStage(TrailZone.WORLD_TOUR, 1), duration, 0, 17, assets) {
+            if (it == com.activekids.audio.SoundFx.Sfx.TRAIL_BOMB) report.append("Bomb contact\n")
+        }
+        val party = TrailParty(round, TrailCharacter.ORBIT)
+        val control = TrailComputer(0, settings, 17, duration, character = TrailCharacter.ORBIT)
+        val folder = checkNotNull(targetContext.getExternalFilesDir("bomb-proof"))
+        val w = 1280
+        val h = 720
+        val bytes = ByteBuffer.allocateDirect(w * h * 4)
+        val source = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val flip = Matrix().apply { setScale(1f, -1f) }
+        var victims = emptyList<TrailRun>()
+        var hitTime = 0L
+        var atHit = 0f
+        var measured = false
+        repeat(240) { i ->
+            val time = i * 1000L / 60
+            val dt = (i + 1) * 1000L / 60 - time
+            val poses = mapOf(0 to control.pose(kick = time in 450L..650L))
+            check(party.gather(poses, dt))
+            val me = party.runs.getValue(0)
+            if (i == 26) me.runner.heldThrow = TrailThrow.BOMB
+            party.advance(dt, poses)
+            if (victims.isEmpty()) {
+                victims = party.race.computers.values.filter { it.blastProgress < 1f }
+                if (victims.isNotEmpty()) {
+                    hitTime = time
+                    atHit = victims.first().distance - me.distance
+                    report.append("Hit at $time ms, CPU seats ${victims.map { it.slot }}\n")
+                }
+            } else if (!measured && time >= hitTime + 1200L) {
+                val lost = atHit - (victims.first().distance - me.distance)
+                report.append("Lost $lost m relative to the kicker after 1.2 s\n")
+                check(lost > 0f)
+                measured = true
+            }
+            renderer.render(checkNotNull(party.picture), w, h)
+            bytes.rewind()
+            glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, bytes)
+            check(glGetError() == GL_NO_ERROR)
+            bytes.rewind()
+            source.copyPixelsFromBuffer(bytes)
+            val picture = Bitmap.createBitmap(source, 0, 0, w, h, flip, false)
+            val canvas = Canvas(picture)
+            canvas.scale(w / 1920f, h / 1080f)
+            me.draw(canvas, TrailScore(true, null, 0, 0, party.rank(me), false))
+            File(folder, "frame-$i.jpg").outputStream().use {
+                check(picture.compress(Bitmap.CompressFormat.JPEG, 95, it))
+            }
+            picture.recycle()
+        }
+        source.recycle()
+        check(measured && victims.size > 1) { "Expected a direct hit and blast damage to nearby opponents" }
     }
 
     /** -e levelCards true renders the stage picker assets on the emulator using the actual game shaders. */

@@ -35,6 +35,19 @@ internal class WorldTour(act: Int, finish: Float) {
     }
     fun inAir(s: Float) = s >= takeoff && (s < landing || !descent)
 
+    /** Four districts have transparent spans, with solid abutments at each change of terrain. */
+    fun bridgeAt(s: Float): Float {
+        val index = indexAt(s)
+        when (route[index]) {
+            EMERALD_COAST, TIDAL_ISLES, SKY_SANCTUARY, STARLIGHT_CIRCUIT -> Unit
+            else -> return 0f
+        }
+        val edge = boundaryAfter(index)
+        val margin = minOf(TrailDashLogic.ARCH_ROOM, leg / 6f)
+        val inset = minOf(edge - s, s - (edge - leg))
+        return TrailSection.smooth((inset - margin) / (TrailCourse.STEP * 2f))
+    }
+
     /** Meet the jet during one jump. At a sky finish it stays with the pilot past the flag. */
     fun boarding(s: Float, span: Float): Float {
         if (!inAir(s)) return 0f

@@ -45,7 +45,8 @@ internal class TrailCourse(private val random: Random, val plan: TrailPlan) {
     }
 
     /** Copies [NODES] nodes from [first] on for the vertex shaders. */
-    fun copyNodes(first: Int, out: FloatArray) {
+    fun copyNodes(first: Int, out: FloatArray): Boolean {
+        var hasGlass = false
         require(first >= firstNode) { "The road before node $firstNode is gone, asked for $first" }
         while (firstNode + count < first + NODES) extend()
         for (i in 0 until NODES) {
@@ -56,8 +57,13 @@ internal class TrailCourse(private val random: Random, val plan: TrailPlan) {
             plan.ribbons(s, out, to + RIBBONS)
             val here = plan.at(s)
             out[to + SPREAD] = here?.spread(s) ?: 0f
-            out[to + GORGE] = here?.gorge(s) ?: 0f
+            val glass = plan.glassAt(s)
+            out[to + GLASS] = glass
+            val depth = if (glass > 0f) TrailSection.GORGE * (glass / plan.glass) else 0f
+            out[to + GORGE] = maxOf(here?.gorge(s) ?: 0f, depth)
+            if (glass > 0f) hasGlass = true
         }
+        return hasGlass
     }
 
     /** Walk a separate copy of this act from its start without allocating renderer geometry. */
@@ -232,6 +238,7 @@ internal class TrailCourse(private val random: Random, val plan: TrailPlan) {
         const val KEEP_BEHIND = 16
         /** Road position, right and up, then land position and right, each as a vec4. */
         private const val STORED = 20
+        const val GLASS = 3 // Spare component of the first path texel.
         const val GROUND = 12
         /** How far the roads spread and how deep the gorge is, in the spare fourths of the land's two. */
         const val SPREAD = 15

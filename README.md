@@ -52,6 +52,9 @@ Trail Dash and the checklist for reviewing each game on the emulator and TV.
   three quarters of the way in 11-3, which ends in the sky. Keep steering, jump to climb,
   duck to dive and spread both arms for thrust. Lower them on an outside lane to recharge.
   Racers change vehicles independently and keep their hearts, place and inventory.
+  On the Palm Coast, Cloud Temple, Tidal Isles and Starlight Circuit stretches, the cyan
+  edges enclose glass panels. The road is still safe to run on. Adjust **Glass transparency**
+  in Trail Dash settings. Zero restores an opaque road without changing the route.
   In World 9 **Jetstream Sky**, every player's
   chosen character sprints down the runway, leaps into their colour-matched fighter jet and blasts
   off into a different route. Lean or step to steer, spread both arms to boost and lower them
@@ -127,8 +130,15 @@ Trail Dash and the checklist for reviewing each game on the emulator and TV.
   A checkpoint run has its own record. A second human joining disables the comparison.
   Set **Best pace marker** to zero to stop recording and displaying splits.
   The target portrait shows a check for a hit, an arrow for a dodge and a shield for a block.
-  Jump over balls, duck under rockets and avoid bombs. The first runner to touch a landed
-  bomb on its road sets it off. A hit costs coins and time but no heart.
+  Jump over balls, duck under rockets and avoid bombs. The first opponent to touch a
+  landed bomb on its road sets it off. Nearby racers on the same route can also be thrown
+  into the air and slowed. The thrower is exempt. **Bomb radius** starts at 4.5 metres.
+  Set it to zero for a single target. A hit costs coins and time but no heart.
+  The thrower's panel shows the racers knocked back, even if they fall behind the camera.
+  To record a reproducible pack hit in the emulator with the debug app and its test APK
+  installed, run `adb shell am instrument -w -e bombProof true com.activekids.test/com.activekids.game.motion.TrailPictureTime`.
+  The test preloads a bomb and sets computer skill to zero to isolate the impact. It reports
+  the racers hit and distance lost and writes 240 frames to the app's `files/bomb-proof` folder.
   **Character style** adjusts stride and computer tactics. Orbit, Pip, Ember, Nori, Lumi,
   Echo, Pebble and Kite each have their own rigged motion, jump shell and runway aircraft.
   To rebuild these runners and their portraits, run `python3 tools/blender/trail_cast.py`.

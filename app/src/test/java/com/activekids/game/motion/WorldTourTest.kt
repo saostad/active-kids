@@ -34,6 +34,47 @@ class WorldTourTest {
     }
 
     @Test
+    fun glassOnlyOpensTheViewUnderPavedSectionsOfTheTour() {
+        for (act in 1..3) {
+            val round = round(act)
+            val plan = round.plan(false)
+            val tour = checkNotNull(plan.tour)
+            val off = rules.copy(mechanics = rules.mechanics.copy(runnerGlassPercent = 0))
+            val solid = TrailRound(off, round.stage, duration, 0L, 17, assets) {}.plan(false)
+            val onCourse = TrailCourse(kotlin.random.Random(3), plan)
+            val offCourse = TrailCourse(kotlin.random.Random(3), solid)
+            val a = FloatArray(TrailCourse.NODES * TrailCourse.NODE_FLOATS)
+            val b = FloatArray(a.size)
+            onCourse.restart(0f)
+            offCourse.restart(0f)
+            var open = 0
+            for (node in 0..(round.course.finish / TrailCourse.STEP).toInt() step TrailCourse.NODES) {
+                val visible = onCourse.copyNodes(node, a)
+                assertFalse(offCourse.copyNodes(node, b))
+                if (visible) open++
+                repeat(TrailCourse.NODES) { row ->
+                    val i = row * TrailCourse.NODE_FLOATS
+                    val at = (node + row) * TrailCourse.STEP
+                    val glass = a[i + TrailCourse.GLASS]
+                    if (tour.inAir(at)) assertEquals(0f, glass, 0f)
+                    if (glass > 0f) {
+                        assertTrue(a[i + TrailCourse.GORGE] > 0f)
+                        assertTrue(plan.at(at)?.splits != false)
+                    }
+                    for (k in 0 until TrailCourse.NODE_FLOATS) if (k != TrailCourse.GORGE && k != TrailCourse.GLASS) {
+                        assertEquals("Geometry changed at $at", b[i + k], a[i + k], 0f)
+                    }
+                }
+            }
+            assertTrue(open > 0)
+            assertEquals(0f, plan.glassAt(tour.checkpoint), 0f)
+            assertEquals(0f, plan.glassAt(round.course.finish), 0f)
+        }
+        val regular = TrailRound(rules, TrailStage.FIRST, duration, 0L, 17, assets) {}.plan(false)
+        assertEquals(0f, regular.glassAt(100f), 0f)
+    }
+
+    @Test
     fun theLastFlagIsAttachedToTheSameRaisedPathAsTheJet() {
         val round = round(3)
         val plan = round.plan(false)

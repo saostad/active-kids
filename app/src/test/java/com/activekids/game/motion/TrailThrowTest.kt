@@ -106,6 +106,72 @@ class TrailThrowTest {
     }
 
     @Test
+    fun oneBombLaunchesNearbyComputersAndTheyReallyLoseGround() {
+        val s = base.copy(runnerRaceSize = 12, runnerComputerSkill = 0, runnerComputerPacePercent = 97,
+            runnerSpeedGainPercent = 0, runnerApproachSeconds = 6f, runnerThrowSeconds = 1.6f,
+            runnerThrowEverySeconds = 40, runnerZoneMinutes = 6)
+        val m = Match(TrailStage(TrailZone.WORLD_TOUR, 1), s, seed = 17)
+        m.play(440L, 1)
+        m.kick(0, TrailThrow.BOMB, 1)
+        val shot = checkNotNull(m.run(0).attacks?.current)
+        repeat(240) {
+            m.step(pose(0))
+            if (shot.result != TrailAttack.Result.HIT) return@repeat
+            val victims = (listOf(shot.target) + shot.alsoHit).map { it as TrailRun }
+            assertTrue(victims.size > 1)
+            assertTrue(victims.all { it.computer != null && it.runner.knockedMs > 0 })
+            assertTrue(victims.distinct().size == victims.size)
+            assertEquals(1, m.count(TrailEventType.FRIEND_HIT, 0))
+            assertEquals(1, m.heard.count { it == com.activekids.audio.SoundFx.Sfx.TRAIL_BOMB })
+            val before = victims.map { it.distance - m.run(0).distance }
+            val snapshot = victims.map { it.blastProgress }
+            m.party.advance(0, mapOf(0 to pose(0)))
+            assertEquals(snapshot, victims.map { it.blastProgress })
+            m.play(480L, 1)
+            val bodies = checkNotNull(m.run(0).frame).runners
+            for (victim in victims) {
+                assertTrue(victim.trail.courseRate < m.run(0).trail.courseRate)
+                assertTrue("The airborne bot must be visible", bodies.any {
+                    it.character == victim.character.ordinal && it.place[1] > 1f && it.highlighted
+                })
+            }
+            m.play(800L, 1)
+            victims.forEachIndexed { i, v ->
+                assertEquals(0L, v.runner.knockedMs)
+                assertTrue(v.distance - m.run(0).distance < before[i] - TrailWorld.LANE)
+            }
+            return
+        }
+        fail("No robot took the blast")
+    }
+
+    @Test
+    fun aBlastHonoursShieldsTheLauncherAndZeroRadius() {
+        fun strike(radius: Float, shield: Boolean): Match {
+            val s = base.copy(runnerSpeedGainPercent = 0, runnerApproachSeconds = 6f,
+                runnerThrowSeconds = 1.6f, mechanics = base.mechanics.copy(runnerBombRadius = radius))
+            val m = Match(settings = s)
+            m.play(400, 3)
+            m.kick(0, TrailThrow.BOMB, 3)
+            m.runner(2).shieldActive = shield
+            repeat(160) {
+                m.step(pose(0),pose(1),pose(2))
+                if (m.runner(1).knockedMs > 0L) return m
+            }
+            error("No detonation")
+        }
+        val group = strike(4.5f, false)
+        assertTrue(group.runner(2).knockedMs > 0L)
+        assertEquals(0L, group.runner(0).knockedMs)
+        val defended = strike(4.5f, true)
+        assertEquals(0L, defended.runner(2).knockedMs)
+        assertFalse(defended.runner(2).shieldActive)
+        assertEquals(0L, strike(0f, false).runner(2).knockedMs)
+        assertEquals(0f, TrailMotion.blastForce(4.5f, 3f, 0f, 4f), 0f)
+        assertTrue(TrailMotion.blastForce(4.5f, 0f, 0f, 2f) > TrailMotion.blastForce(4.5f, 0f, 0f, 4f))
+    }
+
+    @Test
     fun aShotReportDistinguishesShieldAndDodgeFromImpact() {
         for (expected in TrailAttack.Result.entries) {
             val m = Match()
