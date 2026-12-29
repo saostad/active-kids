@@ -162,13 +162,11 @@ class TrailActTest {
         val coast = TrailStage.FIRST_ISLAND
         assertEquals(27, coast.index)
         assertEquals(24, TrailStage.FIRST_FLIGHT.index)
-        assertTrue(progress.isTrailUnlocked(coast))
-        assertFalse(progress.isTrailUnlocked(checkNotNull(coast.next)))
+        assertEquals(coast, progress.worldStart(coast.zone).stage)
         progress.finishTrailStage(coast, 2)
         assertEquals(coast.next, progress.trailStart.stage)
-        assertEquals(TrailStage.FIRST, progress.trailReached)
-        assertFalse(progress.isTrailUnlocked(TrailStage.at(1)))
-        assertFalse(progress.isTrailUnlocked(TrailStage.at(25)))
+        assertEquals(TrailStage.FIRST, progress.worldStart(TrailZone.EMERALD_COAST).stage)
+        assertEquals(TrailStage.FIRST_FLIGHT, progress.worldStart(TrailZone.JETSTREAM).stage)
         for (n in 1..3) {
             val act = Act(TrailStage(TrailZone.TIDAL_ISLES, n), skill = 0f)
             val moves = mutableSetOf<TrailObstacleKind>()
@@ -289,22 +287,33 @@ class TrailActTest {
     }
 
     @Test
-    fun progressOpensOneActAfterTheOther() {
+    fun chooseAnyWorldAndContinueItsThreeActsWithIndependentStarsAndCheckpoints() {
         val progress = GameProgressRepository()
-        assertEquals(TrailStart(TrailStage.FIRST), progress.trailStart)
-        progress.saveTrailStart(TrailStart(TrailStage.at(5)))
-        assertEquals("A closed act stays closed", TrailStage.FIRST, progress.trailStart.stage)
-        progress.saveTrailStart(TrailStart(TrailStage.FIRST, checkpoint = true, done = 12))
-        assertEquals(12, progress.trailStart.done)
-        progress.finishTrailStage(TrailStage.FIRST, 2)
-        assertEquals(TrailStart(TrailStage.at(1)), progress.trailStart)
-        assertEquals(TrailStage.at(1), progress.trailReached)
-        progress.finishTrailStage(TrailStage.FIRST, 1)
-        assertEquals("Stars are never lost", 2, progress.trailStars(TrailStage.FIRST))
-        for (i in 1 until TrailStage.COUNT) progress.finishTrailStage(TrailStage.at(i), 3)
-        assertEquals(TrailStage.FIRST, progress.trailStart.stage)
-        assertEquals(TrailStage.COUNT - 1, progress.trailReached.index)
+        val first = TrailStage.FIRST
+        assertEquals(TrailStart(first), progress.trailStart)
+        for (world in TrailZone.entries) {
+            val start = progress.worldStart(world)
+            assertEquals(TrailStart(TrailStage(world, 1)), start)
+            progress.saveTrailStart(start.copy(checkpoint = true, done = world.ordinal + 1))
+        }
+        for (zone in TrailZone.entries.reversed()) {
+            val start = progress.worldStart(zone)
+            assertTrue(start.checkpoint)
+            assertEquals(zone.ordinal + 1, start.done)
+            for (act in 1..TrailStage.ACTS) {
+                val stage = TrailStage(zone, act)
+                assertEquals(stage, progress.worldStart(zone).stage)
+                progress.finishTrailStage(stage, 3)
+                assertFalse(progress.trailStart.checkpoint)
+                assertEquals(0, progress.trailStart.done)
+                assertEquals(3, progress.trailStars(stage))
+                assertEquals(zone, progress.trailStart.stage.zone)
+            }
+            assertEquals(1, progress.worldStart(zone).stage.act)
+            assertTrue(TrailStage(zone, 3).nextInWorld == null)
+        }
+        progress.finishTrailStage(first, 1)
+        assertEquals("Stars are never lost", 3, progress.trailStars(first))
         assertEquals("3-2", TrailStage.at(7).label.map { if (it in '۰'..'۹') '0' + (it - '۰') else it }.joinToString(""))
-        assertFalse(progress.trailStart.checkpoint)
     }
 }

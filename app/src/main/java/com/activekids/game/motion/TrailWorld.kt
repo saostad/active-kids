@@ -43,7 +43,7 @@ internal class TrailFrame(
     private val wide: Float = GameSpace.WIDTH,
     private val high: Float = GameSpace.HEIGHT,
 ) {
-    class Body(val mesh: String, val character: Int, val place: FloatArray, val pose: Float, val tint: FloatArray)
+    class Body(val mesh: String, val character: Int, val place: FloatArray, val pose: Float, val tint: FloatArray, val highlighted: Boolean = false)
 
     /** Where a spot on a road is on the canvas of this view, with pixels per metre in z. Null behind the camera. */
     fun project(onSide: Float, onHeight: Float, ahead: Float, road: TrailRoad = this.road): FloatArray? {
@@ -243,9 +243,9 @@ internal class TrailSparks(private val random: Random) {
                 each.remove()
                 continue
             }
-            p.vy -= p.gravity * sec
             p.x += p.vx * sec
-            p.y += p.vy * sec
+            p.y += (p.vy - .5f * p.gravity * sec) * sec
+            p.vy -= p.gravity * sec
             p.s += p.vs * sec
             if (p.y < 0.05f) {
                 p.y = 0.05f
@@ -341,6 +341,11 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         /** 0..1 on the way through a tumble after a friend's hit. */
         val tumble: Float? = null,
         val kicking: Boolean = false,
+        val scale: Float = 1f,
+        val flip: Float? = null,
+        val recoil: Float = 0f,
+        val highlighted: Boolean = false,
+        val steeringBank: Float = bank,
     )
 
     /** A thing with a place on a road, [at] metres from the start of the course. The last four bend its moving parts, see thing.vert. */
@@ -409,7 +414,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         val follow = dtMs / (dtMs + 90f)
         val own = runners.firstOrNull()
         cameraSide += ((own?.side ?: 0f) * CAMERA_FOLLOW - cameraSide) * follow
-        cameraRoll += ((own?.bank ?: 0f) * 0.035f - cameraRoll) * follow
+        cameraRoll += ((own?.steeringBank ?: 0f) * 0.035f - cameraRoll) * follow
         // An ordinary jump leaves the camera alone; a spring takes it along.
         val lift = ((own?.hop ?: 0f) - 2.2f).coerceAtLeast(0f) * 0.75f
         cameraLift += (lift - cameraLift) * follow
@@ -487,7 +492,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             val c = TrailLook.linear(r.accent)
             val x = r.side + plan.offset(r.road, base + s)
             val y = r.hop + plan.height(r.road, base + s)
-            shadow(r.road, r.side, s, 0.85f * (1f - 0.12f * r.hop.coerceAtMost(5f)), -0.62f * (1f - 0.22f * r.hop).coerceAtLeast(0.2f))
+            shadow(r.road, r.side, s, 0.85f * r.scale * (1f - 0.12f * r.hop.coerceAtMost(5f)), -0.62f * (1f - 0.22f * r.hop).coerceAtLeast(0.2f))
             val inCart = zoneAt(base + s) == TrailZone.COPPER_MINE
             if (inCart) scene.put("z7d", r.side, r.hop, s, ground = Scene.on(r.road), yaw = r.bank * .12f)
             // Blinking after a hit shows that the runner is protected.
@@ -495,9 +500,16 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                 val name = r.character.name.lowercase()
                 val glow = if (r.boosting) 0.24f + 0.08f * sin(timeMs / 45f) else 0f
                 fun place(height: Float, yaw: Float, spin: Float) =
-                    floatArrayOf(r.side, r.hop + height + (if (inCart) .34f else 0f), s, BODY, yaw, Scene.on(r.road), 0f, spin, 0f, 0f, 0f, 0f)
-                bodies += if (r.airborne) {
-                    TrailFrame.Body("${name}_ball", r.character.ordinal, place(0.66f, r.bank * 0.4f, r.spin), -1f, c + glow)
+                    floatArrayOf(r.side, r.hop + height * r.scale + (if (inCart) .34f else 0f), s, BODY * r.scale, yaw, Scene.on(r.road), 0f, spin, 0f, 0f, 0f, 0f)
+                bodies += if (r.flip != null && !inCart) {
+                    // Rotate a tucked, articulated body about its centre. The camera never inherits the turn.
+                    val amount = TrailMotion.arc(r.flip)
+                    val pose = LAND + (1f - amount)
+                    val trick = place(0f, r.bank * .4f, TrailMotion.flip(r.flip))
+                    trick[8] = .94f - .17f * amount
+                    TrailFrame.Body(name, r.character.ordinal, trick, pose, c + glow, r.highlighted)
+                } else if (r.airborne && !inCart) {
+                    TrailFrame.Body("${name}_ball", r.character.ordinal, place(0.66f, r.bank * 0.4f, r.spin), -1f, c + glow, r.highlighted)
                 } else {
                     val pose = when {
                         r.tumble != null || r.ducking -> SLIDE
@@ -506,7 +518,10 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                         r.boosting -> RUN_POSES + r.stride * BOOST_POSES
                         else -> r.stride * RUN_POSES
                     }
-                    TrailFrame.Body(name, r.character.ordinal, place(0f, r.bank * 0.55f + (r.tumble?.let { TUMBLE_TURNS * it * (2f - it) } ?: 0f), 0f), pose, c + glow)
+                    val yaw = r.bank * .55f + (r.tumble?.let { TUMBLE_TURNS * it * (2f - it) } ?: 0f)
+                    val body = place(0f, yaw, -r.recoil * .76f)
+                    body[11] = -.28f * abs(r.recoil)
+                    TrailFrame.Body(name, r.character.ordinal, body, pose, c + glow, r.highlighted)
                 }
             }
             // Stars go round the head of somebody who was hit.
@@ -516,6 +531,17 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             }
             r.shield?.let { scene.halo(x, 0.95f + y, s, 1.45f + 0.05f * sin(timeMs / 90f), it, SHIELD + 0.9f) }
             if (r.boosting) scene.halo(x, 0.7f + y, s + 0.6f, 1.9f, r.accent, 0.3f)
+            if (r.flip != null) {
+                val flare = TrailMotion.arc(r.flip)
+                for (sign in -1..1 step 2) {
+                    val angle = TrailMotion.flip(r.flip) + sign * PI.toFloat() / 2
+                    val u = x + sign * .53f
+                    val v = y + .92f + .78f * cos(angle)
+                    val d = s + .78f * sin(angle)
+                    streaks.add(u, v, d, .078f, u + sign * .18f, v + .54f * sin(angle), d - 1.2f, .01f)
+                    streaks.add(c[0], c[1], c[2], flare)
+                }
+            }
             wakeOf(r.slot, base, at, if (r.boosting) 1f else if (r.airborne) 0.5f else 0.16f, c, streaks)
         }
         sparks.draw(plan, base, glows)

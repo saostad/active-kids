@@ -5,10 +5,15 @@ in float vGloss;
 in float vBoost;
 in vec3 vModel;
 uniform sampler2D uStone;
+uniform highp float uOutline;
 uniform vec4 uTint; // colour that a runner glows in, strength
 out vec4 color;
 
 void main() {
+    if (uOutline != 0.0) {
+        color = uOutline > 0.0 ? vec4(.026,.06,.14,1.) : vec4(.96,1.,1.,1.);
+        return;
+    }
     vec3 view = normalize(uEye.xyz - vPosition);
     vec3 n = normalize(vNormal);
     if (dot(n, view) < 0.0) n = -n;

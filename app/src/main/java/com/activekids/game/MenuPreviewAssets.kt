@@ -6,6 +6,10 @@ import android.graphics.ImageDecoder
 import android.graphics.Rect
 import com.activekids.ActiveKidsApp
 import com.activekids.R
+import com.activekids.game.motion.TrailStage
+import com.activekids.i18n.tr
+import java.util.concurrent.atomic.AtomicReferenceArray
+import kotlin.concurrent.thread
 import java.io.IOException
 
 /**
@@ -18,6 +22,31 @@ internal class MenuPreviewAssets(private val app: ActiveKidsApp) {
     private val figures = mutableMapOf<GameKind, Bitmap?>()
     private var fullKind: GameKind? = null
     private var full: Bitmap? = null
+
+    private val worlds = AtomicReferenceArray<Bitmap>(TrailStage.COUNT)
+    // Load once off the display thread, first acts first. Phone and TV share the bitmaps.
+    private val worldLoader by lazy {
+        thread(name = "Trail previews") {
+            val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+            for (act in 0 until TrailStage.ACTS) for (index in act until TrailStage.COUNT step TrailStage.ACTS) {
+                val path = "trail_dash/levels/$index.webp"
+                try {
+                    val card = app.assets.open(path).use { BitmapFactory.decodeStream(it, null, options) }
+                        ?: throw IOException("Invalid world preview")
+                    worlds.set(index, card)
+                } catch (e: IOException) {
+                    app.notices.fallback("world-preview-$index",
+                        tr("World preview unavailable. Choose by name.", "تصویر دنیا در دسترس نیست. از روی نام انتخاب کن."),
+                        "game-menu", "load world picture", e.javaClass.simpleName, "world name", mapOf("asset" to path))
+                }
+            }
+        }
+    }
+
+    fun trailPreview(stage: TrailStage): Bitmap? {
+        worldLoader
+        return worlds.get(stage.index)
+    }
 
     fun thumb(kind: GameKind): Bitmap? {
         if (kind !in thumbs) thumbs[kind] = decode(kind, sampleSize = 2)

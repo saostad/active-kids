@@ -1,6 +1,7 @@
 package com.activekids.audio
 
 import com.activekids.game.GameKind
+import com.activekids.game.motion.TrailStage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -12,8 +13,8 @@ import kotlin.random.Random
 class MusicJukeboxTest {
     @Test
     fun allMusicTracksHaveTitlesDistinctResourcesAndGamesHaveMultiTrackPlaylists() {
-        assertEquals(22, SoundFx.Music.entries.size)
-        assertEquals(22, SoundFx.Music.entries.map { it.resource }.toSet().size)
+        assertEquals(22 + TrailStage.COUNT, SoundFx.Music.entries.size)
+        assertEquals(SoundFx.Music.entries.size, SoundFx.Music.entries.map { it.resource }.toSet().size)
         assertTrue(SoundFx.Music.entries.all { it.title.isNotBlank() })
 
         for (kind in GameKind.entries) {
@@ -24,6 +25,21 @@ class MusicJukeboxTest {
             } else {
                 assertTrue(kind.backgroundPlaylist.isEmpty())
             }
+        }
+    }
+
+    @Test
+    fun everyTrailActLoopsItsOwnMusic() {
+        val tracks = SoundFx.Music.DASH_ACTS
+        assertEquals(TrailStage.COUNT, tracks.toSet().size)
+        val player = MusicJukebox(Random(12))
+        for (index in 0 until TrailStage.COUNT) {
+            val track = tracks[index]
+            val stage = TrailStage.at(index)
+            assertEquals("DASH_${(stage.zone.ordinal + 1).toString().padStart(2, '0')}_${stage.act}", track.name)
+            assertTrue(player.setPlaylist(listOf(track)))
+            assertEquals(track, player.currentTrack)
+            assertFalse(player.setPlaylist(listOf(track)))
         }
     }
 

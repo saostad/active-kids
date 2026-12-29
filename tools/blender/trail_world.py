@@ -815,11 +815,11 @@ def runners():
     return meshes, poses
 
 
-def jets():
+def jets(accents=None):
     """The fighter jet in each runner's colour, built from jetstream/interceptor.mesh for the flight boarding intro."""
     src = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../app/src/main/assets/jetstream/interceptor.mesh"))
     data = open(src, "rb").read()
-    accents = {
+    accents = accents or {
         "dash": rgb("38bdf8"),
         "volt": rgb("facc15"),
         "nova": rgb("c4b5fd"),
@@ -872,3 +872,6 @@ if __name__ == "__main__":
     out = os.path.abspath(sys.argv[sys.argv.index("--") + 1])
     bodies, poses = runners()
     write(out, {**scenery(), **bodies, **jets()}, poses)
+    from pathlib import Path
+    from trail_cast import bake
+    bake(Path(out))

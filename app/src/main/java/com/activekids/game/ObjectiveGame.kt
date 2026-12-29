@@ -48,7 +48,7 @@ internal data class RoundGoal(
     val playFullRound: Boolean = true,
 )
 
-private class HeartPool(private val limit: Int) {
+internal class HeartPool(private val limit: Int) {
     var remaining = limit
         private set
     var protectedUntilMs = 0L
@@ -266,7 +266,7 @@ internal class ObjectiveGame(
     val nextTrailStart: TrailStart?
         get() = when {
             trail == null || !roundFinished -> null
-            won -> trail.stage?.next?.let { TrailStart(it) }
+            won -> trail.stage?.nextInWorld?.let { TrailStart(it) }
             else -> trail.again
         }
     private var checkpointSaved = false
@@ -338,7 +338,7 @@ internal class ObjectiveGame(
                         else -> SoundFx.Sfx.FINISH
                     })
                 }
-                sound.speak(VoiceCue.VICTORY, interrupt = true)
+                if (trail?.winner?.computer == null) sound.speak(VoiceCue.VICTORY, interrupt = true)
             } else {
                 if (settings.soundOn) sound.play(if (trail?.isFlight == true) SoundFx.Sfx.JET_LOSS else SoundFx.Sfx.LOSS)
                 if (result == RoundResult.TIME_OUT) sound.speak(VoiceCue.TIMES_UP, interrupt = true)
@@ -672,14 +672,19 @@ internal class ObjectiveGame(
         ArcadeArt.drawOutlinedText(canvas, kind.title.uppercase(), center, 117f, 36f, Color.WHITE, outlineWidth = 4f)
 
         // Big celebratory banner
-        val headline = if (won) tr("VICTORY!", "پیروزی!") else result.title.uppercase()
-        val headlineColor = if (won) 0xFF7BF1A8.toInt() else 0xFFFFCA80.toInt()
+        val race = (innerGame as? TrailDashGame)?.takeIf { it.standings.size > 1 }
+        val headline = race?.raceHeadline ?: if (won) tr("VICTORY!", "پیروزی!") else result.title.uppercase()
+        val headlineColor = if (race?.winner?.computer != null) 0xFFFFD166.toInt() else if (won) 0xFF7BF1A8.toInt() else 0xFFFFCA80.toInt()
         val headlineSize = if (headline.length > 12) 92f else 110f
         ArcadeArt.drawOutlinedText(canvas, headline, center, 245f, headlineSize, headlineColor, outlineWidth = 9f)
         val next = nextTrailStart
         val reason = when {
+            race != null && result == RoundResult.TIME_OUT -> tr("Mission incomplete · Try again", "مأموریت کامل نشد · دوباره تلاش کن")
+            race != null && !won -> result.title
+            race != null && race.stage == null -> tr("Mission complete", "مأموریت کامل شد")
+            race != null && next != null -> tr("Mission complete · Next ${next.stage.title}", "مأموریت کامل شد · بعدی ${next.stage.title}")
             won && next != null -> tr("Next: ${next.stage.title} · ${next.stage.mission.title}", "بعدی: ${next.stage.title} · ${next.stage.mission.title}")
-            won && trail != null -> tr("You finished every world!", "همه دنیاها را تمام کردی!")
+            won && trail != null -> tr("World complete! Choose another world.", "این دنیا تمام شد! دنیای بعدی را انتخاب کن.")
             next?.checkpoint == true -> tr("Go on from the checkpoint with full hearts", "از نقطه ذخیره با قلب‌های کامل ادامه بده")
             next != null -> next.stage.mission.title
             result == RoundResult.PLAYER_LEFT || won -> result.reason
@@ -730,6 +735,11 @@ internal class ObjectiveGame(
             ArcadeArt.drawOutlinedText(canvas, tr("★ NEW HIGH SCORE! ★", "★ رکورد جدید! ★"), center, 597f, 33f, 0xFFFFE066.toInt(), outlineWidth = 4f)
         } else if (maxStreak >= 3) {
             ArcadeArt.drawOutlinedText(canvas, tr("Best Streak: ×$maxStreak", "بهترین پیاپی: ×${AppLocale.num(maxStreak)}"), center, 595f, 34f, 0xFF93C5FD.toInt(), outlineWidth = 4f)
+        }
+
+        if (race != null) {
+            race.drawFinish(canvas)
+            return
         }
 
         // Player podium chips

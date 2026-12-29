@@ -134,7 +134,7 @@ class AppSettingsTest {
         val defaults = AppSettings()
         assertTrue(defaults.showPlayerDividerLines)
         assertTrue(defaults.showDepthZoneGuides)
-        assertEquals(20, defaults.closestDepthPercent)
+        assertEquals(40, defaults.closestDepthPercent)
         assertEquals("Off", SettingSpecs.closestDepthPercent.display(0f))
         assertEquals("20 %", SettingSpecs.closestDepthPercent.display(20f))
 

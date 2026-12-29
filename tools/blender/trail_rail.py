@@ -342,6 +342,22 @@ def build(Mesh, rgb):
     return models
 
 
+def read_world(data):
+    import struct
+    count, = struct.unpack_from('<I',data,4)
+    pos = 8
+    rows = {}
+    for _ in range(count):
+        start = pos
+        size = data[pos]
+        pos += 1
+        name = data[pos:pos+size].decode()
+        pos += size
+        _,vertices,indices = struct.unpack_from('<fII',data,pos)
+        pos += 12+16*vertices+2*indices
+        rows[name] = data[start:pos]
+    return rows, data[pos:]
+
 if __name__ == '__main__':
     import struct
     import tempfile
@@ -349,29 +365,14 @@ if __name__ == '__main__':
     from trail_world import Mesh, rgb, write
     import trail_islands
 
-    def read(data):
-        count, = struct.unpack_from('<I',data,4)
-        pos = 8
-        rows = {}
-        for _ in range(count):
-            start = pos
-            size = data[pos]
-            pos += 1
-            name = data[pos:pos+size].decode()
-            pos += size
-            _,vertices,indices = struct.unpack_from('<fII',data,pos)
-            pos += 12+16*vertices+2*indices
-            rows[name] = data[start:pos]
-        return rows, data[pos:]
-
     target = Path(__file__).resolve().parents[2]/'app/src/main/assets/trail_dash/world.bin'
     original = target.read_bytes()
-    rows, poses = read(original)
+    rows, poses = read_world(original)
     with tempfile.TemporaryDirectory() as tmp:
         output = Path(tmp)/'rail.bin'
         islands = trail_islands.build(Mesh, rgb)
         write(output, {**build(Mesh,rgb), **islands}, [])
-        updates,_ = read(output.read_bytes())
+        updates,_ = read_world(output.read_bytes())
         # The incremental baker can also start with an older world. Keep newly
         # introduced meshes in the same order regardless of the input revision.
         added = ('snow_pine', 'metro_wire', 'lift_span', 'ore_bucket', *islands)

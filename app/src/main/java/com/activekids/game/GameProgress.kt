@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.activekids.game.motion.TrailStage
 import com.activekids.game.motion.TrailStart
+import com.activekids.game.motion.TrailZone
 import kotlin.math.ceil
 
 data class GameStats(
@@ -51,75 +52,58 @@ class GameProgressRepository(private val prefs: SharedPreferences? = null) {
         }
     }
 
-    /** How far Trail Dash has been unlocked, where its next round begins, and the stars of each act. */
-    var trailReached: TrailStage = TrailStage.at(prefs?.getInt("trail_reached", 0) ?: 0)
-        private set
-    /** Flight chapter (9-1) is open from the start so kids can try jet stages right away, and unlocks 9-2..9-3 in order. */
-    var trailFlightReached: TrailStage = TrailStage.at(
-        maxOf(TrailStage.FIRST_FLIGHT.index, prefs?.getInt("trail_flight_reached", TrailStage.FIRST_FLIGHT.index) ?: TrailStage.FIRST_FLIGHT.index),
-    )
-        private set
-
-    // Bonus chapters can be tried directly without marking earlier acts complete.
-    private var islandAct = (prefs?.getInt("trail_island_act", 1) ?: 1).coerceIn(1, TrailStage.ACTS)
-    val islandStage get() = TrailStage(TrailStage.FIRST_ISLAND.zone, islandAct)
-
-    fun isTrailUnlocked(stage: TrailStage): Boolean = when {
-        stage.index <= trailReached.index -> true
-        stage.isFlight -> stage.index <= trailFlightReached.index
-        stage.zone == TrailStage.FIRST_ISLAND.zone -> stage.act <= islandAct
-        else -> false
-    }
-
-    val unlockedTrailStages: List<TrailStage>
-        get() = List(TrailStage.COUNT, TrailStage::at).filter(::isTrailUnlocked)
-
-    var trailStart: TrailStart = run {
-        val saved = TrailStage.at(prefs?.getInt("trail_stage", 0) ?: 0)
-        val stage = if (isTrailUnlocked(saved)) saved else trailReached
-        TrailStart(
-            stage,
-            checkpoint = prefs?.getBoolean("trail_checkpoint", false) ?: false,
-            done = (prefs?.getInt("trail_done", 0) ?: 0).coerceAtLeast(0),
-        )
-    }
-        private set
+    // A world is a freely selectable course of three acts. Its next start survives trips to other worlds.
     private val trailStars = IntArray(TrailStage.COUNT) { (prefs?.getInt("trail_stars_$it", 0) ?: 0).coerceIn(0, 3) }
+    private val lastStage = TrailStage.at(prefs?.getInt("trail_stage", 0) ?: 0)
+    private val starts = TrailZone.entries.associateWith { zone ->
+        val key = "trail_world_${zone.ordinal}"
+        val saved = prefs?.getInt(key, 0) ?: 0
+        when {
+            saved in 1..TrailStage.ACTS -> TrailStart(
+                TrailStage(zone, saved), prefs?.getBoolean("${key}_checkpoint", false) == true,
+                (prefs?.getInt("${key}_done", 0) ?: 0).coerceAtLeast(0),
+            )
+            // Keep the single checkpoint from installations predating the world picker.
+            zone == lastStage.zone -> TrailStart(lastStage, prefs?.getBoolean("trail_checkpoint", false) == true,
+                (prefs?.getInt("trail_done", 0) ?: 0).coerceAtLeast(0))
+            else -> {
+                val next = (1..TrailStage.ACTS).firstOrNull { trailStars(TrailStage(zone, it)) == 0 } ?: 1
+                TrailStart(TrailStage(zone, next))
+            }
+        }
+    }.toMutableMap()
+    var trailStart = worldStart(lastStage.zone)
+        private set
+
+    fun worldStart(zone: TrailZone): TrailStart = starts.getValue(zone)
 
     fun trailStars(stage: TrailStage): Int = trailStars[stage.index]
 
-    /** Remembers where Trail Dash goes on. Acts that were never reached stay closed. */
-    fun saveTrailStart(start: TrailStart) {
-        if (!isTrailUnlocked(start.stage)) return
-        trailStart = start
-        prefs?.edit()
-            ?.putInt("trail_stage", start.stage.index)
-            ?.putBoolean("trail_checkpoint", start.checkpoint)
-            ?.putInt("trail_done", start.done)
-            ?.apply()
+    private fun SharedPreferences.Editor.saveWorld(start: TrailStart) {
+        val key = "trail_world_${start.stage.zone.ordinal}"
+        putInt(key, start.stage.act)
+        putBoolean("${key}_checkpoint", start.checkpoint)
+        putInt("${key}_done", start.done)
     }
 
-    /** Opens the act after [stage] and goes on there. After the last one it starts over. */
+    fun saveTrailStart(start: TrailStart) {
+        val previous = trailStart
+        starts[start.stage.zone] = start
+        trailStart = start
+        prefs?.edit()?.apply {
+            // Migrate the previous world's legacy checkpoint even on the first switch.
+            if (previous.stage.zone != start.stage.zone) saveWorld(previous)
+            saveWorld(start)
+            putInt("trail_stage", start.stage.index)
+            putBoolean("trail_checkpoint", start.checkpoint)
+            putInt("trail_done", start.done)
+        }?.apply()
+    }
+
     fun finishTrailStage(stage: TrailStage, stars: Int) {
         trailStars[stage.index] = maxOf(trailStars[stage.index], stars)
-        stage.next?.let { next ->
-            if (stage.zone == TrailStage.FIRST_ISLAND.zone) {
-                islandAct = maxOf(islandAct, next.act)
-                if (trailReached == stage) trailReached = next
-            } else if (stage.isFlight) {
-                if (next.isFlight && next.index > trailFlightReached.index) trailFlightReached = next
-                if (trailReached.index >= TrailStage.FIRST_FLIGHT.index - 1 && next.index > trailReached.index) trailReached = next
-            } else {
-                if (next.index > trailReached.index) trailReached = next
-            }
-        }
-        prefs?.edit()
-            ?.putInt("trail_stars_${stage.index}", trailStars[stage.index])
-            ?.putInt("trail_reached", trailReached.index)
-            ?.putInt("trail_flight_reached", trailFlightReached.index)
-            ?.putInt("trail_island_act", islandAct)
-            ?.apply()
-        saveTrailStart(TrailStart(stage.next ?: TrailStage.FIRST))
+        prefs?.edit()?.putInt("trail_stars_${stage.index}", trailStars[stage.index])?.apply()
+        saveTrailStart(TrailStart(stage.nextInWorld ?: TrailStage(stage.zone, 1)))
     }
 
     fun statsFor(kind: GameKind): GameStats = cache[kind] ?: GameStats()

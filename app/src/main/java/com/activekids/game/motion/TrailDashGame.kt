@@ -37,10 +37,9 @@ internal class TrailDashGame(
     val isFlight: Boolean get() = stage?.isFlight == true
     val isBoarding: Boolean get() = flightParty?.isBoarding == true
 
-    override val currentMusic: SoundFx.Music?
-        get() = if (!musicActive) null else if (isFlight) SoundFx.Music.REDSHIFT else kind.backgroundMusic
-    override val currentMusicPlaylist: List<SoundFx.Music>
-        get() = if (!musicActive) emptyList() else if (isFlight) SoundFx.Music.JETSTREAM_PLAYLIST else kind.backgroundPlaylist
+    private val score = listOf(SoundFx.Music.DASH_ACTS[stage?.index ?: 0])
+    override val currentMusic get() = if (musicActive) score.first() else null
+    override val currentMusicPlaylist get() = if (musicActive) score else emptyList()
 
     override val countdownSound: SoundFx.Sfx get() = if (isFlight) SoundFx.Sfx.JET_START else SoundFx.Sfx.TICK
     override val scoreSound: SoundFx.Sfx? get() = if (isFlight) null else SoundFx.Sfx.CLEAR
@@ -89,6 +88,27 @@ internal class TrailDashGame(
             onFlightAudio = sound::updateFlight,
         )
     }
+
+    val standings: List<TrailRacer> get() = flightParty?.field?.places ?: checkNotNull(party).race.places
+    // Plan the complete map once during the countdown, off the display thread.
+    private val map = java.util.concurrent.CompletableFuture.supplyAsync {
+        val route = party?.let { TrailMapRoute.ground(it.round) }
+            ?: TrailMapRoute.flight(checkNotNull(stage), settings, actMs, startMs)
+        TrailMap(assets, route)
+    }
+    private fun name(racer: TrailRacer) =
+        if (racer.computer == null && standings.count { it.computer == null } == 1) tr("YOU", "تو") else racer.tag
+
+    val winner get() = standings.firstOrNull()?.takeIf { it.running && standings.size > 1 }
+    val raceHeadline: String?
+        get() {
+            val first = winner ?: return null
+            if (standings.count { TrailRace.rankOf(standings, it) == 1 } > 1) return tr("TIED FOR FIRST", "مقام اول مشترک")
+            if (first.computer == null && standings.count { it.computer == null } == 1) return tr("YOU WON THE RACE!", "مسابقه را بردی!")
+            val winnerName = if (first.computer != null && standings.size > GameKind.TRAIL_DASH.supportedPlayers)
+                first.character.title else first.tag
+            return tr("${winnerName.uppercase()} WINS!", "$winnerName برنده شد!")
+        }
 
     private val runs get() = party?.runs ?: emptyMap()
     private val screens get() = flightParty?.screens ?: checkNotNull(party).screens
@@ -251,6 +271,7 @@ internal class TrailDashGame(
                     if (screens.count == 3) drawBoard(canvas) else drawShared(canvas)
                 }
             }
+            if (!flight.isBoarding) map.getNow(null)?.draw(canvas, standings, split, flight.flightElapsedMs)
             return
         }
         val ground = checkNotNull(party)
@@ -268,6 +289,69 @@ internal class TrailDashGame(
         } else {
             drawFrames(canvas)
             if (screens.count == 3) drawBoard(canvas) else drawShared(canvas)
+        }
+        map.getNow(null)?.draw(canvas, standings, split, ground.first?.trail?.elapsedMs ?: startMs)
+    }
+
+    private fun distanceLabel(racer: TrailRacer): String = when {
+        racer.out -> tr("OUT", "حذف")
+        racer.away -> tr("AWAY", "غایب")
+        else -> AppLocale.num(racer.distance.roundToInt()) + tr(" m", " متر")
+    }
+
+    private fun portrait(canvas: Canvas, racer: TrailRacer, x: Float, y: Float, half: Float) {
+        assets.portrait(racer.character)?.let {
+            rect.set(x - half, y - half, x + half, y + half)
+            canvas.drawBitmap(it, null, rect, bitmapPaint)
+        }
+    }
+
+    fun drawFinish(canvas: Canvas) {
+        if (standings.size > GameKind.TRAIL_DASH.supportedPlayers) {
+            drawField(canvas, 410f, 596f, 1100f, 158f)
+            return
+        }
+        val width = 1100f / standings.size
+        standings.forEachIndexed { index, racer ->
+            val mid = GameSpace.WIDTH / 2f - 550f + (index + .5f) * width
+            val rank = TrailRace.rankOf(standings, racer)
+            val gold = rank == 1 && racer.running
+            val color = if (racer.running) racer.character.accent.toInt() else 0xFF94A3B8.toInt()
+            val rim = if (gold) 0xFFFFD166.toInt() else color
+            val half = minOf(width * .5f - 8f, 182f)
+            ArcadeArt.drawGlassPill(canvas, mid - half, 609f, mid + half, 751f, 24f,
+                if (gold) 0xFF3C301D.toInt() else 0xFF12233F.toInt(), rim, if (gold) 5f else 2f)
+            if (gold) ArcadeArt.drawCrown(canvas, mid - 75f, 627f, 20f, rim)
+            portrait(canvas, racer, mid - 75f, 674f, 42f)
+            ArcadeArt.drawDisplayText(canvas, name(racer), mid + 41f, 657f, 34f, color, outlineWidth = 4f)
+            val place = if (racer.running) TrailRun.placeName(rank) else distanceLabel(racer)
+            ArcadeArt.drawDisplayText(canvas, place, mid + 41f, 698f, 33f, rim, outlineWidth = 4f)
+            val points = AppLocale.num(racer.points)
+            val line = if (racer.running) "${distanceLabel(racer)}  ·  ★ $points" else "★ $points"
+            ArcadeArt.drawOutlinedText(canvas, line, mid, 735f, 27f, Color.WHITE, outlineWidth = 3f)
+        }
+    }
+
+    /** Four columns of three finishers fit the result card without covering the buttons. */
+    private fun drawField(canvas: Canvas, left: Float, top: Float, width: Float, height: Float) {
+        val columns = GameKind.TRAIL_DASH.supportedPlayers
+        val w = width / columns
+        val h = height / ((standings.size + columns - 1) / columns)
+        for ((i, racer) in standings.withIndex()) {
+            val x = left + i % columns * w
+            val y = top + i / columns * h
+            val rank = TrailRace.rankOf(standings, racer)
+            val color = if (racer.running) racer.character.accent.toInt() else 0xFF94A3B8.toInt()
+            val gold = rank == 1 && racer.running
+            val fill = if (gold) 0xFF4B340B.toInt() else if (racer.computer == null) 0xFF124877.toInt() else 0xFF0C1A32.toInt()
+            ArcadeArt.drawGlassPill(canvas, x + 4f, y + 5f, x + w - 4f, y + h - 2f, 13f, fill,
+                if (gold) 0xFFFFD166.toInt() else color, if (racer.computer == null) 3f else 1.5f)
+            val cy = y + h / 2f + 2f
+            if (gold) ArcadeArt.drawCrown(canvas, x + 34f, cy, 16f, 0xFFFFD166.toInt())
+            else ArcadeArt.drawDisplayText(canvas, if (racer.running) AppLocale.num(rank) else "–", x + 34f, cy + 10f, 29f, Color.WHITE, outlineWidth = 3f)
+            portrait(canvas, racer, x + 77f, cy, 22f)
+            val label = if (racer.computer == null) name(racer) else racer.character.title
+            ArcadeArt.drawDisplayText(canvas, label, x + w * .67f, cy + 10f, 28f, color, outlineWidth = 3f)
         }
     }
 
@@ -324,32 +408,23 @@ internal class TrailDashGame(
                 if (stage.mission != TrailMission.BOSS) drawMission(this, middle, 160f, 50f)
                 drawAct(this, middle, 192f, 260f)
             }
-            val flight = flightParty
-            if (flight != null) {
-                val places = flight.runs.values.sortedWith(compareBy({ !it.running }, { -it.race.distance }, { -it.points }))
-                places.forEachIndexed { i, run ->
-                    val low = 290f + i * 92f
-                    assets.portrait(run.character)?.let {
-                        rect.set(left + 210f, low - 62f, left + 292f, low + 20f)
-                        drawBitmap(it, null, rect, bitmapPaint)
-                    }
-                    ArcadeArt.drawDisplayText(this, AppLocale.playerTag(run.slot), left + 370f, low, 48f, run.accent.toInt(), outlineWidth = 5f)
-                    ArcadeArt.drawDisplayText(this, if (run.out) tr("OUT", "حذف") else AppLocale.num(scores.getOrElse(run.slot) { 0 }), left + 600f, low, 48f, if (run.running) Color.WHITE else 0xFF94A3B8.toInt(), outlineWidth = 5f)
-                    hearts[run.slot]?.let { ArcadeArt.drawDisplayText(this, "${AppLocale.num(it)} ♥", left + 800f, low, 44f, 0xFFFF5C8A.toInt(), outlineWidth = 5f) }
-                }
-            } else {
-                val ground = checkNotNull(party)
-                val places = runs.values.sortedWith(compareBy({ !it.running }, { ground.rank(it) }, { -it.trail.course }))
-                places.forEachIndexed { i, run ->
-                    val low = 290f + i * 92f
-                    if (run.running && ground.leader != null) ArcadeArt.drawDisplayText(this, TrailRun.placeName(ground.rank(run)), left + 118f, low, 44f, if (ground.rank(run) == 1) 0xFFFFD84A.toInt() else Color.WHITE, outlineWidth = 5f)
-                    assets.portrait(run.character)?.let {
-                        rect.set(left + 210f, low - 62f, left + 292f, low + 20f)
-                        drawBitmap(it, null, rect, bitmapPaint)
-                    }
-                    ArcadeArt.drawDisplayText(this, AppLocale.playerTag(run.slot), left + 370f, low, 48f, run.accent.toInt(), outlineWidth = 5f)
-                    ArcadeArt.drawDisplayText(this, if (run.out) tr("OUT", "حذف") else AppLocale.num(scores.getOrElse(run.slot) { 0 }), left + 600f, low, 48f, if (run.running) Color.WHITE else 0xFF94A3B8.toInt(), outlineWidth = 5f)
-                    hearts[run.slot]?.let { ArcadeArt.drawDisplayText(this, "${AppLocale.num(it)} ♥", left + 800f, low, 44f, 0xFFFF5C8A.toInt(), outlineWidth = 5f) }
+            if (standings.size > GameKind.TRAIL_DASH.supportedPlayers) {
+                drawField(this, left + 18f, 222f, left - 36f, 292f)
+                return@withSave
+            }
+            val row = 320f / standings.size.coerceAtLeast(1)
+            standings.forEachIndexed { i, racer ->
+                val low = 214f + (i + .5f) * row
+                val rank = TrailRace.rankOf(standings, racer)
+                val color = if (racer.running) racer.character.accent.toInt() else 0xFF94A3B8.toInt()
+                if (racer.running) ArcadeArt.drawDisplayText(this, TrailRun.placeName(rank), left + 110f, low + 13f, 39f,
+                    if (rank == 1) 0xFFFFD84A.toInt() else Color.WHITE, outlineWidth = 4f)
+                portrait(this, racer, left + 225f, low, 35f)
+                ArcadeArt.drawDisplayText(this, racer.tag, left + 365f, low + 13f, 38f, color, outlineWidth = 4f)
+                ArcadeArt.drawOutlinedText(this, distanceLabel(racer), left + 545f, low + 13f, 34f, Color.WHITE, outlineWidth = 4f)
+                ArcadeArt.drawDisplayText(this, "★ ${AppLocale.num(racer.points)}", left + 715f, low + 13f, 35f, color, outlineWidth = 4f)
+                (racer.computer?.hearts ?: hearts[racer.slot])?.let {
+                    ArcadeArt.drawDisplayText(this, "${AppLocale.num(it)} ♥", left + 860f, low + 13f, 35f, 0xFFFF5C8A.toInt(), outlineWidth = 4f)
                 }
             }
         }

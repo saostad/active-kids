@@ -118,7 +118,7 @@ class ProximityGuardTest {
     }
 
     @Test
-    fun coveredLensEmptyFramesStayPausedBeforeGraceTimeoutClears() {
+    fun coveredLensCannotClearThePauseWithoutAVisibleReturn() {
         val guard = ProximityGuard()
         val close = TrackedPlayer(0, poseWithTorso(0.5f, torsoHeight = 0.40f))
 
@@ -129,9 +129,8 @@ class ProximityGuardTest {
         val stillPaused = eval(guard, 1_000L, players = emptyList(), rawPoses = emptyList())
         assertEquals(ProximityState.PAUSED, stillPaused.state)
 
-        // After 2.5s of no one visible, unstick gracefully.
-        val cleared = eval(guard, 1_600L, players = emptyList(), rawPoses = emptyList())
-        assertEquals(ProximityState.CLEAR, cleared.state)
+        val covered = eval(guard, 9_000L, players = emptyList(), rawPoses = emptyList())
+        assertEquals(ProximityState.PAUSED, covered.state)
     }
 
     @Test
@@ -181,5 +180,43 @@ class ProximityGuardTest {
         val paused = eval(guard, 600L, listOf(TrackedPlayer(0, closeFaceOnly)))
         assertEquals(ProximityState.PAUSED, paused.state)
         assertTrue(paused.isGamePaused)
+    }
+
+    @Test
+    fun shortChildCrossingTheCalibratedFloorLineStopsBeforeTheTorsoLimit() {
+        fun child(y: Float) = poseWithTorso(.5f, .17f).toMutableList().apply {
+            set(PoseLandmarks.LEFT_ANKLE, Landmark(.45f,y,1f))
+            set(PoseLandmarks.RIGHT_ANKLE, Landmark(.55f,y,1f))
+        }
+        val line = FloorBoundary()
+        line.observe(listOf(child(.81f)), 0, .5f)
+        assertEquals(null, line.readPercent())
+        line.observe(listOf(child(.81f)), 400, .5f)
+        val limit = checkNotNull(line.readPercent()) / 100f
+        assertEquals(.81f, limit, .001f)
+        line.observe(listOf(child(.8f),child(.8f)), 500, .5f)
+        assertEquals(null, line.readPercent())
+        val guard = ProximityGuard()
+        fun sample(y: Float, dt: Long) = guard.evaluate(dt,true,true,listOf(TrackedPlayer(0, child(.76f))),
+            listOf(child(y)),.25f,aspectRatio, limit, 250L)
+        assertEquals(ProximityState.CLEAR, sample(.75f, 600).state)
+        assertEquals(ProximityState.WARNING, sample(.93f, 80).state)
+        assertEquals(ProximityState.PAUSED, sample(.93f, 180).state)
+        assertEquals(ProximityState.PAUSED, sample(.80f, 600).state)
+        assertEquals(ProximityState.RESUMING, sample(.74f, 500).state)
+        assertEquals(ProximityState.PAUSED, sample(.9f, 500).state)
+        assertEquals(ProximityState.RESUMING, sample(.74f, 500).state)
+        assertEquals(ProximityState.CLEAR, sample(.74f, 1600).state)
+    }
+
+    @Test
+    fun aRawChildFilteredOutByTheTrackerStillPausesTheRound() {
+        val guard = ProximityGuard()
+        val settings = com.activekids.settings.AppSettings()
+        val pose = poseWithTorso(.5f,.29f)
+        val paused = guard.evaluate(settings.proximityDelayMs.toLong(), true,true,emptyList(),listOf(pose),
+            settings.maxPlayerTorsoHeight,aspectRatio, warningMs = settings.proximityDelayMs.toLong())
+        assertTrue(paused.bystanderTooClose && paused.isGamePaused)
+        assertTrue(eval(guard,5000,rawPoses=emptyList()).isGamePaused)
     }
 }

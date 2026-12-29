@@ -23,6 +23,9 @@ internal class TrailIncoming(
     lane: TrailLane,
 ) {
     /** It follows the runner until shortly before it arrives. */
+    var trace: TrailAttack? = null
+    var shared = false
+    var landingRoad: TrailRoad? = null
     var lane = lane
         internal set
     /** Glides after [lane]: -1 left, 1 right. */

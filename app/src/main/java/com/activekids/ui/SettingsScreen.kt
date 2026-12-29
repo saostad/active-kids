@@ -122,7 +122,7 @@ private enum class SettingsCategory(
 }
 
 @Composable
-fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, onBack: () -> Unit) {
+fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, floorLineNow: () -> Float?, onBack: () -> Unit) {
     val s by repo.settings.collectAsStateWithLifecycle()
     val sessions by playStats.sessions.collectAsStateWithLifecycle()
     var category by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
@@ -319,6 +319,27 @@ fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, onB
                                 )
                             },
                         ) { v -> update { it.copy(pauseWhenTooClose = v) } }
+                    }
+                    if (s.pauseWhenTooClose && s.closestDepthPercent > 0) item("floorLine") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(tr(
+                                "Mark the closest play position on the floor. Have one player stand there with both feet visible, then set the line. Set it again if the phone moves.",
+                                "مرز نزدیک بازی را روی زمین علامت بزنید. یک نفر با هر دو پا روی خط بایستد و تمام بدنش در تصویر باشد. با جابه‌جایی گوشی دوباره خط را ثبت کنید.",
+                            ), color = SettingsText)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = {
+                                    val line = floorLineNow()
+                                    if (line == null) {
+                                        error = tr("Keep one player still with both feet in view, then try again.",
+                                            "فقط یک نفر ثابت بایستد و هر دو پا دیده شوند. دوباره امتحان کنید.")
+                                    } else update { it.copy(closestFeetPercent = line) }
+                                }) { Text(if (s.closestFeetPercent == 0f) tr("Set floor line", "ثبت خط زمین")
+                                    else tr("Recalibrate line", "ثبت دوبارهٔ خط")) }
+                                if (s.closestFeetPercent > 0f) OutlinedButton(onClick = {
+                                    update { it.copy(closestFeetPercent = 0f) }
+                                }) { Text(tr("Clear line", "حذف خط")) }
+                            }
+                        }
                     }
                     item("pauseWhenPlayerLeaves") {
                         SwitchRow(

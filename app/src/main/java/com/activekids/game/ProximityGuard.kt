@@ -35,14 +35,12 @@ internal class ProximityGuard {
 
     private var warnElapsedMs = 0L
     private var safeElapsedMs = 0L
-    private var emptyElapsedMs = 0L
     private var resumeElapsedMs = 0L
     private var sinceWarningCueMs = 0L
 
     fun reset() {
         warnElapsedMs = 0L
         safeElapsedMs = 0L
-        emptyElapsedMs = 0L
         resumeElapsedMs = 0L
         sinceWarningCueMs = 0L
         snapshot = ProximitySnapshot()
@@ -56,6 +54,8 @@ internal class ProximityGuard {
         rawPoses: List<List<Landmark>>,
         maxTorsoHeight: Float,
         aspectRatio: Float,
+        floorLine: Float = 0f,
+        warningMs: Long = WARNING_TO_PAUSE_MS,
     ): ProximitySnapshot {
         if (!enabled || !maxTorsoHeight.isFinite() || maxTorsoHeight <= 0f) {
             reset()
@@ -65,55 +65,44 @@ internal class ProximityGuard {
         val stepMs = dtMs.coerceAtLeast(0L)
         val currentlyPaused = snapshot.state == ProximityState.PAUSED || snapshot.state == ProximityState.RESUMING
         val playerThreshold = if (currentlyPaused) RESUME_HYSTERESIS_RATIO else 1.0f
-        val bystanderThreshold = if (currentlyPaused) RESUME_HYSTERESIS_RATIO else BYSTANDER_TRIGGER_RATIO
-
-        val tooCloseSlots = ArrayList<Int>(players.size)
-        val trackedCentres = ArrayList<Pair<Float, Float>>(players.size)
+        val tooCloseSlots = linkedSetOf<Int>()
         var maxRatio = 0f
+        var measured = false
+        var bystanderTooClose = false
 
-        for (p in players) {
-            trackedCentres += PlayerTracker.poseCentre(p.landmarks)
-            val ratio = PlayerTracker.apparentTorsoHeight(p.landmarks, aspectRatio) / maxTorsoHeight
+        fun check(pose: List<Landmark>, slot: Int?) {
+            val torso = PlayerTracker.apparentTorsoHeight(pose, aspectRatio)
+            val foot = if (floorLine > 0f) FloorBoundary.ankles(pose, VISIBILITY_THRESHOLD) else null
+            val feetRatio = if (foot == null) 0f else 1f + (foot - floorLine) / maxTorsoHeight
+            val ratio = maxOf(torso / maxTorsoHeight, feetRatio)
             if (ratio > maxRatio) maxRatio = ratio
+            // A cropped, coasting or missing body cannot prove a safe return.
+            if (torso > 0f && (floorLine == 0f || foot != null)) measured = true
             if (ratio > playerThreshold) {
-                tooCloseSlots += p.slot
+                if (slot == null) bystanderTooClose = true else tooCloseSlots += slot
             }
         }
-
-        var usableRawPoseCount = 0
-        var bystanderTooClose = false
+        for (p in players) if (!p.isCoasting) check(p.landmarks, p.slot)
         for (pose in rawPoses) {
-            val usable = pose.count { it.visibility > VISIBILITY_THRESHOLD && it.x.isFinite() && it.y.isFinite() }
-            if (usable < MIN_USABLE_LANDMARKS) continue
-            usableRawPoseCount++
-
+            if (pose.count { it.visibility > VISIBILITY_THRESHOLD && it.x.isFinite() && it.y.isFinite() } < MIN_USABLE_LANDMARKS) continue
             val centre = PlayerTracker.poseCentre(pose)
-            val matchesTracked = trackedCentres.any { tc ->
+            val tracked = players.firstOrNull {
+                val tc = PlayerTracker.poseCentre(it.landmarks)
                 hypot(centre.first - tc.first, centre.second - tc.second) <= MATCH_TRACKED_DIST
             }
-            if (matchesTracked) continue
-
-            if (centre.first in BYSTANDER_MIN_X..BYSTANDER_MAX_X) {
-                val ratio = PlayerTracker.apparentTorsoHeight(pose, aspectRatio) / maxTorsoHeight
-                if (ratio > maxRatio) maxRatio = ratio
-                if (ratio > bystanderThreshold) {
-                    bystanderTooClose = true
-                }
-            }
+            // A close raw detection can be dropped by the tracker or lag behind its smoothed pose.
+            if (tracked != null || centre.first in BYSTANDER_MIN_X..BYSTANDER_MAX_X) check(pose, tracked?.slot)
         }
-
         val anyTooClose = tooCloseSlots.isNotEmpty() || bystanderTooClose
-        val anyPersonVisible = players.isNotEmpty() || usableRawPoseCount > 0
-
+        val anyPersonVisible = measured && rawPoses.isNotEmpty()
         if (!inActiveGame) {
             warnElapsedMs = 0L
             safeElapsedMs = 0L
-            emptyElapsedMs = 0L
             resumeElapsedMs = 0L
             sinceWarningCueMs = 0L
             snapshot = ProximitySnapshot(
                 state = if (anyTooClose) ProximityState.WARNING else ProximityState.CLEAR,
-                tooCloseSlots = tooCloseSlots,
+                tooCloseSlots = tooCloseSlots.toList(),
                 bystanderTooClose = bystanderTooClose,
                 closestRatio = maxRatio,
             )
@@ -130,15 +119,14 @@ internal class ProximityGuard {
             ProximityState.CLEAR -> {
                 if (anyTooClose) {
                     warnElapsedMs = stepMs
-                    if (warnElapsedMs >= WARNING_TO_PAUSE_MS) {
+                    if (warnElapsedMs >= warningMs) {
                         nextState = ProximityState.PAUSED
                         playWarningCue = true
                         sinceWarningCueMs = 0L
                         safeElapsedMs = 0L
-                        emptyElapsedMs = 0L
                     } else {
                         nextState = ProximityState.WARNING
-                        progress = (warnElapsedMs.toFloat() / WARNING_TO_PAUSE_MS).coerceIn(0f, 1f)
+                        progress = (warnElapsedMs.toFloat() / warningMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
                     }
                 } else {
                     warnElapsedMs = 0L
@@ -147,14 +135,13 @@ internal class ProximityGuard {
             ProximityState.WARNING -> {
                 if (anyTooClose) {
                     warnElapsedMs += stepMs
-                    if (warnElapsedMs >= WARNING_TO_PAUSE_MS) {
+                    if (warnElapsedMs >= warningMs) {
                         nextState = ProximityState.PAUSED
                         playWarningCue = true
                         sinceWarningCueMs = 0L
                         safeElapsedMs = 0L
-                        emptyElapsedMs = 0L
                     } else {
-                        progress = (warnElapsedMs.toFloat() / WARNING_TO_PAUSE_MS).coerceIn(0f, 1f)
+                        progress = (warnElapsedMs.toFloat() / warningMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
                     }
                 } else {
                     warnElapsedMs = 0L
@@ -164,7 +151,6 @@ internal class ProximityGuard {
             ProximityState.PAUSED -> {
                 if (anyTooClose) {
                     safeElapsedMs = 0L
-                    emptyElapsedMs = 0L
                     sinceWarningCueMs += stepMs
                     if (sinceWarningCueMs >= WARNING_REPEAT_MS) {
                         sinceWarningCueMs = 0L
@@ -172,13 +158,7 @@ internal class ProximityGuard {
                     }
                 } else if (!anyPersonVisible) {
                     safeElapsedMs = 0L
-                    emptyElapsedMs += stepMs
-                    if (emptyElapsedMs >= EMPTY_FRAME_CLEAR_MS) {
-                        reset()
-                        return snapshot
-                    }
                 } else {
-                    emptyElapsedMs = 0L
                     safeElapsedMs += stepMs
                     if (safeElapsedMs >= SAFE_CONFIRM_MS) {
                         nextState = ProximityState.RESUMING
@@ -192,20 +172,14 @@ internal class ProximityGuard {
                 if (anyTooClose) {
                     nextState = ProximityState.PAUSED
                     safeElapsedMs = 0L
-                    emptyElapsedMs = 0L
                     resumeElapsedMs = 0L
                     sinceWarningCueMs = 0L
                     playWarningCue = true
                 } else if (!anyPersonVisible) {
-                    emptyElapsedMs += stepMs
-                    if (emptyElapsedMs >= EMPTY_FRAME_CLEAR_MS) {
-                        reset()
-                        return snapshot
-                    }
-                    progress = (resumeElapsedMs.toFloat() / RESUME_COUNTDOWN_MS).coerceIn(0f, 1f)
-                    resumeSecondsLeft = ((RESUME_COUNTDOWN_MS - resumeElapsedMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+                    nextState = ProximityState.PAUSED
+                    resumeElapsedMs = 0L
+                    safeElapsedMs = 0L
                 } else {
-                    emptyElapsedMs = 0L
                     resumeElapsedMs += stepMs
                     if (resumeElapsedMs >= RESUME_COUNTDOWN_MS) {
                         reset()
@@ -224,7 +198,7 @@ internal class ProximityGuard {
 
         snapshot = ProximitySnapshot(
             state = nextState,
-            tooCloseSlots = tooCloseSlots,
+            tooCloseSlots = tooCloseSlots.toList(),
             bystanderTooClose = bystanderTooClose,
             closestRatio = maxRatio,
             progress = progress,
@@ -238,11 +212,9 @@ internal class ProximityGuard {
     internal companion object {
         const val WARNING_TO_PAUSE_MS = 550L
         const val SAFE_CONFIRM_MS = 350L
-        const val EMPTY_FRAME_CLEAR_MS = 2_500L
         const val RESUME_COUNTDOWN_MS = 1_500L
         const val WARNING_REPEAT_MS = 5_000L
         const val RESUME_HYSTERESIS_RATIO = 0.90f
-        const val BYSTANDER_TRIGGER_RATIO = 1.15f
         const val BYSTANDER_MIN_X = 0.12f
         const val BYSTANDER_MAX_X = 0.88f
         const val MATCH_TRACKED_DIST = 0.08f

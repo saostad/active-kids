@@ -203,11 +203,12 @@ class GameView(
     private fun tapMenu(gx: Float, gy: Float): Boolean {
         if (engine.gridActive) {
             when {
+                engine.gridPage != MenuGrid.Page.GAMES && GameMenuOverlay.BACK_CTRL.contains(gx, gy) -> engine.cancelTrailCharacterSelection()
                 MenuGrid.LEFT_ARROW.contains(gx, gy) -> engine.scrollGrid(-1)
                 MenuGrid.RIGHT_ARROW.contains(gx, gy) -> engine.scrollGrid(1)
                 else -> {
-                    val kind = menu.gameAtPoint(gx, gy, engine.gridFirstColumn) ?: return false
-                    engine.pickGame(kind)
+                    val index = menu.indexAtPoint(gx, gy, engine) ?: return false
+                    engine.pickCard(index)
                 }
             }
             return true
@@ -236,18 +237,6 @@ class GameView(
         if (engine.segaRomPickerOpen) {
             when {
                 GameMenuOverlay.BACK_CTRL.contains(gx, gy) -> engine.cancelSegaRomSelection()
-                GameMenuOverlay.PREV_CTRL.contains(gx, gy) || GameMenuOverlay.PREV_CARD.contains(gx, gy) -> engine.browseGames(-1)
-                GameMenuOverlay.NEXT_CTRL.contains(gx, gy) || GameMenuOverlay.NEXT_CARD.contains(gx, gy) -> engine.browseGames(1)
-                GameMenuOverlay.START_CTRL.contains(gx, gy) || GameMenuOverlay.GAME_CARD.contains(gx, gy) -> engine.startGame(engine.selectedGame)
-                else -> return false
-            }
-            return true
-        }
-        if (engine.trailCharacterSelection != null) {
-            when {
-                GameMenuOverlay.BACK_CTRL.contains(gx, gy) -> engine.cancelTrailCharacterSelection()
-                GameMenuOverlay.TRAIL_CHAPTER_CTRL.contains(gx, gy) -> engine.toggleTrailFlightChapter()
-                GameMenuOverlay.TRAIL_ISLAND_CTRL.contains(gx, gy) -> engine.toggleTrailIslands()
                 GameMenuOverlay.PREV_CTRL.contains(gx, gy) || GameMenuOverlay.PREV_CARD.contains(gx, gy) -> engine.browseGames(-1)
                 GameMenuOverlay.NEXT_CTRL.contains(gx, gy) || GameMenuOverlay.NEXT_CARD.contains(gx, gy) -> engine.browseGames(1)
                 GameMenuOverlay.START_CTRL.contains(gx, gy) || GameMenuOverlay.GAME_CARD.contains(gx, gy) -> engine.startGame(engine.selectedGame)
@@ -294,6 +283,9 @@ class GameView(
         }
         when {
             engine.nextTrailStart?.checkpoint == true && GameMenuOverlay.RESTART_CTRL.contains(gx, gy) -> engine.restartTrailAct()
+            engine.nextTrailStart != null && GameMenuOverlay.NEXT_CTRL.contains(gx, gy) -> engine.openTrailWorldPicker()
+            engine.nextTrailStart != null && GameMenuOverlay.START_CTRL.contains(gx, gy) -> engine.startGame(engine.selectedGame)
+            engine.nextTrailStart != null && GameMenuOverlay.PREV_CTRL.contains(gx, gy) -> engine.showAllGames()
             GameMenuOverlay.DETAIL_BACK_CTRL.contains(gx, gy) -> engine.showAllGames()
             GameMenuOverlay.DETAIL_START_CTRL.contains(gx, gy) ||
                 (engine.game == null && GameMenuOverlay.DETAIL_PREVIEW.contains(gx, gy)) -> engine.startGame(engine.selectedGame)
@@ -755,7 +747,7 @@ class GameView(
         ArcadeArt.drawGlassPill(canvas, cx - 250f, 118f, cx + 250f, 162f, 22f, 0xFF3F1221.toInt(), 0xFFFDA4AF.toInt(), 2.5f)
         ArcadeArt.drawOutlinedText(
             canvas,
-            tr("EYE PROTECTION  •  GAME PAUSED", "محافظت از چشم  •  بازی متوقف شد"),
+            tr("GAME PAUSED", "بازی متوقف شد"),
             cx, 149f, 24f, 0xFFFFE4E6.toInt(), outlineWidth = 3f,
         )
 
@@ -787,21 +779,16 @@ class GameView(
             }
         }
 
-        ArcadeArt.drawOutlinedText(canvas, tr("TOO CLOSE TO THE TV!", "خیلی به تلویزیون نزدیکید!"), cx, 356f, 64f, 0xFFFFE4E6.toInt(), outlineWidth = 8f)
-        val whoMsg = when {
-            prox.tooCloseSlots.size == 1 && zonePlayerCount > 1 ->
-                tr(
-                    "Player ${prox.tooCloseSlots[0] + 1}: take 2 steps back to protect your eyes!",
-                    "${AppLocale.playerLabel(prox.tooCloseSlots[0])}: برای محافظت از چشم ۲ قدم عقب برو!",
-                )
-            prox.tooCloseSlots.size > 1 ->
-                tr(
-                    "Players ${prox.tooCloseSlots.joinToString(" & ") { "P${it + 1}" }}: take 2 steps back to protect your eyes!",
-                    "بازیکنان ${prox.tooCloseSlots.joinToString(" و ") { AppLocale.playerTag(it) }}: برای محافظت از چشم ۲ قدم عقب بروید!",
-                )
-            else ->
-                tr("Take 2 steps back to protect your eyes!", "برای محافظت از چشم‌ها ۲ قدم عقب بروید!")
+        if (prox.closestRatio <= 0f) {
+            ArcadeArt.drawOutlinedText(canvas, tr("STEP BACK INTO VIEW", "عقب برو تا دوربین تو را ببیند"),
+                cx, 368f, 52f, Color.WHITE, outlineWidth = 6f)
+            return
         }
+        ArcadeArt.drawOutlinedText(canvas, tr("TOO CLOSE TO THE TV!", "خیلی به تلویزیون نزدیکید!"), cx, 356f, 64f, 0xFFFFE4E6.toInt(), outlineWidth = 8f)
+        val whoMsg = if (prox.tooCloseSlots.isNotEmpty() && zonePlayerCount > 1) {
+            val names = prox.tooCloseSlots.joinToString(" · ") { AppLocale.playerTag(it) }
+            tr("$names · Step back behind the line", "$names · پشت خط برگردید")
+        } else tr("Step back behind the line", "پشت خط برگردید")
         ArcadeArt.drawOutlinedText(canvas, whoMsg, cx, 412f, 31f, 0xFFFDA4AF.toInt(), outlineWidth = 4f)
 
         // Live distance meter bar: left 64% green safe zone, right 36% red danger zone
@@ -813,7 +800,7 @@ class GameView(
         val safeFraction = 0.64f
         val threshX = barL + barW * safeFraction
 
-        ArcadeArt.drawOutlinedText(canvas, tr("SAFE ZONE", "فاصله امن"), (barL + threshX) * 0.5f, barT - 12f, 20f, 0xFF86EFAC.toInt(), outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, tr("PLAY AREA", "محل بازی"), (barL + threshX) * 0.5f, barT - 12f, 20f, 0xFF86EFAC.toInt(), outlineWidth = 3f)
         ArcadeArt.drawOutlinedText(canvas, tr("TOO CLOSE", "خیلی نزدیک"), (threshX + barR) * 0.5f, barT - 12f, 20f, 0xFFFDA4AF.toInt(), outlineWidth = 3f)
 
         proxFillPaint.color = 0xAA14532D.toInt()
@@ -864,7 +851,7 @@ class GameView(
         ArcadeArt.drawGlassPill(canvas, 510f, 180f, 1410f, 580f, 40f, 0xEE09221A.toInt(), 0xFF4ADE80.toInt(), 5f)
         ArcadeArt.drawArcRing(canvas, cx, 305f, 64f, 13f, prox.progress, 0x44FFFFFF, 0xFF4ADE80.toInt())
         ArcadeArt.drawOutlinedText(canvas, "${prox.resumeSecondsLeft}", cx, 327f, 64f, 0xFF4ADE80.toInt(), outlineWidth = 6f)
-        ArcadeArt.drawOutlinedText(canvas, tr("SAFE DISTANCE! ✓", "فاصله امن شد! ✓"), cx, 444f, 56f, 0xFF7BF1A8.toInt(), outlineWidth = 7f)
+        ArcadeArt.drawOutlinedText(canvas, tr("BACK IN POSITION ✓", "برگشتی به محل بازی ✓"), cx, 444f, 56f, 0xFF7BF1A8.toInt(), outlineWidth = 7f)
         ArcadeArt.drawOutlinedText(canvas, tr("Great job! Resuming game...", "آفرین! بازی ادامه می‌یابد..."), cx, 504f, 30f, Color.WHITE, outlineWidth = 4f)
     }
 

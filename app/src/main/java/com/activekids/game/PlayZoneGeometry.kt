@@ -114,11 +114,14 @@ internal object PlayZoneGeometry {
         val farLimitEnabled = minTorso > 0f
         val nearLimitEnabled = settings.closestDepthPercent > 0 && maxTorso.isFinite()
 
-        val farLineY = (HORIZON_Y + minTorso * DEPTH_Y_SCALE).coerceIn(HORIZON_Y, MAX_FAR_Y)
+        val saved = if (nearLimitEnabled && settings.closestFeetPercent > 0f)
+            transform?.mapY(settings.closestFeetPercent / 100f)?.coerceIn(MIN_BAND_PX, MAX_NEAR_Y) else null
+        val farLineY = minOf((HORIZON_Y + minTorso * DEPTH_Y_SCALE).coerceIn(HORIZON_Y, MAX_FAR_Y),
+            (saved ?: MAX_NEAR_Y) - MIN_BAND_PX)
         val nearLineY = if (!nearLimitEnabled) {
             MAX_NEAR_Y
         } else {
-            (HORIZON_Y + maxTorso * DEPTH_Y_SCALE).coerceIn(farLineY + MIN_BAND_PX, MAX_NEAR_Y)
+            saved ?: (HORIZON_Y + maxTorso * DEPTH_Y_SCALE).coerceIn(farLineY + MIN_BAND_PX, MAX_NEAR_Y)
         }
 
         val farHalfW = midHalfW * FAR_WIDTH_RATIO
@@ -175,11 +178,12 @@ internal object PlayZoneGeometry {
         val span = (refMaxT - minT).coerceAtLeast(0.06f)
         val rawProgress = (torso - minT) / span
         val depthProgress = rawProgress.coerceIn(0f, 1.35f)
-        val floorY = (layout.farLineY + rawProgress.coerceIn(-0.12f, 1.15f) * (layout.nearLineY - layout.farLineY))
+        val ankle = if (settings.closestFeetPercent > 0f) FloorBoundary.ankles(player.landmarks, settings.landmarkVisibility) else null
+        val floorY = ankle?.let { transform.mapY(it) } ?: (layout.farLineY + rawProgress.coerceIn(-0.12f, 1.15f) * (layout.nearLineY - layout.farLineY))
             .coerceIn(layout.farLineY - 26f, GameSpace.HEIGHT - 16f)
 
         val status = when {
-            layout.nearLimitEnabled && torso > settings.maxPlayerTorsoHeight -> PlayerDepthStatus.TOO_CLOSE
+            layout.nearLimitEnabled && (torso > settings.maxPlayerTorsoHeight || ankle != null && ankle * 100f > settings.closestFeetPercent) -> PlayerDepthStatus.TOO_CLOSE
             abs(centre.first - 0.5f) > PlayerTracker.CENTER_ZONE_HALF_WIDTH -> PlayerDepthStatus.OUTSIDE_SIDE_ZONE
             layout.farLimitEnabled && torso < minT * NEAR_BACK_WARN_RATIO -> PlayerDepthStatus.NEAR_BACK_EDGE
             else -> PlayerDepthStatus.GOOD

@@ -24,7 +24,6 @@ import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.TrailDashGame
 import com.activekids.game.motion.TrailStage
 import com.activekids.game.motion.TrailStart
-import com.activekids.game.motion.TrailZone
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
@@ -106,8 +105,8 @@ enum class GameKind(
     ),
     TRAIL_DASH(
         "Trail Dash", "مسیر دویدن",
-        "Run through ${TrailZone.running.size} worlds and blast off into supersonic jet flight! Alone or with up to three friends, pick roads at forks, free animals, beat bosses and leap into your fighter jet.",
-        "تنها یا با دوستانت در ۹ دنیا بدو و در مراحل پروازی سوار جت شو! هر کس تصویر خودش را دارد. سر دوراهی‌ها مسیرت را انتخاب کن، حیوان‌ها را آزاد کن، غول‌ها را شکست بده و در دره‌ها پرواز کن.",
+        "Pick a world and race friends or computer rivals. Dodge trains, free animals and fly a jet. Cover the most distance to win!",
+        "دنیایت را انتخاب کن و با دوستانت یا ربات‌ها مسابقه بده. از قطارها جاخالی بده، حیوان‌ها را نجات بده و با جت پرواز کن. هرکس بیشتر جلو برود برنده است!",
         "RUNNER", "دوندگی و پرواز", 4, 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(),
     ),
     HORSE_JUMP(

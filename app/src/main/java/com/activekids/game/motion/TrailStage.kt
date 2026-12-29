@@ -23,6 +23,7 @@ data class TrailStage(val zone: TrailZone, val act: Int) {
     }
 
     val index get() = zone.ordinal * ACTS + act - 1
+    val nextInWorld: TrailStage? get() = if (act < ACTS) TrailStage(zone, act + 1) else null
     val isFlight get() = zone.flight
     val mission get() = if (isFlight) TrailMission.FLIGHT else TrailMission.entries[act - 1]
     val next: TrailStage? get() = (index + 1).takeIf { it < COUNT }?.let(::at)

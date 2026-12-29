@@ -30,6 +30,7 @@ import com.activekids.game.motion.SegaCoverArt
 import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.TrailDashAssets
 import com.activekids.game.motion.TrailStage
+import com.activekids.game.motion.TrailZone
 import com.activekids.game.motion.trailStartLabel
 import com.activekids.i18n.AppLanguage
 import com.activekids.i18n.AppLocale
@@ -72,7 +73,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
     private val portraits by lazy { TrailDashAssets.load(context) }
     private val portraitPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val portraitBounds = RectF()
-    private val characterCard = RectF(390f, 210f, 1530f, 755f)
+    private var lastGridPage: MenuGrid.Page? = null
 
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val camera = Camera()
@@ -100,12 +101,13 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             drawSettingsNotice(canvas)
             return
         }
-        engine.difficultySelection?.let {
-            drawDifficultyPicker(canvas, engine, engine.selectedGame, it)
+        if (engine.gridActive) {
+            drawGrid(canvas, engine)
             return
         }
-        engine.trailCharacterSelection?.let {
-            drawCharacterPicker(canvas, engine, it)
+        gridScroll = Float.NaN
+        engine.difficultySelection?.let {
+            drawDifficultyPicker(canvas, engine, engine.selectedGame, it)
             return
         }
         engine.pianoTrackSelection?.let {
@@ -120,11 +122,6 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             drawSegaRomPicker(canvas, engine)
             return
         }
-        if (engine.gridActive) {
-            drawGrid(canvas, engine)
-            return
-        }
-        gridScroll = Float.NaN
         val selected = engine.selectedGame
         val replay = engine.game?.roundFinished == true
         val nextTrail = engine.nextTrailStart
@@ -141,14 +138,21 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         val startLabel = when {
             nextTrail != null -> trailStartLabel(nextTrail)
             engine.retryZombieBuilding -> tr("Retry building", "تکرار ساختمان")
+            replay && selected == GameKind.TRAIL_DASH -> tr("Choose world", "انتخاب دنیا")
             replay -> tr("Play again", "بازی مجدد")
             selected == GameKind.MAGIC_PIANO -> tr("Pick Song ›", "انتخاب آهنگ ›")
-            selected == GameKind.TRAIL_DASH -> tr("Pick Runner ›", "انتخاب دونده ›")
+            selected == GameKind.TRAIL_DASH -> tr("Choose world ›", "انتخاب دنیا ›")
             selected == GameKind.RETRO_SONIC -> tr("Pick Sega Game ›", "انتخاب بازی سگا ›")
             else -> tr("Pick Difficulty ›", "انتخاب سختی ›")
         }
         if (nextTrail?.checkpoint == true) {
             navButton(canvas, RESTART_CTRL, tr("Restart stage", "شروع از ابتدا"))
+        }
+        if (nextTrail != null) {
+            control(canvas, PREV_CTRL, tr("‹ All games", "‹ همه بازی‌ها"), tr("Left arm out", "دست چپ به کنار"), MenuGesture.PREVIOUS, gestures, engine.menuSuspended)
+            control(canvas, START_CTRL, startLabel, tr("Raise one hand", "یک دست را بالا ببر"), MenuGesture.CONFIRM, gestures, engine.menuSuspended)
+            control(canvas, NEXT_CTRL, tr("Choose world ›", "انتخاب دنیا ›"), tr("Right arm out", "دست راست به کنار"), MenuGesture.NEXT, gestures, engine.menuSuspended)
+            return
         }
         control(canvas, DETAIL_BACK_CTRL, tr("‹  All games", "‹  همه بازی‌ها"), tr("Left arm out", "دست چپ به کنار"), MenuGesture.PREVIOUS, gestures, engine.menuSuspended)
         control(canvas, DETAIL_START_CTRL, startLabel, tr("Raise one hand", "یک دست را بالا ببر"), MenuGesture.CONFIRM, gestures, engine.menuSuspended)
@@ -356,15 +360,35 @@ internal class GameMenuOverlay(private val context: Context? = null) {
 
     // ---- Grid of all games ---------------------------------------------------------------------------------------
 
-    fun gameAtPoint(x: Float, y: Float, firstColumn: Int): GameKind? =
-        MenuGrid.gameAtPoint(if (gridScroll.isNaN()) firstColumn.toFloat() else gridScroll, x, y)
+    fun indexAtPoint(x: Float, y: Float, engine: GameEngine) =
+        MenuGrid.indexAtPoint(if (gridScroll.isNaN() || lastGridPage != engine.gridPage) engine.visibleColumn.toFloat()
+            else gridScroll, x, y, engine.gridItems)
 
     private fun drawGrid(canvas: Canvas, engine: GameEngine) {
         canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, gridBackdrop)
-        ArcadeArt.drawDisplayText(canvas, tr("PICK A GAME!", "یک بازی انتخاب کن!"), 960f, 96f, 62f, Color.WHITE, outlineWidth = 7f)
-        drawStarTotal(canvas, engine)
-
-        val target = engine.gridFirstColumn.toFloat()
+        val page = engine.gridPage
+        val worlds = page == MenuGrid.Page.WORLDS
+        val runners = page == MenuGrid.Page.RUNNERS
+        if (page != lastGridPage) {
+            gridScroll = Float.NaN
+            lastGridPage = page
+        }
+        val title = when (page) {
+            MenuGrid.Page.GAMES -> tr("PICK A GAME!", "یک بازی انتخاب کن!")
+            MenuGrid.Page.WORLDS -> tr("CHOOSE A WORLD", "یک دنیا انتخاب کن")
+            MenuGrid.Page.RUNNERS -> tr("CHOOSE YOUR RUNNER", "دونده را انتخاب کن")
+        }
+        ArcadeArt.drawDisplayText(canvas, title, 960f, 96f, 62f, Color.WHITE, outlineWidth = 7f)
+        when (page) {
+            MenuGrid.Page.GAMES -> drawStarTotal(canvas, engine)
+            MenuGrid.Page.WORLDS -> navButton(canvas, BACK_CTRL, tr("‹ Back", "‹ بازگشت"))
+            MenuGrid.Page.RUNNERS -> {
+                navButton(canvas, BACK_CTRL, tr("‹ Worlds", "‹ دنیاها"))
+                val stage = engine.selectedTrailStart.stage
+                ArcadeArt.drawDisplayText(canvas, stage.title, 1760f, 92f, 31f, stage.zone.accent.toInt(), Paint.Align.RIGHT, outlineWidth = 4f)
+            }
+        }
+        val target = engine.visibleColumn.toFloat()
         val nowMs = SystemClock.uptimeMillis()
         gridScroll = if (gridScroll.isNaN()) target else {
             val dt = (nowMs - gridAnimMs).coerceIn(0L, 100L)
@@ -377,42 +401,50 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         // Show the aim immediately. Arming gates the hold timer, not the child's feedback.
         val activeScrollDir = pointer.scrollDirection
         val focusCell = pointer.cell
-        val focusColumn = focusCell?.let { engine.gridFirstColumn + it % MenuGrid.VISIBLE_COLUMNS }
+        val focusColumn = focusCell?.let { engine.visibleColumn + it % MenuGrid.VISIBLE_COLUMNS }
         val focusRow = focusCell?.let { it / MenuGrid.VISIBLE_COLUMNS }
-        val focused = focusCell?.let { MenuGrid.gameInCell(engine.gridFirstColumn, it) }
+        val index = focusCell?.let { MenuGrid.indexInCell(engine.visibleColumn, it, page.count) }
+        val focused = if (page == MenuGrid.Page.GAMES && index != null) GameKind.entries[index] else null
+        val zone = if (worlds && index != null) TrailZone.entries[index] else null
+        val runner = if (runners && index != null) TrailCharacter.entries[index] else null
+        val focusedColor = runner?.accent?.toInt() ?: zone?.accent?.toInt() ?: focused?.accentColor
         val firstDrawn = floor(gridScroll).toInt() - 1
         canvas.withSave {
             // Cards slide in and out under the side margins rather than over the arrows.
             clipRect(MenuGrid.LEFT - 30f, 0f, GameSpace.WIDTH - MenuGrid.LEFT + 30f, GameSpace.HEIGHT)
             for (column in firstDrawn..firstDrawn + MenuGrid.VISIBLE_COLUMNS + 1) {
                 for (row in 0 until MenuGrid.ROWS) {
-                    val kind = MenuGrid.gameAt(column, row) ?: continue
-                    if (focused != null && column == focusColumn && row == focusRow) continue
+                    if (column == focusColumn && row == focusRow) continue
                     MenuGrid.cardRect(column - gridScroll, row, card)
-                    drawGridCard(this, engine, kind, card, focus = false, progress = 0f)
+                    val item = MenuGrid.indexAt(column, row, page.count) ?: continue
+                    drawGridCard(this, engine, item, card, focus = false, progress = 0f)
                 }
             }
             // The focused card draws last so its grown edge and ring sit above its neighbours.
-            if (focused != null && focusColumn != null && focusRow != null) {
+            if (index != null && focusColumn != null && focusRow != null) {
                 MenuGrid.cardRect(focusColumn - gridScroll, focusRow, card)
-                drawGridCard(this, engine, focused, card, focus = true, progress = pointer.progress)
+                drawGridCard(this, engine, index, card, focus = true, progress = pointer.progress)
             }
         }
-        if (focused != null) {
-            pointer.hand?.let { drawAimBeam(canvas, it, card, focused.accentColor, engine.settings.mirrorView, nowMs) }
+        if (focusedColor != null) {
+            pointer.hand?.let { drawAimBeam(canvas, it, card, focusedColor, engine.settings.mirrorView, nowMs) }
         } else if (activeScrollDir != 0) {
             val arrowBounds = if (activeScrollDir < 0) MenuGrid.LEFT_ARROW else MenuGrid.RIGHT_ARROW
             pointer.scrollHand?.let { drawAimBeam(canvas, it, arrowBounds, accent, engine.settings.mirrorView, nowMs) }
         }
         drawGridArrows(canvas, nowMs, activeScrollDir, if (activeScrollDir != 0) pointer.scrollProgress else 0f)
-        drawPageDots(canvas, engine.gridFirstColumn)
+        drawPageDots(canvas, engine.visibleColumn, engine.gridItems)
 
-        val cue = gridStatusCue(engine.players.size, pointer.controller != null, pointer.armed, focused, activeScrollDir)
+        val cue = gridStatusCue(engine.players.size, pointer.controller != null, pointer.armed, focused, activeScrollDir, worlds, zone, runners, runner)
         ArcadeArt.drawOutlinedText(canvas, cue.text, 960f, 1056f, 32f, cue.textColor, outlineWidth = 4f)
     }
 
-    private fun drawGridCard(canvas: Canvas, engine: GameEngine, kind: GameKind, bounds: RectF, focus: Boolean, progress: Float) {
-        val color = kind.accentColor
+    private fun drawGridCard(canvas: Canvas, engine: GameEngine, index: Int, bounds: RectF, focus: Boolean, progress: Float) {
+        val page = engine.gridPage
+        val world = if (page == MenuGrid.Page.WORLDS) TrailZone.entries[index] else null
+        val runner = if (page == MenuGrid.Page.RUNNERS) TrailCharacter.entries[index] else null
+        val kind = if (page == MenuGrid.Page.GAMES) GameKind.entries[index] else GameKind.TRAIL_DASH
+        val color = runner?.accent?.toInt() ?: world?.accent?.toInt() ?: kind.accentColor
         canvas.withSave {
             if (focus) {
                 val grow = 1f + FOCUS_GROW * (0.6f + 0.4f * progress)
@@ -424,17 +456,48 @@ internal class GameMenuOverlay(private val context: Context? = null) {
                 if (focus) 0xFA16264A.toInt() else 0xF0101C34.toInt(),
                 if (focus) color else ColorUtils.setAlphaComponent(color, 120), if (focus) 5f else 2.5f)
             imageDst.set(bounds.left + 7f, bounds.top + 7f, bounds.right - 7f, bounds.top + MenuGrid.IMAGE_HEIGHT)
-            drawPreview(this, kind, previews?.thumb(kind), imageDst, CARD_CORNER - 6f, turn = if (focus) sin(progress * PI.toFloat()) else 0f)
-            val stars = engine.progress.statsFor(kind).bestStars
-            if (stars > 0) drawStarBadge(this, imageDst.right - 14f, imageDst.top + 14f, stars)
-            ArcadeArt.drawDisplayText(this, kind.title.uppercase(), bounds.centerX(), bounds.bottom - 14f,
+            val start = world?.let { engine.progress.worldStart(it) }
+            if (runner != null) {
+                drawRunner(this, runner, imageDst, color, progress)
+            } else {
+                val image = if (start != null) previews?.trailPreview(start.stage) else previews?.thumb(kind)
+                drawPreview(this, kind, image, imageDst, CARD_CORNER - 6f,
+                    turn = if (focus) sin(progress * PI.toFloat()) else 0f, figure = world == null)
+            }
+            if (start != null) {
+                val badge = if (start.checkpoint) tr("Resume", "ادامه") else start.stage.label
+                ArcadeArt.drawGlassPill(this, imageDst.right - 135f, imageDst.top + 10f, imageDst.right - 10f, imageDst.top + 58f,
+                    16f, 0xEE0D1932.toInt(), color, 2f)
+                label(this, badge, imageDst.right - 72f, imageDst.top + 44f, 27f, Color.WHITE)
+            } else if (runner == null) {
+                val stars = engine.progress.statsFor(kind).bestStars
+                if (stars > 0) drawStarBadge(this, imageDst.right - 14f, imageDst.top + 14f, stars)
+            }
+            ArcadeArt.drawDisplayText(this, (runner?.title ?: world?.title ?: kind.title).uppercase(), bounds.centerX(), bounds.bottom - 14f,
                 if (focus) 34f else 31f, if (focus) Color.WHITE else 0xFFE2ECFA.toInt(), outlineWidth = 5f)
             if (focus && progress > 0f) drawRing(this, bounds, color, progress)
         }
     }
 
+    private fun drawRunner(canvas: Canvas, runner: TrailCharacter, dst: RectF, color: Int, progress: Float) {
+        val mid = dst.centerX()
+        val y = dst.centerY()
+        val half = dst.height() / 2f
+        paint.color = ColorUtils.blendARGB(0xFF0D1830.toInt(), color, .18f)
+        canvas.drawRoundRect(dst, CARD_CORNER - 6f, CARD_CORNER - 6f, paint)
+        paint.color = ColorUtils.setAlphaComponent(color, 54)
+        canvas.drawCircle(mid, y, half * .96f, paint)
+        paint.color = ColorUtils.setAlphaComponent(color, 85)
+        canvas.drawCircle(mid, y, half * .72f, paint)
+        paint.color = 0x66071124
+        canvas.drawOval(mid - 90f, dst.bottom - 20f, mid + 90f, dst.bottom - 2f, paint)
+        val size = half * (1f + .06f * sin(progress * PI.toFloat()))
+        portraitBounds.set(mid - size, y - size, mid + size, y + size)
+        portraits.portrait(runner)?.let { canvas.drawBitmap(it, null, portraitBounds, portraitPaint) }
+    }
+
     /** A preview fills [dst] like a photo (centre-cropped, rounded corners); the game's emblem stands in if it's missing. */
-    private fun drawPreview(canvas: Canvas, kind: GameKind, image: Bitmap?, dst: RectF, corner: Float, turn: Float = 0f) {
+    private fun drawPreview(canvas: Canvas, kind: GameKind, image: Bitmap?, dst: RectF, corner: Float, turn: Float = 0f, figure: Boolean = true) {
         canvas.withSave {
             clip.rewind()
             clip.addRoundRect(dst, corner, corner, Path.Direction.CW)
@@ -462,7 +525,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
                 projectPreviewPlane(this, dst, turn, 0f)
                 drawBitmap(image, imageSrc, dst, imagePaint)
             }
-            previews?.figure(kind)?.let { figure ->
+            if (figure) previews?.figure(kind)?.let { figure ->
                 withSave {
                     projectPreviewPlane(this, dst, turn, dst.width() * 0.16f)
                     val cx = dst.left + dst.width() * 0.22f
@@ -593,10 +656,10 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         ArcadeArt.drawOutlinedText(canvas, armCaption, cx, cy + radius + 48f, 19f, Color.WHITE, outlineWidth = 3f)
     }
 
-    private fun drawPageDots(canvas: Canvas, firstColumn: Int) {
-        val count = MenuGrid.columnCount()
-        if (!MenuGrid.canScroll()) return
-        val activeStart = MenuGrid.wrappedColumn(firstColumn)
+    private fun drawPageDots(canvas: Canvas, firstColumn: Int, total: Int) {
+        val count = MenuGrid.columnCount(total)
+        if (!MenuGrid.canScroll(total)) return
+        val activeStart = MenuGrid.wrappedColumn(firstColumn, total)
         val gap = 32f
         val start = 960f - (count - 1) * gap / 2f
         val y = MenuGrid.BOTTOM + 30f
@@ -718,80 +781,6 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         return if (measured <= width) size else size * width / measured
     }
 
-    // ---- Trail Dash runner picker --------------------------------------------------------------------------------
-
-    private fun drawCharacterPicker(canvas: Canvas, engine: GameEngine, selected: TrailCharacter) {
-        val previous = selected.offset(-1)
-        val next = selected.offset(1)
-        val gestures = engine.menuGestures
-        val suspended = engine.menuSuspended
-        paint.color = 0xB40A1427.toInt()
-        canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
-        ArcadeArt.drawOutlinedText(canvas, tr("STEP 1 · Choose your Trail Dash runner", "گام ۱ · دونده مسیر دویدن را انتخاب کن"), 960f, 104f, 58f, Color.WHITE, outlineWidth = 5f)
-        val start = engine.progress.trailStart
-        ArcadeArt.drawDisplayText(canvas, start.stage.title, 960f, 160f, 42f, if (start.stage.isFlight) 0xFF35E6FF.toInt() else 0xFFFFE066.toInt(), outlineWidth = 5f)
-        // One dot per act, three to a level: gold with all stars, white when finished, cyan for flight, dark when still closed.
-        val zoneMid = (com.activekids.game.motion.TrailZone.entries.size - 1) / 2f
-        for (i in 0 until TrailStage.COUNT) {
-            val stage = TrailStage.at(i)
-            val x = 960f + (i - (TrailStage.COUNT - 1) / 2f) * 24f + (stage.zone.ordinal - zoneMid) * 20f
-            val stars = engine.progress.trailStars(stage)
-            paint.color = when {
-                stars == 3 -> 0xFFFFD166.toInt()
-                stars > 0 -> Color.WHITE
-                engine.progress.isTrailUnlocked(stage) -> if (stage.isFlight) 0xFF35E6FF.toInt() else accent
-                else -> 0xFF33425F.toInt()
-            }
-            canvas.drawCircle(x, 187f, if (stage == start.stage) 11f else 7f, paint)
-        }
-        ArcadeArt.drawGlassPill(canvas, BACK_CTRL.left, BACK_CTRL.top, BACK_CTRL.right, BACK_CTRL.bottom,
-            16f, 0xFF15243D.toInt(), accent, 2f)
-        ArcadeArt.drawOutlinedText(canvas, tr("‹ Back", "‹ بازگشت"), 132f, 105f, 34f, Color.WHITE, outlineWidth = 3f)
-        // Quick chapter switch between ground running acts and Jet Flight (World 9).
-        val switchBorder = if (start.stage.isFlight) 0xFFFFE066.toInt() else 0xFF35E6FF.toInt()
-        val switchLabel = if (start.stage.isFlight) tr("Ground Stages ›", "مراحل دویدن ›") else tr("✈ Jet Flight ›", "✈ مراحل پرواز ›")
-        ArcadeArt.drawGlassPill(canvas, TRAIL_CHAPTER_CTRL.left, TRAIL_CHAPTER_CTRL.top, TRAIL_CHAPTER_CTRL.right, TRAIL_CHAPTER_CTRL.bottom,
-            16f, 0xFF15243D.toInt(), switchBorder, 2.5f)
-        ArcadeArt.drawOutlinedText(canvas, switchLabel, TRAIL_CHAPTER_CTRL.centerX(), 105f, 32f, switchBorder, outlineWidth = 3f)
-        val island = engine.progress.islandStage
-        val coastLabel = if (start.stage.zone == island.zone) tr("Main trail ›", "مسیر اصلی ›")
-            else tr("Islands ${island.label} ›", "جزایر ${island.label} ›")
-        val coast = TRAIL_ISLAND_CTRL
-        ArcadeArt.drawGlassPill(canvas, coast.left, coast.top, coast.right, coast.bottom,
-            16f, 0xFF15243D.toInt(), island.zone.accent.toInt(), 2.5f)
-        ArcadeArt.drawOutlinedText(canvas, coastLabel, coast.centerX(), 185f, 32f, island.zone.accent.toInt(), outlineWidth = 3f)
-
-        characterCard(canvas, previous, PREV_CARD, false)
-        characterCard(canvas, selected, characterCard, true)
-        characterCard(canvas, next, NEXT_CARD, false)
-        val instruction = when {
-            suspended -> tr("Settings are open on the phone", "تنظیمات روی گوشی باز است")
-            gestures.playerSlot == null -> tr("Stand in the center to use gestures, or tap to choose", "برای کنترل حرکتی وسط بایستید یا لمس کنید")
-            !gestures.armed -> tr("Lower your hands before choosing", "پیش از انتخاب، دست‌ها را پایین بیاورید")
-            else -> tr("Hold left or right arm out to browse • Raise one hand to pick difficulty", "دست چپ یا راست را باز نگه دارید برای مرور • دست بالا برای انتخاب سختی")
-        }
-        ArcadeArt.drawOutlinedText(canvas, instruction, 960f, 824f, 34f, Color.WHITE, outlineWidth = 4f)
-        control(canvas, PREV_CTRL, "‹  ${previous.title}", tr("Hold left arm", "دست چپ به کنار"), MenuGesture.PREVIOUS, gestures, suspended)
-        control(canvas, START_CTRL, tr("Pick Difficulty ›", "انتخاب سختی ›"), tr("Raise one hand", "یک دست را بالا ببر"), MenuGesture.CONFIRM, gestures, suspended)
-        control(canvas, NEXT_CTRL, "${next.title}  ›", tr("Hold right arm", "دست راست به کنار"), MenuGesture.NEXT, gestures, suspended)
-    }
-
-    private fun characterCard(canvas: Canvas, character: TrailCharacter, card: RectF, selected: Boolean) {
-        val color = character.accent.toInt()
-        ArcadeArt.drawGlassPill(canvas, card.left, card.top, card.right, card.bottom, 32f,
-            0xFF182740.toInt(), color, if (selected) 6f else 3f)
-        val bottom = card.bottom - 96f
-        val image = portraits.portrait(character)
-        if (image != null) {
-            val scale = minOf((card.width() - 48f) / image.width, (card.height() - 140f) / image.height)
-            val halfWidth = image.width * scale / 2f
-            portraitBounds.set(card.centerX() - halfWidth, bottom - image.height * scale, card.centerX() + halfWidth, bottom)
-            canvas.drawBitmap(image, null, portraitBounds, portraitPaint)
-        }
-        ArcadeArt.drawOutlinedText(canvas, character.title, card.centerX(), card.bottom - 39f,
-            if (selected) 58f else 42f, color, outlineWidth = 4f)
-    }
-
     // ---- Universal pre-game difficulty picker (for all games except Magic Piano's 5-tier speed picker) -----------
 
     private fun drawDifficultyPicker(
@@ -808,12 +797,12 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
 
         val fromTrail = selectedGame == GameKind.TRAIL_DASH && engine.trailCharacterSelection != null
-        val headerTitle = if (fromTrail) tr("STEP 2 · PICK DIFFICULTY", "گام ۲ · انتخاب درجه سختی") else tr("PICK DIFFICULTY", "انتخاب درجه سختی")
+        val headerTitle = tr("PICK DIFFICULTY", "انتخاب سختی")
         ArcadeArt.drawDisplayText(canvas, headerTitle, 960f, 96f, 60f, selectedDifficulty.accentColor, outlineWidth = 7f)
         val subtitle = if (fromTrail) {
             tr(
-                "${selectedGame.title}  ·  Runner: ${engine.trailCharacterSelection!!.title}  ·  ${selectedGame.playersLabel(engine.settings.maxPlayers)}",
-                "${selectedGame.title}  ·  دونده: ${engine.trailCharacterSelection!!.title}  ·  ${selectedGame.playersLabel(engine.settings.maxPlayers)}",
+                "${engine.selectedTrailStart.stage.title}  ·  Runner: ${engine.trailCharacterSelection!!.title}  ·  ${selectedGame.playersLabel(engine.settings.maxPlayers)}",
+                "${engine.selectedTrailStart.stage.title}  ·  دونده: ${engine.trailCharacterSelection!!.title}  ·  ${selectedGame.playersLabel(engine.settings.maxPlayers)}",
             )
         } else {
             "${selectedGame.title}  ·  ${selectedGame.category}  ·  ${selectedGame.playersLabel(engine.settings.maxPlayers)}"
@@ -855,7 +844,8 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             ArcadeArt.drawGlassPill(canvas, l + 36f, t + 248f, r - 36f, t + 308f, 20f, 0xCC0B1426.toInt(), level.accentColor, 2.5f)
             ArcadeArt.drawOutlinedText(canvas, paceLabel, cx, t + 288f, 27f, Color.WHITE, outlineWidth = 3.5f)
 
-            val (detailLine, goalLine) = difficultyPreviewLines(selectedGame, level, engine.settings)
+            val (detailLine, goalLine) = difficultyPreviewLines(selectedGame, level, engine.settings,
+                engine.selectedTrailStart.stage.takeIf { fromTrail })
             ArcadeArt.drawOutlinedText(canvas, detailLine, cx, t + 360f, 25f, 0xFFE2E8F0.toInt(), outlineWidth = 3.5f)
             ArcadeArt.drawOutlinedText(canvas, goalLine, cx, t + 408f, 23f, level.accentColor, outlineWidth = 3f)
 
@@ -881,6 +871,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         kind: GameKind,
         level: GameDifficulty,
         baseSettings: com.activekids.settings.AppSettings,
+        stage: TrailStage?,
     ): Pair<String, String> {
         val detail = when (kind) {
             GameKind.BUBBLE_POP -> when (level) {
@@ -888,9 +879,12 @@ internal class GameMenuOverlay(private val context: Context? = null) {
                 GameDifficulty.MEDIUM -> tr("Standard bubble pace", "سرعت استاندارد حباب‌ها")
                 GameDifficulty.HARD -> tr("Smaller, faster bubbles", "حباب‌های کوچک‌تر و سریع‌تر")
             }
-            GameKind.TRAIL_DASH -> when (level) {
+            GameKind.TRAIL_DASH -> if (stage?.isFlight == true) {
+                val speed = stage.flightSettings(baseSettings, level).jetSpeedKmh.toInt()
+                tr("Cruise speed $speed km/h", "سرعت پرواز ${AppLocale.num(speed)} کیلومتر در ساعت")
+            } else when (level) {
                 GameDifficulty.EASY -> tr("Slower obstacles · Easy jumps", "موانع آرام‌تر · پرش آسان")
-                GameDifficulty.MEDIUM -> tr("Classic 8-zone pace", "سرعت کلاسیک ۸ مرحله")
+                GameDifficulty.MEDIUM -> tr("Standard pace", "سرعت معمولی")
                 GameDifficulty.HARD -> tr("Fast obstacles · Higher jumps", "موانع سریع · پرش بلندتر")
             }
             GameKind.HORSE_JUMP -> when (level) {
@@ -936,7 +930,8 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         }
         val goal = kind.roundGoal(baseSettings.withDifficulty(kind, level))
         val goalLine = buildList {
-            if (goal.target > 0) add(tr("Goal: ${goal.target}", "هدف: ${AppLocale.num(goal.target)}"))
+            val target = stage?.goal(baseSettings, level, TrailStage.actSeconds(baseSettings)) ?: goal.target
+            if (target > 0) add(tr("Goal $target", "هدف ${AppLocale.num(target)}"))
             goal.mistakeLimit?.let { add(tr("$it Hearts", "${AppLocale.num(it)} قلب")) }
         }.joinToString("  ·  ").ifEmpty {
             when (level) {
@@ -1254,8 +1249,6 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         val PREV_CTRL = RectF(60f, 855f, 624f, 1002f)
         val BACK_CTRL = RectF(48f, 48f, 216f, 126f)
         val RESTART_CTRL = RectF(1588f, 48f, 1872f, 126f)
-        val TRAIL_CHAPTER_CTRL = RectF(1524f, 48f, 1872f, 126f)
-        val TRAIL_ISLAND_CTRL = RectF(48f, 136f, 396f, 202f)
         val GAME_CARD = RectF(368f, 152f, 1552f, 746f)
         val START_CTRL = RectF(678f, 855f, 1242f, 1002f)
         val NEXT_CTRL = RectF(1296f, 855f, 1860f, 1002f)
@@ -1347,14 +1340,26 @@ internal fun gridStatusCue(
     armed: Boolean,
     pointing: GameKind?,
     scrollDirection: Int = 0,
+    worlds: Boolean = false,
+    world: TrailZone? = null,
+    runners: Boolean = false,
+    runner: TrailCharacter? = null,
 ): MainMenuCue = when {
     playersDetected <= 0 && !hasController -> MainMenuCue(
-        tr("Step in front of the camera to choose a game", "برای انتخاب بازی جلوی دوربین بایستید"),
+        tr("Step in front of the camera", "جلوی دوربین بایستید"),
         0xFFFDE68A.toInt(), 0xFFFBBF24.toInt(),
     )
     !hasController -> MainMenuCue(
-        tr("Step into the middle to choose a game", "برای انتخاب بازی وسط کادر بایستید"),
+        tr("Step into the middle", "وسط کادر بایستید"),
         0xFFA9E5FF.toInt(), 0xFF38BDF8.toInt(),
+    )
+    runners && !armed -> MainMenuCue(
+        tr("Lower your hands, then point at a runner", "دست‌ها را پایین بیاور و به یک دونده اشاره کن"),
+        0xFFFDE68A.toInt(), 0xFFFBBF24.toInt(),
+    )
+    worlds && !armed -> MainMenuCue(
+        tr("Lower your hands, then point at a world", "دست‌ها را پایین بیاور و به یک دنیا اشاره کن"),
+        0xFFFDE68A.toInt(), 0xFFFBBF24.toInt(),
     )
     !armed && pointing != null -> MainMenuCue(
         tr("Lower your hands or point to another game", "دست‌ها را پایین بیاورید یا به بازی دیگری اشاره کنید"),
@@ -1371,6 +1376,22 @@ internal fun gridStatusCue(
     scrollDirection > 0 -> MainMenuCue(
         tr("Keep holding right arm out to scroll right", "دست راست را باز نگه دارید تا صفحه به راست برود"),
         0xFFA9E5FF.toInt(), 0xFF38BDF8.toInt(),
+    )
+    runner != null -> MainMenuCue(
+        tr("Keep pointing to choose ${runner.title}", "برای انتخاب «${runner.title}» اشاره را نگه دار"),
+        Color.WHITE, 0xFF4ADE80.toInt(),
+    )
+    runners -> MainMenuCue(
+        tr("Point at a runner and hold · Hold left or right arm out to scroll", "به یک دونده اشاره کن و نگه دار · دست به کنار برای ورق زدن"),
+        Color.WHITE, 0xFF4ADE80.toInt(),
+    )
+    world != null -> MainMenuCue(
+        tr("Keep pointing to choose ${world.title}", "برای انتخاب «${world.title}» اشاره را نگه دار"),
+        Color.WHITE, 0xFF4ADE80.toInt(),
+    )
+    worlds -> MainMenuCue(
+        tr("Point at a world and hold · Hold left or right arm out to scroll", "به یک دنیا اشاره کن و نگه دار · دست به کنار برای ورق زدن"),
+        Color.WHITE, 0xFF4ADE80.toInt(),
     )
     pointing != null -> MainMenuCue(
         tr("Keep pointing to open ${pointing.title}", "اشاره را نگه دارید تا «${pointing.title}» باز شود"),

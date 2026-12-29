@@ -22,6 +22,8 @@ internal enum class FlightRoute(private vararg val actions: FlightTrick) {
 internal class JetstreamRace(
     private val rules: AppSettings, random: Random = Random.Default,
     val route: FlightRoute = FlightRoute.CANYON,
+    private val paceScale: Float = 1f,
+    gridRow: Int = 0,
 ) {
     // The same checkpoint must be on the same bank for every pilot, even a late join.
     private val courseSeed = random.nextInt()
@@ -38,7 +40,7 @@ internal class JetstreamRace(
     private var wallLatched = false
     // Keep km/h × milliseconds until display. Adding fractional meters each frame can leave
     // a checkpoint just beyond reach on the final tick.
-    private var traveled = 0.0
+    private var traveled = minOf(spacing / 8, rules.jetSpeedKmh * rules.runnerStrideSeconds * 250.0) * gridRow
     private var lateral = 0.0
     val distance get() = (traveled / UNITS_PER_METER).toFloat()
     val position get() = lateral.toFloat()
@@ -63,7 +65,7 @@ internal class JetstreamRace(
     val boosting get() = !slowed && (rolling || throttle && fuelMs > 0)
     val skimming get() = abs(position) >= skimStart && abs(position) < 1f
     val charging get() = skimming && !rolling && !throttle && fuelMs < capacityMs
-    val speed get() = rules.jetSpeedKmh * when {
+    val speed get() = rules.jetSpeedKmh * paceScale * when {
         slowed -> 1f - rules.jetBoostPercent / 100f
         boosting -> 1f + rules.jetBoostPercent / 100f
         else -> 1f

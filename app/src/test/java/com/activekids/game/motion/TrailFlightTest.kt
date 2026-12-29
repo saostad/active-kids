@@ -18,7 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TrailFlightTest {
-    private val settings = AppSettings(jetBoardingSeconds = 3.6f, runnerZoneMinutes = 3, maxPlayers = 4)
+    private val settings = AppSettings(runnerOpeningThrows = 0, runnerRaceSize = 1, jetBoardingSeconds = 3.6f, runnerZoneMinutes = 3, maxPlayers = 4)
 
     private fun pose(cx: Float = 960f, leanX: Float = 0f, armsOut: Boolean = false): MotionPose {
         val torso = 250f
@@ -74,6 +74,34 @@ class TrailFlightTest {
     }
 
     private fun TrailFlightParty.frame(index: Int) = checkNotNull(picture?.tiles?.get(index)?.flight)
+
+    @Test
+    fun aSoloPilotCanRaceAndKickAgainstTwoComputerJets() {
+        val p = party(custom = settings.copy(maxPlayers = 1, runnerRaceSize = 3, jetBoardingSeconds = 0f))
+        p.tick(pilot(960f))
+        assertEquals(1, p.picture!!.tiles.size)
+        assertEquals(2, p.frame(0).rivals.size)
+        assertNotNull(p.runs.getValue(0).moves.held)
+        repeat(6) { p.tick(pilot(960f, kick = true)) }
+        assertTrue(p.frame(0).shots.any { !it.incoming })
+    }
+
+    @Test
+    fun theFirstFlightVolleyDoesNotWaitForReloadAndShowsTheActualVictim() {
+        val p = party(custom = settings.copy(jetBoardingSeconds = 0f, runnerRaceSize = 12, runnerOpeningThrows = 6))
+        p.tick(pilot(960f))
+        val run = p.runs.getValue(0)
+        assertEquals(5,run.moves.reserve)
+        repeat(8) { p.tick(pilot(960f, kick = true)) }
+        val first = checkNotNull(run.attacks?.current)
+        assertTrue(first.target.computer != null)
+        assertEquals(4,run.moves.reserve)
+        repeat(30) { p.tick(pilot(960f)) }
+        repeat(8) { p.tick(pilot(960f, kick = true)) }
+        assertEquals(3,run.moves.reserve)
+        repeat(250) { p.tick(pilot(960f)) }
+        assertNotNull(first.result)
+    }
 
     @Test
     fun jetsPassEachOtherOnOneRouteAndOnlyEnrolledPilotsCanBeTargets() {
@@ -779,17 +807,16 @@ class TrailFlightTest {
     }
 
     @Test
-    fun flightChapterUnlocksImmediatelyWithoutUnlockingMiddleGroundActs() {
+    fun flightAndGroundWorldsResumeIndependently() {
         val progress = GameProgressRepository()
-        assertTrue("9-1 is unlocked from the start", progress.isTrailUnlocked(TrailStage.FIRST_FLIGHT))
-        assertFalse("9-2 stays locked until 9-1 is beaten", progress.isTrailUnlocked(TrailStage(TrailZone.JETSTREAM, 2)))
-        assertFalse("2-1 stays locked until 1-3 is beaten", progress.isTrailUnlocked(TrailStage(TrailZone.SKY_SANCTUARY, 1)))
-
-        progress.saveTrailStart(TrailStart(TrailStage.FIRST_FLIGHT))
-        assertEquals(TrailStage.FIRST_FLIGHT, progress.trailStart.stage)
-
+        assertEquals(TrailStage.FIRST_FLIGHT, progress.worldStart(TrailZone.JETSTREAM).stage)
+        assertEquals(1, progress.worldStart(TrailZone.SKY_SANCTUARY).stage.act)
+        val ground = TrailStart(TrailStage.FIRST, checkpoint = true, done = 22)
+        progress.saveTrailStart(ground)
         progress.finishTrailStage(TrailStage.FIRST_FLIGHT, 3)
-        assertTrue("9-2 unlocks after beating 9-1", progress.isTrailUnlocked(TrailStage(TrailZone.JETSTREAM, 2)))
-        assertEquals("Ground progress stays at 1-1", TrailStage.FIRST, progress.trailReached)
+        val next = TrailStage(TrailZone.JETSTREAM, 2)
+        assertEquals(next, progress.worldStart(TrailZone.JETSTREAM).stage)
+        assertEquals(ground, progress.worldStart(ground.stage.zone))
+        assertEquals(0, progress.trailStars(TrailStage.FIRST))
     }
 }

@@ -496,7 +496,16 @@ internal class TrailRenderer(private val assets: AssetManager) {
                 glUniform4fv(thing.at("uBones"), joints * 3, bones, 0)
             }
             glUniform4fv(thing.at("uTint"), 1, body.tint, 0)
-            drawThings(meshes.getValue(body.mesh), 0, 1)
+            val mesh = meshes.getValue(body.mesh)
+            drawThings(mesh, 0, 1)
+            if (body.highlighted) {
+                // Draw expanded hulls behind the shaded body so internal seams stay clean.
+                glUniform1f(thing.at("uOutline"), .019f)
+                drawThings(mesh, 0, 1)
+                glUniform1f(thing.at("uOutline"), -.010f)
+                drawThings(mesh, 0, 1)
+                glUniform1f(thing.at("uOutline"), 0f)
+            }
         }
     }
 
@@ -506,6 +515,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
         val b = when (a) {
             TrailWorld.RUN_POSES - 1 -> 0
             TrailWorld.RUN_POSES + TrailWorld.BOOST_POSES - 1 -> TrailWorld.RUN_POSES
+            TrailWorld.LAND.toInt() -> TrailWorld.KICK.toInt()
             else -> if (a >= TrailWorld.RUN_POSES + TrailWorld.BOOST_POSES) a else a + 1
         }
         val t = at - a

@@ -171,11 +171,11 @@ class TrailDashLogicTest {
 
     @Test
     fun characterPickerWrapsAndKeepsRunnersDistinct() {
-        assertEquals(TrailCharacter.BLAZE, TrailCharacter.DASH.offset(-1))
-        assertEquals(TrailCharacter.DASH, TrailCharacter.BLAZE.offset(1))
+        assertEquals(TrailCharacter.KITE, TrailCharacter.DASH.offset(-1))
+        assertEquals(TrailCharacter.DASH, TrailCharacter.KITE.offset(1))
         for (choice in TrailCharacter.entries) {
             assertEquals(choice, choice.forRunner(0))
-            assertEquals(4, (0..3).map(choice::forRunner).toSet().size)
+            assertEquals(TrailCharacter.entries.toSet(), (0 until 12).map(choice::forRunner).toSet())
         }
     }
 

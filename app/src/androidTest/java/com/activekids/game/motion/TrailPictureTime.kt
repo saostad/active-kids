@@ -25,11 +25,13 @@ import kotlin.random.Random
  */
 class TrailPictureTime : Instrumentation() {
     private var views = 1
+    private var levelCards = false
     private var gallery = false
     private var flightOnly = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        levelCards = arguments?.getString("levelCards") == "true"
         gallery = arguments?.getString("gallery") == "true"
         flightOnly = arguments?.getString("flightOnly") == "true"
         views = arguments?.getString("views")?.toInt() ?: 1
@@ -56,7 +58,7 @@ class TrailPictureTime : Instrumentation() {
         val count = IntArray(1)
         val wanted = intArrayOf(
             EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
-            EGL_DEPTH_SIZE, 24, EGL_SAMPLE_BUFFERS, 1, EGL_SAMPLES, 4, EGL_NONE,
+            EGL_DEPTH_SIZE, 24, EGL_SAMPLE_BUFFERS, if (levelCards) 0 else 1, EGL_SAMPLES, if (levelCards) 0 else 4, EGL_NONE,
         )
         check(eglChooseConfig(display, wanted, 0, found, 0, 1, count, 0) && count[0] > 0) { "no EGL config" }
         val context = eglCreateContext(display, found[0], EGL_NO_CONTEXT, intArrayOf(EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE), 0)
@@ -75,9 +77,9 @@ class TrailPictureTime : Instrumentation() {
                 else -> listOf(Triple(zone, null, 1))
             }
         }
-        if (gallery) captureGates(renderer, report)
+        if (levelCards) captureLevels(renderer, report) else if (gallery) captureGates(renderer, report)
         for ((zone, sector, act) in scenes) {
-            if (gallery) break
+            if (gallery || levelCards) break
             if (flightOnly && sector == null) continue
             val z = zone.ordinal
             val name = sector?.name ?: if (zone == TrailZone.TIDAL_ISLES) "${zone.name}_$act" else zone.name
@@ -148,6 +150,58 @@ class TrailPictureTime : Instrumentation() {
         eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)
         eglDestroySurface(display, surface)
         eglDestroyContext(display, context)
+    }
+
+    /** -e levelCards true renders the stage picker assets on the emulator using the actual game shaders. */
+    private fun captureLevels(renderer: TrailRenderer, report: StringBuilder) {
+        val folder = checkNotNull(targetContext.getExternalFilesDir("level-cards"))
+        val w = 960
+        val h = 540
+        val bytes = ByteBuffer.allocateDirect(w * h * 4)
+        val source = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val flip = Matrix().apply { setScale(.5f, -.5f) }
+        val place = TrailScreens.places(1).single()
+        val rules = com.activekids.settings.AppSettings()
+        val actMs = TrailStage.actSeconds(rules) * 1000L
+        val player = TrailComputer(0, rules, 4, actMs)
+        for (i in 0 until TrailStage.COUNT) {
+            val stage = TrailStage.at(i)
+            val tile = if (stage.isFlight) {
+                val sector = stage.flightSector(false)
+                val frame = RallyFrame(
+                    sector = sector, time = 4f, distance = 364f, position = -.2f,
+                    speed = 870f, bank = -.25f, thrust = .42f, gateNumber = 1,
+                    remaining = 46f, obstacle = 0f, radius = 5f, sincePass = 154f, passedObstacle = 0f,
+                )
+                TrailPicture.Tile(null, place, frame)
+            } else {
+                val start = if (stage.mission == TrailMission.BOSS) actMs / 2 else 0L
+                val round = TrailRound(rules, stage, actMs, start, 4, TrailDashAssets.load(null), 90) {}
+                val run = TrailRun(0, TrailCharacter.VOLT, round)
+                val pose = player.pose()
+                run.trail.calibrate(0, pose)
+                run.begin()
+                repeat(if (stage.act == 3) 100 else 47) {
+                    run.advance(50L, pose)
+                    run.settle(50L)
+                    run.picture(50L, listOf(run), emptyList())
+                }
+                TrailPicture.Tile(checkNotNull(run.frame), place)
+            }
+            renderer.render(TrailPicture(listOf(tile)), w, h)
+            bytes.rewind()
+            glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, bytes)
+            check(glGetError() == GL_NO_ERROR) { "Stage capture failed for $stage" }
+            bytes.rewind()
+            source.copyPixelsFromBuffer(bytes)
+            val picture = Bitmap.createBitmap(source, 0, 0, w, h, flip, true)
+            File(folder, "$i.webp").outputStream().use {
+                check(picture.compress(Bitmap.CompressFormat.WEBP_LOSSY, 89, it)) { "Could not save $stage" }
+            }
+            picture.recycle()
+        }
+        source.recycle()
+        report.append("Captured ${TrailStage.COUNT} stages\n")
     }
 
     /** -e gallery true saves the approaches, forks and a contact frame for each sector.

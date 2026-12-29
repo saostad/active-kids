@@ -60,6 +60,18 @@ internal class TrailCourse(private val random: Random, val plan: TrailPlan) {
         }
     }
 
+    /** Walk a separate copy of this act from its start without allocating renderer geometry. */
+    fun outline(length: Float, east: FloatArray, north: FloatArray) {
+        restart(0f)
+        for (i in east.indices) {
+            val node = (length / STEP * i / east.lastIndex).toInt()
+            while (firstNode + count <= node) extend()
+            val at = (node - firstNode) * STORED + GROUND
+            east[i] = nodes[at]
+            north[i] = nodes[at + 2]
+        }
+    }
+
     /** Drops the road far behind when the next [more] nodes would not fit. Only the stretch around the runner is ever used again. */
     private fun makeRoom(more: Int) {
         if ((count + more) * STORED <= nodes.size) return

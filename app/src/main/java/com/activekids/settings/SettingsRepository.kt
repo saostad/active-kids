@@ -17,7 +17,9 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
 
     /** Applies [transform] and saves. Returns a user-facing error message instead of saving when invalid. */
     fun update(transform: (AppSettings) -> AppSettings): String? {
-        val next = transform(_settings.value)
+        val old = _settings.value
+        val updated = transform(old)
+        val next = if (old.camera != updated.camera) updated.copy(closestFeetPercent = 0f) else updated
         next.validationErrors().firstOrNull()?.let { return it }
         if (!save(next)) return tr("Could not save settings. Try again.", "ذخیره تنظیمات ممکن نشد. دوباره تلاش کنید.")
         AppLocale.set(next.language)
@@ -95,6 +97,9 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             } else {
                 readNumber(spec, spec.key)
             }
+            // Promote the original three-racer default once. A later choice of three stays three.
+            if (spec == SettingSpecs.runnerRaceSize && stored == 3f && !prefs.contains(KEY_LARGE_RACE)) continue
+            if (spec == SettingSpecs.closestDepthPercent && stored == 20f && !prefs.contains(KEY_FRONT_LINE)) continue
             if (stored != null) s = spec.write(s, stored)
         }
         // Seed new arm settings from the former shared reach on existing installs.
@@ -138,7 +143,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
     }
 
     private fun save(s: AppSettings): Boolean {
-        val editor = prefs.edit()
+        val editor = prefs.edit().putBoolean(KEY_LARGE_RACE, true).putBoolean(KEY_FRONT_LINE, true)
             .putString(KEY_LANGUAGE, s.language.name)
             .putString(KEY_CAMERA, s.camera.name)
             .putString(KEY_RESOLUTION, s.resolution.name)
@@ -222,6 +227,8 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             "runnerHeartProtectionSeconds", "fruitHeartProtectionSeconds", "zombieProtectionSeconds", "duckProtectionSeconds",
         )
         const val PREFS = "active_kids_settings"
+        const val KEY_LARGE_RACE = "trailLargeRace"
+        const val KEY_FRONT_LINE = "frontLineV2"
         const val KEY_LANGUAGE = "language"
         const val KEY_PERSIAN_DEFAULT_APPLIED = "persianDefaultApplied"
         const val KEY_CAMERA = "camera"

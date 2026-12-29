@@ -17,6 +17,7 @@ import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.TrailDashGame
 import com.activekids.game.motion.TrailStage
 import com.activekids.game.motion.TrailStart
+import com.activekids.game.motion.TrailZone
 import com.activekids.game.motion.shoulderCenter
 import com.activekids.display.PictureLimit
 import com.activekids.i18n.AppLocale
@@ -72,8 +73,7 @@ data class EngineStatus(
     /** Where Trail Dash goes on after the round on screen, or where the next one would begin. */
     val nextTrailStart: TrailStart? = null,
     val trailStart: TrailStart = TrailStart(TrailStage.FIRST),
-    val trailReached: TrailStage = TrailStage.FIRST,
-    val unlockedTrailStages: List<TrailStage> = listOf(TrailStage.FIRST, TrailStage.FIRST_FLIGHT, TrailStage.FIRST_ISLAND),
+    val choosingTrailWorld: Boolean = false,
     val retryZombieBuilding: Boolean = false,
     val menuPage: ArcadePage = ArcadePage.GAMES,
     val canGoBackInMenu: Boolean = false,
@@ -156,18 +156,40 @@ class GameEngine(
     /** The grid column shown at the left edge; swipes move it one column at a time. */
     internal var gridFirstColumn = 0
         private set
+    private var worldColumn = 0
+    private var runnerColumn = 0
+    internal val gridPage get() = when {
+        trailCharacterSelection == null -> MenuGrid.Page.GAMES
+        choosingTrailWorld -> MenuGrid.Page.WORLDS
+        else -> MenuGrid.Page.RUNNERS
+    }
+    internal val visibleColumn get() = when (gridPage) {
+        MenuGrid.Page.GAMES -> gridFirstColumn
+        MenuGrid.Page.WORLDS -> worldColumn
+        MenuGrid.Page.RUNNERS -> runnerColumn
+    }
+    internal val gridItems get() = gridPage.count
     internal val gridPointer = MenuGridPointer()
     internal val gridActive get() =
-        menuPage == ArcadePage.GAMES && trailCharacterSelection == null && pianoTrackSelection == null &&
-            !segaRomPickerOpen && difficultySelection == null && game == null && menuView == MenuView.GRID
+        menuPage == ArcadePage.GAMES && game == null && pianoTrackSelection == null &&
+            !segaRomPickerOpen && difficultySelection == null && (trailCharacterSelection != null || menuView == MenuView.GRID)
     /** Debug builds only: hides the floor guides so tools/capture_menu_previews.sh records clean gameplay frames. */
     internal var previewCapture = false
     internal val exitTracker = ExitGestureTracker()
     private val proximityGuard = ProximityGuard()
+    private val floorBoundary = FloorBoundary()
+    internal fun floorLineNow(): Float? {
+        if (!menuSuspended || SystemClock.uptimeMillis() - lastFrameReceivedMs > settings.playerSignalGapSeconds * 1000) return null
+        return floorBoundary.readPercent()
+    }
     internal val proximity: ProximitySnapshot get() = proximityGuard.snapshot
     internal var trailCharacterSelection: TrailCharacter? = null
         private set
     private var lastTrailCharacter = TrailCharacter.DASH
+    private var trailWorld = progress.trailStart.stage.zone
+    internal var choosingTrailWorld = false
+        private set
+    internal val selectedTrailStart get() = if (trailCharacterSelection != null) progress.worldStart(trailWorld) else progress.trailStart
     internal var pianoTrackSelection: PianoTrack? = null
         private set
     private var lastPianoTrackId: String? = null
@@ -274,44 +296,63 @@ class GameEngine(
     /** Plays the act from its start instead of going on at the checkpoint. */
     internal fun restartTrailAct() {
         val next = nextTrailStart?.takeIf { it.checkpoint } ?: return
-        progress.saveTrailStart(TrailStart(next.stage))
         roundSettingsOverride = null
-        startGameInternal(GameKind.TRAIL_DASH, settings)
+        startGameInternal(GameKind.TRAIL_DASH, settings, trailStart = TrailStart(next.stage))
     }
 
-    internal fun selectTrailStage(stage: TrailStage) {
-        progress.saveTrailStart(TrailStart(stage))
-        touchInteraction()
-        publishStatus(_status.value.trackingFps)
-    }
-
-    internal fun toggleTrailIslands() {
-        val current = progress.trailStart.stage
-        val target = if (current.zone == progress.islandStage.zone) {
-            progress.trailReached.takeIf { it.index < TrailStage.FIRST_FLIGHT.index } ?: TrailStage.FIRST
-        } else progress.islandStage
-        selectTrailStage(target)
+    /** A tap and an arm hold both pick a world. Neither enrolls a player or changes a save. */
+    internal fun openTrailWorldPicker() {
+        if (selectedGame != GameKind.TRAIL_DASH) return
+        val current = selectedTrailStart.stage.zone
+        game?.release()
+        flushPlaySession()
+        game = null
+        menuPage = ArcadePage.GAMES
+        menuView = MenuView.DETAIL
+        trailWorld = current
+        worldColumn = firstPickerColumn(current.ordinal)
+        choosingTrailWorld = true
+        trailCharacterSelection = lastTrailCharacter
+        pianoTrackSelection = null
+        difficultySelection = null
+        sound.stopRound()
+        sound.configure(settings)
+        changePage(ArcadePage.GAMES)
         sound.play(SoundFx.Sfx.SELECT)
     }
 
-    /** Switches between the ground running chapter and the unlocked Jet Flight chapter (World 9). */
-    internal fun toggleTrailFlightChapter() {
-        val current = progress.trailStart.stage
-        val target = if (current.isFlight) {
-            if (progress.trailReached.isFlight) TrailStage.FIRST else progress.trailReached
-        } else {
-            progress.trailFlightReached
+    internal fun selectTrailWorld(zone: TrailZone) {
+        if (trailCharacterSelection == null) openTrailWorldPicker()
+        trailWorld = zone
+        runnerColumn = firstPickerColumn((trailCharacterSelection ?: lastTrailCharacter).ordinal)
+        choosingTrailWorld = false
+        changePage(ArcadePage.GAMES)
+        sound.play(SoundFx.Sfx.SELECT)
+    }
+
+    private fun firstPickerColumn(index: Int) =
+        (index / MenuGrid.ROWS - MenuGrid.VISIBLE_COLUMNS + 1).coerceAtLeast(0)
+
+    internal fun selectRunner(runner: TrailCharacter) {
+        if (gridPage != MenuGrid.Page.RUNNERS || !gridActive) return
+        trailCharacterSelection = runner
+        gridPointer.reset()
+        requestStart(GameKind.TRAIL_DASH)
+    }
+
+    internal fun pickCard(index: Int) {
+        if (!gridActive || index !in 0 until gridItems) return
+        when (gridPage) {
+            MenuGrid.Page.GAMES -> pickGame(GameKind.entries[index])
+            MenuGrid.Page.WORLDS -> selectTrailWorld(TrailZone.entries[index])
+            MenuGrid.Page.RUNNERS -> selectRunner(TrailCharacter.entries[index])
         }
-        progress.saveTrailStart(TrailStart(target))
-        sound.play(SoundFx.Sfx.SELECT)
-        touchInteraction()
-        publishStatus(_status.value.trackingFps)
     }
 
     private fun requestStart(kind: GameKind, starterTrackId: Int? = null) {
         // From act to act the runner and the difficulty stay the same.
         if (kind == GameKind.TRAIL_DASH && nextTrailStart != null) {
-            startGameInternal(kind, settings, starterTrackId)
+            startGameInternal(kind, settings, starterTrackId, trailStart = nextTrailStart)
             return
         }
         val zombieRetry = kind == GameKind.ZOMBIE_STREET && retryZombieBuilding
@@ -320,19 +361,11 @@ class GameEngine(
             return
         }
         if (kind == GameKind.TRAIL_DASH && trailCharacterSelection == null) {
-            game?.release()
-            menuPage = ArcadePage.GAMES
-            game = null
-            selectedGame = kind
-            trailCharacterSelection = lastTrailCharacter
-            pianoTrackSelection = null
-            difficultySelection = null
-            menuGestures.reset()
-            sound.stopRound()
-            sound.configure(settings)
-            sound.play(SoundFx.Sfx.SELECT)
-            touchInteraction()
-            publishStatus(_status.value.trackingFps)
+            openTrailWorldPicker()
+            return
+        }
+        if (kind == GameKind.TRAIL_DASH && choosingTrailWorld) {
+            selectTrailWorld(trailWorld)
             return
         }
         if (kind == GameKind.MAGIC_PIANO && pianoTrackSelection == null) {
@@ -386,7 +419,14 @@ class GameEngine(
     }
 
     internal fun cancelTrailCharacterSelection() {
-        trailCharacterSelection = null
+        gridPointer.reset()
+        if (!choosingTrailWorld) {
+            worldColumn = firstPickerColumn(trailWorld.ordinal)
+            choosingTrailWorld = true
+        } else {
+            trailCharacterSelection = null
+            choosingTrailWorld = false
+        }
         difficultySelection = null
         menuGestures.reset()
         touchInteraction()
@@ -395,6 +435,7 @@ class GameEngine(
     }
 
     internal fun cancelDifficultySelection() {
+        gridPointer.reset()
         difficultySelection = null
         menuGestures.reset()
         touchInteraction()
@@ -608,7 +649,7 @@ class GameEngine(
     }
 
     private fun startGameInternal(
-        kind: GameKind, effectiveSettings: AppSettings, starterTrackId: Int? = null, trailStart: TrailStart? = progress.trailStart, horseFullCourse: Boolean = true,
+        kind: GameKind, effectiveSettings: AppSettings, starterTrackId: Int? = null, trailStart: TrailStart? = selectedTrailStart, horseFullCourse: Boolean = true,
         zombieStartIndoors: Boolean = false,
     ) {
         game?.release()
@@ -648,7 +689,10 @@ class GameEngine(
             val starter = starterTrackId?.let { id -> roomPlayers.firstOrNull { it.trackId == id } }
             roster.startRound(maxGameSlots, starter, currentFrame?.timestampMs ?: 0L)
         }
-        if (kind == GameKind.TRAIL_DASH) lastTrailCharacter = character
+        if (kind == GameKind.TRAIL_DASH) {
+            lastTrailCharacter = character
+            if (trailStart != null && !simulatedInputActive) progress.saveTrailStart(trailStart)
+        }
         if (kind == GameKind.MAGIC_PIANO && pianoTrackSelection != null) {
             lastPianoTrackId = chosenPianoTrack.id
             settingsRepo.update { it.copy(pianoSong = chosenPianoSong, pianoSpeedLevel = chosenPianoSpeed) }
@@ -779,8 +823,12 @@ class GameEngine(
     /** Moves the grid [columns] columns (+1 shows the next column), wrapping infinitely in both directions. */
     internal fun scrollGrid(columns: Int) {
         touchInteraction()
-        if (columns == 0 || !MenuGrid.canScroll()) return
-        gridFirstColumn += columns
+        if (columns == 0 || !MenuGrid.canScroll(gridItems)) return
+        when (gridPage) {
+            MenuGrid.Page.GAMES -> gridFirstColumn += columns
+            MenuGrid.Page.WORLDS -> worldColumn += columns
+            MenuGrid.Page.RUNNERS -> runnerColumn += columns
+        }
         gridPointer.clearPoint()
         sound.play(SoundFx.Sfx.BROWSE)
     }
@@ -863,6 +911,8 @@ class GameEngine(
         val signalGraceMs = (signalGraceSeconds * 1000).toLong()
         if (frame != null && freshFrame) {
             lastFrameTs = frame.timestampMs
+            if (!menuSuspended || now - lastFrameReceivedMs > signalGraceMs) floorBoundary.clear()
+            if (menuSuspended) floorBoundary.observe(frame.poses, frame.timestampMs, s.landmarkVisibility)
             lastFrameReceivedMs = now
             currentFrame = frame
             val liveRound = usesLiveRoster && !menuVisible
@@ -959,6 +1009,8 @@ class GameEngine(
             rawPoses = if (now - lastFrameReceivedMs <= signalGraceMs) currentFrame?.poses.orEmpty() else emptyList(),
             maxTorsoHeight = s.maxPlayerTorsoHeight,
             aspectRatio = aspectRatio,
+            floorLine = s.closestFeetPercent / 100f,
+            warningMs = s.proximityDelayMs.toLong(),
         )
         if (s.soundOn) {
             if (prox.playWarningCue) sound.play(SoundFx.Sfx.WARNING)
@@ -1007,7 +1059,10 @@ class GameEngine(
                     game?.roundFinished == true || menuView == MenuView.DETAIL) {
                     updateExitGesture(frame, freshFrame, now, s, fromMenu = true)
                 } else exitTracker.reset()
-                if (!exitTracker.isOverlayVisible) updateMenu(frame, freshFrame, now, s)
+                if (prox.state != ProximityState.CLEAR) {
+                    menuGestures.reset()
+                    gridPointer.reset()
+                } else if (!exitTracker.isOverlayVisible) updateMenu(frame, freshFrame, now, s)
             }
         } else {
             updateExitGesture(frame, freshFrame, now, s)
@@ -1096,6 +1151,7 @@ class GameEngine(
             }
             MenuGesture.PREVIOUS -> if (inPicker) browseGames(-1) else showAllGames()
             MenuGesture.NEXT -> if (inPicker) browseGames(1)
+                else if (selectedGame == GameKind.TRAIL_DASH && game?.roundFinished == true) openTrailWorldPicker()
             else -> Unit
         }
     }
@@ -1117,11 +1173,11 @@ class GameEngine(
             scrollReachFraction = settings.menuGridScrollReachPercent / 100f,
             scrollHoldMs = (settings.menuGridScrollHoldSeconds * 1000).toLong(),
             scrollCooldownMs = (settings.menuGridScrollCooldownSeconds * 1000).toLong(),
-            canScrollLeft = MenuGrid.canScroll(),
-            canScrollRight = MenuGrid.canScroll(),
+            canScrollLeft = MenuGrid.canScroll(gridItems),
+            canScrollRight = MenuGrid.canScroll(gridItems),
         )
         when (val command = gridPointer.advance(candidates, frame.timestampMs, tuning)) {
-            is GridCommand.Pick -> MenuGrid.gameInCell(gridFirstColumn, command.cell)?.let(::pickGame)
+            is GridCommand.Pick -> MenuGrid.indexInCell(visibleColumn, command.cell, gridItems)?.let(::pickCard)
             is GridCommand.Scroll -> scrollGrid(command.columns)
             null -> Unit
         }
@@ -1129,9 +1185,8 @@ class GameEngine(
 
     internal fun browseGames(direction: Int) {
         val diff = difficultySelection
-        val character = trailCharacterSelection
         val pianoTrack = pianoTrackSelection
-        if (diff == null && character == null && pianoTrack == null && !segaRomPickerOpen && gridActive) {
+        if (gridActive) {
             scrollGrid(direction)
             return
         }
@@ -1141,7 +1196,6 @@ class GameEngine(
                 difficultySelection = nextDiff
                 settingsRepo.update { it.withDifficulty(selectedGame, nextDiff) }
             }
-            character != null -> trailCharacterSelection = character.offset(direction)
             segaRomPickerOpen -> {
                 val nextRom = offsetSegaRom(segaRomSelection, direction)
                 if (nextRom != null) {
@@ -1200,9 +1254,8 @@ class GameEngine(
             segaRomCount = allSegaRoms().size,
             difficultySelection = difficultySelection,
             nextTrailStart = nextTrailStart,
-            trailStart = progress.trailStart,
-            trailReached = progress.trailReached,
-            unlockedTrailStages = progress.unlockedTrailStages,
+            trailStart = selectedTrailStart,
+            choosingTrailWorld = choosingTrailWorld && trailCharacterSelection != null,
             retryZombieBuilding = retryZombieBuilding,
             menuPage = menuPage,
             canGoBackInMenu = menuVisible && (menuView == MenuView.DETAIL || trailCharacterSelection != null ||

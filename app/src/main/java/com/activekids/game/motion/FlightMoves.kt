@@ -14,6 +14,7 @@ internal enum class FlightTrick(val lift: Float) {
 /** Only the two participants see a throw. The target gets the entire warning time,
  * then the shot passes between rock rows if the next one is too close. */
 internal class FlightShot(val by: Int, val kind: TrailThrow, durationMs: Long, var aim: Float) {
+    var trace: TrailAttack? = null
     var leftMs = durationMs
         private set
     var progress = 0f
@@ -46,6 +47,8 @@ internal class FlightShot(val by: Int, val kind: TrailThrow, durationMs: Long, v
             }
             evaded = evaded || cleared
         }
+        trace?.progress = progress
+        if (leftMs == 0L) trace?.result = if (evaded) TrailAttack.Result.EVADED else TrailAttack.Result.HIT
         return leftMs == 0L
     }
 }
@@ -71,6 +74,8 @@ internal class FlightMoves(private val rules: AppSettings, private val slot: Int
     val byHand get() = kick.unseenMs > rules.runnerHandDelaySeconds * 1000f
     private var reportedHand = false
     private var reloadMs = 0L
+    var reserve = (rules.runnerOpeningThrows - 1).coerceAtLeast(0)
+        private set
     var protectedMs = 0L
         private set
     private val reload = rules.runnerThrowEverySeconds * 1000L
@@ -126,7 +131,11 @@ internal class FlightMoves(private val rules: AppSettings, private val slot: Int
         val shot = FlightShot(slot, checkNotNull(held), (rules.runnerThrowSeconds * 1000).toLong(), race.position)
         held = null
         ready = false
-        reloadMs = reload
+        if (reserve > 0) {
+            reserve--
+            held = TrailThrow.entries[(slot + loadNumber) % TrailThrow.entries.size]
+            loadNumber++
+        } else reloadMs = reload
         return shot
     }
 

@@ -3,6 +3,8 @@ package com.activekids.game
 import com.activekids.game.motion.Arm
 import com.activekids.game.motion.MotionPose
 import com.activekids.game.motion.Point
+import com.activekids.game.motion.TrailZone
+import com.activekids.game.motion.TrailCharacter
 import com.activekids.settings.GameDifficulty
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -96,6 +98,50 @@ class MenuGridTest {
         assertEquals(GameKind.BUBBLE_POP, MenuGrid.gameAtPoint(-1f, l + MenuGrid.COLUMN_PITCH + 10f, MenuGrid.TOP + 10f))
         assertNull(MenuGrid.gameAtPoint(-1f, l + MenuGrid.CARD_WIDTH + MenuGrid.COLUMN_GAP / 2f, MenuGrid.TOP + 50f))
         assertEquals(lastColTop, MenuGrid.gameAtPoint(-0.5f, l + 100f, MenuGrid.TOP + 10f))
+    }
+
+    @Test
+    fun allRunnersUseTheSamePointAndTouchTargetsAsGamesAndWorlds() {
+        val count = MenuGrid.Page.RUNNERS.count
+        assertEquals(TrailCharacter.entries.size, count)
+        val seen = mutableSetOf<Int>()
+        for (first in 0..MenuGrid.maxFirstColumn(count)) {
+            for (cell in 0 until MenuGrid.CELLS) {
+                val col = cell % MenuGrid.VISIBLE_COLUMNS
+                val row = cell / MenuGrid.VISIBLE_COLUMNS
+                val x = MenuGrid.LEFT + col * MenuGrid.COLUMN_PITCH + MenuGrid.CARD_WIDTH / 2
+                val y = MenuGrid.TOP + row * MenuGrid.ROW_PITCH + MenuGrid.CARD_HEIGHT / 2
+                val index = checkNotNull(MenuGrid.indexAtPoint(first.toFloat(), x, y, count))
+                assertEquals(index, MenuGrid.indexInCell(first, cell, count))
+                seen += index
+            }
+        }
+        assertEquals((0 until 12).toSet(), seen)
+    }
+
+    @Test
+    fun everyWorldCanBePointedAtAndTappedOnTheSameCardIncludingAfterScrolling() {
+        val reached = mutableSetOf<TrailZone>()
+        for (first in 0..MenuGrid.maxFirstColumn(TrailZone.entries.size)) {
+            for (cell in 0 until MenuGrid.CELLS) {
+                pointer.reset()
+                arm()
+                val column = cell % MenuGrid.VISIBLE_COLUMNS
+                val row = cell / MenuGrid.VISIBLE_COLUMNS
+                val target = Point(1020f + (column - 1) * 190f, 400f + (row - 1) * 145f)
+                val aim = pose(Point(900f, 760f), target)
+                for (t in 350L until 1550L step 50L) assertNull(frame(t, aim))
+                val pick = frame(1550L, aim) as GridCommand.Pick
+                val world = MenuGrid.worldInCell(first, pick.cell)
+                val x = MenuGrid.LEFT + column * MenuGrid.COLUMN_PITCH + MenuGrid.CARD_WIDTH / 2
+                val y = MenuGrid.TOP + row * MenuGrid.ROW_PITCH + MenuGrid.CARD_HEIGHT / 2
+                assertEquals(world, MenuGrid.worldAtPoint(first.toFloat(), x, y))
+                assertEquals(TrailZone.entries.getOrNull((first + column) * MenuGrid.ROWS + row), world)
+                if (world != null) reached += world
+            }
+        }
+        assertEquals(TrailZone.entries.toSet(), reached)
+        assertEquals(TrailZone.entries.last(), MenuGrid.worldInCell(-1, 0))
     }
 
     @Test

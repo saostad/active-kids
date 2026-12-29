@@ -1,0 +1,301 @@
+package com.activekids.game.motion
+
+import com.activekids.game.GameKind
+import com.activekids.game.HeartPool
+import com.activekids.settings.GameDifficulty
+import com.activekids.i18n.AppLocale
+import com.activekids.i18n.tr
+import com.activekids.settings.AppSettings
+import kotlin.math.abs
+import kotlin.random.Random
+
+/** Race standings are independent of the team's mission, saved progress and camera seats. */
+internal interface TrailRacer {
+    val slot: Int
+    val character: TrailCharacter
+    val computer: TrailComputer?
+    val distance: Float
+    val points: Int
+    val out: Boolean
+    val away: Boolean
+    val running get() = !out && !away
+    val tag get() = if (computer == null) AppLocale.playerTag(slot) else tr("CPU", "ربات") + AppLocale.num(slot)
+}
+
+internal class TrailRace<R : TrailRacer>(
+    private val rules: AppSettings, private val seed: Int, private val durationMs: Long,
+    private val boardingMs: Long = 0L,
+    private val difficulty: GameDifficulty = rules.difficultyFor(GameKind.TRAIL_DASH.name),
+    private val leadCharacter: TrailCharacter = TrailCharacter.DASH,
+) {
+    val humans = linkedMapOf<Int, R>()
+    val computers = linkedMapOf<Int, R>()
+    private var humanSlots = emptySet<Int>()
+    var places: List<R> = emptyList()
+        private set
+
+    // A missing person's run remains theirs, including its hearts and inventory. Only fill unclaimed slots.
+    fun fill(create: (Int, TrailComputer) -> R, retire: (Int) -> Unit) {
+        if (humans.isEmpty() || humanSlots == humans.keys) return
+        humanSlots = humans.keys.toSet()
+        val wanted = TrailCharacter.entries.indices.filter { it !in humanSlots }
+            .take((rules.runnerRaceSize - humans.size).coerceAtLeast(0))
+        for (slot in computers.keys - wanted.toSet()) {
+            computers.remove(slot)
+            targetedUntil[slot] = 0L
+            lastOpponent.remove(slot)
+            lastOpponent.values.removeAll { it == slot }
+            if (lastVictim == slot) lastVictim = null
+            retire(slot)
+        }
+        for (slot in wanted) computers.getOrPut(slot) {
+            create(slot, TrailComputer(slot, rules, seed, durationMs, boardingMs, difficulty, leadCharacter.forRunner(slot)))
+        }
+    }
+
+    // Only launches change target history. An opponent first duels another computer, then
+    // switches rivals. Never send two consecutive computer shots at the same person in a pack.
+    private val lastOpponent = mutableMapOf<Int, Int>()
+    private var lastVictim: Int? = null
+    private val targetedUntil = LongArray(TrailCharacter.entries.size)
+    // A human has one shared cooldown across all opponents, even after a successful dodge.
+    private val targetRest = maxOf((rules.runnerThrowSeconds + rules.runnerKnockSafeSeconds) * 1000f,
+        rules.runnerThrowEverySeconds * 1000f * GameDifficulty.HARD.goalMultiplier / difficulty.goalMultiplier)
+    private val practiceMs = minOf(rules.hazardPracticeSeconds * 1000L, durationMs / 2)
+    private var timeMs = 0L
+
+    fun advance(dtMs: Long) { timeMs += dtMs }
+
+    fun target(from: R, open: List<R>): R? {
+        val candidates = if (from.computer == null) open else {
+            val previous = lastOpponent[from.slot]
+            val pack = computers.values.any { it !== from && it.running }
+            val available = open.filterNot {
+                it.computer == null && (timeMs < practiceMs || timeMs < targetedUntil[it.slot] || pack && it.slot == lastVictim)
+            }
+            available.filter { if (previous == null) it.computer != null else it.slot != previous }
+                .ifEmpty { available }
+        }
+        return candidates.filter { it.distance >= from.distance }.minByOrNull { it.distance }
+            ?: candidates.maxByOrNull { it.distance }
+    }
+
+    fun launched(from: R, to: R) {
+        val controller = from.computer ?: return
+        controller.launched()
+        lastOpponent[from.slot] = to.slot
+        lastVictim = to.slot
+        targetedUntil[to.slot] = timeMs + targetRest.toLong()
+    }
+
+    // An intercepted bomb still detonates in practice. It cannot penalize the child.
+    fun inPractice() = timeMs < practiceMs
+
+    fun standings() {
+        places = (humans.values + computers.values).sortedWith(order)
+    }
+
+    fun rank(racer: R): Int = if (!racer.running || places.size <= 1) 0 else rankOf(places, racer)
+
+    companion object {
+        // Compare distance first. Break a dead heat by points. Identical performances share a place.
+        private val order = compareBy<TrailRacer>({ !it.running }, { it.out }, { -it.distance }, { -it.points })
+        fun rankOf(places: List<TrailRacer>, racer: TrailRacer) = 1 + places.count { order.compare(it, racer) < 0 }
+    }
+}
+
+/**
+ * One controller per opponent. It reads the approaching hazards and produces movement only.
+ * Steering, takeoff, contact, pickups, boost and throws go through the same simulation as a person.
+ */
+internal class TrailComputer(
+    private val slot: Int, private val rules: AppSettings, seed: Int, durationMs: Long, boardingMs: Long = 0L,
+    difficulty: GameDifficulty = rules.difficultyFor(GameKind.TRAIL_DASH.name),
+    private val character: TrailCharacter = TrailCharacter.DASH,
+) {
+    private val decisions = Random(seed xor (slot + 1).shl(16))
+    private val defense = Random(seed xor (slot + 1).shl(20))
+    private var threat: Any? = null
+    private var spotted = false
+    private val pool = HeartPool(rules.mistakeLimit)
+    private val practiceMs = minOf(rules.hazardPracticeSeconds * 1000L, durationMs / 2)
+    private var clock = 0L
+    // Change the throttle, never the course seed, wall positions, race clock or collision rules.
+    private val slowdown = 1f - rules.runnerComputerPacePercent / 100f
+    private val cruise = when (difficulty) {
+        GameDifficulty.EASY -> 1f - 2f * slowdown
+        GameDifficulty.MEDIUM -> 1f - slowdown
+        GameDifficulty.HARD -> 1f
+    }
+    // Spread a large pack around its chosen pace. No rubber banding or shared decisions.
+    private val spread = if (rules.runnerRaceSize > TrailLane.entries.size + 1)
+        (slot - rules.runnerRaceSize / 2f) / (rules.runnerRaceSize / 2f) else 0f
+    val pace = (cruise + (1f - cruise) * spread).coerceAtMost(1f)
+    private val effort = difficulty.goalMultiplier / GameDifficulty.HARD.goalMultiplier
+    private val accuracy = rules.runnerComputerSkill * kotlin.math.sqrt(effort)
+    private val style = rules.runnerStylePercent / 100f
+    private fun affinity(tactic: TrailCharacter.Tactic) = if (character.tactic == tactic) style else 0f
+    private val stride = rules.runnerStrideSeconds * 1000f / difficulty.goalMultiplier /
+        (1f + style * (character.cadence - 1f))
+    private val reload = (rules.runnerThrowEverySeconds * 1000L / effort).toLong()
+    private var chasePickup = false
+    private val boostChance = effort * effort * rules.jetBoostPercent / 100f
+    private var boost = false
+    private val jumpTime = rules.runnerJumpSeconds * 1000f
+    private var step = 0f
+    private var nextDecision = 0L
+    private var target = 0f
+    private var lastRow = Long.MIN_VALUE
+    private var correct = true
+    // Larger fields launch in rows. The distance to the first hazard bounds the grid.
+    val row = if (rules.runnerRaceSize <= TrailLane.entries.size + 1) 0 else slot / TrailLane.entries.size
+    private val preferredSide = when (slot % TrailLane.entries.size) {
+        1 -> -1f
+        2 -> 1f
+        else -> 0f
+    }
+    private var nextKick = boardingMs + reload * slot / rules.runnerRaceSize
+    private var lateCorrection = false
+    private var kickUntil = 0L
+    private var previousPower = false
+    val hearts get() = pool.remaining
+    val canHeal get() = hearts in 1 until rules.mistakeLimit
+
+    fun settle(dtMs: Long, mistakes: Int) {
+        clock += dtMs
+        pool.advance(mistakes, clock, rules.heartRecoveryMs, clock >= practiceMs)
+    }
+
+    // A roll belongs to an encounter, not a frame, so a faster screen offers no extra attempts.
+    private fun readRow(id: Long) {
+        if (id == lastRow) return
+        lastRow = id
+        correct = decisions.nextInt(100) < accuracy
+        lateCorrection = !correct && decisions.nextInt(100) < rules.runnerComputerSkill
+        chasePickup = decisions.nextFloat() < effort + (1f - effort) * affinity(TrailCharacter.Tactic.COLLECT)
+        boost = correct && decisions.nextFloat() < boostChance * (1f + affinity(TrailCharacter.Tactic.SPRINT))
+    }
+
+    // A mistimed kick during a jump did not spend the weapon.
+    fun launched() {
+        nextKick = clock + reload + (stride * slot * (1f - affinity(TrailCharacter.Tactic.DUEL))).toLong()
+    }
+
+    // React once per projectile. Re-rolling every frame would make a miss almost impossible.
+    private fun notices(shot: Any): Boolean {
+        if (shot !== threat) {
+            threat = shot
+            spotted = defense.nextInt(100) < accuracy
+        }
+        return spotted
+    }
+
+    private fun kick(ready: Boolean, breaking: Boolean = false): Boolean {
+        if ((breaking || ready && clock >= nextKick) && (kickUntil == 0L || clock >= kickUntil + stride)) {
+            kickUntil = clock + (stride / 2).toLong()
+        }
+        return clock < kickUntil
+    }
+
+    fun run(run: TrailRun, dtMs: Long): MotionPose {
+        val trail = run.trail
+        val runner = run.runner
+        fun until(at: Long) = (at - trail.courseMs) / trail.courseRate
+        val row = trail.obstacles.firstOrNull { it.arrivesAtMs > trail.courseMs && trail.onPath(it.road, it.arrivesAtMs) }
+        if (row != null) readRow(row.arrivesAtMs)
+        val time = row?.let { until(it.arrivesAtMs) } ?: Float.POSITIVE_INFINITY
+        val shot = trail.incoming.minByOrNull { it.arrivesAtMs }?.takeIf { until(it.arrivesAtMs) <= TrailIncoming.LOCK_MS && notices(it) }
+        val fork = trail.aim?.first
+        val toFork = fork?.let { (it.start - run.distance) * 3600f / rules.runnerSpeedKmh / trail.courseRate }
+        val near = rules.runnerObstacleCueSeconds * 1000f
+        if (clock >= nextDecision) {
+            nextDecision = clock + (stride * .5f).toLong()
+            val item = trail.trackItems.firstOrNull { until(it.arrivesAtMs) in 0f..near && trail.onPath(it.road, it.arrivesAtMs) }
+            val coin = trail.coins.firstOrNull { until(it.arrivesAtMs) in 0f..near && trail.onPath(it.road, it.arrivesAtMs) }
+            val pick = if (chasePickup) item?.lane ?: coin?.lane else null
+            target = when {
+                toFork != null && toFork in 0f..near && fork.kind != TrailSpecial.HIGH_ROAD ->
+                    when {
+                        affinity(TrailCharacter.Tactic.EXPLORE) > 0f && fork.sky != null -> checkNotNull(fork.sky).ordinal - 1f
+                        preferredSide == 0f && fork.kind == TrailSpecial.FORK -> -1f
+                        else -> preferredSide
+                    }
+                row != null && time < maxOf(jumpTime, stride * 2) -> {
+                    val blocked = trail.obstacles.filter { it.arrivesAtMs == row.arrivesAtMs && it.road == row.road }
+                    val open = TrailLane.entries.filter { lane -> blocked.none { it.blocks(lane) } }
+                    val lane = when {
+                        !correct -> row.lane
+                        open.isEmpty() -> runner.lane
+                        pick in open -> checkNotNull(pick)
+                        else -> open.minBy { abs(it.ordinal - 1f - step) }
+                    }
+                    lane.ordinal - 1f
+                }
+                pick != null -> pick.ordinal - 1f
+                else -> preferredSide
+            }
+        }
+        if (shot?.kind == TrailThrow.BOMB) target = if (shot.lane == TrailLane.LEFT) 1f else -1f
+        val turn = dtMs / stride
+        step += (target - step).coerceIn(-turn, turn)
+        val obstacle = row?.takeIf { (correct || lateCorrection && time <= jumpTime * effort / 2) && time <= jumpTime / 2 }?.let {
+            trail.obstacles.firstOrNull { o -> o.arrivesAtMs == it.arrivesAtMs && o.road == it.road && o.blocks(runner.lane) }?.kind
+        }
+        val dodge = shot?.takeIf { until(it.arrivesAtMs) <= jumpTime / 2 }?.kind?.escape ?: obstacle
+        val jump = dodge == TrailObstacleKind.GAP || dodge == TrailObstacleKind.LOG ||
+            (fork?.kind == TrailSpecial.HIGH_ROAD && toFork != null && toFork in 0f..jumpTime / 2)
+        val use = runner.heldPowerUp != null && !previousPower
+        previousPower = use
+        return pose(side = step, up = jump, down = !jump && dodge == TrailObstacleKind.VINE, hand = use,
+            kick = kick(runner.heldThrow != null && trail.hasTarget && !jump && !runner.ducking))
+    }
+
+    fun fly(run: TrailFlightRun): MotionPose {
+        val race = run.race
+        val gate = race.checkpoint
+        readRow(gate.toLong())
+        val shot = run.moves.incoming?.takeIf { it.leftMs <= TrailIncoming.LOCK_MS && notices(it) }
+        // A pilot who misread the approach can still recover inside the action window.
+        // The late turn consumes time at normal steering speed and can miss the pickup line.
+        // A pilot down to their final heart concentrates on clearing the next gate.
+        if (race.actionTime && (lateCorrection || hearts == 1 && rules.runnerComputerSkill > 0)) correct = true
+        val steering = when {
+            shot?.kind == TrailThrow.BOMB -> if (shot.aim > 0f) -1f else 1f
+            !correct -> race.position
+            race.triple && preferredSide == 0f -> 0f
+            race.entry != null -> if (preferredSide == 0f) -1f else preferredSide
+            race.obstacle == 0f -> if ((gate / 2 + slot) % 2 == 0) 1f else -1f
+            else -> -kotlin.math.sign(race.obstacle)
+        }
+        val action = race.trick?.takeIf { correct && !race.activated && race.actionTime && shot == null }
+        val up = shot?.kind == TrailThrow.BALL || action == FlightTrick.CLIMB || action == FlightTrick.RELAY
+        val down = shot?.kind == TrailThrow.ROCKET || action == FlightTrick.DIVE
+        val fire = kick(run.moves.held != null && run.moves.ready && race.trick != FlightTrick.BREAK && !up && !down,
+            action == FlightTrick.BREAK)
+        val accelerate = gate > 1 && boost && race.fuel > 0f && hearts > 1
+        return pose(lean = steering * race.fullLean * (race.skimStart + 1f) / 2f, up = up,
+            down = down, kick = fire, boost = accelerate)
+    }
+
+    /** A normalized body in game space. Never submitted to the camera tracker or the human roster. */
+    fun pose(side: Float = 0f, lean: Float = 0f, up: Boolean = false, down: Boolean = false,
+             kick: Boolean = false, hand: Boolean = false, boost: Boolean = false): MotionPose {
+        val torso = 220f
+        val x = 960f + side * torso * (1f + rules.runnerStepPercent / 100f)
+        val rise = if (up) torso * (rules.runnerJumpPercent / 100f + .25f) else 0f
+        val drop = if (down) torso * (rules.runnerDuckPercent / 100f + .24f) else 0f
+        val y = 650f - rise + drop
+        fun arm(sign: Float): Arm {
+            val shoulder = Point(x + torso * (lean + sign * .3f), y - torso)
+            val reach = if (boost) 1f + rules.jetArmReachPercent / 100f else .1f
+            val wristY = if (hand) shoulder.y - torso else if (boost) shoulder.y else y
+            return Arm(shoulder, Point(shoulder.x + sign * torso * reach, wristY))
+        }
+        fun leg(sign: Float): Leg {
+            val foot = if (kick && sign > 0) torso * (rules.runnerKickPercent / 100f + .2f) else 0f
+            val ankle = Point(x + sign * 50f, y + torso * 1.4f - drop - foot)
+            return Leg(Point(x + sign * 40f, y), Point(x + sign * 45f, (y + ankle.y) / 2), ankle)
+        }
+        return MotionPose(arm(-1f), arm(1f), Point(x, y), torso, leg(-1f), leg(1f))
+    }
+}

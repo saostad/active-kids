@@ -17,7 +17,7 @@ import kotlin.random.Random
 
 /** Rounds of Trail Dash with several players, each on a road and a part of the screen of their own. */
 class TrailPartyTest {
-    private val settings = AppSettings().effectiveFor(GameKind.TRAIL_DASH)
+    private val settings = AppSettings(runnerRaceSize = 1).effectiveFor(GameKind.TRAIL_DASH)
     private val torso = 220f
 
     /** Players stand side by side; [lane] is -1, 0 or 1. */
@@ -44,6 +44,14 @@ class TrailPartyTest {
         fun play(ms: Long, vararg lanes: Pair<Int, Float>) = repeat((ms / 16L).toInt()) { step(lanes.associate { (slot, lane) -> slot to pose(slot, lane) }) }
         fun run(slot: Int) = party.runs.getValue(slot)
         val tiles get() = checkNotNull(party.picture).tiles
+    }
+
+    @Test
+    fun aSoloRaceShowsTwoOpponentsButOnlyOneHumanView() {
+        val match = Match(tuned = settings.copy(maxPlayers = 1, runnerRaceSize = 3))
+        match.play(64L, 0 to 0f)
+        assertEquals(setOf(0), match.party.runs.keys)
+        assertEquals(3, match.tiles.single().frame!!.runners.map { it.character }.distinct().size)
     }
 
     @Test

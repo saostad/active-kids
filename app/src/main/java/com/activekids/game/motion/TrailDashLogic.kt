@@ -155,6 +155,7 @@ internal data class TrailObstacle(
     /** When the boss threw it, in course milliseconds. */
     val thrownAtMs: Long? = null,
     val fullWidth: Boolean = false,
+    val launchSide: Float = 0f,
 ) {
     fun blocks(at: TrailLane) = fullWidth || kind == TrailObstacleKind.GAP || lane == at
 }
@@ -245,6 +246,30 @@ internal class TrailRunner(val slot: Int, jumpMs: Long, kickFraction: Float, pri
         internal set
     var heldPowerUp: TrailPowerUp? = null
         internal set
+    private var armedAtStart = false
+    var reserve = 0
+        private set
+    var throwsMade = 0
+        private set
+    fun equipOnce(count: Int) {
+        if (armedAtStart) return
+        armedAtStart = true
+        reserve = count
+        if (heldThrow == null) reload()
+    }
+
+    fun spendThrow() {
+        throwsMade++
+        heldThrow = null
+        reload()
+    }
+
+    private fun reload() {
+        if (reserve == 0) return
+        reserve--
+        heldThrow = TrailThrow.entries[(slot + throwsMade) % TrailThrow.entries.size]
+    }
+
     var heldThrow: TrailThrow? = null
         internal set
     /** Tumbling after a friend's hit: the time left, and what it was. */
@@ -318,6 +343,8 @@ internal class TrailDashLogic(
     private val motionTuning: BodyMotionTuning = DEFAULT_BODY_MOTION_TUNING,
     /** How strongly boosts, coins and later levels speed up the course itself, 0..1. */
     private val speedGain: Float = 0f,
+    private val paceScale: Float = 1f,
+    private val stumbleMsOnHit: Long = (AppSettings().runnerStumbleSeconds * 1000).toLong(),
     /** The forks, loops and jumps of the road. */
     private val plan: TrailPlan? = null,
     private val nearMissMs: Long = 0L,
@@ -326,6 +353,7 @@ internal class TrailDashLogic(
     bossHits: Int = AppSettings().runnerBossHits,
     /** How often something to kick at a friend lies on the road. 0 turns it off. */
     private val throwEveryMs: Long = 0L,
+    private val openingThrows: Int = 0,
     private val kickFraction: Float = AppSettings().runnerKickPercent / 100f,
     private val handDelayMs: Long = (AppSettings().runnerHandDelaySeconds * 1000f).toLong(),
     private val handHeight: Float = AppSettings().runnerHandHeightPercent / 100f,
@@ -360,6 +388,7 @@ internal class TrailDashLogic(
     var rivals = false
     private val _incoming = ArrayList<TrailIncoming>()
     val incoming: List<TrailIncoming> get() = _incoming
+    fun retireThrowsFrom(slot: Int) { _incoming.removeAll { it.by == slot } }
     var checkpointPassed = checkpointBefore
         private set
 
@@ -697,9 +726,9 @@ internal class TrailDashLogic(
         val arrives = courseMs + (BOSS_THROW_MS * pace).toLong()
         val kinds = listOf(TrailObstacleKind.LOG, TrailObstacleKind.BOULDER, TrailObstacleKind.VINE)
         val free = TrailLane.entries.filter { it != now.lane }.shuffled(random)
-        pending += TrailObstacle(now.lane, kinds[random.nextInt(kinds.size)], arrives, thrownAtMs = courseMs)
+        pending += TrailObstacle(now.lane, kinds[random.nextInt(kinds.size)], arrives, thrownAtMs = courseMs, launchSide = now.side)
         // Tired bosses throw two at once. One lane always stays open.
-        if (angry >= 0.5f) pending += TrailObstacle(free[0], kinds[random.nextInt(kinds.size)], arrives, thrownAtMs = courseMs)
+        if (angry >= 0.5f) pending += TrailObstacle(free[0], kinds[random.nextInt(kinds.size)], arrives, thrownAtMs = courseMs, launchSide = now.side)
         pendingCoins += (1..5).map { TrailCoin(free[1], arrives + it * 90L) }
         // On a short act the usual alternating drops can leave the last orb
         // beyond the finish. Reserve the pickup flight and the boss's fall.
@@ -787,6 +816,7 @@ internal class TrailDashLogic(
                 runnerMap.getValue(slot)
             }
             checkNotNull(r.origin)
+            if (rivals && throwEveryMs > 0L) r.equipOnce(openingThrows)
             stepGained[slot] = 0
             tickRunnerTimersAndInput(
                 dtMs = dtMs,
@@ -884,7 +914,7 @@ internal class TrailDashLogic(
             val steady = lead.speedMultiplier(intensity, enableAdvancedFeatures) - (if (lead.boostMs > 0L) 0.55f else 0f) - 1f
             1f + speedGain * (steady * STEADY_RATE + boost)
         }
-        pace += (target - pace) * (dtMs / (dtMs + RATE_FOLLOW_MS))
+        pace += (target * paceScale - pace) * (dtMs / (dtMs + RATE_FOLLOW_MS))
         val held = sortedRunners.any { it.knockedMs > 0L && !it.eliminated }
         drag += ((if (held) KNOCKED_DRAG else 1f) - drag) * (dtMs / (dtMs + if (held) FALL_MS else RATE_FOLLOW_MS))
         if (!held && drag > 0.995f) drag = 1f
@@ -1260,7 +1290,7 @@ internal class TrailDashLogic(
     private fun kickAway(r: TrailRunner) {
         val throwable = r.heldThrow ?: return
         if (!hasTarget) return
-        r.heldThrow = null
+        r.spendThrow()
         // Together against the boss; at each other the rest of the time.
         val atBoss = boss?.let { it.left > 0 } == true
         _events += TrailEvent(TrailEventType.THROWN, r.lane, slot = r.slot, throwable = throwable, friend = if (atBoss) BOSS else -1)
@@ -1268,7 +1298,7 @@ internal class TrailDashLogic(
     }
 
     /** A friend kicked [kind] from their place on the course at this runner. */
-    fun receive(kind: TrailThrow, by: Int, fromCourseMs: Double, fromSide: Float) {
+    fun receive(kind: TrailThrow, by: Int, fromCourseMs: Double, fromSide: Float): TrailIncoming {
         val soonest = courseMs + (throwWarnMs * pace).toLong()
         // Nobody can duck and jump at once, so it comes between two rows, and not in the middle of a loop or a flight.
         fun room(at: Long): Long {
@@ -1277,8 +1307,10 @@ internal class TrailDashLogic(
             return minOf(others.minOfOrNull { abs(it - at) } ?: ENOUGH_ROOM, ENOUGH_ROOM)
         }
         val arrives = (0L..LATEST_MS step 120L).map { soonest + it }.maxBy(::room)
-        _incoming += TrailIncoming(kind, by, fromCourseMs, fromSide, arrives, leader.lane)
+        val shot = TrailIncoming(kind, by, fromCourseMs, fromSide, arrives, leader.lane)
+        _incoming += shot
         _events += TrailEvent(TrailEventType.INCOMING, leader.lane, slot = leader.slot, throwable = kind, friend = by)
+        return shot
     }
 
     /** What this runner kicked has hit [friend]. */
@@ -1298,26 +1330,56 @@ internal class TrailDashLogic(
             // A ball and a rocket keep after the runner. A bomb stays where it came down.
             if (it.arrivesAtMs - course > TrailIncoming.LOCK_MS * pace && (it.kind != TrailThrow.BOMB || it.flown < 1f)) it.lane = leader.lane
             val step = dtMs * INCOMING_LANES_PER_MS
-            it.side += (it.lane.ordinal - 1f - it.side).coerceIn(-step, step)
-            if (it.arrivesAtMs > courseMs) continue
+            if (it.landingRoad == null) it.side += (it.lane.ordinal - 1f - it.side).coerceIn(-step, step)
+            val remaining = (it.arrivesAtMs - courseMs).coerceAtLeast(0L) / courseRate
+            it.trace?.let { mark -> mark.progress = maxOf(mark.progress, it.ageMs / (it.ageMs + remaining).coerceAtLeast(1f)) }
+            if (it.shared || it.arrivesAtMs > courseMs) continue
             each.remove()
             for (r in sortedRunners) if (!r.eliminated) meet(r, it)
         }
     }
 
-    private fun meet(r: TrailRunner, it: TrailIncoming) {
+    fun removeBomb(shot: TrailIncoming) { _incoming.remove(shot) }
+
+    fun passBomb(shot: TrailIncoming) {
+        removeBomb(shot)
+        if (!leader.eliminated) {
+            style(leader, 4)
+            addPoints(leader.slot, DODGE_POINTS)
+            leader.bonusPoints += DODGE_POINTS
+            _events += TrailEvent(TrailEventType.DODGED, leader.lane, DODGE_POINTS, slot = leader.slot,
+                throwable = shot.kind, friend = shot.by)
+        }
+    }
+
+    fun bombRoad(shot: TrailIncoming) = TrailRoad.entries.firstOrNull { onPath(it, shot.arrivesAtMs) } ?: TrailRoad.MAIN
+
+    fun touchesBomb(shot: TrailIncoming): Boolean {
+        if (airborne(leader) || !onPath(checkNotNull(shot.landingRoad), shot.arrivesAtMs)) return false
+        return abs(leader.visualLaneOffset - shot.side) <= TrailSection.LANE_LINE / TrailWorld.LANE
+    }
+
+    fun detonate(shot: TrailIncoming, practice: Boolean) = meet(leader, shot, contact = true, practice = practice)
+
+    private fun meet(r: TrailRunner, it: TrailIncoming, contact: Boolean = false, practice: Boolean = false) {
         val overIt = r.sprung && r.jumpProgress(elapsedMs) in 0.08f..0.92f
-        val dodged = r.lane != it.lane || overIt || when (it.kind) {
+        val dodged = !contact && (r.lane != it.lane || overIt || when (it.kind) {
             TrailThrow.BALL -> airborne(r)
             TrailThrow.ROCKET -> r.ducking
-            TrailThrow.BOMB -> false
-        }
+            TrailThrow.BOMB -> airborne(r)
+        })
         fun tell(type: TrailEventType, points: Int = 0, lost: Int = 0) {
             addPoints(r.slot, points)
             r.bonusPoints += points
+            it.trace?.result = when (type) {
+                TrailEventType.KNOCKED -> TrailAttack.Result.HIT
+                TrailEventType.SHIELD_BLOCK -> TrailAttack.Result.SHIELD
+                else -> TrailAttack.Result.EVADED
+            }
             _events += TrailEvent(type, r.lane, points, ringsLost = lost, slot = r.slot, throwable = it.kind, friend = it.by)
         }
         when {
+            practice -> tell(TrailEventType.SHIELD_BLOCK)
             dodged || r.turboSmashMs > 0L -> {
                 style(r, 4)
                 tell(TrailEventType.DODGED, DODGE_POINTS)
@@ -1675,7 +1737,7 @@ internal class TrailDashLogic(
                         val lost = if (enableAdvancedFeatures) minOf(r.rings, 6) else 0
                         if (enableAdvancedFeatures) {
                             r.rings -= lost
-                            r.stumbleMs = 900L
+                            r.stumbleMs = stumbleMsOnHit
                         }
                         _events += TrailEvent(TrailEventType.HIT, r.lane, 0, ringsLost = lost, slot = r.slot, obstacle = obstacle.kind)
                     }

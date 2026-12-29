@@ -3,6 +3,8 @@ package com.activekids.game
 import android.graphics.RectF
 import com.activekids.game.motion.MotionPose
 import com.activekids.game.motion.Point
+import com.activekids.game.motion.TrailZone
+import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.shoulderCenter
 import com.activekids.settings.AppSettings
 import kotlin.math.abs
@@ -14,6 +16,10 @@ import kotlin.math.floor
  * the nine cards they can see.
  */
 internal object MenuGrid {
+    enum class Page(val count: Int) {
+        GAMES(GameKind.entries.size), WORLDS(TrailZone.entries.size), RUNNERS(TrailCharacter.entries.size)
+    }
+
     const val ROWS = 3
     const val VISIBLE_COLUMNS = 3
     const val CELLS = ROWS * VISIBLE_COLUMNS
@@ -48,17 +54,21 @@ internal object MenuGrid {
     fun columnOf(kind: GameKind) = kind.ordinal / ROWS
 
     /** The game in grid [column] and [row], wrapping infinitely when there are more than [VISIBLE_COLUMNS] columns. */
-    fun gameAt(column: Int, row: Int): GameKind? {
+    fun indexAt(column: Int, row: Int, total: Int): Int? {
         if (row !in 0 until ROWS) return null
-        val count = columnCount()
-        if (count <= 0) return null
-        val resolved = if (canScroll()) column.mod(count) else column
-        return if (resolved !in 0 until count) null else GameKind.entries.getOrNull(resolved * ROWS + row)
+        val resolved = if (canScroll(total)) wrappedColumn(column, total) else column
+        return (resolved * ROWS + row).takeIf { it in 0 until total }
     }
 
-    /** The game on screen in [cell] (0..8, row by row) when the grid starts at [firstColumn]. */
+    fun gameAt(column: Int, row: Int) = indexAt(column, row, GameKind.entries.size)?.let { GameKind.entries[it] }
+    fun indexInCell(firstColumn: Int, cell: Int, total: Int): Int? =
+        if (cell !in 0 until CELLS) null else indexAt(firstColumn + cell % VISIBLE_COLUMNS, cell / VISIBLE_COLUMNS, total)
+
     fun gameInCell(firstColumn: Int, cell: Int): GameKind? =
-        if (cell !in 0 until CELLS) null else gameAt(firstColumn + cell % VISIBLE_COLUMNS, cell / VISIBLE_COLUMNS)
+        indexInCell(firstColumn, cell, GameKind.entries.size)?.let { GameKind.entries[it] }
+
+    fun worldInCell(firstColumn: Int, cell: Int): TrailZone? =
+        indexInCell(firstColumn, cell, TrailZone.entries.size)?.let { TrailZone.entries[it] }
 
     /**
      * The virtual first column nearest to [current] that shows [kind] on screen, keeping [current] unchanged when
@@ -83,14 +93,20 @@ internal object MenuGrid {
     }
 
     /** Hit-test the same fractional column offset the view last painted, including a scroll slide in progress. */
-    fun gameAtPoint(scroll: Float, x: Float, y: Float): GameKind? {
+    fun gameAtPoint(scroll: Float, x: Float, y: Float): GameKind? =
+        indexAtPoint(scroll, x, y, GameKind.entries.size)?.let { GameKind.entries[it] }
+
+    fun worldAtPoint(scroll: Float, x: Float, y: Float): TrailZone? =
+        indexAtPoint(scroll, x, y, TrailZone.entries.size)?.let { TrailZone.entries[it] }
+
+    fun indexAtPoint(scroll: Float, x: Float, y: Float, total: Int): Int? {
         if (x < LEFT || x > GameSpace.WIDTH - LEFT || y < TOP || y > BOTTOM) return null
         val gridX = x - LEFT + scroll * COLUMN_PITCH
         val gridY = y - TOP
         val column = floor(gridX / COLUMN_PITCH).toInt()
         val row = floor(gridY / ROW_PITCH).toInt()
         if (gridX - column * COLUMN_PITCH > CARD_WIDTH || gridY - row * ROW_PITCH > CARD_HEIGHT) return null
-        return gameAt(column, row)
+        return indexAt(column, row, total)
     }
 
 }

@@ -170,9 +170,41 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         SKY_GLIDER(R.raw.music_sky_glider, "Sky Glider"),
         PIXEL_BOUNCE(R.raw.music_pixel_bounce, "Pixel Bounce"),
         STARLIGHT_HOP(R.raw.music_starlight_hop, "Starlight Hop"),
-        DOJO_PULSE(R.raw.music_dojo_pulse, "Dojo Pulse");
+        DOJO_PULSE(R.raw.music_dojo_pulse, "Dojo Pulse"),
+        DASH_01_1(R.raw.music_dash_01_1, "Sunlit Steps"),
+        DASH_01_2(R.raw.music_dash_01_2, "Splash Patrol"),
+        DASH_01_3(R.raw.music_dash_01_3, "Breaker Run"),
+        DASH_02_1(R.raw.music_dash_02_1, "Sky Gardens"),
+        DASH_02_2(R.raw.music_dash_02_2, "Wind Chimes"),
+        DASH_02_3(R.raw.music_dash_02_3, "Vault of Air"),
+        DASH_03_1(R.raw.music_dash_03_1, "Firefly Relay"),
+        DASH_03_2(R.raw.music_dash_03_2, "Orchid Canopy"),
+        DASH_03_3(R.raw.music_dash_03_3, "Wild Roots"),
+        DASH_04_1(R.raw.music_dash_04_1, "Crystal Ridge"),
+        DASH_04_2(R.raw.music_dash_04_2, "Northern Lights"),
+        DASH_04_3(R.raw.music_dash_04_3, "Icefall"),
+        DASH_05_1(R.raw.music_dash_05_1, "First Train"),
+        DASH_05_2(R.raw.music_dash_05_2, "Roof Runner"),
+        DASH_05_3(R.raw.music_dash_05_3, "Last Express"),
+        DASH_06_1(R.raw.music_dash_06_1, "Paper Boats"),
+        DASH_06_2(R.raw.music_dash_06_2, "Ember Parade"),
+        DASH_06_3(R.raw.music_dash_06_3, "Harbor Lights"),
+        DASH_07_1(R.raw.music_dash_07_1, "Copper Switch"),
+        DASH_07_2(R.raw.music_dash_07_2, "Deep Dynamo"),
+        DASH_07_3(R.raw.music_dash_07_3, "Furnace Heart"),
+        DASH_08_1(R.raw.music_dash_08_1, "Ion Trail"),
+        DASH_08_2(R.raw.music_dash_08_2, "Night Signal"),
+        DASH_08_3(R.raw.music_dash_08_3, "Solar Flare"),
+        DASH_09_1(R.raw.music_dash_09_1, "Canyon Spark"),
+        DASH_09_2(R.raw.music_dash_09_2, "Cloud Chaser"),
+        DASH_09_3(R.raw.music_dash_09_3, "Reentry"),
+        DASH_10_1(R.raw.music_dash_10_1, "Salt Spray"),
+        DASH_10_2(R.raw.music_dash_10_2, "Race the Tide"),
+        DASH_10_3(R.raw.music_dash_10_3, "Beacon Rush");
 
         companion object {
+            // In stage order. A one-track playlist loops without drawing from the shuffle bag.
+            val DASH_ACTS = entries.slice(DASH_01_1.ordinal..DASH_10_3.ordinal)
             val MIDNIGHT_PLAYLIST = listOf(MIDNIGHT_ROAD, ALLEY_ECHO, FOG_SIGNAL, LAST_LANTERN)
             val FREEZE_DANCE_PLAYLIST = listOf(
                 DANCE_DISCO, DANCE_POP, DANCE_TROPICAL, DANCE_ROBOT, DANCE_FIESTA,

@@ -74,7 +74,8 @@ import com.activekids.BuildConfig
 import com.activekids.core.Notice
 import com.activekids.core.NoticeLevel
 import com.activekids.display.TvDisplayController.TvState
-import com.activekids.game.motion.TrailStage
+import com.activekids.game.motion.TrailZone
+import com.activekids.game.motion.TrailCharacter
 import com.activekids.game.motion.trailStartLabel
 import com.activekids.game.ArcadePage
 import com.activekids.game.EngineStatus
@@ -129,7 +130,7 @@ fun AppRoot(
                 HomeScreen(app, cameraStatus, trackerStatus, tvState, onOpenSettings = app.engine::openSettings, simStatus = simStatus, onToggleSim = onToggleSim)
                 if (menu.menuPage == ArcadePage.SETTINGS) {
                     Surface(Modifier.fillMaxSize()) {
-                        SettingsScreen(app.settings, app.playStats, onBack = app.engine::closeSettings)
+                        SettingsScreen(app.settings, app.playStats, app.engine::floorLineNow, onBack = app.engine::closeSettings)
                     }
                 }
                 RestScreen(phoneResting)
@@ -260,17 +261,26 @@ private fun HomeScreen(
                         Text(tr("Play ${engine.selectedGame.title} (${difficulty.shortLabel})", "شروع ${engine.selectedGame.title} (${difficulty.shortLabel})"))
                     }
                     TextButton(onClick = app.engine::cancelDifficultySelection) { Text(tr("Back", "بازگشت")) }
-                } else if (character != null) {
-                    Text(tr("Trail Dash runner", "دونده مسیر دویدن"), style = MaterialTheme.typography.titleMedium)
-                    TrailStageRow(engine, app.engine::selectTrailStage)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { app.engine.browseGames(-1) }) { Text(tr("Previous", "قبلی")) }
-                        OutlinedButton(onClick = { app.engine.browseGames(1) }) { Text(tr("Next", "بعدی")) }
+                } else if (engine.choosingTrailWorld) {
+                    TrailWorldRow(engine, app.engine::selectTrailWorld)
+                    Button(onClick = { app.engine.startGame(GameKind.TRAIL_DASH) }) {
+                        Text(tr("Pick runner", "انتخاب دونده"))
                     }
+                    TextButton(onClick = app.engine::cancelTrailCharacterSelection) { Text(tr("Back", "بازگشت")) }
+                } else if (character != null) {
+                    TrailWorldRow(engine, app.engine::selectTrailWorld)
+                    SettingDropdownRow(
+                        label = tr("Runner", "دونده"),
+                        options = TrailCharacter.entries,
+                        selectedLabel = character.title,
+                        isSelected = { it == character },
+                        optionLabel = { it.title },
+                        onSelect = app.engine::selectRunner,
+                    )
                     Button(onClick = { app.engine.startGame(GameKind.TRAIL_DASH) }) {
                         Text(tr("Next: Pick Difficulty (${character.title})", "بعدی: انتخاب سختی (${character.title})"))
                     }
-                    TextButton(onClick = app.engine::cancelTrailCharacterSelection) { Text(tr("Back to games", "بازگشت به بازی‌ها")) }
+                    TextButton(onClick = app.engine::cancelTrailCharacterSelection) { Text(tr("Worlds", "دنیاها")) }
                 } else if (pianoTrack != null) {
                     Text(tr("Magic Piano — Song & Speed", "پیانوی جادویی — آهنگ و سرعت"), style = MaterialTheme.typography.titleMedium)
                     SettingDropdownRow(
@@ -340,7 +350,7 @@ private fun HomeScreen(
                         onSelect = app.engine::selectGame,
                         onStart = app.engine::startGame, onStop = app.engine::stopGame,
                         onRestartTrail = app.engine::restartTrailAct,
-                        onTrailStage = app.engine::selectTrailStage,
+                        onTrailWorld = app.engine::selectTrailWorld,
                     )
                     if (engine.selectedGame == GameKind.MAGIC_PIANO && engine.game == null) {
                         YouTubeSongImporterCard(
@@ -411,7 +421,8 @@ private fun HomeScreen(
             // Preview capture (debug builds) records the bare game screen, so the chip stays out of the frame.
             if (!showPanel && !app.engine.previewCapture) {
                 Row(
-                    Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 46.dp),
+                    Modifier.align(if (engine.game == GameKind.TRAIL_DASH) androidx.compose.ui.AbsoluteAlignment.TopLeft else Alignment.TopStart)
+                        .padding(horizontal = 10.dp, vertical = 46.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(
@@ -564,7 +575,7 @@ private fun GameCard(
     onStart: (GameKind) -> Unit,
     onStop: () -> Unit,
     onRestartTrail: () -> Unit,
-    onTrailStage: (TrailStage) -> Unit,
+    onTrailWorld: (TrailZone) -> Unit,
 ) {
     val running = engine.game
     if (running != null) {
@@ -607,6 +618,7 @@ private fun GameCard(
                     }
                     OutlinedButton(onClick = onStop) { Text(tr("Games", "بازی‌ها")) }
                 }
+                if (running == GameKind.TRAIL_DASH) TrailWorldRow(engine, onTrailWorld)
                 if (nextTrail?.checkpoint == true) {
                     TextButton(onClick = onRestartTrail) { Text(tr("Restart stage", "شروع از ابتدا")) }
                 }
@@ -627,7 +639,7 @@ private fun GameCard(
                 optionLabel = { it.label },
                 onSelect = onDifficultyChange,
             )
-            if (selected == GameKind.TRAIL_DASH) TrailStageRow(engine, onTrailStage)
+            if (selected == GameKind.TRAIL_DASH) TrailWorldRow(engine, onTrailWorld)
             if (selected.supportsLimbMode) {
                 SettingDropdownRow(
                     label = tr("Play with", "بازی با"),
@@ -1133,13 +1145,13 @@ private fun NoticeList(notices: List<Notice>, onDismiss: (String) -> Unit) {
     }
 }
 
-/** Includes independent progress in Jet Flight and Tidal Isles. */
+/** The phone and hands-free menu select the same world, preserving each one's checkpoint. */
 @Composable
-private fun TrailStageRow(engine: EngineStatus, onSelect: (TrailStage) -> Unit) = SettingDropdownRow(
-    label = tr("Stage", "مرحله"),
-    options = engine.unlockedTrailStages,
-    selectedLabel = engine.trailStart.stage.title,
-    isSelected = { it == engine.trailStart.stage },
-    optionLabel = { "${it.title} · ${it.mission.title}" },
+private fun TrailWorldRow(engine: EngineStatus, onSelect: (TrailZone) -> Unit) = SettingDropdownRow(
+    label = tr("World", "دنیا"),
+    options = TrailZone.entries,
+    selectedLabel = engine.trailStart.stage.zone.title,
+    isSelected = { it == engine.trailStart.stage.zone },
+    optionLabel = { "${AppLocale.num(it.ordinal + 1)} · ${it.title}" },
     onSelect = onSelect,
 )

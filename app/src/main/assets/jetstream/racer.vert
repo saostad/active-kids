@@ -2,6 +2,7 @@ layout(location=0) in vec3 point;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec4 paint;
 uniform vec3 accent;
+uniform float contour;
 out vec3 hull;
 void main() {
     vec3 p = pilot(point);
@@ -27,4 +28,12 @@ void main() {
     hull += accent*(.09+.28*flight.w)*max(.0,-n.z);
     hull = mix(hull,base*1.55,paint.a);
     gl_Position = project(p);
+    if (contour != 0.) {
+        vec2 d = turn(helm.y)*n.xy;
+        d /= max(.001,length(d));
+        gl_Position.xy += vec2(d.x/aspect,d.y)*abs(contour)*p.z;
+        float farZ = p.z + (contour > 0. ? 8. : 7.);
+        gl_Position.z = (1.003 - 1.002/farZ)*p.z;
+        hull = contour > 0. ? vec3(.025,.06,.14) : vec3(.96,1.,1.);
+    }
 }

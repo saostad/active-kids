@@ -26,9 +26,12 @@ Trail Dash and the checklist for reviewing each game on the emulator and TV.
   In Settings → Game rules → Bubble Pop, **Pop movement** sets how much movement counts.
   Set it to zero for stationary touches. **Extra bubbles per friend** controls how much the
   arrival rate grows with additional players. Foot and hip modes keep targets within low reach.
-- **Trail Dash**: choose Sonic, Volt, Nova, or Blaze. There are 30 acts across eight original
-  running worlds, World 9 **Jetstream Sky** and World 10 **Tidal Isles**. The first act of each
-  new chapter is open immediately from the runner picker or stage selector.
+- **Trail Dash** has ten worlds with three acts each. Choose any world from the start.
+  Use the same cards as the game menu. Rest your hands, point at a card and hold until
+  its border fills, or tap it. Hold an arm straight out to the side to scroll. Then
+  point and hold again to choose your runner from the same grid. Choose difficulty and
+  raise one hand to start. Each world remembers
+  its own act and checkpoint. After the third act, the world is ready to replay.
   On ground stages, lean or step sideways to change lanes, hop over hurdles and
   holes, and duck under birds. The road splits: your side picks the coin road, the turbo road or the
   cave, and a jump at the right spot leads to the road in the sky. There are flights over gorges,
@@ -40,12 +43,11 @@ Trail Dash and the checklist for reviewing each game on the emulator and TV.
   Snowline Express and Copper Run use raised rails that follow the road through banked turns
   and switches. The rooftop path has its own metal panels. Snow, cinders and suspended ore
   buckets move on the round clock and freeze when the round pauses.
-  Tap **Islands** below Back for **10-1 Windward Bluffs**. Leap across the inlet,
+  Scroll one column right to find **Tidal Isles**. In **10-1 Windward Bluffs**, leap across the inlet,
   then take a high road over the cliffs. **10-2 Regatta Pier** opens with a three-way fork
   among sailboats. **10-3 Storm Beacon** ends in a battle with a mechanical crab.
-  Jump the full-width pontoons and duck under the low sails. Island progress unlocks
-  the next island act without skipping ahead in the original campaign.
-  On World 9 flight stages, every player's
+  Jump the full-width pontoons and duck under the low sails.
+  In World 9 **Jetstream Sky**, every player's
   chosen character sprints down the runway, leaps into their colour-matched fighter jet and blasts
   off into a different route. Lean or step to steer, spread both arms to boost and lower them
   near the edge to recharge. **Settings → Game rules → Trail Dash → Impact volume** adjusts
@@ -87,11 +89,27 @@ Trail Dash and the checklist for reviewing each game on the emulator and TV.
   look-ahead** and **Trail Dash · Jet Flight** settings in Settings, and **3D picture detail** in
   **Camera & tracking**.
   Rebuild the world with `tools/blender/trail_world.py`; its first lines give the command.
-  On the TV, reach left or right to browse runners, tap **✈ Jet Flight** to jump to World 9, and
-  raise one hand to confirm.
-  With friends, balls, rockets and bombs lie on the road. A real kick sends the one you hold at the
-  friend ahead, who jumps over the ball, ducks under the rocket or steps away from the bomb. A hit
-  costs coins and time but no heart.
+  **Settings → Game rules → Trail Dash → Racers on the course** defaults to 12 racers.
+  With one person, 11 computer opponents race against you and each other. Set it to one
+  to switch them off or choose any field size up to 12. Friends can join up to **Players at once**,
+  taking priority over computer racers. Only people get a split-screen view and contribute to
+  the mission. **Runner size** scales everyone on foot, including the runway sequence.
+  **Computer pace** sets cruising speed on Medium. Easy opponents react later, use less boost
+  and attack less often. Hard opponents race at full speed. **Computer skill** adjusts accuracy.
+  A white outline and gold chevron mark your character. The full-course diagram shows
+  the start, midpoint and finish. Since acts have a time limit, it projects the remaining
+  distance at cruising speed and updates all racers against the same finish distance.
+  The white arrow follows the first active player. Rivals have colored markers. At the finish, distance determines the winner, with points
+  breaking ties. A dead heat shares the place.
+  **Starting throws** gives you six throws at the start of a race. Kick once per throw.
+  The target portrait shows a check for a hit, an arrow for a dodge and a shield for a block.
+  Jump over balls, duck under rockets and avoid bombs. The first runner to touch a landed
+  bomb on its road sets it off. A hit costs coins and time but no heart.
+  **Character style** adjusts stride and computer tactics. Orbit, Pip, Ember, Nori, Lumi,
+  Echo, Pebble and Kite each have their own rigged motion, jump shell and runway aircraft.
+  To rebuild these runners and their portraits, run `python3 tools/blender/trail_cast.py`.
+  Each of the 30 acts loops its own instrumental track. See `tools/audio/trail_score.py`
+  to render them with the Jetstream instruments.
   Up to four players can run or fly together. The screen splits into one view per player as they join,
   and everybody takes their own roads or flight paths. The coins, the animals, the boss and the flight
   obstacles are a team effort; the mission grows with every friend (**Extra mission per friend**).
@@ -183,6 +201,14 @@ The app opens in Persian. Switch to English in Settings.
 
 The starter keeps Player 1 for the round. Additional players claim an open seat by holding one hand up.
 If the camera loses an enrolled player, that seat waits for the same player to come back into view.
+In **Settings → Camera & tracking → Play zone & eye safety**, turn on the step-back pause
+and keep **Closest distance limit** above zero. Put a mark where the front of the play
+area should be, with clear space to jump and step sideways. Have one player stand still
+at the mark, facing the camera with both feet visible. Tap **Set floor line** and move
+behind the mark. Recalibrate after moving the camera. Only the ankle row is saved.
+Body size and the calibrated line are visual estimates. The phone cannot measure the
+distance to the TV in metres. Check the pause with an adult before play.
+
 In **Settings → Camera & tracking**, increase **Player tracking loss tolerance** if short tracking gaps prompt you to raise a hand. It defaults to 2 seconds and applies across games.
 **Player lock strength** controls how cautious matching is during overlaps.
 

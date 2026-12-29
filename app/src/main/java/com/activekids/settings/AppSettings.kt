@@ -113,7 +113,9 @@ data class AppSettings(
     val processor: Processor = Processor.GPU,
     val maxPlayers: Int = 3,
     val detectionDepthPercent: Int = 65,
-    val closestDepthPercent: Int = 20,
+    val closestDepthPercent: Int = 40,
+    val closestFeetPercent: Float = 0f,
+    val proximityDelayMs: Int = 250,
     val playerJoinZonePercent: Int = 60,
     val pauseWhenTooClose: Boolean = true,
     val pauseWhenPlayerLeaves: Boolean = true,
@@ -150,6 +152,11 @@ data class AppSettings(
     val taekwondoDemoSeconds: Int = 5,
     val taekwondoHoldSeconds: Float = 3.5f,
     val taekwondoPracticeSeconds: Float = 30f,
+    val runnerSizePercent: Int = 90,
+    val runnerStylePercent: Int = 100,
+    val runnerRaceSize: Int = 12,
+    val runnerComputerSkill: Int = 90,
+    val runnerComputerPacePercent: Int = 94,
     val runnerZoneMinutes: Int = 12,
     val runnerCoinGoal: Int = 90,
     val runnerFriendSeconds: Int = 8,
@@ -170,11 +177,14 @@ data class AppSettings(
     val runnerViewSeconds: Int = 10,
     val runnerTeamGoalPercent: Int = 50,
     val runnerThrowEverySeconds: Int = 9,
+    val runnerOpeningThrows: Int = 6,
     val runnerKickPercent: Float = 35f,
     val runnerHandDelaySeconds: Float = 1.5f,
     val runnerHandHeightPercent: Float = 32f,
     val runnerThrowSeconds: Float = 2.4f,
     val runnerKnockSeconds: Float = 1.2f,
+    val runnerStumbleSeconds: Float = .9f,
+    val runnerGravity: Float = 16f,
     val runnerKnockSafeSeconds: Float = 3f,
     val runnerShakePercent: Int = 100,
     val runnerImpactVolumePercent: Int = 70,
@@ -462,10 +472,10 @@ object SettingSpecs {
     val closestDepthPercent = NumberSpec(
         "closestDepthPercent",
         "Closest distance limit",
-        "How close to the TV/camera players can stand (the front line) before the eye-safety warning and auto-pause trigger. Set to Off to disable.",
+        "Larger values pause play farther from the camera. This estimates body size, not distance in metres. Off disables both limits.",
         0f, 50f, 5f, enUnit = " %", enZeroLabel = "Off",
         faLabel = "حداقل فاصله از تلویزیون",
-        faHelp = "نزدیک‌ترین فاصله مجاز بازیکنان تا تلویزیون/دوربین (خط جلو) پیش از فعال شدن هشدار ایمنی چشم و توقف خودکار. برای غیرفعال‌سازی روی خاموش بگذارید.",
+        faHelp = "عدد بالاتر یعنی توقف در فاصلهٔ دورتر. این تخمین از روی اندازهٔ بدن است. خاموش هر دو محدودیت را غیرفعال می‌کند.",
         read = { it.closestDepthPercent.toFloat() },
         write = { s, v -> s.copy(closestDepthPercent = v.roundToInt()) },
     )
@@ -708,7 +718,18 @@ object SettingSpecs {
         faHelp = "مدتی که همه بازیکنان می‌توانند از کادر خارج باشند پیش از آن‌که بازی متوقف شود. اگر حرکات سریع بازی را متوقف می‌کند آن را افزایش دهید.",
         read = { it.playerLossToleranceSeconds }, write = { s, v -> s.copy(playerLossToleranceSeconds = v) },
     )
-    val playZone = listOf(detectionDepthPercent, closestDepthPercent, playerJoinZonePercent)
+    val closestFeet = NumberSpec(
+        "closestFeetPercent", "Calibrated floor line", "Ankle position recorded at the front of the play area.",
+        0f, 100f, .1f, enUnit = " %", decimals = 1, enZeroLabel = "Off",
+        faLabel = "خط ثبت‌شده روی زمین", faHelp = "جای مچ پا در تصویر دوربین در مرز جلوی محل بازی.",
+        read = { it.closestFeetPercent }, write = { s, v -> s.copy(closestFeetPercent = v) },
+    )
+    val proximityDelay = NumberSpec(
+        "proximityDelayMs", "Step-back delay", "Time over the front line before play pauses.",
+        0f, 550f, 50f, enUnit = " ms", faLabel = "تأخیر توقف", faHelp = "زمان بین رد شدن از خط جلو و توقف بازی.",
+        read = { it.proximityDelayMs.toFloat() }, write = { s, v -> s.copy(proximityDelayMs = v.roundToInt()) },
+    )
+    val playZone = listOf(detectionDepthPercent, closestDepthPercent, proximityDelay, playerJoinZonePercent)
     val playerLock = NumberSpec(
         "playerLockPercent",
         "Player lock strength",
@@ -774,6 +795,39 @@ object SettingSpecs {
         faLabel = "چرخه انیمیشن دویدن",
         faHelp = "زمان دو گام انیمیشن در سرعت عادی دویدن.",
         read = { it.runnerStrideSeconds }, write = { s, v -> s.copy(runnerStrideSeconds = v) },
+    )
+    val runnerStylePercent = NumberSpec(
+        "runnerStylePercent", "Character style", "How strongly each runner varies their stride and computer racing tactics.",
+        0f, 100f, 5f, enUnit = " %", faLabel = "سبک شخصیت‌ها", faHelp = "میزان تفاوت گام‌ها و روش مسابقهٔ هر ربات.",
+        read = { it.runnerStylePercent.toFloat() }, write = { s, v -> s.copy(runnerStylePercent = v.roundToInt()) },
+    )
+    val runnerSizePercent = NumberSpec(
+        "runnerSizePercent", "Runner size", "Scales all runners on the course and runway.",
+        70f, 110f, 5f, enUnit = " %",
+        faLabel = "اندازهٔ دونده‌ها", faHelp = "اندازهٔ همهٔ دونده‌ها در مسیر و روی باند پرواز.",
+        read = { it.runnerSizePercent.toFloat() }, write = { s, v -> s.copy(runnerSizePercent = v.roundToInt()) },
+    )
+    val runnerRaceSize = NumberSpec(
+        "runnerRaceSize", "Racers on the course",
+        "Computer racers fill open places in running and flying. Set 1 to turn them off. People can always join up to Players at once.",
+        1f, 12f, 1f,
+        faLabel = "تعداد شرکت‌کنندگان مسابقه",
+        faHelp = "در دویدن و پرواز، رایانه جای خالی را پر می‌کند. با ۱ رقیب رایانه‌ای خاموش می‌شود. ورود بازیکنان تا سقف نفرات هم‌زمان آزاد است.",
+        read = { it.runnerRaceSize.toFloat() }, write = { s, v -> s.copy(runnerRaceSize = v.roundToInt()) },
+    )
+    val runnerComputerPacePercent = NumberSpec(
+        "runnerComputerPacePercent", "Computer pace", "Cruising speed on Medium. Easy doubles the slowdown. Hard runs at full pace.",
+        75f, 100f, 1f, enUnit = " %",
+        faLabel = "سرعت رقیب رایانه‌ای", faHelp = "سرعت عادی در حالت متوسط. در حالت آسان کاهش سرعت دو برابر است و در حالت سخت سرعت کامل است.",
+        read = { it.runnerComputerPacePercent.toFloat() }, write = { s, v -> s.copy(runnerComputerPacePercent = v.roundToInt()) },
+    )
+    val runnerComputerSkill = NumberSpec(
+        "runnerComputerSkill", "Computer skill",
+        "Chance of reading a hazard correctly on Hard. Easy and Medium react later and make more mistakes.",
+        0f, 100f, 5f, enUnit = " %",
+        faLabel = "مهارت رقیب رایانه‌ای",
+        faHelp = "احتمال انتخاب حرکت درست در حالت سخت. در حالت آسان و متوسط رقیب دیرتر واکنش نشان می‌دهد و بیشتر اشتباه می‌کند.",
+        read = { it.runnerComputerSkill.toFloat() }, write = { s, v -> s.copy(runnerComputerSkill = v.roundToInt()) },
     )
     val runnerZoneMinutes = NumberSpec(
         "runnerZoneMinutes",
@@ -893,6 +947,11 @@ object SettingSpecs {
         faHelp = "با هر بازیکن دیگر، سکه‌ها، حیوان‌ها و ضربه‌های لازم چند درصد بیشتر شود.",
         read = { it.runnerTeamGoalPercent.toFloat() }, write = { s, v -> s.copy(runnerTeamGoalPercent = v.roundToInt()) },
     )
+    val runnerOpeningThrows = NumberSpec(
+        "runnerOpeningThrows", "Starting throws", "Ready at the start of a race. Kicking uses one. Set zero to start with normal pickups and reloads.",
+        0f, 12f, 1f, faLabel = "مهمات شروع مسابقه", faHelp = "هر لگد یک پرتاب مصرف می‌کند. صفر یعنی فقط مهمات عادی مسیر و پرواز.",
+        read = { it.runnerOpeningThrows.toFloat() }, write = { s, v -> s.copy(runnerOpeningThrows = v.roundToInt()) },
+    )
     val runnerThrowEverySeconds = NumberSpec(
         "runnerThrowEverySeconds",
         "Things to kick at friends",
@@ -929,6 +988,16 @@ object SettingSpecs {
         faLabel = "فرصت جاخالی از پرتاب",
         faHelp = "چیزی که دوستت پرت کرده چند ثانیه در راه باشد.",
         read = { it.runnerThrowSeconds }, write = { s, v -> s.copy(runnerThrowSeconds = v) },
+    )
+    val runnerStumbleSeconds = NumberSpec(
+        "runnerStumbleSeconds", "Stumble time", "How long a runner slows down after hitting an obstacle.",
+        .3f, 1.8f, .1f, enUnit = " s", faLabel = "زمان لغزش", faHelp = "زمان کاهش سرعت دونده پس از برخورد با مانع.",
+        read = { it.runnerStumbleSeconds }, write = { s, v -> s.copy(runnerStumbleSeconds = v) },
+    )
+    val runnerGravity = NumberSpec(
+        "runnerGravity", "Object gravity", "Downward acceleration of scattered coins and loose obstacles.",
+        10f, 30f, 1f, enUnit = " m/s²", faLabel = "جاذبهٔ اشیا", faHelp = "شتاب سقوط سکه‌ها و اشیای پرتاب‌شده.",
+        read = { it.runnerGravity }, write = { s, v -> s.copy(runnerGravity = v) },
     )
     val runnerKnockSeconds = NumberSpec(
         "runnerKnockSeconds",
@@ -1031,10 +1100,10 @@ object SettingSpecs {
         read = { it.runnerObstacleCueSeconds }, write = { s, v -> s.copy(runnerObstacleCueSeconds = v) },
     )
     val trailDash = listOf(
-        runnerZoneMinutes, runnerCoinGoal, runnerFriendSeconds, runnerBossHits,
+        runnerRaceSize, runnerComputerSkill, runnerComputerPacePercent, runnerSizePercent, runnerStylePercent, runnerZoneMinutes, runnerCoinGoal, runnerFriendSeconds, runnerBossHits,
         runnerSpeedKmh, runnerSpeedGainPercent, runnerSpecialSeconds, runnerBranchSeconds,
         runnerNearMissMs, runnerTurboCharge, runnerViewSeconds, runnerTeamGoalPercent,
-        runnerThrowEverySeconds, runnerKickPercent, runnerHandDelay, runnerHandHeight, runnerThrowSeconds, runnerKnockSeconds, runnerKnockSafeSeconds,
+        runnerOpeningThrows, runnerThrowEverySeconds, runnerKickPercent, runnerHandDelay, runnerHandHeight, runnerThrowSeconds, runnerKnockSeconds, runnerKnockSafeSeconds, runnerStumbleSeconds, runnerGravity,
         runnerShakePercent, runnerImpactVolumePercent, runnerHeartIntervalSeconds, runnerApproachSeconds,
         runnerSpacingSeconds, runnerCrossTrackExtraSeconds, runnerObstacleCueSeconds, runnerStepPercent,
         runnerSteerLeadMs, runnerJumpPercent, runnerJumpSeconds, runnerDuckPercent, runnerStrideSeconds,
@@ -1560,7 +1629,7 @@ object SettingSpecs {
     val power = listOf(cameraFps, cameraDarkIso, maxPictureFps, trailDetailLines, idleAutoCloseMinutes)
     /** The phone's own screen while a TV shows the game: with [AppSettings.phoneRestsOnTv] and without. */
     val phoneOnTv = listOf(phoneRestSeconds, tvPreviewFps)
-    val all = playZone + playerLossTolerance + tracking + round + bubblePop + taekwondo + trailDash + partyGames.flatMap { it.specs } + goals + gestureMenu + display + audio + power + phoneOnTv
+    val all = playZone + closestFeet + playerLossTolerance + tracking + round + bubblePop + taekwondo + trailDash + partyGames.flatMap { it.specs } + goals + gestureMenu + display + audio + power + phoneOnTv
 }
 
 /** All validation problems, or an empty list when the settings are usable. */

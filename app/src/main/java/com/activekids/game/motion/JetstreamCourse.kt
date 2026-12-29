@@ -184,6 +184,7 @@ internal class JetstreamCourse(
     private val bridge = Program("bridge", "bridge")
     private val debris = Program("debris", "debris")
     private val ship = Program("racer", "racer")
+    private val contour = ship.uniform("contour")
     private val cargo = Program("cargo", "racer")
     private val exhaust = Program("exhaust", "exhaust")
     private val trail = Program("wake", "wake")
@@ -363,6 +364,11 @@ internal class JetstreamCourse(
         glUniform4f(ship.craft, frame.jetX, frame.jetY, 13f, frame.jetScale)
         glUniform3f(ship.accent, frame.accentR, frame.accentG, frame.accentB)
         racer.draw()
+        glUniform1f(contour, .016f)
+        racer.draw()
+        glUniform1f(contour, -.008f)
+        racer.draw()
+        glUniform1f(contour, 0f)
         // Friends belong to the canyon depth range. Only our own jet stays visible through a crash.
         glDepthRangef(.5f, 1f)
         for (other in frame.rivals) {
@@ -396,7 +402,8 @@ internal class JetstreamCourse(
                     TrailThrow.ROCKET -> -2.7f
                     TrailThrow.BOMB -> -5.3f
                 }
-                glUniform4f(cargo.craft, x, y + 15f * t * (1f - t), z, if (shot.incoming) -1f else 1f)
+                val lift = TrailMotion.flightLift(shot.kind, if (shot.incoming) t else 1f - t)
+                glUniform4f(cargo.craft, x, y + lift, z, if (shot.incoming) -1f else 1f)
                 glUniform1f(cargo.lift, if (shot.kind == TrailThrow.ROCKET) 0f else t * 12f)
                 drawCargo(shot.kind, cargo.scale)
             }

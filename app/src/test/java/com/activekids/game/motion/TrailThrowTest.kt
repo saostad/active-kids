@@ -13,7 +13,7 @@ import kotlin.random.Random
 
 /** Friends who kick balls, rockets and bombs at each other. */
 class TrailThrowTest {
-    private val base = AppSettings().effectiveFor(GameKind.TRAIL_DASH)
+    private val base = AppSettings(runnerOpeningThrows = 0, runnerRaceSize = 1).effectiveFor(GameKind.TRAIL_DASH)
     private val torso = 220f
 
     /** [up] and [down] move the whole body, [foot] lifts one foot, all in torso heights. */
@@ -82,6 +82,66 @@ class TrailThrowTest {
     }
 
     @Test
+    fun aFasterThirdRunnerDetonatesTheBombOnceBeforeTheIntendedTarget() {
+        val m = Match()
+        m.play(500,3)
+        m.kick(0,TrailThrow.BOMB,3)
+        val shot = m.run(1).trail.incoming.single()
+        m.runner(2).heldPowerUp = TrailPowerUp.TURBO_BOOST
+        m.run(2).trail.triggerPowerUp(2)
+        repeat(270) {
+            for (slot in 0..2) m.calm(slot)
+            m.step(pose(0),pose(1),pose(2))
+        }
+        assertEquals(1,m.count(TrailEventType.KNOCKED,2))
+        assertEquals(0,m.count(TrailEventType.KNOCKED,1))
+        assertEquals(0,m.count(TrailEventType.KNOCKED,0))
+        assertEquals(1,m.count(TrailEventType.FRIEND_HIT,0))
+        assertTrue(m.run(1).trail.incoming.isEmpty())
+        assertEquals(TrailAttack.Result.HIT, shot.trace?.result)
+        assertEquals(2, shot.trace?.target?.slot)
+    }
+
+    @Test
+    fun aShotReportDistinguishesShieldAndDodgeFromImpact() {
+        for (expected in TrailAttack.Result.entries) {
+            val m = Match()
+            m.play(500)
+            m.kick(0,TrailThrow.BALL)
+            val shot = checkNotNull(m.run(0).attacks?.current)
+            assertNull(shot.result)
+            val incoming = m.run(1).trail.incoming.single()
+            while (incoming in m.run(1).trail.incoming) {
+                m.calm(1)
+                m.runner(1).shieldActive = expected == TrailAttack.Result.SHIELD
+                val jump = expected == TrailAttack.Result.EVADED && incoming.arrivesAtMs - m.run(1).trail.courseMs < 300
+                m.step(pose(0),pose(1,up=if (jump) .5f else 0f))
+            }
+            assertEquals(expected,shot.result)
+            val age = shot.shownMs
+            m.run(0).attacks?.advance(0,m.party.runs.values)
+            assertEquals(age,shot.shownMs)
+            m.play(2500)
+            assertNull(m.run(0).attacks?.current)
+        }
+    }
+
+    @Test
+    fun openingAmmunitionNeedsANewKickForEachThrow() {
+        val m = Match(settings = base.copy(runnerOpeningThrows = 6))
+        m.play(180)
+        assertEquals(5,m.runner(0).reserve)
+        repeat(3) { index ->
+            repeat(10) { m.step(pose(0,foot=.8f),pose(1)) }
+            m.play(550)
+            assertEquals(index + 1,m.count(TrailEventType.THROWN,0))
+            assertEquals(4-index,m.runner(0).reserve)
+        }
+        m.play(300)
+        assertEquals(2,m.runner(0).reserve)
+    }
+
+    @Test
     fun aKickKnocksTheFriendAheadDownWithoutTakingAHeart() {
         for (kind in TrailThrow.entries) {
             val match = Match()
@@ -137,7 +197,7 @@ class TrailThrowTest {
                 }
                 match.step(pose(0), mine)
             }
-            val right = when (kind) { TrailThrow.BALL -> move == "jump"; TrailThrow.ROCKET -> move == "duck"; TrailThrow.BOMB -> false } || move == "step"
+            val right = when (kind) { TrailThrow.BALL -> move == "jump"; TrailThrow.ROCKET -> move == "duck"; TrailThrow.BOMB -> move == "jump" } || move == "step"
             assertEquals("$kind, $move", if (right) 1 else 0, match.count(TrailEventType.DODGED, 1))
             assertEquals("$kind, $move", if (right) 0 else 1, match.count(TrailEventType.KNOCKED, 1))
         }
