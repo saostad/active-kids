@@ -31,6 +31,33 @@ class PlayabilitySimulationTest {
     )
 
     @Test
+    fun keepingGoalRequiresMovementButAllowsLateReactionsAndMissedShots() {
+        for (difficulty in GameDifficulty.entries) {
+            val play = settings.withAllDifficulties(difficulty)
+            val goal = GameKind.SOCCER_GOALIE.roundGoal(play)
+            fun defend(move: Boolean): Int {
+                val field = SoccerGoalieLogic(difficulty = difficulty)
+                var points = 0
+                var frame = 0
+                while (field.elapsedMs < play.roundSeconds * 1000L) {
+                    val shot = field.nextIncomingShot()
+                    val pose = if (move && shot != null && shot.id % 4 != 0 && shot.progress >= .83f) {
+                        val pt = shot.currentPoint()
+                        if (pt.x < body.hipCenter.x) body.copy(left = body.left.copy(hand = pt))
+                        else body.copy(right = body.right.copy(hand = pt))
+                    } else body
+                    points += field.advance(frames[frame++ % frames.size], mapOf(0 to pose))[0]
+                }
+                return points
+            }
+            val idle = defend(false)
+            val moving = defend(true)
+            val result = "$difficulty idle=$idle target=${goal.target} moving=$moving"
+            assertTrue(result, idle < goal.target && moving >= goal.target)
+        }
+    }
+
+    @Test
     fun bubblePopCanBeWonByReachingOnlyForBubblesWithinArmRange() {
         val cfg = BubblePopConfig(
             30_000, 0, settings.bubblesPerSecond, GameSpace.HEIGHT * settings.bubbleSizePercent / 100,

@@ -614,22 +614,8 @@ internal class FruitNinjaLogic(
         _slashes += SlashFx(x = x, y = y, angleDeg = angleDeg, color = color, isPowerPunch = isPowerPunch)
     }
 
-    /** First crossing of the circle in the moving fruit's frame, as a fraction of this tick. */
-    private fun firstTouch(before: FruitEntity, after: FruitEntity, a: Point, b: Point, radius: Float): Float? {
-        val x = a.x - before.x
-        val y = a.y - before.y
-        val dx = b.x - after.x - x
-        val dy = b.y - after.y - y
-        val c = x * x + y * y - radius * radius
-        if (c <= 0f) return 0f
-        val length2 = dx * dx + dy * dy
-        val dot = x * dx + y * dy
-        if (dot >= 0f) return null
-        val discriminant = dot * dot - length2 * c
-        if (discriminant < 0f) return null
-        val at = (-dot - sqrt(discriminant)) / length2
-        return at.takeIf { it in 0f..1f }
-    }
+    private fun firstTouch(before: FruitEntity, after: FruitEntity, a: Point, b: Point, radius: Float) =
+        firstDiscContact(a.x - before.x, a.y - before.y, b.x - after.x, b.y - after.y, radius)
 
     private companion object {
         const val GRAVITY = 680f

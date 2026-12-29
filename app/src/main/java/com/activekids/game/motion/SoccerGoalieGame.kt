@@ -8,7 +8,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
-import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -18,6 +18,7 @@ import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
 import com.activekids.game.DisplayFont
 import com.activekids.game.GameKind
+import com.activekids.game.HeartRecoveryGame
 import com.activekids.game.GameSpace
 import com.activekids.game.Palette
 import com.activekids.game.ParticleStyle
@@ -37,7 +38,7 @@ internal class SoccerGoalieGame(
     settings: AppSettings,
     sound: SoundFx,
     context: Context? = null,
-) : TimedMotionGame(settings.copy(maxPlayers = minOf(settings.maxPlayers, 2)), sound) {
+) : TimedMotionGame(settings.copy(maxPlayers = minOf(settings.maxPlayers, 2)), sound), HeartRecoveryGame {
     override val kind = GameKind.SOCCER_GOALIE
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
@@ -83,30 +84,21 @@ internal class SoccerGoalieGame(
     private val rect = RectF()
     private val path = Path()
 
-    private val stadiumWash = LinearGradient(
-        0f, 0f, 0f, GameSpace.HEIGHT,
-        intArrayOf(0x66060D1D, 0x380A192F, 0x26064E3B),
-        floatArrayOf(0f, 0.45f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-    private val floodGlowLeft = RadialGradient(
-        175f, 95f, 360f,
-        intArrayOf(0x3CDCEEFF, 0x1680B8FF, 0x0080B8FF),
-        floatArrayOf(0f, 0.45f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-    private val floodGlowRight = RadialGradient(
-        GameSpace.WIDTH - 175f, 95f, 360f,
-        intArrayOf(0x3CDCEEFF, 0x1680B8FF, 0x0080B8FF),
-        floatArrayOf(0f, 0.45f, 1f),
-        Shader.TileMode.CLAMP,
-    )
+    private val strikerCell = Rect()
     private val keeperMeterGradient = LinearGradient(
         1480f, 0f, 1868f, 0f,
         intArrayOf(0xFF10B981.toInt(), 0xFF34D399.toInt(), 0xFFFACC15.toInt()),
         null,
         Shader.TileMode.CLAMP,
     )
+
+    override fun updateHeartEligibility(eligible: Set<Int>) {
+        logic.canRecover = eligible.isNotEmpty()
+    }
+
+    override fun updateHeartsAtRisk(atRisk: Boolean) {
+        logic.heartsAtRisk = atRisk
+    }
 
     override val mistakes get() = logic.collisions
     override val streak get() = logic.streak
@@ -119,12 +111,10 @@ internal class SoccerGoalieGame(
     override fun readyToPlay(poses: Map<Int, MotionPose>, dtMs: Long): Boolean {
         if (!hasStartedPlay) {
             if (poses.isEmpty()) return false
-            for (i in 0 until playerCount) poses[i]?.let { lastPoses[i] = it }
             missingMs = 0L
             return true
         }
         return if (poses.isNotEmpty()) {
-            for (i in 0 until playerCount) poses[i]?.let { lastPoses[i] = it }
             missingMs = 0L
             true
         } else {
@@ -139,14 +129,10 @@ internal class SoccerGoalieGame(
             playedKickoffWhistle = true
             cue(SoundFx.Sfx.WHISTLE)
         }
-        val merged = buildMap {
-            for (i in 0 until playerCount) {
-                (poses[i] ?: lastPoses[i])?.let { put(i, it) }
-            }
-        }
         val dtSec = (dtMs / 1000f).coerceIn(0.008f, 0.1f)
         for (slot in 0 until playerCount) {
-            val p = merged[slot]
+            val p = poses[slot]
+            lastPoses[slot] = p
             val hands = arrayOf(p?.left?.hand, p?.right?.hand)
             for (h in 0..1) {
                 val pt = hands[h]
@@ -166,7 +152,7 @@ internal class SoccerGoalieGame(
             }
         }
 
-        val gained = logic.advance(dtMs, merged)
+        val gained = logic.advance(dtMs, poses)
         var anyScored = false
         for (i in 0 until playerCount) {
             if (gained[i] > 0) {
@@ -179,6 +165,9 @@ internal class SoccerGoalieGame(
         return anyScored
     }
 
+    private fun credit(ev: SoccerEvent, label: String): String =
+        if (lastPoses.all { it != null }) "${AppLocale.playerTag(ev.slot)}  $label" else label
+
     private fun emitLogicEvents() {
         for (ev in logic.events) {
             when (ev.type) {
@@ -188,10 +177,9 @@ internal class SoccerGoalieGame(
                 }
                 SoccerEventType.GOLDEN_SAVE -> {
                     cue(SoundFx.Sfx.PERFECT)
-                    fx.confettiShower(GameSpace.WIDTH, 20)
                     fx.burst(ev.x, ev.y, ParticleStyle.SPARKLE, 18, 0xFFFACC15.toInt(), 380f, 14f, 480L)
                     fx.popup(
-                        tr("SUPER SAVE! +${ev.points}", "مهار عالی! +${AppLocale.num(ev.points)}"),
+                        credit(ev, tr("SUPER SAVE! +${ev.points}", "مهار عالی! +${AppLocale.num(ev.points)}")),
                         ev.x,
                         nextPopupY(ev.y - 46f),
                         0xFFFACC15.toInt(),
@@ -211,36 +199,22 @@ internal class SoccerGoalieGame(
                         else -> "+${AppLocale.num(ev.points)}"
                     }
                     val popSize = if (ev.saveStyle == SaveStyle.CLEAN_CATCH) 38f else 44f
-                    fx.popup(headline, ev.x, nextPopupY(ev.y - 44f), burstCol, popSize, 620L)
+                    fx.popup(credit(ev, headline), ev.x, nextPopupY(ev.y - 44f), burstCol, popSize, 620L)
                 }
                 SoccerEventType.GOAL_CONCEDED -> {
-                    cue(SoundFx.Sfx.HIT)
-                    fx.shake(20f, 320L)
-                    fx.flash(0xFFEF4444.toInt(), 90, 220L)
+                    // ObjectiveGame plays the lost-heart cue. The net shows the impact.
                     fx.popup(tr("GOAL!", "گل!"), ev.x, nextPopupY(ev.y - 38f), 0xFFFCA5A5.toInt(), 52f, 820L)
                 }
                 SoccerEventType.GOLDEN_GLOVE_ACTIVATED -> {
-                    cue(SoundFx.Sfx.FEVER)
-                    cue(SoundFx.Sfx.WHISTLE)
-                    fx.flash(0xFFFACC15.toInt(), 82, 260L)
-                    fx.confettiShower(GameSpace.WIDTH, 28)
-                    fx.popup(tr("GOLDEN GLOVE!", "دستکش طلایی!"), CENTER_X, 340f, 0xFFFACC15.toInt(), 58f, 950L)
+                    // The gloves and crossbar light up for the duration of the power-up.
+                    if (logic.events.none { it.type == SoccerEventType.GOLDEN_SAVE }) cue(SoundFx.Sfx.FEVER)
                 }
                 SoccerEventType.STREAK_MILESTONE -> {
-                    cue(SoundFx.Sfx.WHISTLE)
-                    fx.confettiShower(GameSpace.WIDTH, 22)
-                    fx.popup(
-                        tr("UNBEATABLE ×${ev.streak}!", "شکست‌ناپذیر ×${AppLocale.num(ev.streak)}!"),
-                        CENTER_X,
-                        270f,
-                        0xFFFFD166.toInt(),
-                        46f,
-                        900L,
-                    )
+                    fx.burst(ev.x, ev.y, ParticleStyle.CONFETTI, 22, 0xFFFFD166.toInt())
                 }
                 SoccerEventType.HEART_RECOVERED -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    fx.popup(tr("CLEAN SHEET!", "دروازه بسته!"), 1560f, 195f, 0xFF4ADE80.toInt(), 42f, 1_000L)
+                    fx.popup(tr("+1 HEART", "یک قلب برگشت!"), 1560f, 195f, 0xFF4ADE80.toInt(), 42f, 1_000L)
                 }
             }
         }
@@ -261,7 +235,6 @@ internal class SoccerGoalieGame(
         drawIncomingShots(canvas)
         drawSaveBursts(canvas)
         drawGoalkeeperGloves(canvas)
-        drawActiveModeBanner(canvas)
         drawBottomKeeperMeter(canvas)
     }
 
@@ -273,37 +246,10 @@ internal class SoccerGoalieGame(
             canvas.drawBitmap(bg, null, rect, bitmapPaint)
             bitmapPaint.alpha = 255
         }
-        paint.color = Color.WHITE
-        paint.shader = stadiumWash
-        canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
-        paint.shader = null
         stage.shade(canvas)
-
-        // Subtle floodlight pools & lens flares outside the HUD
-        paint.shader = floodGlowLeft
-        canvas.drawCircle(175f, 95f, 340f, paint)
-        paint.shader = floodGlowRight
-        canvas.drawCircle(GameSpace.WIDTH - 175f, 95f, 340f, paint)
-        paint.shader = null
-
-        assets.fxFlare?.let { flare ->
-            bitmapPaint.alpha = 145
-            rect.set(85f, 80f, 205f, 200f)
-            canvas.drawBitmap(flare, null, rect, bitmapPaint)
-            rect.set(GameSpace.WIDTH - 205f, 80f, GameSpace.WIDTH - 85f, 200f)
-            canvas.drawBitmap(flare, null, rect, bitmapPaint)
-            bitmapPaint.alpha = 255
-        }
     }
 
     private fun drawPerspectivePitch(canvas: Canvas) {
-        // Translucent mowed turf stripes keeping live camera feet visible
-        val stripeTops = floatArrayOf(HORIZON_Y, 635f, 725f, 830f, 955f, 1080f)
-        for (i in 0 until stripeTops.size - 1) {
-            paint.color = if (i % 2 == 0) 0x3A065F46 else 0x26047857
-            canvas.drawRect(0f, stripeTops[i], GameSpace.WIDTH, stripeTops[i + 1], paint)
-        }
-
         // Crisp white perspective 18-yard penalty box & 6-yard goal box
         strokePaint.color = 0x82FFFFFF.toInt()
         strokePaint.strokeWidth = 3.5f
@@ -317,12 +263,62 @@ internal class SoccerGoalieGame(
 
         // Goal line & penalty arc curve + glowing penalty spot
         canvas.drawLine(GOAL_LEFT, GOAL_BOT, GOAL_RIGHT, GOAL_BOT, strokePaint)
-        rect.set(780f, 526f, 1140f, 654f)
+        rect.set(780f, 648f, 1140f, 776f)
         canvas.drawArc(rect, 20f, 140f, false, strokePaint)
 
         paint.color = 0xCCFFFFFF.toInt()
-        rect.set(944f, 584f, 976f, 598f)
+        rect.set(944f, 720f, 976f, 734f)
         canvas.drawOval(rect, paint)
+    }
+
+    // Keep the undisturbed net as one immutable drawing. Only rebuild while a shot strikes it.
+    private val stillNet = Path().also { buildMesh(it, null) }
+    private val movingNet = Path()
+
+    private fun buildMesh(path: Path, ripple: NetRippleFx?) {
+        path.rewind()
+        val ripStrength = ripple?.let {
+            sin((1f - it.lifeMs.toFloat() / it.maxLifeMs) * PI).toFloat() * 28f
+        } ?: 0f
+
+        // Vertical net threads with sag & impact bulge
+        for (x in 210..1710 step 100) {
+            val xf = x.toFloat()
+            val bulge = if (ripple != null) {
+                val d = abs(xf - ripple.x)
+                (1f - (d / 280f).coerceIn(0f, 1f)) * ripStrength * if (xf >= ripple.x) 1f else -1f
+            } else {
+                0f
+            }
+            path.moveTo(xf, GOAL_TOP + 12f)
+            val base = xf * .94f + CENTER_X * .06f
+            if (ripple == null || bulge == 0f) {
+                path.quadTo(xf, (GOAL_TOP + GOAL_BOT) * .5f, base, GOAL_BOT - 12f)
+            } else {
+                val anchor = xf + (base - xf) * (ripple.y - GOAL_TOP) / (GOAL_BOT - GOAL_TOP) + bulge
+                path.cubicTo(xf, ripple.y, anchor, ripple.y - ripStrength, anchor, ripple.y)
+                path.cubicTo(anchor, ripple.y + ripStrength, base, ripple.y, base, GOAL_BOT - 12f)
+            }
+        }
+
+        // Horizontal net threads
+        for (y in 240..900 step 94) {
+            val yf = y.toFloat()
+            val bulge = if (ripple != null) {
+                val d = abs(yf - ripple.y)
+                (1f - (d / 260f).coerceIn(0f, 1f)) * ripStrength
+            } else {
+                0f
+            }
+            path.moveTo(GOAL_LEFT + 14f, yf)
+            if (ripple == null || bulge == 0f) {
+                path.quadTo(CENTER_X, yf + 12f, GOAL_RIGHT - 14f, yf)
+            } else {
+                val anchor = yf + bulge + 6f
+                path.cubicTo(ripple.x, yf, ripple.x - ripStrength, anchor, ripple.x, anchor)
+                path.cubicTo(ripple.x + ripStrength, anchor, ripple.x, yf, GOAL_RIGHT - 14f, yf)
+            }
+        }
     }
 
     private fun drawGoalFrameAndNet(canvas: Canvas) {
@@ -337,39 +333,8 @@ internal class SoccerGoalieGame(
         strokePaint.strokeWidth = 2.2f
 
         val ripple = logic.netRipples.maxByOrNull { it.lifeMs }
-        val ripStrength = ripple?.let {
-            sin((1f - it.lifeMs.toFloat() / it.maxLifeMs) * PI).toFloat() * 28f
-        } ?: 0f
-
-        // Vertical net threads with sag & impact bulge
-        for (x in 210..1710 step 100) {
-            val xf = x.toFloat()
-            val bulge = if (ripple != null) {
-                val d = abs(xf - ripple.x)
-                (1f - (d / 280f).coerceIn(0f, 1f)) * ripStrength * if (xf >= ripple.x) 1f else -1f
-            } else {
-                0f
-            }
-            path.rewind()
-            path.moveTo(xf, GOAL_TOP + 12f)
-            path.quadTo(xf + bulge, (GOAL_TOP + GOAL_BOT) * 0.5f, xf * 0.94f + CENTER_X * 0.06f, GOAL_BOT - 12f)
-            canvas.drawPath(path, strokePaint)
-        }
-
-        // Horizontal net threads
-        for (y in 240..900 step 94) {
-            val yf = y.toFloat()
-            val bulge = if (ripple != null) {
-                val d = abs(yf - ripple.y)
-                (1f - (d / 260f).coerceIn(0f, 1f)) * ripStrength
-            } else {
-                0f
-            }
-            path.rewind()
-            path.moveTo(GOAL_LEFT + 14f, yf)
-            path.quadTo(CENTER_X, yf + bulge * 0.65f + 12f, GOAL_RIGHT - 14f, yf)
-            canvas.drawPath(path, strokePaint)
-        }
+        if (ripple != null) buildMesh(movingNet, ripple)
+        canvas.drawPath(if (ripple == null) stillNet else movingNet, strokePaint)
 
         // Side depth net perspective frames
         strokePaint.color = if (redNet) 0xAAEF4444.toInt() else 0x66CBD5E1
@@ -402,6 +367,35 @@ internal class SoccerGoalieGame(
 
     private fun drawAnimatedStriker(canvas: Canvas) {
         val shot = logic.activeStrikerShot() ?: return
+        assets.striker?.let { sheet ->
+            // Three run-up poses, boot contact on launch, then follow-through and recovery.
+            val phase = shot.windupFraction
+            val frame = when {
+                !shot.inFlight -> minOf(2, (phase * 3).toInt())
+                shot.progress < .05f -> 3
+                shot.progress < .14f -> 4
+                else -> 5
+            }
+            val side = sheet.width / 3
+            val x = (frame % 3) * side
+            val y = (frame / 3) * side
+            strikerCell.set(x, y, x + side, y + side)
+            val size = 176f + 44f * phase
+            val left = shot.startX - .74f * size - (1f - phase) * 105f
+            val ground = shot.startY + shot.radiusAt(0f) - (1f - phase) * 38f
+            val fade = minOf(phase * 6f, (.25f - shot.progress) * 14f, 1f).coerceAtLeast(0f)
+            canvas.withSave {
+                if (shot.targetX < CENTER_X) scale(-1f, 1f, shot.startX, shot.startY)
+                paint.color = Color.argb((fade * 112).toInt(), 3, 27, 22)
+                drawOval(left + size * .19f, ground - 8f, left + size * .84f, ground + 10f, paint)
+                val top = ground - size * if (frame < 3) .955f else .97f
+                rect.set(left, top, left + size, top + size)
+                bitmapPaint.alpha = (fade * 255).toInt()
+                drawBitmap(sheet, strikerCell, rect, bitmapPaint)
+                bitmapPaint.alpha = 255
+            }
+            return
+        }
         val phase = if (!shot.inFlight) shot.windupFraction else 1f + (shot.progress / 0.25f)
         val approachOffset = if (!shot.inFlight) (1f - shot.windupFraction) * 34f else 0f
         val baseX = shot.startX - 28f - approachOffset
@@ -479,13 +473,13 @@ internal class SoccerGoalieGame(
                 strokePaint.color = if (s.isGolden) 0xCCFACC15.toInt() else 0xAA38BDF8.toInt()
                 strokePaint.strokeWidth = 4f
                 canvas.drawCircle(pt.x, pt.y, 26f * ringScale, strokePaint)
-                drawSoccerBall(canvas, pt.x, pt.y, 23f, s.spinDeg, s.isGolden, alpha = 255)
+                drawSoccerBall(canvas, pt.x, pt.y, s.radiusAt(0f), s.spinDeg, s.isGolden, alpha = 255)
                 continue
             }
 
             val p = s.progress.coerceIn(0f, 1f)
-            val radius = 17f + 56f * p.pow(1.65f)
-            val windowActive = p >= 0.72f
+            val radius = s.radiusAt(p)
+            val windowActive = p >= SOCCER_SAVE_START
 
             // Subtle dotted trajectory guide between ball and target so kids read curve & loft
             paint.color = ColorUtils.setAlphaComponent(
@@ -568,23 +562,15 @@ internal class SoccerGoalieGame(
     }
 
     private fun drawSoccerBall(canvas: Canvas, x: Float, y: Float, radius: Float, angleDeg: Float, isGolden: Boolean, alpha: Int) {
-        val bm = assets.ballSoccer
+        val bm = if (isGolden) assets.goldBall else assets.ballSoccer
         if (bm != null) {
             canvas.withSave {
                 translate(x, y)
                 rotate(angleDeg)
                 rect.set(-radius, -radius, radius, radius)
-                if (isGolden) {
-                    tintedPaint.colorFilter = tintFilter(0xFFFEF08A.toInt())
-                    tintedPaint.alpha = alpha
-                    drawBitmap(bm, null, rect, tintedPaint)
-                    tintedPaint.colorFilter = null
-                    tintedPaint.alpha = 255
-                } else {
-                    bitmapPaint.alpha = alpha
-                    drawBitmap(bm, null, rect, bitmapPaint)
-                    bitmapPaint.alpha = 255
-                }
+                bitmapPaint.alpha = alpha
+                drawBitmap(bm, null, rect, bitmapPaint)
+                bitmapPaint.alpha = 255
             }
         } else {
             paint.color = ColorUtils.setAlphaComponent(if (isGolden) 0xFFFACC15.toInt() else Color.WHITE, alpha)
@@ -690,31 +676,6 @@ internal class SoccerGoalieGame(
         canvas.drawRoundRect(rect, size * 0.14f, size * 0.14f, strokePaint)
     }
 
-    private fun drawActiveModeBanner(canvas: Canvas) {
-        val golden = logic.isGoldenGloveActive
-        val streakWall = !golden && logic.streak >= 4
-        if (!golden && !streakWall) return
-        val cx = CENTER_X
-        val bgCol = if (golden) 0xE83B1D06.toInt() else 0xE80A2E20.toInt()
-        val borderCol = if (golden) 0xFFFACC15.toInt() else 0xFF4ADE80.toInt()
-        val label = if (golden) {
-            tr("GOLDEN GLOVE!  •  WIDE REACH!", "دستکش طلایی!  •  برد بیشتر!")
-        } else {
-            tr(
-                "BRICK WALL ×${logic.streak}!  •  SHUTOUT STREAK!",
-                "سد محکم ×${AppLocale.num(logic.streak)}!  •  مهارهای پیاپی!",
-            )
-        }
-        ArcadeArt.drawGlassPill(canvas, cx - 330f, 184f, cx + 330f, 236f, 22f, bgCol, borderCol, 3f)
-        assets.iconFire?.let { bm ->
-            rect.set(cx - 312f, 192f, cx - 276f, 228f)
-            canvas.drawBitmap(bm, null, rect, bitmapPaint)
-            rect.set(cx + 276f, 192f, cx + 312f, 228f)
-            canvas.drawBitmap(bm, null, rect, bitmapPaint)
-        }
-        drawDisplayText(canvas, label, cx, 221f, 24f, 0xFFFEF08A.toInt(), outlineWidth = 4f)
-    }
-
     private fun drawBottomKeeperMeter(canvas: Canvas) {
         val golden = logic.isGoldenGloveActive
         val borderCol = if (golden) 0xFFFACC15.toInt() else 0xFF34D399.toInt()
@@ -728,7 +689,11 @@ internal class SoccerGoalieGame(
             paint.color = 0xFFFACC15.toInt()
             canvas.drawCircle(1427f, 996f + trophyBounce, 28f, paint)
         }
-        val title = if (golden) tr("GOLDEN GLOVE!", "دستکش طلایی!") else tr("KEEPER METER", "نوار دروازه‌بان")
+        val title = when {
+            golden -> tr("WIDER REACH", "برد بیشتر")
+            logic.streak > 0 -> tr("SAVES ×${logic.streak}", "مهار پیاپی ×${AppLocale.num(logic.streak)}")
+            else -> tr("GOLDEN GLOVE", "دستکش طلایی")
+        }
         drawDisplayText(
             canvas,
             title,
@@ -741,7 +706,7 @@ internal class SoccerGoalieGame(
         )
         ArcadeArt.drawOutlinedText(
             canvas,
-            "${logic.keeperCharge}%",
+            "${AppLocale.num(logic.keeperCharge)}%",
             1868f,
             986f,
             26f,
@@ -803,7 +768,7 @@ internal class SoccerGoalieGame(
 
     private companion object {
         const val CENTER_X = GameSpace.WIDTH / 2f
-        const val HORIZON_Y = 558f
+        const val HORIZON_Y = 679f
         const val GOAL_LEFT = 132f
         const val GOAL_RIGHT = 1788f
         const val GOAL_TOP = 178f

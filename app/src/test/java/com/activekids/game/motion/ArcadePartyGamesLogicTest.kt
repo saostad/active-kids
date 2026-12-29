@@ -282,6 +282,75 @@ class ArcadePartyGamesLogicTest {
         error("The first toss did not enter the screen")
     }
 
+    private fun incoming(logic: SoccerGoalieLogic, id: Int): SoccerShot {
+        repeat(180) {
+            logic.advance(40L, emptyMap())
+            logic.shots.firstOrNull { it.id == id && it.progress >= 0.78f }?.let { return it }
+        }
+        error("Missing shot $id")
+    }
+
+    private fun glove(x: Float, y: Float) =
+        neutralPose.copy(right = neutralPose.right.copy(hand = Point(x, y)))
+
+    @Test
+    fun keepersSeeASeparateRunUpForEachOpeningShot() {
+        val field = SoccerGoalieLogic(playerCount = 2, difficulty = GameDifficulty.HARD)
+        repeat(20) {
+            field.advance(16, mapOf(0 to neutralPose, 1 to neutralPose))
+            assertEquals(1, field.shots.size)
+        }
+    }
+
+    @Test
+    fun warmupGoalsDoNotGrantProtectionAgainstTheFirstRealGoal() {
+        val field = SoccerGoalieLogic(difficulty = GameDifficulty.HARD)
+        field.heartsAtRisk = false
+        repeat(155) { field.advance(16, emptyMap()) }
+        assertTrue(field.netRipples.isNotEmpty())
+        assertEquals(0, field.collisions)
+        field.heartsAtRisk = true
+        repeat(100) { field.advance(16, emptyMap()) }
+        assertEquals(1, field.collisions)
+        repeat(95) { field.advance(16, emptyMap()) }
+        assertEquals(1, field.collisions)
+    }
+
+    @Test
+    fun keeperPunchCrossingTheBallBetweenFramesWinsBeforeOtherGlove() {
+        val logic = SoccerGoalieLogic(playerCount = 2)
+        val pt = incoming(logic, 1).currentPoint()
+        logic.advance(16, mapOf(1 to glove(pt.x + 150, pt.y), 0 to glove(pt.x - 200, pt.y)))
+        val scores = logic.advance(16, mapOf(1 to glove(pt.x - 150, pt.y), 0 to glove(pt.x, pt.y)))
+        assertEquals(0, scores[0])
+        assertTrue(scores[1] > 0)
+        assertEquals(SaveStyle.PUNCH_CLEAR, logic.events.single().saveStyle)
+        assertTrue(logic.deflected.single().vx < 0)
+    }
+
+    @Test
+    fun keeperCatchesWithoutReboundAndDoesNotSweepAcrossAnAbsence() {
+        val logic = SoccerGoalieLogic()
+        val pt = incoming(logic, 2).currentPoint()
+        logic.advance(16, mapOf(0 to glove(pt.x + 150, pt.y)))
+        logic.advance(16, emptyMap())
+        logic.advance(16, mapOf(0 to glove(pt.x - 150, pt.y)))
+        assertEquals(0, logic.savesCount)
+        logic.advance(16, emptyMap())
+        logic.advance(16, mapOf(0 to glove(pt.x, pt.y)))
+        assertEquals(SaveStyle.CLEAN_CATCH, logic.events.single().saveStyle)
+        assertTrue(logic.deflected.isEmpty())
+    }
+
+    @Test
+    fun keeperRecordsTheActualNetImpactWhenAFrameRunsLong() {
+        val logic = SoccerGoalieLogic()
+        val shot = incoming(logic, 1)
+        logic.advance(690, emptyMap())
+        assertEquals(shot.targetX, logic.netRipples.single().x, 0.01f)
+        assertEquals(shot.targetY, logic.netRipples.single().y, 0.01f)
+    }
+
     @Test
     fun soccerGoalieSavesShotAndConcedesGoalWhenMissed() {
         val logic = SoccerGoalieLogic(playerCount = 2, difficulty = GameDifficulty.MEDIUM)

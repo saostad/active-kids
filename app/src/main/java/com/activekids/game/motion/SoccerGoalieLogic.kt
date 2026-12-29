@@ -1,11 +1,14 @@
 package com.activekids.game.motion
 
+import com.activekids.game.GameSpace
 import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.sin
+
+internal const val SOCCER_SAVE_START = 0.72f
 
 internal enum class SoccerShotKind {
     STANDARD,
@@ -62,6 +65,8 @@ internal data class SoccerShot(
     }
 
     fun currentPoint(): Point = if (!inFlight) Point(startX, startY) else pointAtProgress(progress)
+
+    fun radiusAt(p: Float): Float = 17f + 56f * p.coerceIn(0f, 1f).pow(1.65f)
 
     fun shadowPoint(): Point {
         val p = if (!inFlight) 0f else progress.coerceIn(0f, 1.05f)
@@ -151,12 +156,14 @@ internal class SoccerGoalieLogic(
     private val _saveBursts = mutableListOf<SaveBurstFx>()
     private val _netRipples = mutableListOf<NetRippleFx>()
     private val _events = mutableListOf<SoccerEvent>()
-    private val prevHands = Array(2) { arrayOfNulls<Point>(2) }
+    private val previous = arrayOfNulls<MotionPose>(2)
 
     private var nextId = 1
-    private var spawnTimerMs = 1_200L
+    private var spawnTimerMs = 0L
     private var cleanForHeal = 0
     private var protectedUntilMs = 0L
+    var heartsAtRisk = true
+    var canRecover = false
 
     var elapsedMs = 0L
         private set
@@ -207,7 +214,7 @@ internal class SoccerGoalieLogic(
             }
         }
 
-        val dtSec = (clampedDt / 1000f).coerceIn(0.008f, 0.15f)
+        val dtSec = clampedDt / 1000f
         decayVisualFx(clampedDt, dtSec)
 
         if (_shots.isEmpty() && nextId == 1) {
@@ -216,7 +223,7 @@ internal class SoccerGoalieLogic(
 
         spawnTimerMs += clampedDt
         if (spawnTimerMs >= spawnIntervalMs) {
-            val earlyInFlight = count == 1 && _shots.any { !it.inFlight || it.progress < 0.45f }
+            val earlyInFlight = poses.size <= 1 && _shots.any { !it.inFlight || it.progress < 0.45f }
             if (!earlyInFlight && _shots.size < MAX_SHOTS) {
                 spawnTimerMs -= spawnIntervalMs
                 spawnShot()
@@ -252,22 +259,14 @@ internal class SoccerGoalieLogic(
                 progress = nextProg,
                 spinDeg = (s.spinDeg + s.spinDegPerSec * dtSec) % 360f,
             )
-            val ballPt = updated.currentPoint()
-
-            var saveMatch: Pair<Int, SaveStyle>? = null
-            if (nextProg in 0.72f..1.03f) {
-                for (slot in 0 until count) {
-                    val pose = poses[slot] ?: continue
-                    val style = detectSave(slot, pose, ballPt, effectiveRadius, dtSec)
-                    if (style != null) {
-                        saveMatch = slot to style
-                        break
-                    }
-                }
-            }
+            val saveMatch = if (nextProg >= SOCCER_SAVE_START && s.progress <= SAVE_END) {
+                firstSave(s, updated, poses, effectiveRadius, dtSec)
+            } else null
 
             if (saveMatch != null) {
-                val (savedBySlot, style) = saveMatch
+                val (savedBySlot, style, at, dx) = saveMatch
+                val impact = s.progress + (nextProg - s.progress) * at
+                val ballPt = s.pointAtProgress(impact)
                 it.remove()
                 streak++
                 bestStreak = maxOf(bestStreak, streak)
@@ -315,77 +314,103 @@ internal class SoccerGoalieLogic(
                     _events += SoccerEvent(SoccerEventType.STREAK_MILESTONE, savedBySlot, ballPt.x, ballPt.y, streak = streak)
                 }
                 cleanForHeal++
-                if (cleanForHeal >= HEAL_SAVES && collisions > 0) {
+                if (canRecover && cleanForHeal >= HEAL_SAVES && collisions > 0) {
                     collisions--
                     cleanForHeal = 0
                     _events += SoccerEvent(SoccerEventType.HEART_RECOVERED, savedBySlot, ballPt.x, ballPt.y)
                 }
-                val kickDir = if (ballPt.x >= 960f) 1f else -1f
-                val deflectSpeed = if (style == SaveStyle.PUNCH_CLEAR || style == SaveStyle.KICK_SAVE) 620f else 430f
-                _deflected += DeflectedBall(
-                    x = ballPt.x,
-                    y = ballPt.y,
-                    vx = kickDir * deflectSpeed,
-                    vy = if (style == SaveStyle.KICK_SAVE) -640f else -460f,
-                    radius = 58f,
-                    isGolden = updated.isGolden,
-                    spinDegPerSec = kickDir * 680f,
-                )
-            } else if (nextProg > 1.03f) {
+                if (style != SaveStyle.CLEAN_CATCH) {
+                    val kickDir = if (style == SaveStyle.PUNCH_CLEAR && dx != 0f) kotlin.math.sign(dx)
+                        else if (ballPt.x >= 960f) 1f else -1f
+                    val deflectSpeed = if (style == SaveStyle.PUNCH_CLEAR || style == SaveStyle.KICK_SAVE) 620f else 430f
+                    _deflected += DeflectedBall(
+                        x = ballPt.x,
+                        y = ballPt.y,
+                        vx = kickDir * deflectSpeed,
+                        vy = if (style == SaveStyle.KICK_SAVE) -640f else -460f,
+                        radius = s.radiusAt(impact),
+                        isGolden = updated.isGolden,
+                        spinDegPerSec = kickDir * 680f,
+                    )
+                }
+            } else if (nextProg > SAVE_END) {
                 it.remove()
                 streak = 0
                 cleanForHeal = 0
                 netFlashMs = 440L
                 if (_netRipples.size >= MAX_RIPPLES) _netRipples.removeAt(0)
-                _netRipples += NetRippleFx(ballPt.x, ballPt.y)
+                _netRipples += NetRippleFx(s.targetX, s.targetY)
                 if (elapsedMs >= protectedUntilMs) {
-                    collisions++
-                    protectedUntilMs = elapsedMs + heartRecoveryMs
-                    _events += SoccerEvent(SoccerEventType.GOAL_CONCEDED, 0, ballPt.x, ballPt.y)
+                    if (heartsAtRisk) {
+                        collisions++
+                        protectedUntilMs = elapsedMs + heartRecoveryMs
+                    }
+                    _events += SoccerEvent(SoccerEventType.GOAL_CONCEDED, 0, s.targetX, s.targetY)
                 }
             } else {
                 it.set(updated)
             }
         }
 
-        for (slot in 0 until count) {
-            val pose = poses[slot]
-            prevHands[slot][0] = pose?.left?.hand
-            prevHands[slot][1] = pose?.right?.hand
-        }
+        for (slot in 0 until count) previous[slot] = poses[slot]
         return gained
     }
 
-    private fun detectSave(slot: Int, pose: MotionPose, ballPt: Point, radius: Float, dtSec: Float): SaveStyle? {
-        val hands = arrayOf(pose.left.hand, pose.right.hand)
-        for (h in 0..1) {
-            val hand = hands[h] ?: continue
-            if (hypot(hand.x - ballPt.x, hand.y - ballPt.y) <= radius) {
-                val prev = prevHands[slot][h] ?: hand
-                val speed = hypot(hand.x - prev.x, hand.y - prev.y) / dtSec
-                return when {
-                    speed >= PUNCH_CLEAR_SPEED_PX_SEC -> SaveStyle.PUNCH_CLEAR
-                    abs(ballPt.x - 960f) >= 420f -> SaveStyle.DIVE_SAVE
+    private data class Save(val slot: Int, val style: SaveStyle, val at: Float, val dx: Float)
+
+    /** Clip both trajectories to the playable part of the shot before comparing keepers. */
+    private fun firstSave(
+        shot: SoccerShot, next: SoccerShot, poses: Map<Int, MotionPose>, radius: Float, dtSec: Float,
+    ): Save? {
+        val delta = next.progress - shot.progress
+        val from = ((SOCCER_SAVE_START - shot.progress) / delta).coerceIn(0f, 1f)
+        val to = ((SAVE_END - shot.progress) / delta).coerceIn(from, 1f)
+        val a = shot.pointAtProgress(maxOf(SOCCER_SAVE_START, shot.progress))
+        val b = shot.pointAtProgress(minOf(SAVE_END, next.progress))
+        var first: Save? = null
+        for (slot in previous.indices) {
+            if (slot >= playerCount) break
+            val pose = poses[slot] ?: continue
+            val old = previous[slot]
+            fun consider(point: Point?, last: Point?, glove: Boolean = false, foot: Boolean = false) {
+                if (point == null) return
+                // A lost limb or tracker discontinuity cannot sweep across the screen.
+                val start = last?.takeIf { it.distanceTo(point) <= GameSpace.HEIGHT / 3f }
+                val dx = if (start == null) 0f else point.x - start.x
+                val dy = if (start == null) 0f else point.y - start.y
+                val t = if (start == null) {
+                    if (to < 1f || point.distanceTo(b) > radius) return
+                    1f
+                } else {
+                    val hit = firstDiscContact(
+                        start.x + dx * from - a.x, start.y + dy * from - a.y,
+                        start.x + dx * to - b.x, start.y + dy * to - b.y, radius,
+                    ) ?: return
+                    from + hit * (to - from)
+                }
+                if (t >= (first?.at ?: Float.POSITIVE_INFINITY)) return
+                val seconds = pose.sampleIntervalMs?.takeIf { it > 0 }?.let { it / 1000f } ?: dtSec
+                val style = when {
+                    foot -> SaveStyle.KICK_SAVE
+                    glove && start != null && point.distanceTo(start) >= PUNCH_CLEAR_SPEED_PX_SEC * seconds ->
+                        SaveStyle.PUNCH_CLEAR
+                    abs(shot.pointAtProgress(shot.progress + delta * t).x - 960f) >= 420f -> SaveStyle.DIVE_SAVE
                     else -> SaveStyle.CLEAN_CATCH
                 }
+                first = Save(slot, style, t, dx)
             }
+            consider(pose.left.hand, old?.left?.hand, glove = true)
+            consider(pose.right.hand, old?.right?.hand, glove = true)
+            consider(pose.leftLeg?.foot, old?.leftLeg?.foot, foot = true)
+            consider(pose.rightLeg?.foot, old?.rightLeg?.foot, foot = true)
+            consider(pose.left.elbow, old?.left?.elbow)
+            consider(pose.right.elbow, old?.right?.elbow)
+            consider(pose.left.shoulder, old?.left?.shoulder)
+            consider(pose.right.shoulder, old?.right?.shoulder)
+            consider(pose.shoulderCenter, old?.shoulderCenter)
+            consider(pose.hipCenter, old?.hipCenter)
         }
-        val feet = listOfNotNull(pose.leftLeg?.foot, pose.rightLeg?.foot)
-        if (feet.any { hypot(it.x - ballPt.x, it.y - ballPt.y) <= radius }) {
-            return SaveStyle.KICK_SAVE
-        }
-        val bodyBlockers = buildList {
-            pose.left.elbow?.let(::add)
-            pose.right.elbow?.let(::add)
-            add(pose.left.shoulder)
-            add(pose.right.shoulder)
-            add(pose.shoulderCenter)
-            add(pose.hipCenter)
-        }
-        if (bodyBlockers.any { hypot(it.x - ballPt.x, it.y - ballPt.y) <= radius }) {
-            return if (abs(ballPt.x - 960f) >= 420f) SaveStyle.DIVE_SAVE else SaveStyle.CLEAN_CATCH
-        }
-        return null
+        return first
     }
 
     private fun decayVisualFx(clampedDt: Long, dtSec: Float) {
@@ -400,7 +425,7 @@ internal class SoccerGoalieLogic(
                 defIt.set(
                     d.copy(
                         x = d.x + d.vx * dtSec,
-                        y = d.y + nvy * dtSec,
+                        y = d.y + (d.vy + nvy) * .5f * dtSec,
                         vy = nvy,
                         radius = (d.radius * (1f - dtSec * 0.42f)).coerceAtLeast(18f),
                         angleDeg = (d.angleDeg + d.spinDegPerSec * dtSec) % 360f,
@@ -456,7 +481,7 @@ internal class SoccerGoalieLogic(
         _shots += SoccerShot(
             id = idx,
             startX = 960f + sin(phase * 0.6).toFloat() * 45f,
-            startY = 590f,
+            startY = 710f,
             targetX = targetX,
             targetY = targetY,
             curveX = curveX,
@@ -472,6 +497,7 @@ internal class SoccerGoalieLogic(
     }
 
     private companion object {
+        const val SAVE_END = 1.03f
         const val MAX_SHOTS = 3
         const val MAX_BURSTS = 8
         const val MAX_RIPPLES = 4

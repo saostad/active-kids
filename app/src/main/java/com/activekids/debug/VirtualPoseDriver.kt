@@ -95,6 +95,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
     private val lavaBodyCx = FloatArray(4) { Float.NaN }
     private val volleyBodyCx = FloatArray(4) { Float.NaN }
     private val bubbleBodyCx = FloatArray(4) { Float.NaN }
+    private val keeperBodyCx = FloatArray(2) { Float.NaN }
     private val fruitBodyCx = FloatArray(4) { Float.NaN }
 
     private val backdrop: Bitmap by lazy { createLivingRoomBackdrop() }
@@ -120,6 +121,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         lavaBodyCx.fill(Float.NaN)
         volleyBodyCx.fill(Float.NaN)
         bubbleBodyCx.fill(Float.NaN)
+        keeperBodyCx.fill(Float.NaN)
         fruitBodyCx.fill(Float.NaN)
         engine.simulatedInputActive = true
         engine.simulatedRosterActive = testRoster
@@ -564,33 +566,26 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                     ?: zoneShots.firstOrNull()
                     ?: if (totalPlayers == 1) game.nextShotForSim else null
                 val shY = baseHipY - torso
-                if (shot == null || !shot.inFlight) {
-                    buildStandingPose(
-                        baseCx,
-                        baseHipY,
-                        torso,
-                        smoothHand(slot, 0, baseCx - torso * 0.85f, shY + torso * 0.20f, 70f),
-                        smoothHand(slot, 1, baseCx + torso * 0.85f, shY + torso * 0.20f, 70f),
-                        mirror,
-                    )
-                } else {
-                    val aim = if (shot.progress >= 0.68f) shot.currentPoint() else Point(shot.targetX, shot.targetY)
-                    val minCx = if (totalPlayers >= 2 && baseCx < 960f) 240f else if (totalPlayers >= 2) 980f else 280f
-                    val maxCx = if (totalPlayers >= 2 && baseCx < 960f) 940f else 1680f
-                    val cx = aim.x.coerceIn(minCx, maxCx)
-                    val lx = if (aim.x <= cx) aim.x else cx - torso * 0.72f
-                    val rx = if (aim.x > cx) aim.x else cx + torso * 0.72f
-                    val ly = if (aim.x <= cx) aim.y else shY + torso * 0.25f
-                    val ry = if (aim.x > cx) aim.y else shY + torso * 0.25f
-                    buildStandingPose(
-                        cx,
-                        baseHipY,
-                        torso,
-                        smoothHand(slot, 0, lx, ly, 92f),
-                        smoothHand(slot, 1, rx, ry, 92f),
-                        mirror,
-                    )
+                val aim = shot?.takeIf { it.inFlight }?.let {
+                    if (it.progress >= .68f) it.currentPoint() else Point(it.targetX, it.targetY)
                 }
+                val leftSide = baseCx < GameSpace.WIDTH / 2
+                val minCx = if (totalPlayers >= 2 && !leftSide) 980f else 280f
+                val maxCx = if (totalPlayers >= 2 && leftSide) 940f else 1680f
+                val old = keeperBodyCx[slot].takeIf { it.isFinite() } ?: baseCx
+                val goal = (aim?.x ?: baseCx).coerceIn(minCx, maxCx)
+                val cx = old + (goal - old).coerceIn(-18f, 18f)
+                keeperBodyCx[slot] = cx
+                fun glove(hand: Int): Point {
+                    val side = if (hand == 0) -1f else 1f
+                    val shoulder = Point(cx + side * .36f * torso, shY)
+                    val target = if (aim != null && (aim.x <= cx) == (hand == 0)) aim
+                        else Point(cx + side * .85f * torso, shY + .2f * torso)
+                    val pt = smoothHand(slot, hand, target.x, target.y, 65f)
+                    val k = minOf(1f, torso * 1.18f / pt.distanceTo(shoulder).coerceAtLeast(1f))
+                    return Point(shoulder.x + k * (pt.x - shoulder.x), shY + k * (pt.y - shY))
+                }
+                buildStandingPose(cx, baseHipY, torso, glove(0), glove(1), mirror)
             }
             is FloorIsLavaGame -> {
                 val safeRocks = game.safeStoneXsForSim.sorted()
