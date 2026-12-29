@@ -111,6 +111,11 @@ Trail Dash and the checklist for reviewing each game on the emulator and TV.
   Everyone else is ordered by distance left. Every finisher opens the next act.
   Computer racers have the same heart and recovery rules. A racer with zero hearts
   drops out, stops attacking and appears as out of the race in the results.
+  In races with opponents, three glowing **?** boxes appear across the lanes on foot and
+  in flight. Collect one to equip a ball, rocket or bomb immediately. Your previous item
+  becomes next in line. Each racer chooses independently. Change **Question box rows**
+  in Trail Dash settings to adjust spacing or turn them off. A spring only boosts a jump
+  you start as you approach it. Running over a spring no longer launches you automatically.
   **Starting throws** gives each racer 12 throws by default. Kick once per throw.
   The pack refills at checkpoints, special track sections, flight bridges and changes
   of district in World Tour. Extra pickups and the loaded weapon carry over. Set this to

@@ -76,7 +76,7 @@ internal enum class TrailPowerUp(
 
 internal enum class TrailTrackItemKind {
     DASH_PAD, ITEM_BOX, HEART,
-    /** Throws the runner high over whatever comes next. */
+    /** Increases the height of a jump made at this pad. */
     SPRING,
     /** Breaks into coins. */
     POT,
@@ -175,6 +175,7 @@ internal class TrailRunner(val slot: Int, jumpMs: Long, kickFraction: Float, pri
     internal val kick = TrailKick(kickFraction)
     internal var wasHandRaised = false
     internal var leapMs = jumpMs
+    internal var hopLeadMs = 0L
     internal var laneLeft: TrailLane? = null
     internal var laneLeftAtMs = 0L
     /** The side the runner was on last: -1 or 1. */
@@ -239,6 +240,19 @@ internal class TrailRunner(val slot: Int, jumpMs: Long, kickFraction: Float, pri
         if (heldThrow == null) reload()
     }
 
+    val stowed = ArrayDeque<TrailThrow>()
+    var nextWeapon = slot
+        private set
+
+    /** Put the actual prize in hand. The old weapon goes to the front of the reserve. */
+    fun collect(kind: TrailThrow) {
+        heldThrow?.let {
+            stowed.addFirst(it)
+            reserve++
+        }
+        heldThrow = kind
+    }
+
     fun spendThrow() {
         throwsMade++
         heldThrow = null
@@ -248,7 +262,7 @@ internal class TrailRunner(val slot: Int, jumpMs: Long, kickFraction: Float, pri
     private fun reload() {
         if (reserve == 0) return
         reserve--
-        heldThrow = TrailThrow.entries[(slot + throwsMade) % TrailThrow.entries.size]
+        heldThrow = stowed.removeFirstOrNull() ?: TrailThrow.entries[nextWeapon++ % TrailThrow.entries.size]
     }
 
     var heldThrow: TrailThrow? = null
@@ -324,6 +338,7 @@ internal class TrailDashLogic(
     private val duckFraction: Float = AppSettings().runnerDuckPercent / 100f,
     private val motionTuning: BodyMotionTuning = DEFAULT_BODY_MOTION_TUNING,
     private val jumpRules: GameMechanics = GameMechanics(),
+    private val raceSeed: Int = 0,
     /** How strongly boosts, coins and later levels speed up the course itself, 0..1. */
     private val speedGain: Float = 0f,
     private val paceScale: Float = 1f,
@@ -362,7 +377,8 @@ internal class TrailDashLogic(
 
     private var section: TrailSection? = null
     private var launched = false
-    private var nextThrowAtMs = startCourseMs + throwEveryMs / 2
+    private val boxEveryMs = (jumpRules.runnerBoxSeconds * 1000).toLong()
+    private var nextBoxMs = startMs + minOf(approachMs, boxEveryMs) / 2
     /** Friends run along, so there is somebody to kick things at. */
     var rivals = false
     private val _incoming = ArrayList<TrailIncoming>()
@@ -816,7 +832,6 @@ internal class TrailDashLogic(
         private val coins = ArrayList<TrailCoin>()
         private val obstacles = ArrayList<TrailObstacle>()
         private val items = ArrayList<TrailTrackItem>()
-        private var lastThrowMs = 0L
 
         private fun ms(metres: Float) = (metres / metresPerMs).toLong()
         private fun anyLane() = TrailLane.entries[random.nextInt(TrailLane.entries.size)]
@@ -835,7 +850,6 @@ internal class TrailDashLogic(
                 val sky = checkNotNull(section.sky)
                 for (i in 1..9) coins += TrailCoin(TrailLane.CENTER, ms(section.start + i * TrailSection.LEAP / 10f), road = sky)
             }
-            if (lastThrowMs > 0L) nextThrowAtMs = lastThrowMs + throwEveryMs
             pendingCoins += coins.filter { it.arrivesAtMs > courseMs }.sortedBy { it.arrivesAtMs }
             pending += obstacles.filter { it.arrivesAtMs > courseMs }.sortedBy { it.arrivesAtMs }
             pendingItems += items.filter { it.arrivesAtMs > courseMs }.sortedBy { it.arrivesAtMs }
@@ -894,20 +908,6 @@ internal class TrailDashLogic(
                     items += TrailTrackItem(TrailLane.CENTER, if (heart) TrailTrackItemKind.HEART else TrailTrackItemKind.ITEM_BOX, (holes[0] + holes[1]) / 2, if (heart) null else pickPowerUpForBox(), road)
                 }
             }
-            // Every road of a fork has one, whichever the runner takes.
-            if (throwDue(from)) freeSpot(road, from, to)?.let { (lane, at) ->
-                items += TrailTrackItem(lane, TrailTrackItemKind.THROW, at, road = road, throwable = anyThrow())
-                lastThrowMs = maxOf(lastThrowMs, at)
-            }
-        }
-
-        private fun freeSpot(road: TrailRoad, from: Long, to: Long): Pair<TrailLane, Long>? {
-            repeat(8) {
-                val at = from + ((to - from) * (0.15f + 0.7f * random.nextFloat())).toLong()
-                val lane = anyLane()
-                if (obstacles.none { it.road == road && it.blocks(lane) && abs(it.arrivesAtMs - at) < 420L } && items.none { it.road == road && it.lane == lane && abs(it.arrivesAtMs - at) < 200L }) return lane to at
-            }
-            return null
         }
 
         /** A band of coins that winds over the lanes. */
@@ -932,8 +932,40 @@ internal class TrailDashLogic(
         }
     }
 
-    private fun throwDue(afterMs: Long) = rivals && throwEveryMs > 0L && afterMs >= nextThrowAtMs
-    private fun anyThrow() = TrailThrow.entries[random.nextInt(TrailThrow.entries.size)]
+    /** Fill a complete row on each open branch. Use course time for identical placements
+     * regardless of speed. A separate roll keeps prizes independent of obstacle RNG. */
+    private fun supplyRows(untilMs: Long, plan: TrailPlan) {
+        if (boxEveryMs <= 0L || throwEveryMs <= 0L) return
+        if (!rivals) {
+            pendingItems.removeAll { it.kind == TrailTrackItemKind.THROW }
+            nextBoxMs = courseMs + minOf(approachMs, boxEveryMs) / 2
+            return
+        }
+        val room = minOf(spacingMs, jumpMs) / 2
+        while (nextBoxMs <= untilMs) {
+            val at = nextBoxMs
+            if (stage != null && actMs > 0 && at >= actMs - approachMs) break
+            val distance = at * plan.metresPerMs
+            val section = plan.at(distance)
+            val roads = section?.roads?.keys ?: setOf(TrailRoad.MAIN)
+            val crowded = pending.any { abs(it.arrivesAtMs - at) < room } ||
+                pendingItems.any { abs(it.arrivesAtMs - at) < room } ||
+                (section != null && (!section.splits || roads.any { !section.paved(it, distance) } ||
+                    section.spread(distance) < TrailSection.HALF * 2f))
+            if (crowded) {
+                nextBoxMs += room.coerceAtLeast(1)
+                continue
+            }
+            if (at > courseMs) {
+                val prizes = TrailThrow.entries.shuffled(Random(raceSeed xor at.toInt()))
+                for (road in roads) for (lane in TrailLane.entries) {
+                    pendingItems += TrailTrackItem(lane, TrailTrackItemKind.THROW, at, road = road,
+                        throwable = prizes[lane.ordinal])
+                }
+            }
+            nextBoxMs += boxEveryMs
+        }
+    }
 
     private fun scatter(afterMs: Long, gapMs: Long, openLane: TrailLane) {
         val plan = plan ?: return
@@ -941,10 +973,6 @@ internal class TrailDashLogic(
         if (plan.near((middle + SPRING_MS) * plan.metresPerMs, SPRING_MS * 2 * plan.metresPerMs, 0f) != null) return
         val lane = TrailLane.entries[random.nextInt(TrailLane.entries.size)]
         when {
-            throwDue(afterMs) -> {
-                pendingItems += TrailTrackItem(openLane, TrailTrackItemKind.THROW, middle, throwable = anyThrow())
-                nextThrowAtMs = middle + throwEveryMs
-            }
             random.nextFloat() < 0.16f -> {
                 pendingItems += TrailTrackItem(openLane, TrailTrackItemKind.SPRING, middle)
                 for (i in 1..7) {
@@ -1022,9 +1050,21 @@ internal class TrailDashLogic(
                 !airborne && r.jumpArmed && liftAboveBase >= jumpFraction
             }
             if (jumpDetected) {
+                // Springs amplify a deliberate jump near the pad. Running across a
+                // spring never initiates a second takeoff or interrupts a landing.
+                val spring = pendingItems.firstOrNull { item ->
+                    item.kind == TrailTrackItemKind.SPRING && item.lane == r.lane &&
+                        (item.arrivesAtMs - courseMs) / courseRate in -dtMs.toFloat()..jumpMs / 2f &&
+                        onPath(item.road, item.arrivesAtMs)
+                }
                 r.jumpStartedAtMs = elapsedMs
-                r.leapMs = jumpMs
-                r.sprung = false
+                // A live camera estimate describes an earlier instant. Show the rise
+                // immediately while preserving the full gameplay and landing window.
+                r.hopLeadMs = if (pose?.captureMs == null) 0L else
+                    minOf(motionTuning.leadMs, pose.sampleIntervalMs ?: 0L)
+                r.sprung = spring != null
+                r.leapMs = if (r.sprung) SPRING_MS else jumpMs
+                if (r.sprung) _events += TrailEvent(TrailEventType.SPRING, r.lane, slot = r.slot)
                 if (flying && r.tricks < MAX_TRICKS) {
                     r.tricks++
                     r.bonusPoints += 3
@@ -1401,6 +1441,7 @@ internal class TrailDashLogic(
             nextArrivalMs += waveGap
         }
         if (plan == null) return
+        supplyRows(courseMs + lookAheadMs, plan)
         // Things from different sources overlap in time.
         if (pendingCoins.asSequence().zipWithNext().any { (a, b) -> a.arrivesAtMs > b.arrivesAtMs }) pendingCoins.sortBy { it.arrivesAtMs }
         if (pendingItems.asSequence().zipWithNext().any { (a, b) -> a.arrivesAtMs > b.arrivesAtMs }) pendingItems.sortBy { it.arrivesAtMs }
@@ -1437,13 +1478,7 @@ internal class TrailDashLogic(
             for (r in sortedRunners) {
                 if (r.eliminated || item.lane != r.lane) continue
                 when (item.kind) {
-                    TrailTrackItemKind.SPRING -> if (!airborne(r)) {
-                        r.jumpStartedAtMs = elapsedMs
-                        r.leapMs = SPRING_MS
-                        r.sprung = true
-                        r.ducking = false
-                        _events += TrailEvent(TrailEventType.SPRING, r.lane, slot = r.slot)
-                    }
+                    TrailTrackItemKind.SPRING -> Unit // Handled at takeoff.
                     TrailTrackItemKind.POT -> {
                         r.coinsCollected += POT_COINS
                         r.rings += POT_COINS
@@ -1453,8 +1488,7 @@ internal class TrailDashLogic(
                         _events += TrailEvent(TrailEventType.POT, r.lane, POT_COINS, slot = r.slot)
                     }
                     TrailTrackItemKind.THROW -> {
-                        if (r.heldThrow == null) r.heldThrow = item.throwable
-                        else r.extraThrow()
+                        r.collect(checkNotNull(item.throwable))
                         _events += TrailEvent(TrailEventType.THROW_PICKUP, r.lane, slot = r.slot, throwable = item.throwable)
                     }
                     TrailTrackItemKind.HEART -> {

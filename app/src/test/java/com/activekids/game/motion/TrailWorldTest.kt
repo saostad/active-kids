@@ -172,6 +172,7 @@ class TrailWorldTest {
         used += listOf("tide_boom", "tide_sail", "tide_crab")
         used += listOf("pad", "box", "heart", "spring", "pot", "orb", "goal", "bunny", "chick", "penguin", "dragon", "dragonbody")
         used += TrailThrow.entries.map { it.mesh }
+        used += TrailLane.entries.map { "relay_${it.ordinal}" }
         used += zones.map { "cave$it" }
         val coast = TrailZone.TIDAL_ISLES
         for (act in 1..TrailStage.ACTS) {

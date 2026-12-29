@@ -94,6 +94,10 @@ class TrailActTest {
                 if (mine.kind == TrailObstacleKind.LOG || mine.kind == TrailObstacleKind.GAP) jumpAt = now
                 if (mine.kind == TrailObstacleKind.VINE) duckUntil = now + 500L
             }
+            if (skill > 0f && now - jumpAt > 700L && trail.trackItems.any {
+                    it.kind == TrailTrackItemKind.SPRING && it.lane == trail.lane &&
+                        ahead(it.arrivesAtMs) in 100L..260L && trail.onPath(it.road, it.arrivesAtMs)
+                }) jumpAt = now
             if (skill > 0f && fork?.kind == TrailSpecial.HIGH_ROAD && fork.start - course * plan.metresPerMs in 0f..9f && now - jumpAt > 700L) jumpAt = now
             val up = ((now - jumpAt) / 400f).let { if (it < 0f || it > 1f) 0f else kotlin.math.sin(it * Math.PI.toFloat()) * 0.45f }
             val down = if (now < duckUntil) 0.3f else 0f
@@ -176,6 +180,22 @@ class TrailActTest {
             }
             assertEquals(setOf(TrailObstacleKind.LOG, TrailObstacleKind.VINE), moves)
         }
+    }
+
+    @Test
+    fun walkingAcrossASpringNeverStartsAJump() {
+        val plan = TrailPlan(7, .03f, 800f, 0f, 250f)
+        val trail = TrailDashLogic(2000, 1400, .55f, .25f, 600, Random(13), enableAdvancedFeatures = true, plan = plan)
+        trail.calibrate(center, torso)
+        var crossed = 0
+        repeat(5000) {
+            val next = trail.trackItems.firstOrNull { it.kind == TrailTrackItemKind.SPRING }
+            val x = if (next == null) center.x else center.x + (next.lane.ordinal - 1) * torso
+            trail.advance(16L, Point(x, center.y))
+            if (next != null && trail.courseMs >= next.arrivesAtMs && trail.lane == next.lane) crossed++
+            assertTrue(trail.jumpProgress >= 1f)
+        }
+        assertTrue(crossed > 0)
     }
 
     @Test

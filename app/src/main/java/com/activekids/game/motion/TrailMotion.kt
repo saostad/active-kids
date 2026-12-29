@@ -11,6 +11,14 @@ internal object TrailMotion {
         return 4f * t * (1f - t)
     }
 
+    /** Ease out the camera lead before the apex. The downward half, clearance
+     * and touchdown are unchanged and the rise stays monotonic. */
+    fun hop(phase: Float, leadMs: Long, jumpMs: Long): Float {
+        val remaining = (1f - 2f * phase).coerceIn(0f, 1f)
+        val lead = minOf(leadMs.toFloat() / jumpMs, .25f) * remaining * remaining
+        return arc(phase + lead)
+    }
+
     /** Secondary impulse falls away with 3D distance. The direct hit always receives full force. */
     fun blastForce(radius: Float, dx: Float, dy: Float, dz: Float): Float {
         if (radius <= 0f) return 0f

@@ -86,6 +86,18 @@ internal class FlightMoves(private val rules: AppSettings, private val slot: Int
         private set
     private val reload = rules.runnerThrowEverySeconds * 1000L
     private val enabled get() = reload > 0L
+    var rivals = false
+        private set
+    val stowed = ArrayDeque<TrailThrow>()
+
+    fun collect(kind: TrailThrow) {
+        held?.let {
+            stowed.addFirst(it)
+            reserve++
+        }
+        held = kind
+        reloadMs = 0
+    }
 
     fun clearInput() {
         body.clearMotion()
@@ -104,6 +116,7 @@ internal class FlightMoves(private val rules: AppSettings, private val slot: Int
     /** Returns a rising edge, never a level. Holding a kick cannot fire a reload. */
     fun update(dtMs: Long, pose: MotionPose, multiplayer: Boolean, race: JetstreamRace): Boolean {
         if (dtMs <= 0) return false
+        rivals = multiplayer && enabled
         jumpLeft = (jumpLeft - dtMs).coerceAtLeast(0)
         protectedMs = (protectedMs - dtMs).coerceAtLeast(0)
         reloadMs = (reloadMs - dtMs).coerceAtLeast(0)
@@ -161,8 +174,7 @@ internal class FlightMoves(private val rules: AppSettings, private val slot: Int
         ready = false
         if (reserve > 0) {
             reserve--
-            held = TrailThrow.entries[(slot + loadNumber) % TrailThrow.entries.size]
-            loadNumber++
+            held = stowed.removeFirstOrNull() ?: TrailThrow.entries[(slot + loadNumber++) % TrailThrow.entries.size]
         } else reloadMs = reload
         return shot
     }

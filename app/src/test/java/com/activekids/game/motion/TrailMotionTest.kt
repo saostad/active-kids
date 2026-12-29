@@ -6,6 +6,20 @@ import org.junit.Test
 
 class TrailMotionTest {
     @Test
+    fun aLateCameraFrameShowsLiftAtOnceButCannotTurnOneJumpIntoTwo() {
+        assertEquals(0f, TrailMotion.hop(0f, 0, 600), 0f)
+        assertTrue(TrailMotion.hop(0f, 66, 600) > 0f)
+        var previous = 0f
+        for (n in 0..100) {
+            val t = n / 100f
+            val h = TrailMotion.hop(t, 120, 400)
+            if (n <= 50) assertTrue(h >= previous) else assertEquals(TrailMotion.arc(t), h, 0f)
+            previous = h
+        }
+        assertEquals(0f, previous, 0f)
+    }
+
+    @Test
     fun takeoffAndLandingAreUprightWithTheTuckHalfwayAcross() {
         assertEquals(0f, TrailMotion.arc(0f), 0f)
         assertEquals(1f, TrailMotion.arc(.5f), 0f)

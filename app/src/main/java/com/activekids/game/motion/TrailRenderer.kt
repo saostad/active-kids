@@ -331,8 +331,8 @@ internal class TrailRenderer(private val assets: AssetManager) {
         tex[0]
     }
 
-    private fun course() = flightCourse ?: JetstreamCourse(assets, noiseTex, ::texture) { kind, scale ->
-        val mesh = meshes.getValue(kind.mesh)
+    private fun course() = flightCourse ?: JetstreamCourse(assets, noiseTex, ::texture) { name, scale ->
+        val mesh = meshes.getValue(name)
         glBindVertexArray(mesh.vao)
         glUniform1f(scale, mesh.scale)
         glDrawElements(GL_TRIANGLES, mesh.indices, GL_UNSIGNED_SHORT, 0)

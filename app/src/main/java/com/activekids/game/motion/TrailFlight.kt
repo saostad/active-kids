@@ -253,6 +253,7 @@ internal class TrailFlightParty(
                 val prevRings = run.race.totalRings
                 val rolling = run.race.rolling
                 val outcome = run.advanceFlight(dtMs, pose)
+                if (run.collectedBox) cue(SoundFx.Sfx.SPARKLE)
                 if (run.race.totalRings > prevRings) cue(when (run.race.ringCount) {
                     1 -> SoundFx.Sfx.JET_RING_LOW
                     2 -> SoundFx.Sfx.JET_RING_MID
@@ -487,6 +488,19 @@ internal class TrailFlightRun(
     private var wasActivated = false
     val race = JetstreamRace(rules, Random(seed), route, computer?.pace ?: 1f, computer?.row ?: 0, finishMetres)
     val moves = FlightMoves(rules, slot)
+    private val boxSeed = seed
+    private val boxPeriod = if (rules.mechanics.runnerBoxSeconds <= 0f) 0 else
+        (rules.mechanics.runnerBoxSeconds * rules.jetSpeedKmh / (3.6f * rules.jetSpacingMeters)).roundToInt().coerceAtLeast(1)
+    private val boxReveal = rules.mechanics.runnerEffectLifeMs
+    private var revealLeft = 0L
+    var collectedBox = false
+        private set
+    private fun boxRow(): Float? {
+        if (!moves.rivals || boxPeriod <= 0 || race.lastStraight || race.branch != null ||
+            (race.checkpoint - 1) % boxPeriod != 0) return null
+        val span = race.remaining + race.sincePass
+        return (FlightRings.FIRST * .6f * span - race.sincePass).takeIf { it > 0f }
+    }
     val attacks = if (computer == null) TrailAttacks(rules) else null
     private var view: RallyFrame? = null
     private var rank = 0
@@ -746,8 +760,25 @@ internal class TrailFlightRun(
         val relay = race.trick == FlightTrick.RELAY && !race.bypassed
 
         val chosen = race.branch?.section?.roads?.get(race.road)
+        collectedBox = false
+        revealLeft = (revealLeft - dtMs).coerceAtLeast(0L)
+        val nextBoxes = boxRow()
+        val wasAt = race.distance
+        val previousLane = race.position
         blastMs = (blastMs - dtMs).coerceAtLeast(0L)
         race.advance(dtMs, steering.read(dtMs, pose, race), race.armsOut(pose), altitude, bank + blastSpin)
+        if (nextBoxes != null && race.distance - wasAt >= nextBoxes) {
+            val t = nextBoxes / (race.distance - wasAt)
+            val side = previousLane + (race.position - previousLane) * t
+            val lane = FlightBoxes.lane(side)
+            if (FlightBoxes.touches(lane, side, altitude, size)) {
+                val prize = TrailThrow.entries.shuffled(Random(boxSeed xor prevCheckpoint))[lane]
+                moves.collect(prize)
+                collectedBox = true
+                revealLeft = boxReveal.toLong()
+                if (computer == null) effects.jet(TrailEffects.Kind.COLLECT)
+            }
+        }
         if ((bridgeEntry && race.checkpoint != prevCheckpoint) ||
             (beforeMidpoint && race.distance >= halfway && !fromCheckpoint)) moves.restock()
         bridge = race.bridge
@@ -981,6 +1012,7 @@ internal class TrailFlightRun(
             trick = race.trick.takeUnless { race.bypassed },
             breach = breachProgress,
             rivals = visible,
+            boxes = boxRow()?.let { FlightBoxes(it * SCALE) },
             shots = if (racing) pilots.mapNotNull { target ->
                 val shot = target.moves.incoming ?: return@mapNotNull null
                 if (shot.by != slot && target !== this) return@mapNotNull null
@@ -1174,11 +1206,12 @@ internal class TrailFlightRun(
         if (rank > 0 && held != null) {
             val x = if (onRight) width - pad - 56f else pad + 56f
             val y = 205f
-            drawWeapon(canvas, held, x, y, 48f, if (moves.ready) 1f else 0f, held.accentColor)
+            val reveal = TrailMotion.arc(revealLeft.toFloat() / boxReveal)
+            drawWeapon(canvas, held, x, y, 48f * (1f + .34f * reveal), if (moves.ready) 1f else 0f, held.accentColor)
             if (moves.reserve > 0) ArcadeArt.drawDisplayText(canvas, AppLocale.num(moves.reserve + 1),
                 x + 38f, y + 48f, 32f, Color.WHITE, outlineWidth = 5f)
             val direction = if (onRight) -1f else 1f
-            assets.drawReserve(canvas, x, y, 48f, direction, moves.reserve, slot + moves.loadNumber, bitmapPaint, rect)
+            assets.drawReserve(canvas, x, y, 48f, direction, moves.reserve, slot + moves.loadNumber, moves.stowed, bitmapPaint, rect)
             val label = when {
                 !moves.ready || race.trick == FlightTrick.BREAK -> null
                 moves.byHand -> tr("Feet hidden · Raise hand", "پاها پیدا نیست، دستت رو ببر بالا")

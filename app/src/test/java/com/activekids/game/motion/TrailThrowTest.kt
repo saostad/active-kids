@@ -69,6 +69,30 @@ class TrailThrowTest {
     }
 
     @Test
+    fun threeMysteryBoxesPerRowGiveOneRealWeaponWithoutDiscardingTheOldOne() {
+        val m = Match(settings = base.copy(runnerOpeningThrows = 12))
+        m.play(96L)
+        val me = m.runner(0)
+        val old = me.heldThrow
+        val row = m.run(0).trail.trackItems.filter { it.kind == TrailTrackItemKind.THROW }
+        val first = row.filter { it.arrivesAtMs == row.first().arrivesAtMs }
+        assertEquals(TrailLane.entries.toSet(), first.map { it.lane }.toSet())
+        assertEquals(TrailThrow.entries.toSet(), first.map { it.throwable }.toSet())
+        val selected = first.single { it.lane == TrailLane.CENTER }
+        repeat(200) {
+            if (m.run(0).trail.courseMs < selected.arrivesAtMs) m.step(pose(0), pose(1))
+        }
+        assertEquals(1, m.count(TrailEventType.THROW_PICKUP, 0))
+        assertEquals(12, me.reserve)
+        assertEquals(selected.throwable, me.heldThrow)
+        me.spendThrow()
+        assertEquals(old, me.heldThrow)
+        assertEquals(11, me.reserve)
+        m.play(18_000L)
+        assertTrue(m.count(TrailEventType.THROW_PICKUP, 0) >= 3)
+    }
+
+    @Test
     fun thingsToKickLieOnTheRoadOnlyForFriendsAndOnlyIfWanted() {
         fun kinds(players: Int, settings: AppSettings = base, seed: Int = 5): Set<TrailThrow> {
             val match = Match(settings = settings, seed = seed)
@@ -221,7 +245,7 @@ class TrailThrowTest {
 
     @Test
     fun openingAmmunitionNeedsANewKickForEachThrow() {
-        val m = Match(settings = base.copy(runnerOpeningThrows = 6))
+        val m = Match(settings = base.copy(runnerOpeningThrows = 6, mechanics = base.mechanics.copy(runnerBoxSeconds = 0f)))
         m.play(180)
         assertEquals(5,m.runner(0).reserve)
         repeat(3) { index ->
@@ -237,7 +261,8 @@ class TrailThrowTest {
     @Test
     fun aKickKnocksTheFriendAheadDownWithoutTakingAHeart() {
         for (kind in TrailThrow.entries) {
-            val match = Match()
+            // Isolate a single throw. No new box should refill the empty hand in this test.
+            val match = Match(settings = base.copy(mechanics = base.mechanics.copy(runnerBoxSeconds = 0f)))
             match.play(2_000L)
             match.lead(1)
             match.kick(0, kind)

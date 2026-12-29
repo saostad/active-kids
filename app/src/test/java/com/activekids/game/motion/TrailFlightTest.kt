@@ -173,8 +173,30 @@ class TrailFlightTest {
     }
 
     @Test
+    fun flyingThroughAQuestionBoxImmediatelyLoadsItOnce() {
+        val p = party(custom = settings.copy(jetBoardingSeconds = 0f, runnerOpeningThrows = 12, runnerRaceSize = 2))
+        val a = pilot(500f)
+        val b = pilot(1400f)
+        p.tick(a, b)
+        assertNotNull(p.frame(0).boxes)
+        val me = p.runs.getValue(0)
+        val first = me.moves.held
+        repeat(110) { if (!me.collectedBox) p.tick(a, b) }
+        assertTrue(me.collectedBox)
+        assertEquals(12, me.moves.reserve)
+        assertEquals(first, me.moves.stowed.single())
+        assertNull(p.frame(0).boxes)
+        repeat(5) { p.tick(a, b) }
+        assertFalse(me.collectedBox)
+        assertEquals(12, me.moves.reserve)
+        assertFalse(FlightBoxes.touches(1, 0f, 5f, .75f))
+        assertFalse(FlightBoxes.touches(2, 0f, 0f, .75f))
+    }
+
+    @Test
     fun theFirstFlightVolleyDoesNotWaitForReloadAndShowsTheActualVictim() {
-        val p = party(custom = settings.copy(jetBoardingSeconds = 0f, runnerRaceSize = 12, runnerOpeningThrows = 6))
+        val p = party(custom = settings.copy(jetBoardingSeconds = 0f, runnerRaceSize = 12, runnerOpeningThrows = 6,
+            mechanics = settings.mechanics.copy(runnerBoxSeconds = 0f)))
         p.tick(pilot(960f))
         val run = p.runs.getValue(0)
         assertEquals(5,run.moves.reserve)

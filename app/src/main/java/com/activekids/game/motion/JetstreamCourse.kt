@@ -7,6 +7,7 @@ import com.activekids.settings.AppSettings
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.cos
+import kotlin.math.abs
 import kotlin.math.sin
 
 /** The route profile is shared by all cameras, jets, gates and scenery.
@@ -49,6 +50,17 @@ internal data class FlightRival(
     val slot: Int, val color: Int, val x: Float, val y: Float, val z: Float, val size: Float, val bank: Float, val pitch: Float,
 )
 
+/** A three-way choice before the gate. Draw and collect from the same swept position. */
+internal class FlightBoxes(val ahead: Float) {
+    companion object {
+        fun lane(position: Float) = ((position + 1f) * TrailLane.entries.size / 2f).toInt().coerceIn(0, TrailLane.entries.lastIndex)
+        // Cargo is drawn at 2.5 world units per model metre. Include actual wing reach.
+        fun touches(index: Int, position: Float, lift: Float, size: Float) =
+            abs(center(index) - position * 12f) <= 1.65f + 2.96f * size && abs(lift) <= 1.54f + .65f * size
+        fun center(index: Int) = ((index + .5f) * 2f / TrailLane.entries.size - 1f) * 12f
+    }
+}
+
 internal data class FlightProjectile(val kind: TrailThrow, val progress: Float, val incoming: Boolean, val aim: Float, val target: FlightRival? = null)
 
 private val DEFAULT_JET_SCALE = AppSettings().jetSizePercent / 100f
@@ -82,6 +94,7 @@ internal data class RallyFrame(
     val actions: FloatArray = TrailEffects.EMPTY,
     val rivals: List<FlightRival> = emptyList(),
     val shots: List<FlightProjectile> = emptyList(),
+    val boxes: FlightBoxes? = null,
     val shakeX: Float = 0f, val shakeY: Float = 0f, val flash: Float = 0f,
 ) {
     val roll = flightRoll(cameraPosition)
@@ -110,7 +123,7 @@ internal data class RallyFrame(
 /** Owns a private ES context's resources. Destroying the context releases the buffers and programs together. */
 internal class JetstreamCourse(
     private val assets: AssetManager, private val noise: Int, private val texture: (String) -> Int,
-    private val drawCargo: (TrailThrow, Int) -> Unit,
+    private val drawCargo: (String, Int) -> Unit,
 ) {
     private fun source(name: String) = assets.open("jetstream/$name").bufferedReader().use { it.readText() }
     private val header = "#version 300 es\nprecision highp float;\n" + source("flight.glsl")
@@ -383,9 +396,21 @@ internal class JetstreamCourse(
             racer.draw()
         }
         val firing = frame.breach > 0f && frame.breach < 1f
-        if (frame.shots.isNotEmpty() || firing) {
+        if (frame.shots.isNotEmpty() || firing || frame.boxes != null) {
             glDepthRangef(0f, .5f)
             cargo.use(frame, aspect)
+            frame.boxes?.let { boxes ->
+                val z = boxes.ahead
+                val bend = frame.sector.bend(frame.distance + z) - frame.sector.bend(frame.distance) - frame.heading * z
+                val y = -3.91f - frame.cameraLift + frame.sector.rise(frame.distance, z, frame.span)
+                for (lane in TrailLane.entries) {
+                    val phase = frame.time * 3f + lane.ordinal * .7f
+                    val x = FlightBoxes.center(lane.ordinal) - frame.cameraPosition * 9.55f + bend
+                    glUniform4f(cargo.craft, x, y + .27f * sin(phase), 13f + z, 1f)
+                    glUniform1f(cargo.lift, .09f * sin(phase))
+                    drawCargo("relay_${lane.ordinal}", cargo.scale)
+                }
+            }
             if (firing) {
                 val t = frame.breach
                 val ahead = frame.remaining * t
@@ -395,7 +420,7 @@ internal class JetstreamCourse(
                 val y = frame.jetY * (1f - t) - 3.91f * t + frame.sector.rise(frame.distance, ahead, frame.span)
                 glUniform4f(cargo.craft, x, y, 13f + ahead, 1f)
                 glUniform1f(cargo.lift, 0f)
-                drawCargo(TrailThrow.ROCKET, cargo.scale)
+                drawCargo(TrailThrow.ROCKET.mesh, cargo.scale)
             }
             for (shot in frame.shots) {
                 val t = shot.progress
@@ -411,7 +436,7 @@ internal class JetstreamCourse(
                 val lift = TrailMotion.flightLift(shot.kind, if (shot.incoming) t else 1f - t)
                 glUniform4f(cargo.craft, x, y + lift, z, if (shot.incoming) -1f else 1f)
                 glUniform1f(cargo.lift, if (shot.kind == TrailThrow.ROCKET) 0f else t * 12f)
-                drawCargo(shot.kind, cargo.scale)
+                drawCargo(shot.kind.mesh, cargo.scale)
             }
         }
 

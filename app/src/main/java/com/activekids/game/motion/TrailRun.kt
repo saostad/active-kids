@@ -118,6 +118,7 @@ internal class TrailRun(
         duckFraction = settings.runnerDuckPercent / 100f,
         motionTuning = settings.bodyMotionTuning,
         jumpRules = settings.mechanics,
+        raceSeed = round.seed,
         speedGain = settings.runnerSpeedGainPercent / 100f,
         paceScale = computer?.pace ?: 1f,
         stumbleMsOnHit = stumbleDuration,
@@ -181,6 +182,7 @@ internal class TrailRun(
     private var powerUpPickups = 0
     private var lastHeldPowerUp: TrailPowerUp? = null
     private var throwPickups = 0
+    private var boxTime = Long.MIN_VALUE
     private var kickMs = 0L
     private var saidThrowByHand = false
 
@@ -235,7 +237,7 @@ internal class TrailRun(
     private val blown get() = tumble != null && runner.knockedBy == TrailThrow.BOMB
     private val hop: Float
         get() = tumble?.let { if (blown) TrailMotion.blastLift(it, runner.knockDurationMs, settings.runnerGravity) else 0.35f * abs(sin(it * 9f)) * (1f - it) } ?: runner.jumpProgress(trail.elapsedMs).let {
-            if (it >= 1f) 0f else if (runner.sprung) TrailDashLogic.SPRING_METRES * 4f * it * (1f - it) else TrailMotion.arc(it) * HOP_METRES
+            if (it >= 1f) 0f else if (runner.sprung) TrailDashLogic.SPRING_METRES * 4f * it * (1f - it) else TrailMotion.hop(it, runner.hopLeadMs, runner.leapMs) * HOP_METRES
         }
     private val airborne get() = blown || tumble == null && runner.jumpProgress(trail.elapsedMs) < 1f || trail.flying
     val piloting get() = plan.tour?.inAir(distance) == true
@@ -725,15 +727,11 @@ internal class TrailRun(
             TrailTrackItemKind.HEART -> TrailWorld.Item("heart", side, 0.15f + 0.1f * sin(t * 4f), at, 1.15f, yaw = sin(t * 2.4f) * 0.7f, halo = 0xFF2F62, haloSize = 1.8f, road = item.road)
             TrailTrackItemKind.SPRING -> TrailWorld.Item("spring", side, 0f, at, 1.1f, stretch = 0.06f * sin(t * 7f), road = item.road, shadow = 1f)
             TrailTrackItemKind.POT -> TrailWorld.Item("pot", side, 0f, at, 1.05f, yaw = 0.15f * sin(t * 9f) * near, road = item.road, shadow = 0.6f)
-            // The animal sees help coming and jumps for joy in its bubble.
             TrailTrackItemKind.THROW -> {
-                val kind = item.throwable ?: TrailThrow.BALL
-                // A bomb stands on its feet; the others are measured from their middle.
-                val middle = if (kind == TrailThrow.BOMB) 0.6f else 0f
-                TrailWorld.Item(
-                    kind.mesh, side, 1.05f - middle + 0.12f * sin(t * 3f), at, if (kind == TrailThrow.ROCKET) 0.8f else 1f, yaw = t * 1.6f,
-                    halo = kind.accentColor.toLong() and 0xFFFFFF, haloSize = 1.15f, road = item.road, bubble = true, middle = middle,
-                )
+                val phase = t * 3f + item.lane.ordinal * .7f
+                TrailWorld.Item("relay_${item.lane.ordinal}", side, 1f + .14f * sin(phase), at,
+                    1.08f, yaw = .32f * sin(phase * .71f), spin = .08f * cos(phase),
+                    road = item.road, shadow = .9f, halo = 0xACF5FF, haloSize = .72f)
             }
         }
     }
@@ -947,6 +945,8 @@ internal class TrailRun(
                 cue(SoundFx.Sfx.SPARKLE)
                 val kind = ev.throwable ?: return false
                 throwPickups++
+                boxTime = trail.elapsedMs
+                effects.emit(TrailEffects.Kind.COLLECT, x, 1f, at, trail.road, speed * .94f, 1.5f)
                 sparkle(22, kind.accentColor.toLong() and 0xFFFFFF)
                 say(tr("GOT A ${kind.label}!", "${kind.label} گرفتی!"), kind.accentColor, 52f)
                 return false
@@ -1234,7 +1234,8 @@ internal class TrailRun(
         val held = runner.heldThrow ?: return
         if (!running) return
         val ready = trail.hasTarget
-        val r = (if (crowded) 57f else 78f) * if (ready) 1f + 0.06f * sin(trail.elapsedMs / 110f) else 0.86f
+        val reveal = if (boxTime < 0) 0f else TrailMotion.arc((trail.elapsedMs - boxTime).toFloat() / settings.mechanics.runnerEffectLifeMs)
+        val r = (if (crowded) 57f else 78f) * (1f + .34f * reveal) * if (ready) 1f + 0.06f * sin(trail.elapsedMs / 110f) else 0.86f
         // Bright, or the dark bomb would vanish at night.
         paint.color = held.accentColor and 0xFFFFFF or (if (ready) 0xD9000000.toInt() else 0x66000000)
         canvas.drawCircle(cx, cy, r, paint)
@@ -1246,7 +1247,7 @@ internal class TrailRun(
             bitmapPaint.alpha = 255
         }
         assets.drawReserve(canvas, cx, cy, r, if (onRight) -1f else 1f, runner.reserve,
-            slot + runner.throwsMade + 1, bitmapPaint, rect)
+            runner.nextWeapon, runner.stowed, bitmapPaint, rect)
         if (runner.reserve > 0) ArcadeArt.drawDisplayText(canvas, AppLocale.num(runner.reserve + 1),
             cx + r * .76f, cy + r * .85f, 36f, Color.WHITE, outlineWidth = 6f)
         if (!ready) return

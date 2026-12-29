@@ -106,6 +106,7 @@ data class GameMechanics(
     val pianoEchoNotes: Int = 3,
     val runnerEffectsPercent: Int = 100,
     val runnerGlassPercent: Int = 75,
+    val runnerBoxSeconds: Float = 3f,
     val runnerFootLiftPercent: Int = 6,
     val runnerTakeoffWindowMs: Int = 150,
     val runnerLandingMs: Int = 90,
@@ -944,10 +945,10 @@ object SettingSpecs {
     val runnerThrowEverySeconds = NumberSpec(
         "runnerThrowEverySeconds",
         "Things to kick at friends",
-        "Time between road pickups or jet reloads in multiplayer. 0 disables throws.",
+        "Delay between automatic jet reloads and computer attacks. Zero disables throws and question boxes.",
         0f, 40f, 1f, enUnit = " s",
         faLabel = "چیزهای پرتابی",
-        faHelp = "فاصلهٔ زمانی بین وسایل پرتابی روی مسیر یا بارگیری دوبارهٔ جت در بازی چندنفره. صفر یعنی خاموش.",
+        faHelp = "فاصلهٔ پرتاب ربات‌ها و بارگیری جت. با صفر، پرتاب و جعبه‌های سؤال خاموش می‌شوند.",
         read = { it.runnerThrowEverySeconds.toFloat() }, write = { s, v -> s.copy(runnerThrowEverySeconds = v.roundToInt()) },
     )
     val runnerKickPercent = NumberSpec(
@@ -1111,6 +1112,9 @@ object SettingSpecs {
         gameNumber("runnerLandingMs", "Landing time", "Time back on the ground before another jump can register.",
             "زمان فرود", "مدت برگشت به زمین تا پرش بعدی پذیرفته شود.",
             50f..250f, 10f, " ms", { it.mechanics.runnerLandingMs.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(runnerLandingMs = v.roundToInt())) }),
+        gameNumber("runnerBoxSeconds", "Question box rows", "Aim for this interval between rows of three mystery weapons. Zero hides the rows.",
+            "ردیف جعبه‌های سؤال", "فاصلهٔ زمانی تقریبی بین ردیف‌های سه‌تایی سلاح. با صفر ردیف‌ها حذف می‌شوند.",
+            0f..12f, 1f, " s", { it.mechanics.runnerBoxSeconds }, { s, v -> s.copy(mechanics = s.mechanics.copy(runnerBoxSeconds = v)) }),
         gameNumber("runnerBombRadius", "Bomb radius", "Nearby racers on the same path also tumble. Zero affects only the first contact.",
             "شعاع انفجار بمب", "رقیب‌های نزدیک در همان مسیر هم به هوا پرتاب می‌شوند. با صفر فقط نفر اول ضربه می‌خورد.",
             0f..8f, .5f, " m", { it.mechanics.runnerBombRadius }, { s, v -> s.copy(mechanics = s.mechanics.copy(runnerBombRadius = v)) }),
