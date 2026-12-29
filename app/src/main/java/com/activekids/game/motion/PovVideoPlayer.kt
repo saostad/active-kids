@@ -12,6 +12,8 @@ import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import androidx.core.graphics.withSave
+import com.activekids.ActiveKidsApp
+import com.activekids.i18n.tr
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -37,6 +39,11 @@ internal class PovVideoPlayer(
     private var latestBitmap: Bitmap? = null
 
     private var workerThread: Thread? = null
+    private val notices = (context?.applicationContext as? ActiveKidsApp)?.notices
+    private val playbackNotice = "ride-decoder-$assetPath"
+
+    /** Reading the first picture is asynchronous. An exited decoder with no picture needs the practice track. */
+    val preparing get() = latestBitmap == null && workerThread?.isAlive == true
 
     init {
         val appContext = context?.applicationContext
@@ -91,8 +98,10 @@ internal class PovVideoPlayer(
         if (thread != null && thread !== Thread.currentThread()) {
             try {
                 thread.join(400L)
-            } catch (_: InterruptedException) {
+            } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()
+                notices?.error(playbackNotice, tr("Could not finish closing the ride. Reopen the game.",
+                    "بستن مسیر کامل نشد. بازی را دوباره باز کنید."), "ride", "Wait for decoder of $assetPath", e)
             }
         }
         latestBitmap = null
@@ -109,10 +118,10 @@ internal class PovVideoPlayer(
             }
             val videoTrackIndex = (0 until extractor.trackCount).firstOrNull { idx ->
                 extractor.getTrackFormat(idx).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
-            } ?: return
+            } ?: error("No video track")
             extractor.selectTrack(videoTrackIndex)
             val format = extractor.getTrackFormat(videoTrackIndex)
-            val mime = format.getString(MediaFormat.KEY_MIME) ?: return
+            val mime = checkNotNull(format.getString(MediaFormat.KEY_MIME))
             val containerDurationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
                 format.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(0L)
             } else {
@@ -120,15 +129,17 @@ internal class PovVideoPlayer(
             }
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
 
-            codec = MediaCodec.createDecoderByType(mime).also { mc ->
-                try {
-                    mc.configure(format, null, null, 0)
-                } catch (_: RuntimeException) {
-                    val fallbackFormat = extractor.getTrackFormat(videoTrackIndex)
-                    mc.configure(fallbackFormat, null, null, 0)
-                }
-                mc.start()
+            codec = MediaCodec.createDecoderByType(mime)
+            try {
+                codec.configure(format, null, null, 0)
+            } catch (e: RuntimeException) {
+                notices?.fallback("$playbackNotice-format",
+                    tr("Playing the ride in the device's default video format.", "مسیر با قالب پیش‌فرض ویدیوی دستگاه پخش می‌شود."),
+                    "ride", "Configure flexible YUV for $assetPath", e.javaClass.simpleName, "default video format")
+                codec.reset()
+                codec.configure(extractor.getTrackFormat(videoTrackIndex), null, null, 0)
             }
+            codec.start()
 
             val info = MediaCodec.BufferInfo()
             var inputDone = false
@@ -217,10 +228,12 @@ internal class PovVideoPlayer(
                                 }
                             }
                             if (!released) {
+                                if (latestBitmap == null) notices?.clear(playbackNotice)
                                 latestBitmap = readyBitmap
                             }
                         }
 
+                        if (outputDone && !released) check(latestBitmap != null) { "Video produced no images" }
                         if (outputDone && loop && !released) {
                             val cycleDuration = maxOf(containerDurationUs, lastPtsUs + DEFAULT_FRAME_US)
                             if (cycleDuration > 0L) {
@@ -237,13 +250,24 @@ internal class PovVideoPlayer(
                     outIdx == MediaCodec.INFO_TRY_AGAIN_LATER && inputDone -> Unit
                 }
             }
-        } catch (_: Throwable) {
-            // Leave fallback scenery active if video playback is unavailable on this host.
+        } catch (e: Exception) {
+            latestBitmap = null
+            notices?.error(playbackNotice,
+                tr("Ride video unavailable. Reopen the game to retry.", "ویدیوی مسیر پخش نشد. برای تلاش دوباره بازی را باز کنید."),
+                "ride", "Decode $assetPath", e)
         } finally {
-            runCatching { codec?.stop() }
-            runCatching { codec?.release() }
-            runCatching { extractor?.release() }
-            runCatching { afd?.close() }
+            fun close(name: String, release: () -> Unit) {
+                try {
+                    release()
+                } catch (e: Exception) {
+                    notices?.error("$playbackNotice-close",
+                        tr("Could not close the ride video. Restart Active Kids.", "ویدیوی مسیر بسته نشد. برنامه را دوباره باز کنید."),
+                        "ride", "Release $name for $assetPath", e)
+                }
+            }
+            close("decoder") { codec?.release() }
+            close("extractor") { extractor?.release() }
+            close("asset") { afd?.close() }
         }
     }
 

@@ -43,12 +43,19 @@ internal data class HorseJumpEvent(
     val grade: HorseJumpGrade? = null,
     val points: Int = 0,
     val streak: Int = 0,
+    /** Signed difference in playing time. Negative means the rider left the ground early. */
+    val timingErrorMs: Long = 0L,
 )
 
 internal data class HorseCueState(
     val fence: HorseFence,
     val msUntilTakeoff: Long,
     val inJumpWindow: Boolean,
+    val inPerfectWindow: Boolean,
+    val cursor: Float,
+    val openAt: Float,
+    val perfectStart: Float,
+    val perfectEnd: Float,
 )
 
 internal object HorseJumpCourse {
@@ -90,6 +97,8 @@ internal object HorseJumpCourse {
 
     fun fencesWithin(durationMs: Long): List<HorseFence> =
         FENCES.filter { it.takeoffMs + 900L <= durationMs }
+
+    fun forRide(playMs: Long) = fencesWithin((playMs * PLAYBACK_SPEED).toLong().coerceAtMost(DURATION_MS))
 }
 
 internal class HorseJumpLogic(
@@ -125,7 +134,6 @@ internal class HorseJumpLogic(
     private var crouchTroughY = Float.NaN
     private var crouchTroughMs = -10_000L
     private var jumpStartedAtMs = -jumpMs - 1_000L
-    private var lastClearedJumpStartMs = Long.MIN_VALUE
     private var jumpArmed = true
     private val feet = FootLiftTracker(footLiftFraction, footConfirmMs)
     private val motion = BodyMotion()
@@ -203,7 +211,10 @@ internal class HorseJumpLogic(
         val remaining = realMsUntil(fence.takeoffMs)
         if (remaining > leadMs) return null
         val inWindow = remaining in (-timing.lateMs)..timing.earlyMs
-        return HorseCueState(fence = fence, msUntilTakeoff = remaining, inJumpWindow = inWindow)
+        // The cursor keeps moving after the ideal takeoff, right up to the last accepted frame.
+        fun position(until: Long) = ((leadMs - until).toFloat() / (leadMs + timing.lateMs)).coerceIn(0f, 1f)
+        return HorseCueState(fence, remaining, inWindow, abs(remaining) <= timing.perfectMs,
+            position(remaining), position(timing.earlyMs), position(timing.perfectMs), position(-timing.perfectMs))
     }
 
     fun advance(dtMs: Long, pose: MotionPose): Int {
@@ -284,7 +295,6 @@ internal class HorseJumpLogic(
             jumpArmed = false
             didJumpThisStep = true
             crouchTroughY = Float.NaN
-            lastClearedJumpStartMs = Long.MIN_VALUE
             lastBodyTakeoffMs = NO_TAKEOFF
             lastTakeoffPeakFootLift = feet.peakLiftFraction
             feet.consumeLift()
@@ -321,8 +331,7 @@ internal class HorseJumpLogic(
         if (nextFenceIndex < fences.size) {
             val fence = fences[nextFenceIndex]
             val remaining = realMsUntil(fence.takeoffMs)
-            val canClearWithCurrentAirborne = airborneNow && jumpStartedAtMs != lastClearedJumpStartMs
-            if (remaining in (-timing.lateMs)..timing.earlyMs && (didJumpThisStep || canClearWithCurrentAirborne)) {
+            if (didJumpThisStep && remaining in (-timing.lateMs)..timing.earlyMs) {
                 val absDelta = abs(remaining)
                 val grade = when {
                     absDelta <= timing.perfectMs -> HorseJumpGrade.PERFECT
@@ -339,7 +348,6 @@ internal class HorseJumpLogic(
                 } else {
                     HorseFenceStatus.CLEARED
                 }
-                lastClearedJumpStartMs = jumpStartedAtMs
                 nextFenceIndex++
                 stepPoints += pts
                 _events += HorseJumpEvent(
@@ -348,6 +356,7 @@ internal class HorseJumpLogic(
                     grade = grade,
                     points = pts,
                     streak = streak,
+                    timingErrorMs = -remaining,
                 )
                 if (streak in MILESTONE_STREAKS) {
                     _events += HorseJumpEvent(HorseJumpEventType.STREAK_MILESTONE, streak = streak)

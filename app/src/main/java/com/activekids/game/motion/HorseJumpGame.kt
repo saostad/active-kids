@@ -16,6 +16,7 @@ import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.difficultyFor
+import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.PoseLandmarks
@@ -43,9 +44,7 @@ internal class HorseJumpGame(
         jumpFraction = settings.runnerJumpPercent / 100f,
         jumpMs = (settings.runnerJumpSeconds * 1000f).toLong().coerceAtLeast(350L),
         difficulty = settings.difficultyFor(GameKind.HORSE_JUMP),
-        fences = HorseJumpCourse.fencesWithin(
-            (roundDurationMs * HorseJumpCourse.PLAYBACK_SPEED).toLong().coerceAtMost(HorseJumpCourse.DURATION_MS),
-        ),
+        fences = HorseJumpCourse.forRide(roundDurationMs),
         footLiftFraction = settings.horseFootLiftPercent / 100f,
         footConfirmMs = (settings.horseFootConfirmSeconds * 1000f).toLong(),
         playbackSpeed = HorseJumpCourse.PLAYBACK_SPEED,
@@ -58,6 +57,9 @@ internal class HorseJumpGame(
     }
 
     private var hasStartedPlay = false
+    private var preparingRide = false
+    override val waitingTitle get() = if (preparingRide) tr("Preparing the course", "در حال آماده‌سازی مسیر") else super.waitingTitle
+    override val waitingCaption get() = if (preparingRide) countdownCaption else super.waitingCaption
     private var lastPose: MotionPose? = null
     private var missingMs = 0L
     private var hoofTimerMs = 0L
@@ -67,6 +69,8 @@ internal class HorseJumpGame(
     override val firstPersonRideActive get() = hasStartedPlay && missingMs < TRACKING_GRACE_MS
     private val fenceCueMs = (settings.horseFenceCueSeconds * 1000f).toLong()
     private var jumpResult = ""
+    private var resultColor = Color.WHITE
+    private var resultDetail = ""
     private var jumpResultUntilMs = 0L
     private val footVisibility = settings.horseFootVisibility
 
@@ -124,6 +128,8 @@ internal class HorseJumpGame(
     override fun readyToPlay(poses: Map<Int, MotionPose>, dtMs: Long): Boolean {
         val pose = poses[0] ?: poses.values.firstOrNull()
         if (!hasStartedPlay) {
+            preparingRide = videoPlayer?.preparing == true
+            if (preparingRide) return false
             if (pose == null) return false
             lastPose = pose
             missingMs = 0L
@@ -160,7 +166,7 @@ internal class HorseJumpGame(
         }
         if (logic.didJumpThisStep) {
             Log.i(NoticeCenter.TAG, "[horse-jump] jump accepted peakFootLift=%.3f elapsedMs=%d".format(logic.lastTakeoffPeakFootLift, logic.elapsedMs))
-            cue(SoundFx.Sfx.JUMP)
+            if (gained == 0) cue(SoundFx.Sfx.JUMP)
         }
 
         if (!logic.airborne && logic.stumbleMs == 0L) {
@@ -179,33 +185,43 @@ internal class HorseJumpGame(
             cue(SoundFx.Sfx.TICK)
         }
 
+        var accentSound: SoundFx.Sfx? = null
         for (ev in logic.events) {
             when (ev.type) {
                 HorseJumpEventType.CLEARED -> {
                     val isWater = ev.fence?.isWater == true
                     val isPerfect = ev.grade == HorseJumpGrade.PERFECT
-                    when {
-                        isWater -> cue(SoundFx.Sfx.WATER_SPLASH)
-                        isPerfect -> cue(SoundFx.Sfx.PERFECT)
-                        else -> cue(SoundFx.Sfx.CLEAR)
+                    accentSound = when {
+                        isWater -> SoundFx.Sfx.WATER_SPLASH
+                        isPerfect -> SoundFx.Sfx.PERFECT
+                        else -> SoundFx.Sfx.CLEAR
                     }
-                    jumpResult = "${ev.grade?.label ?: tr("Cleared!", "رد شد!")}  +${ev.points}"
+                    resultColor = checkNotNull(ev.grade).color
+                    jumpResult = "${ev.grade.label}  +${AppLocale.num(ev.points)}"
+                    resultDetail = when {
+                        isPerfect -> ev.fence?.label.orEmpty()
+                        ev.timingErrorMs < 0 -> tr("A little early", "کمی زود پریدی")
+                        else -> tr("A little late", "کمی دیر پریدی")
+                    }
                     jumpResultUntilMs = logic.elapsedMs + fenceCueMs
                 }
                 HorseJumpEventType.MISSED -> {
                     jumpResult = tr("Fence missed", "مانع از دست رفت")
+                    resultColor = 0xFFFF9C88.toInt()
+                    resultDetail = ev.fence?.label.orEmpty()
                     jumpResultUntilMs = logic.elapsedMs + fenceCueMs
                 }
                 HorseJumpEventType.STREAK_MILESTONE -> {
-                    cue(SoundFx.Sfx.FEVER)
-                    jumpResult += "   ·   ${tr("${ev.streak} in a row", "${ev.streak} تا پشت سر هم")}"
+                    if (accentSound != SoundFx.Sfx.WATER_SPLASH) accentSound = SoundFx.Sfx.FEVER
+                    resultDetail = tr("${ev.streak} in a row", "${AppLocale.num(ev.streak)} پرش پیاپی")
                 }
                 HorseJumpEventType.HEART_RECOVERED -> {
-                    cue(SoundFx.Sfx.POWERUP)
-                    jumpResult += "   ·   ${tr("Heart recovered", "یک قلب برگشت")}"
+                    if (accentSound != SoundFx.Sfx.WATER_SPLASH) accentSound = SoundFx.Sfx.POWERUP
+                    resultDetail = tr("Heart recovered", "یک قلب برگشت")
                 }
             }
         }
+        accentSound?.let { cue(it) }
         return gained > 0
     }
 
@@ -249,64 +265,99 @@ internal class HorseJumpGame(
         videoPlayer = null
     }
 
+    /** Keep the last result separate from the next cue, especially at the double fences. */
     private fun drawJumpMeter(canvas: Canvas) {
+        val result = logic.elapsedMs < jumpResultUntilMs
         val airborne = logic.airborne
-        val accent = if (airborne) 0xFF4ADE80.toInt() else 0xFF38BDF8.toInt()
-        ArcadeArt.drawGlassPill(canvas, 28f, 836f, 276f, 1054f, 26f, 0xCC0A1526.toInt(), accent, 3f)
-        ArcadeArt.drawDisplayText(canvas, if (airborne) tr("AIRBORNE!", "در هوا!") else tr("JUMP METER", "سنجش پرش"),
-            152f, 872f, 22f, accent, outlineWidth = 3f)
-
-        val lift = logic.liveLiftFraction.coerceIn(0f, 1f)
-        val barTop = 890f
-        val barBottom = 1030f
-        paint.color = 0xAA08101E.toInt()
-        canvas.drawRoundRect(64f, barTop, 104f, barBottom, 12f, 12f, paint)
+        val accent = when {
+            result -> resultColor
+            airborne -> 0xFF7CF1D4.toInt()
+            else -> 0xFFD8B981.toInt()
+        }
+        val lift = if (airborne) sin(logic.jumpProgress * PI).toFloat() else logic.liveLiftFraction.coerceIn(0f, 1f)
+        canvas.drawRoundRect(38f, 884f, 516f, 1038f, 32f, 32f, paint.apply { color = 0xDC0C211F.toInt() })
+        // A horseshoe rises with the rider. The side slots are the nail holes.
+        val centre = 958f - 23f * lift
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeWidth = 17f
         paint.color = accent
-        val fillTop = barBottom - 4f - (barBottom - barTop - 8f) * lift
-        canvas.drawRoundRect(68f, fillTop, 100f, barBottom - 4f, 9f, 9f, paint)
-        paint.color = 0xFFFACC15.toInt()
-        canvas.drawRoundRect(56f, barTop + 2f, 112f, barTop + 6f, 2f, 2f, paint)
-
-        val riderLift = if (airborne) sin(logic.jumpProgress * PI).toFloat() else lift * 0.65f
-        val riderY = 1010f - 98f * riderLift
-        paint.color = if (airborne) accent else 0xFFBAE6FD.toInt()
-        canvas.drawCircle(190f, riderY - 22f, 13f, paint)
-        canvas.drawRoundRect(186.5f, riderY - 10f, 193.5f, riderY + 17f, 3.5f, 3.5f, paint)
-        canvas.drawRoundRect(171f, riderY - 7.5f, 209f, riderY - 0.5f, 3.5f, 3.5f, paint)
-        if (!hints.exhausted("horse-jump")) {
-            ArcadeArt.drawOutlinedText(canvas, tr("HOP ↑", "بپر ↑"), 190f, 1036f, 20f, Color.WHITE, outlineWidth = 3f)
+        canvas.drawArc(74f, centre - 37f, 146f, centre + 37f, -40f, 260f, false, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = 0xFF163535.toInt()
+        for (side in -1..1 step 2) {
+            canvas.drawCircle(110f + side * 36f, centre, 3f, paint)
+            canvas.drawCircle(110f + side * 31f, centre + 18f, 3f, paint)
+        }
+        val heading = when {
+            result -> jumpResult
+            airborne -> tr("Airborne", "در هوا")
+            else -> tr("Perfect jumps  ${logic.perfectCount}", "پرش عالی  ${AppLocale.num(logic.perfectCount)}")
+        }
+        val sub = if (result) resultDetail else tr("Streak  ${logic.streak}", "پیاپی  ${AppLocale.num(logic.streak)}")
+        ArcadeArt.drawOutlinedText(canvas, heading, 323f, 935f, 34f, accent, outlineWidth = 2f)
+        ArcadeArt.drawOutlinedText(canvas, sub, 323f, 975f, 27f, Color.WHITE, outlineWidth = 2f)
+        if (logic.fences.isEmpty()) return
+        val step = 422f / logic.fences.size
+        logic.fences.forEachIndexed { i, fence ->
+            val left = 66f + step * i
+            val next = logic.nextFenceIndex == i
+            paint.color = when (logic.fenceStatuses[i]) {
+                HorseFenceStatus.PERFECT -> 0xFFFFD36E.toInt()
+                HorseFenceStatus.CLEARED -> 0xFF7CE7C1.toInt()
+                HorseFenceStatus.MISSED -> 0xFFFF907C.toInt()
+                HorseFenceStatus.UPCOMING -> when {
+                    next -> Color.WHITE
+                    fence.isWater -> 0xFF46B4DA.toInt()
+                    else -> 0xFF51726C.toInt()
+                }
+            }
+            canvas.drawRoundRect(left, if (next) 994f else 1002f, left + step - 4f, 1013f, 4f, 4f, paint)
         }
     }
 
     private fun drawFenceCue(canvas: Canvas) {
         val cue = logic.activeCueFence(fenceCueMs)
+        if (!logic.feetVisible || logic.feetPlantedHintMs > 0L) {
+            val message = if (!logic.feetVisible) tr("Step back until both feet are in view", "کمی عقب برو تا هر دو پایت دیده شود")
+                else tr("Lift both feet to jump", "برای پرش هر دو پا را بلند کن")
+            ArcadeArt.drawOutlinedText(canvas, message, GameSpace.WIDTH - 44f, 998f, 40f, Color.WHITE, Paint.Align.RIGHT)
+            return
+        }
+        if (cue == null) return
+        val teach = hints.show(if (cue.fence.isWater) "horse-splash" else "horse-jump", cue.fence)
+        val accent = when {
+            cue.inPerfectWindow -> 0xFFFFD36E.toInt()
+            cue.inJumpWindow -> 0xFF7CE7C1.toInt()
+            cue.fence.isWater -> 0xFF80DDFF.toInt()
+            else -> Color.WHITE
+        }
         val message = when {
-            !logic.feetVisible -> tr("Step back until both feet are in view", "کمی عقب برو تا هر دو پایت دیده شود")
-            logic.feetPlantedHintMs > 0L -> tr("Lift both feet to jump", "برای پرش هر دو پا را بلند کن")
-            cue != null -> {
-                val teach = hints.show(if (cue.fence.isWater) "horse-splash" else "horse-jump", cue.fence)
-                when {
-                    cue.inJumpWindow && teach -> tr("↑  Jump now", "↑  الان بپر")
-                    cue.inJumpWindow -> "↑  ${cue.fence.label}"
-                    teach -> tr("Get ready   ·   ${cue.fence.label}", "آماده باش   ·   ${cue.fence.label}")
-                    else -> cue.fence.label
-                }
-            }
-            logic.elapsedMs < jumpResultUntilMs -> jumpResult
-            else -> return
+            cue.inJumpWindow && teach -> tr("Jump now", "الان بپر")
+            else -> cue.fence.label
         }
-        // A small cue at the edge leaves the approaching fence and the horse's ears in view.
-        val accent = if (cue?.inJumpWindow == true) 0xFFFFE29B.toInt() else Color.WHITE
-        val right = GameSpace.WIDTH - 44f
-        ArcadeArt.drawOutlinedText(canvas, message, right, 998f, 42f, accent, Paint.Align.RIGHT, outlineWidth = 6f)
-        if (cue != null && logic.feetVisible && logic.feetPlantedHintMs == 0L) {
-            val progress = 1f - (cue.msUntilTakeoff.toFloat() / fenceCueMs).coerceIn(0f, 1f)
-            paint.color = 0xAA29251E.toInt()
-            val left = right - 280f
-            canvas.drawRoundRect(left, 1018f, right, 1028f, 5f, 5f, paint)
-            paint.color = accent
-            canvas.drawRoundRect(left, 1018f, left + (right - left) * progress, 1028f, 5f, 5f, paint)
-        }
+        // Bronze gates show a combination. The moving pin and gold segment use the
+        // very same takeoff window as the scorer, including its late side.
+        val left = 1360f
+        val right = GameSpace.WIDTH - 72f
+        paint.color = 0xE00C211F.toInt()
+        canvas.drawRoundRect(left - 28f, 894f, right + 28f, 1038f, 32f, 32f, paint)
+        ArcadeArt.drawOutlinedText(canvas, message, left + 176f, 952f, 35f, accent, outlineWidth = 2f)
+        val marker = if (cue.inJumpWindow) "↑" else AppLocale.num(cue.fence.number)
+        paint.color = if (cue.fence.isCombo) 0xFFB97743.toInt() else 0xFF306A62.toInt()
+        canvas.drawRoundRect(right - 85f, 906f, right, 965f, 20f, 20f, paint)
+        ArcadeArt.drawOutlinedText(canvas, marker, right - 43f, 950f, 37f, Color.WHITE, outlineWidth = 1f)
+        fun x(fraction: Float) = left + (right - left) * fraction
+        paint.color = 0xFF53676A.toInt()
+        canvas.drawRoundRect(left, 988f, right, 1006f, 9f, 9f, paint)
+        paint.color = 0xFF39B997.toInt()
+        canvas.drawRoundRect(x(cue.openAt), 988f, right, 1006f, 9f, 9f, paint)
+        paint.color = 0xFFFFD36E.toInt()
+        canvas.drawRoundRect(x(cue.perfectStart), 982f, x(cue.perfectEnd), 1012f, 8f, 8f, paint)
+        paint.color = 0xFF092221.toInt()
+        canvas.drawCircle(x(cue.cursor), 997f, 18f, paint)
+        paint.color = Color.WHITE
+        canvas.drawCircle(x(cue.cursor), 997f, 12f, paint)
     }
 
     private fun drawFallbackRideScene(canvas: Canvas, jumpArc: Float) {

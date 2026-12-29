@@ -153,7 +153,7 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
     val limit = when (this) {
         GameKind.BUBBLE_POP -> ((tuned.roundSeconds - tuned.bubbleRiseSeconds / 2) * tuned.bubblesPerSecond).toInt()
         GameKind.TRAIL_DASH -> opportunities(ms(tuned.runnerApproachSeconds), ms(tuned.runnerSpacingSeconds + tuned.runnerCrossTrackExtraSeconds))
-        GameKind.HORSE_JUMP -> (HorseJumpCourse.fencesWithin(duration).size * 3).coerceAtLeast(1)
+        GameKind.HORSE_JUMP -> (HorseJumpCourse.forRide(duration).size * 3).coerceAtLeast(1)
         GameKind.COASTER_RUSH -> opportunities(4_200L, 3_700L) * 6
         GameKind.FRUIT_NINJA -> opportunities(900L, 820L) * 4
         GameKind.SOCCER_GOALIE -> opportunities(1_800L, 1_450L) * 4

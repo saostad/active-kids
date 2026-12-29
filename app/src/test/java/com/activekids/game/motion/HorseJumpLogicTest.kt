@@ -47,6 +47,50 @@ class HorseJumpLogicTest {
     )
 
     @Test
+    fun takeoffBeforeTheWindowCannotTurnIntoAClearByWaitingInMidAir() {
+        val game = singleFenceLogic()
+        game.calibrate(poseAt(700f))
+        repeat(18) { game.advance(100, poseAt(700f)) }
+        game.advance(100, poseAt(655f))
+        assertTrue(game.didJumpThisStep)
+        repeat(3) { game.advance(100, poseAt(655f)) }
+        assertEquals(0, game.clearedCount)
+        assertTrue(checkNotNull(game.activeCueFence()).inJumpWindow)
+    }
+
+    @Test
+    fun scoreLimitMatchesTheFencesAtActualPlaybackSpeed() {
+        // The second fence is at 25.9 seconds in the source, 20.72 seconds at riding speed.
+        val rules = AppSettings(roundSeconds = 24, goalRates = mapOf("HORSE_JUMP" to 60))
+        assertEquals(6, GameKind.HORSE_JUMP.roundGoal(rules).target)
+    }
+
+    @Test
+    fun timingRailMovesThroughTheRealScoringBandsAtEveryDifficulty() {
+        for (difficulty in GameDifficulty.entries) {
+            val ride = HorseJumpLogic(.25f, difficulty = difficulty, fences = listOf(HorseFence(1, "Log", 5000)),
+                playbackSpeed = HorseJumpCourse.PLAYBACK_SPEED)
+            val standing = poseAt(700f)
+            ride.calibrate(standing)
+            var previous = -1f
+            var sawGold = false
+            var afterGold = false
+            repeat(625) {
+                ride.advance(8, standing)
+                val cue = ride.activeCueFence() ?: return@repeat
+                assertTrue(cue.cursor > previous)
+                assertEquals(cue.inJumpWindow, cue.cursor >= cue.openAt)
+                assertEquals(cue.inPerfectWindow, cue.cursor in cue.perfectStart..cue.perfectEnd)
+                if (cue.inPerfectWindow) sawGold = true
+                if (sawGold && !cue.inPerfectWindow) afterGold = true
+                previous = cue.cursor
+            }
+            assertTrue(sawGold && afterGold)
+            assertEquals(1, ride.missedCount)
+        }
+    }
+
+    @Test
     fun pumpingArmsWithFeetOnTheFloorDoesNotJump() {
         val logic = singleFenceLogic()
         logic.calibrate(poseAt(700f))
@@ -145,6 +189,7 @@ class HorseJumpLogicTest {
         // Fence 4 at 20_000ms (delta 0ms -> PERFECT +3, plus streak==4 bonus +1 -> 4)
         val jumpTargets = mapOf(5_000L to HorseJumpGrade.PERFECT, 10_400L to HorseJumpGrade.GREAT, 15_700L to HorseJumpGrade.GOOD, 20_000L to HorseJumpGrade.PERFECT)
         val recordedGrades = mutableListOf<HorseJumpGrade>()
+        val timingErrors = mutableListOf<Long>()
         var totalPoints = 0
         var sawMilestone3 = false
 
@@ -152,12 +197,16 @@ class HorseJumpLogicTest {
             val pose = if (t in jumpTargets) jumped else standing
             totalPoints += logic.advance(100L, pose)
             logic.events.forEach { ev ->
-                if (ev.type == HorseJumpEventType.CLEARED) recordedGrades += checkNotNull(ev.grade)
+                if (ev.type == HorseJumpEventType.CLEARED) {
+                    recordedGrades += checkNotNull(ev.grade)
+                    timingErrors += ev.timingErrorMs
+                }
                 if (ev.type == HorseJumpEventType.STREAK_MILESTONE && ev.streak == 3) sawMilestone3 = true
             }
         }
 
         assertEquals(listOf(HorseJumpGrade.PERFECT, HorseJumpGrade.GREAT, HorseJumpGrade.GOOD, HorseJumpGrade.PERFECT), recordedGrades)
+        assertEquals(listOf(0L, 400L, 700L, 0L), timingErrors)
         assertEquals(3 + 2 + (1 + 1) + (3 + 1), totalPoints)
         assertEquals(4, logic.clearedCount)
         assertEquals(2, logic.perfectCount)
