@@ -449,7 +449,10 @@ class ArcadePartyGamesLogicTest {
     @Test
     fun floorIsLavaStoneSinksAirborneJumpSavesAndMagmaShieldAbsorbsBurn() {
         val logic = FloorIsLavaLogic(playerCount = 1, jumpFraction = 0.28f, difficulty = GameDifficulty.MEDIUM)
-        val standingCenter = neutralPose.copy(hipCenter = Point(960f, 690f))
+        val standingCenter = neutralPose.copy(
+            left = Arm(Point(860f, 450f), Point(830f, 655f)),
+            right = Arm(Point(1060f, 450f), Point(1090f, 655f)),
+        )
         logic.calibrate(0, standingCenter)
         logic.advance(40L, mapOf(0 to standingCenter))
 
@@ -468,8 +471,15 @@ class ArcadePartyGamesLogicTest {
             val pose = when {
                 logic.magmaShieldCount > 0 && logic.phase != LavaPhase.SAFE ->
                     standingCenter.copy(hipCenter = Point(dangerX, 690f))
-                !airSaveSeen && logic.phase != LavaPhase.SAFE ->
-                    standingCenter.copy(hipCenter = Point(dangerX, 690f - 52f))
+                // Push off at the end of the countdown. Both shoulders rise with the hips.
+                !airSaveSeen && logic.phase != LavaPhase.SAFE -> {
+                    val lift = if (logic.phase == LavaPhase.ERUPTION || logic.phaseRemainingMs <= 160L) 52f else 0f
+                    standingCenter.copy(
+                        hipCenter = Point(dangerX, 690f - lift),
+                        left = Arm(Point(dangerX - 100, 450f - lift), Point(dangerX - 130, 655f - lift)),
+                        right = Arm(Point(dangerX + 100, 450f - lift), Point(dangerX + 130, 655f - lift)),
+                    )
+                }
                 logic.phase == LavaPhase.SAFE ->
                     standingCenter.copy(hipCenter = Point(gemX, 690f))
                 else ->

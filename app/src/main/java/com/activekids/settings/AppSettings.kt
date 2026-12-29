@@ -209,6 +209,7 @@ data class AppSettings(
     val safariPoseTolerancePercent: Float = 38f,
     val volleyAirTimeSeconds: Float = 3.4f,
     val volleyTopMarginPercent: Float = 3f,
+    val lavaRiseMs: Int = 260,
     val fruitSwipeDistance: Float = 18f,
     val fruitFlightSpeedPercent: Float = 100f,
     val fruitImpactPercent: Int = 50,
@@ -1112,6 +1113,11 @@ object SettingSpecs {
             gameNumber("volleyTopMarginPercent", "Space above the balloon", "Percentage of the screen left above a volley at its highest point.",
                 "فضای بالای بادکنک", "درصدی از بالای صفحه که در اوج پرواز بادکنک خالی می‌ماند.",
                 0f..15f, 1f, " %", { it.volleyTopMarginPercent }, { s, v -> s.copy(volleyTopMarginPercent = v) }),
+        )),
+        SettingSectionSpec("Floor Is Lava", "Floor Is Lava", "زمین گدازه‌ای", listOf(
+            gameNumber("lavaRiseMs", "Lava rise time", "Time between the first splash and impact. Increase for more time to escape.",
+                "زمان بالا آمدن گدازه", "از شروع فوران تا برخورد. زمان بیشتر فرصت بیشتری برای فرار می‌دهد.",
+                100f..300f, 20f, " ms", { it.lavaRiseMs.toFloat() }, { s, v -> s.copy(lavaRiseMs = v.roundToInt()) }),
         )),
         SettingSectionSpec("Fruit Punch", "Fruit Punch", "برش میوه", listOf(
             gameNumber("fruitImpactPercent", "Bomb impact", "Bomb volume, flash and shake. Zero leaves the visible burst.",

@@ -21,6 +21,7 @@ import com.activekids.game.motion.CoasterAction
 import com.activekids.game.motion.CoasterRushGame
 import com.activekids.game.motion.FlightTrick
 import com.activekids.game.motion.FloorIsLavaGame
+import com.activekids.game.motion.FloorIsLavaLogic
 import com.activekids.game.motion.FreezeDanceGame
 import com.activekids.game.motion.FruitKind
 import com.activekids.game.motion.FruitNinjaGame
@@ -588,29 +589,37 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 buildStandingPose(cx, baseHipY, torso, glove(0), glove(1), mirror)
             }
             is FloorIsLavaGame -> {
-                val safeRocks = game.safeStoneXsForSim.sorted()
-                val gemX = game.gemStoneXForSim
-                val desiredX = when {
-                    totalPlayers >= 2 && safeRocks.isNotEmpty() -> {
-                        val halfSafe = if (slot == 0) safeRocks.filter { it <= 960f } else safeRocks.filter { it >= 960f }
-                        val pool = halfSafe.ifEmpty { safeRocks }
-                        val slotGem = gemX?.takeIf { gx -> if (slot == 0) gx <= 960f else gx >= 960f }
-                        if (game.phaseForSim == LavaPhase.SAFE && slotGem != null) slotGem
-                        else pool.minByOrNull { kotlin.math.abs(it - baseCx) } ?: baseCx
-                    }
-                    game.phaseForSim == LavaPhase.SAFE && gemX != null -> gemX
-                    else -> safeRocks.minByOrNull { kotlin.math.abs(it - baseCx) } ?: baseCx
+                val field = game.lavaForSim
+                val width = GameSpace.WIDTH / totalPlayers
+                val middle = (slot + .5f) * width
+                fun inZone(x: Float) = x >= slot * width && x < (slot + 1) * width
+                val rocks = field.stoneXs.filter(::inZone)
+                val prize = game.gemStoneXForSim?.takeIf(::inZone)
+                val safe = game.safeStoneXsForSim.filter(::inZone)
+                val ready = rocks[(field.wave + slot) % rocks.size]
+                val last = lavaBodyCx[slot].takeIf { it.isFinite() } ?: middle
+                val jumping = totalPlayers == 1 && field.wave % 3 == 1
+                val step = when {
+                    field.phase == LavaPhase.SAFE -> prize ?: ready
+                    jumping -> field.dangerIndices.map { field.stoneXs[it] }.minBy { kotlin.math.abs(it - last) }
+                    else -> safe.minByOrNull { kotlin.math.abs(it - last) } ?: last
                 }
-                val sIdx = slot.coerceIn(0, 3)
-                val prevX = lavaBodyCx[sIdx].takeIf { it.isFinite() } ?: baseCx
-                val cx = prevX + (desiredX - prevX).coerceIn(-22f, 22f)
-                lavaBodyCx[sIdx] = cx
+                val cx = last + (step - last).coerceIn(-22f, 22f)
+                lavaBodyCx[slot] = cx
+                // Place the simulated feet on the same perspective plane as the playable deck.
+                val bodyHeight = torso * .82f
+                val leapTime = when (field.phase) {
+                    LavaPhase.SAFE -> 0f
+                    LavaPhase.WARNING -> 180f - field.phaseRemainingMs
+                    LavaPhase.ERUPTION -> 180f + field.phaseDurationMs - field.phaseRemainingMs
+                }
+                val fraction = (leapTime / 580f).coerceIn(0f, 1f)
+                val rise = if (jumping) 4f * fraction * (1f - fraction) * bodyHeight * .42f else 0f
+                val hip = FloorIsLavaLogic.DECK_Y - bodyHeight * 1.28f - rise
                 buildStandingPose(
-                    cx,
-                    baseHipY,
-                    torso,
-                    Point(cx - torso * 0.52f, baseHipY - torso * 0.12f),
-                    Point(cx + torso * 0.52f, baseHipY - torso * 0.12f),
+                    cx, hip, bodyHeight,
+                    Point(cx - bodyHeight * .52f, hip - bodyHeight * .12f - rise),
+                    Point(cx + bodyHeight * .52f, hip - bodyHeight * .12f - rise),
                     mirror,
                 )
             }

@@ -1,7 +1,9 @@
 package com.activekids.game.motion
 
+import com.activekids.game.GameSpace
 import com.activekids.i18n.tr
 import com.activekids.settings.GameDifficulty
+import com.activekids.settings.AppSettings
 import kotlin.math.abs
 
 internal enum class LavaPhase { SAFE, WARNING, ERUPTION }
@@ -52,6 +54,9 @@ internal class FloorIsLavaLogic(
     private val playerCount: Int = 1,
     private val jumpFraction: Float = 0.28f,
     difficulty: GameDifficulty = GameDifficulty.MEDIUM,
+    private val impactMs: Long = AppSettings().lavaRiseMs.toLong(),
+    private val motionTuning: BodyMotionTuning = DEFAULT_BODY_MOTION_TUNING,
+    private val jumpMs: Long = (AppSettings().runnerJumpSeconds * 1000).toLong(),
 ) {
     private val safeMs: Long = when (difficulty) {
         GameDifficulty.EASY -> 3_400L
@@ -74,10 +79,25 @@ internal class FloorIsLavaLogic(
         GameDifficulty.HARD -> 116f
     }
 
-    private val baselineHipY = FloatArray(3) { Float.NaN }
-    private val torsoHeights = FloatArray(3) { 200f }
+    // One pair per player across the three-person stage. The layout stays fixed on late joins.
+    val stoneXs = if (playerCount == 3) TRIO_XS else STONE_XS
+    val stoneHalfW = minOf(stoneHalfWidth, (stoneXs[1] - stoneXs[0]) / 2f - 10f)
+    private val motion = Array(3) { BodyMotion() }
+    private val takeoffTuning = motionTuning.copy(takeoffSpeed = motionTuning.takeoffSpeed *
+        (jumpFraction / (AppSettings().runnerJumpPercent / 100f)))
+    private val jumpUntil = LongArray(3)
+    private val waveStart = FloatArray(3) { Float.NaN }
+    private val activeStep = BooleanArray(3)
+    private val consecutive = IntArray(3)
+    var heartsAtRisk = true
+    var canRecover = false
+    val wave get() = if (phase == LavaPhase.ERUPTION) eruptionCount - 1 else eruptionCount
+    val jumpCue get() = phase == LavaPhase.WARNING && phaseRemainingMs + impactMs <= jumpMs
+    private var shieldForWave = false
+
     private val playerX = FloatArray(3) { 960f }
-    private val evaluatedThisEruption = BooleanArray(3)
+    private var impactResolved = false
+    private var returning: Set<Int> = emptySet()
     private val _events = mutableListOf<LavaEvent>()
 
     private var phaseElapsedMs = 0L
@@ -107,11 +127,9 @@ internal class FloorIsLavaLogic(
     var magmaShieldCount = 0
         private set
 
-    val stoneSink = FloatArray(STONE_XS.size)
-    val stoneTremble = FloatArray(STONE_XS.size)
+    val stoneSink = FloatArray(stoneXs.size)
+    val stoneTremble = FloatArray(stoneXs.size)
 
-    val stoneXs: FloatArray get() = STONE_XS
-    val stoneHalfW: Float get() = stoneHalfWidth
     val phaseDurationMs: Long
         get() = when (phase) {
             LavaPhase.SAFE -> safeMs
@@ -124,29 +142,58 @@ internal class FloorIsLavaLogic(
         get() = (phaseDurationMs - phaseElapsedMs).coerceAtLeast(0L)
     val events: List<LavaEvent> get() = _events
 
-    fun safeStoneXs(): List<Float> = STONE_XS.indices
+    fun safeStoneXs(): List<Float> = stoneXs.indices
         .filter { it !in dangerIndices }
-        .map { STONE_XS[it] }
+        .map { stoneXs[it] }
 
     fun calibrate(slot: Int, pose: MotionPose) {
-        if (slot !in 0 until playerCount.coerceIn(1, 3)) return
-        if (!baselineHipY[slot].isFinite() || elapsedMs == 0L) {
-            baselineHipY[slot] = pose.hipCenter.y
-            torsoHeights[slot] = pose.torsoHeight.coerceAtLeast(1f)
+        if (slot in motion.indices && !motion[slot].anchored) {
+            motion[slot].update(0, pose, motionTuning, airborne = false)
         }
     }
 
-    fun playerStatus(slot: Int, pose: MotionPose): PlayerLavaStatus {
-        val x = pose.hipCenter.x
-        val torso = (if (slot in 0..2) torsoHeights[slot] else pose.torsoHeight).coerceAtLeast(1f)
-        val baseY = if (slot in 0..2 && baselineHipY[slot].isFinite()) baselineHipY[slot] else pose.hipCenter.y
-        val hipLift = (baseY - pose.hipCenter.y) / torso
-        val airborne = hipLift >= jumpFraction * 0.55f
-        val onSafe = STONE_XS.indices.any { idx ->
-            idx !in dangerIndices && abs(x - STONE_XS[idx]) <= stoneHalfWidth
+    /** Leaning does not move the base of support. Keep the upper-body mode playable too. */
+    fun standingX(pose: MotionPose): Float {
+        val left = pose.leftLeg?.foot ?: pose.leftLeg?.ankle
+        val right = pose.rightLeg?.foot ?: pose.rightLeg?.ankle
+        return if (left != null && right != null) (left.x + right.x) * .5f else pose.hipCenter.x
+    }
+
+    private fun track(slot: Int, pose: MotionPose?, dt: Long) {
+        val body = motion[slot]
+        if (pose == null) {
+            if (body.anchored) body.reset()
+            waveStart[slot] = Float.NaN
+            activeStep[slot] = false
+            jumpUntil[slot] = 0
+            return
         }
-        val safeXs = safeStoneXs()
-        val nearestSafe = safeXs.minByOrNull { abs(it - x) } ?: x
+        val x = standingX(pose)
+        playerX[slot] = x
+        if (!waveStart[slot].isFinite()) waveStart[slot] = x
+        body.update(dt, pose, takeoffTuning, elapsedMs < jumpUntil[slot])
+        if (body.takeoff && pose.measuredHip) jumpUntil[slot] = elapsedMs + jumpMs
+        if (abs(x - waveStart[slot]) >= stoneHalfW || elapsedMs < jumpUntil[slot]) activeStep[slot] = true
+    }
+
+    fun playerStatus(slot: Int, pose: MotionPose): PlayerLavaStatus {
+        val x = standingX(pose)
+        val airborne = elapsedMs < jumpUntil[slot]
+        val onSafe = stoneXs.indices.any { idx ->
+            idx !in dangerIndices && abs(x - stoneXs[idx]) <= stoneHalfW
+        }
+        var nearestSafe = x
+        var nearestDistance = Float.POSITIVE_INFINITY
+        val zone = (x / (GameSpace.WIDTH / playerCount.coerceIn(1, 3))).toInt().coerceIn(0, 2)
+        for (i in stoneXs.indices) {
+            if (playerCount == 3 && i / 2 != zone) continue
+            if (playerCount == 2 && (stoneXs[i] < GameSpace.WIDTH / 2) != (zone == 0)) continue
+            val distance = abs(stoneXs[i] - x)
+            if (i !in dangerIndices && distance < nearestDistance) {
+                nearestSafe = stoneXs[i]
+                nearestDistance = distance
+            }
+        }
         val inDanger = phase != LavaPhase.SAFE && !onSafe && !airborne
         val guideDir = when {
             !inDanger -> 0
@@ -173,11 +220,7 @@ internal class FloorIsLavaLogic(
 
         phaseElapsedMs += clampedDt
 
-        for (slot in 0 until count) {
-            val pose = poses[slot] ?: continue
-            calibrate(slot, pose)
-            playerX[slot] = pose.hipCenter.x
-        }
+        for (slot in 0 until count) track(slot, poses[slot], clampedDt)
 
         // State transitions: SAFE -> WARNING -> ERUPTION -> SAFE
         while (true) {
@@ -188,20 +231,33 @@ internal class FloorIsLavaLogic(
                 LavaPhase.SAFE -> {
                     phase = LavaPhase.WARNING
                     dangerIndices = chooseDangerStones(eruptionCount)
-                    val firstDangerX = dangerIndices.firstOrNull()?.let { STONE_XS[it] } ?: 960f
+                    val firstDangerX = dangerIndices.firstOrNull()?.let { stoneXs[it] } ?: 960f
                     _events += LavaEvent(LavaEventType.PHASE_WARNING, 0, firstDangerX, 830f)
                 }
                 LavaPhase.WARNING -> {
                     phase = LavaPhase.ERUPTION
                     eruptionCount++
-                    evaluatedThisEruption.fill(false)
-                    val firstDangerX = dangerIndices.firstOrNull()?.let { STONE_XS[it] } ?: 960f
+                    impactResolved = false
+                    val firstDangerX = dangerIndices.firstOrNull()?.let { stoneXs[it] } ?: 960f
                     _events += LavaEvent(LavaEventType.PHASE_ERUPTION, 0, firstDangerX, 820f)
                 }
                 LavaPhase.ERUPTION -> {
                     phase = LavaPhase.SAFE
+                    returning = dangerIndices
                     dangerIndices = emptySet()
-                    gemStoneIndex = (eruptionCount * 2 + 1) % STONE_XS.size
+                    val trail = if (playerCount == 3) TRIO_TREASURES else TREASURES
+                    val next = trail[eruptionCount % trail.size]
+                    // An idle player should always be able to step toward a new treasure.
+                    val occupied = poses.values.any { abs(standingX(it) - stoneXs[next]) <= stoneHalfW }
+                    gemStoneIndex = when {
+                        !occupied -> next
+                        playerCount == 3 -> next xor 1
+                        next < 2 -> 1 - next
+                        next > 2 -> 7 - next
+                        else -> if (eruptionCount % 2 == 0) 1 else 3
+                    }
+                    activeStep.fill(false)
+                    for (slot in 0 until count) waveStart[slot] = poses[slot]?.let(::standingX) ?: Float.NaN
                     currentGemTier = when (eruptionCount % 3) {
                         0 -> LavaGemTier.EMERALD
                         1 -> LavaGemTier.SAPPHIRE
@@ -211,16 +267,16 @@ internal class FloorIsLavaLogic(
             }
         }
 
-        updateStonePhysics(clampedDt)
+        updateStonePhysics()
 
         // Tiered treasure gem collection while standing over the solid rock
         val activeGemIdx = gemStoneIndex
-        if (activeGemIdx != null && (phase != LavaPhase.ERUPTION || activeGemIdx !in dangerIndices)) {
-            val gx = STONE_XS[activeGemIdx]
+        if (activeGemIdx != null && phase == LavaPhase.SAFE && stoneSink[activeGemIdx] == 0f) {
+            val gx = stoneXs[activeGemIdx]
             val tier = currentGemTier
             for (slot in 0 until count) {
                 if (!poses.containsKey(slot)) continue
-                if (abs(playerX[slot] - gx) <= stoneHalfWidth) {
+                if ((eruptionCount == 0 || activeStep[slot]) && abs(playerX[slot] - gx) <= stoneHalfW) {
                     gemStoneIndex = null
                     gained[slot] += tier.points
                     _events += LavaEvent(
@@ -233,107 +289,76 @@ internal class FloorIsLavaLogic(
             }
         }
 
-        // Eruption safety / airborne jump-save / burn resolution once per player per eruption wave
-        if (phase == LavaPhase.ERUPTION && phaseElapsedMs >= 260L) {
+        if (!impactResolved && phase == LavaPhase.ERUPTION && phaseElapsedMs >= impactMs) {
+            impactResolved = true
+            shieldForWave = heartsAtRisk && magmaShieldCount > 0
+            // Decide before distributing rewards. A teammate cannot create or use up somebody
+            // else's shield just because their slot is processed first.
+            var burned = false
+            var earned = false
             for (slot in 0 until count) {
-                if (evaluatedThisEruption[slot]) continue
                 val pose = poses[slot] ?: continue
-                evaluatedThisEruption[slot] = true
-                val torso = torsoHeights[slot].coerceAtLeast(1f)
-                val hipLift = (baselineHipY[slot] - pose.hipCenter.y) / torso
-                val airborne = hipLift >= jumpFraction * 0.55f
-                val onSafeStone = STONE_XS.indices.any { idx ->
-                    idx !in dangerIndices && abs(pose.hipCenter.x - STONE_XS[idx]) <= stoneHalfWidth
-                }
+                val x = playerX[slot]
+                val status = playerStatus(slot, pose)
                 when {
-                    onSafeStone -> {
-                        streak++
-                        bestStreak = maxOf(bestStreak, streak)
+                    status.onSafeStone || status.airborne -> {
                         eruptionsSurvived++
-                        val pts = 2 + if (streak >= 4) 1 else 0
+                        if (!activeStep[slot]) continue
+                        earned = true
+                        val airSave = status.airborne && !status.onSafeStone
+                        val chain = ++consecutive[slot]
+                        bestStreak = maxOf(bestStreak, chain)
+                        val pts = (if (airSave) 3 else 2) + if (chain >= 4) 1 else 0
+                        val y = if (airSave) 700f else 760f
                         gained[slot] += pts
-                        _events += LavaEvent(
-                            LavaEventType.WAVE_SAFE, slot, pose.hipCenter.x, 760f,
-                            points = pts, airborneSave = false,
-                        )
-                        chargeShield(30f, slot, pose.hipCenter.x, 760f)
-                        maybeRecoverHeart(slot, pose.hipCenter.x)
+                        _events += LavaEvent(LavaEventType.WAVE_SAFE, slot, x, y, pts, airSave)
+                        chargeShield(if (airSave) 42f else 30f, slot, x, y)
                     }
-                    airborne -> {
-                        streak++
-                        bestStreak = maxOf(bestStreak, streak)
-                        eruptionsSurvived++
-                        val pts = 3 + if (streak >= 4) 1 else 0
-                        gained[slot] += pts
-                        _events += LavaEvent(
-                            LavaEventType.WAVE_SAFE, slot, pose.hipCenter.x, 700f,
-                            points = pts, airborneSave = true,
-                        )
-                        chargeShield(42f, slot, pose.hipCenter.x, 700f)
-                        maybeRecoverHeart(slot, pose.hipCenter.x)
-                    }
-                    magmaShieldCount > 0 -> {
-                        magmaShieldCount--
-                        gained[slot] += 1
-                        _events += LavaEvent(
-                            LavaEventType.SHIELD_SAVED, slot, pose.hipCenter.x, 780f, points = 1,
-                        )
+                    shieldForWave -> {
+                        magmaShieldCount = 0
+                        _events += LavaEvent(LavaEventType.SHIELD_SAVED, slot, x, 780f)
                     }
                     else -> {
-                        collisions++
-                        streak = 0
-                        cleanForHeal = 0
-                        _events += LavaEvent(LavaEventType.LAVA_BURN, slot, pose.hipCenter.x, 820f)
+                        burned = true
+                        consecutive[slot] = 0
+                        _events += LavaEvent(LavaEventType.LAVA_BURN, slot, x, 820f)
                     }
                 }
             }
-        }
-
-        // Smooth idle baseline tracking during calm phase
-        if (phase == LavaPhase.SAFE) {
-            val alpha = (clampedDt / 3_000f).coerceIn(0f, 0.03f)
-            for (slot in 0 until count) {
-                val pose = poses[slot] ?: continue
-                baselineHipY[slot] += (pose.hipCenter.y - baselineHipY[slot]) * alpha
+            streak = consecutive.max()
+            if (burned) {
+                if (heartsAtRisk) collisions++
+                cleanForHeal = 0
+            } else if (earned) {
+                val winner = gained.indices.maxBy { gained[it] }
+                maybeRecoverHeart(winner, playerX[winner])
             }
         }
         return gained
     }
 
-    private fun updateStonePhysics(dtMs: Long) {
-        val dtSec = dtMs.toFloat()
-        for (i in STONE_XS.indices) {
-            val inDanger = i in dangerIndices
-            when (phase) {
-                LavaPhase.SAFE -> {
-                    stoneSink[i] = (stoneSink[i] - dtSec / 480f).coerceIn(0f, 1f)
-                    stoneTremble[i] = (stoneTremble[i] - dtSec / 260f).coerceIn(0f, 1f)
-                }
-                LavaPhase.WARNING -> {
-                    if (inDanger) {
-                        val targetSink = 0.26f * phaseProgress
-                        stoneSink[i] = (stoneSink[i] + (targetSink - stoneSink[i]) * (dtSec / 140f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
-                        stoneTremble[i] = (0.25f + 0.75f * phaseProgress).coerceIn(0f, 1f)
-                    } else {
-                        stoneSink[i] = (stoneSink[i] - dtSec / 260f).coerceIn(0f, 1f)
-                        stoneTremble[i] = 0f
-                    }
-                }
-                LavaPhase.ERUPTION -> {
-                    if (inDanger) {
-                        stoneSink[i] = (stoneSink[i] + dtSec / 240f).coerceIn(0f, 1f)
-                        stoneTremble[i] = 0.6f
-                    } else {
-                        stoneSink[i] = 0f
-                        stoneTremble[i] = 0f
-                    }
-                }
+    /** The same clock drives the falling stone, the wave and the instant of contact. */
+    private fun updateStonePhysics() {
+        val t = (phaseElapsedMs.toFloat() / impactMs).coerceIn(0f, 1f)
+        val fall = .26f
+        for (i in stoneXs.indices) {
+            val danger = i in dangerIndices
+            stoneSink[i] = when {
+                phase == LavaPhase.SAFE && i in returning -> (1f - t) * (1f - t)
+                !danger -> 0f
+                phase == LavaPhase.WARNING -> fall * phaseProgress * phaseProgress
+                else -> fall + (1f - fall) * t * t
+            }
+            stoneTremble[i] = when {
+                !danger -> 0f
+                phase == LavaPhase.WARNING -> .25f + .75f * phaseProgress
+                else -> 1f - t
             }
         }
     }
 
     private fun chargeShield(delta: Float, slot: Int, x: Float, y: Float) {
-        if (magmaShieldCount >= 1) return
+        if (magmaShieldCount >= 1 || (phase == LavaPhase.ERUPTION && shieldForWave)) return
         fireproofCharge = (fireproofCharge + delta).coerceAtLeast(0f)
         if (fireproofCharge >= 100f) {
             fireproofCharge = 0f
@@ -344,7 +369,7 @@ internal class FloorIsLavaLogic(
 
     private fun maybeRecoverHeart(slot: Int, x: Float) {
         cleanForHeal++
-        if (cleanForHeal >= HEAL_ERUPTIONS && collisions > 0) {
+        if (canRecover && cleanForHeal >= HEAL_ERUPTIONS && collisions > 0) {
             collisions--
             cleanForHeal = 0
             _events += LavaEvent(LavaEventType.HEART_RECOVERED, slot, x, 720f)
@@ -352,13 +377,26 @@ internal class FloorIsLavaLogic(
     }
 
     private fun chooseDangerStones(waveIndex: Int): Set<Int> {
-        val count = if (waveIndex < 2) 2 else 3
-        val offset = (waveIndex * 2) % STONE_XS.size
-        return (0 until count).map { (offset + it * 2) % STONE_XS.size }.toSet()
+        if (playerCount == 3) {
+            val route = TRIO_ROUTES[waveIndex % TRIO_ROUTES.size]
+            return setOf(route[0], 2 + route[1], 4 + route[2])
+        }
+        return ROUTES[waveIndex % ROUTES.size]
     }
 
-    private companion object {
-        val STONE_XS = floatArrayOf(260f, 610f, 960f, 1310f, 1660f)
-        const val HEAL_ERUPTIONS = 4
+    companion object {
+        const val DECK_Y = 843f
+
+        // Each side has an escape, even when the middle island falls.
+        private val ROUTES = listOf(setOf(0, 2), setOf(1, 3), setOf(0, 2, 4), setOf(1, 2, 4), setOf(0, 2, 3), setOf(1, 2, 3))
+        private val TREASURES = intArrayOf(2, 3, 1, 4, 2, 0)
+        private val TRIO_ROUTES = listOf(
+            intArrayOf(0, 1, 0), intArrayOf(1, 0, 1), intArrayOf(0, 0, 1),
+            intArrayOf(1, 1, 0), intArrayOf(0, 1, 1), intArrayOf(1, 0, 0),
+        )
+        private val TRIO_TREASURES = intArrayOf(2, 0, 5, 3, 1, 4)
+        private val TRIO_XS = floatArrayOf(210f, 510f, 810f, 1110f, 1410f, 1710f)
+        private val STONE_XS = floatArrayOf(260f, 610f, 960f, 1310f, 1660f)
+        private const val HEAL_ERUPTIONS = 4
     }
 }

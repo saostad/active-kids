@@ -1,6 +1,9 @@
 package com.activekids.game.motion
 
 import com.activekids.game.DisplayFont
+import com.activekids.ActiveKidsApp
+import com.activekids.i18n.tr
+import java.lang.ref.WeakReference
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -16,25 +19,20 @@ internal class FloorIsLavaAssets(
     val crownRelic: Bitmap?,
     val iconFire: Bitmap?,
     val iconShield: Bitmap?,
-    val rockBoulder: Bitmap?,
-    val tileLava: Bitmap?,
-    val tileStone: Bitmap?,
-    val fxFlame1: Bitmap?,
-    val fxFlame2: Bitmap?,
-    val fxCrack: Bitmap?,
-    val fxSmoke: Bitmap?,
+    val plumes: Bitmap?,
     val fxSpark: Bitmap?,
+    val islands: Bitmap?,
     val lavaBg: Bitmap?,
     val displayTypeface: Typeface?,
 ) {
     companion object {
-        private var cachedContext: Context? = null
+        private var cachedContext: WeakReference<Context>? = null
         private var cached: FloorIsLavaAssets? = null
 
         fun load(context: Context?): FloorIsLavaAssets {
             val appCtx = context?.applicationContext ?: return EMPTY
             synchronized(this) {
-                cached?.takeIf { cachedContext === appCtx }?.let { return it }
+                cached?.takeIf { cachedContext?.get() === appCtx }?.let { return it }
                 val font = DisplayFont.load(appCtx)
                 val loaded = FloorIsLavaAssets(
                     volcano = decode(appCtx, "volcano.webp"),
@@ -44,18 +42,13 @@ internal class FloorIsLavaAssets(
                     crownRelic = decode(appCtx, "crown_relic.webp"),
                     iconFire = decode(appCtx, "icon_fire.webp"),
                     iconShield = decode(appCtx, "icon_shield.webp"),
-                    rockBoulder = decode(appCtx, "rock_boulder.webp"),
-                    tileLava = decode(appCtx, "tile_lava.webp"),
-                    tileStone = decode(appCtx, "tile_stone.webp"),
-                    fxFlame1 = decode(appCtx, "fx_flame_1.webp"),
-                    fxFlame2 = decode(appCtx, "fx_flame_2.webp"),
-                    fxCrack = decode(appCtx, "fx_crack.webp"),
-                    fxSmoke = decode(appCtx, "fx_smoke.webp"),
+                    plumes = decode(appCtx, "magma.webp"),
                     fxSpark = decode(appCtx, "fx_spark.webp"),
-                    lavaBg = decode(appCtx, "lava_bg.webp"),
+                    islands = decode(appCtx, "islands.webp"),
+                    lavaBg = decode(appCtx, "caldera.webp") ?: decode(appCtx, "lava_bg.webp"),
                     displayTypeface = font,
                 )
-                cachedContext = appCtx
+                cachedContext = WeakReference(appCtx)
                 cached = loaded
                 return loaded
             }
@@ -63,12 +56,16 @@ internal class FloorIsLavaAssets(
 
         private fun decode(context: Context, name: String): Bitmap? = try {
             context.assets.open("floor_is_lava/$name").use(BitmapFactory::decodeStream)
-        } catch (_: IOException) {
+                ?: throw IOException("Unreadable artwork")
+        } catch (e: IOException) {
+            (context.applicationContext as? ActiveKidsApp)?.notices?.fallback("lava-art",
+                tr("Some volcanic artwork is unavailable. Reinstall to restore it.", "چند تصویر آتشفشان در دسترس نیست. برنامه را دوباره نصب کنید."),
+                "lava", "Load $name", e.javaClass.simpleName, "simplified islands or scenery")
             null
         }
 
         internal val EMPTY = FloorIsLavaAssets(
-            null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null, null, null, null, null, null, null, null,
         )
     }
 }
