@@ -22,7 +22,7 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
         val t = timeMs / 1000f
         for (section in plan.between(base - 10f, base + TrailWorld.LAST + SIGN_METRES)) {
             val z = zoneAt(section.start).sceneryNumber
-            if (section.splits) crossing(scene, section, section.start - SIGN_METRES - base, section.start - SIGN_METRES - distance, t, aim?.takeIf { it.first === section }?.second)
+            if (section.splits) crossing(scene, section, section.start - SIGN_METRES - base, section.start - SIGN_METRES - distance, t, aim?.takeIf { it.first === section }?.second, z)
             if (section.kind == TrailSpecial.FORK) island(scene, section, base, z)
             if (section.kind == TrailSpecial.BIG_JUMP) spectacle(scene, section, base, distance, t, z)
             for ((road, kind) in section.roads) when (kind) {
@@ -38,10 +38,10 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
      * A board for every road hangs over the lane that leads to it. The one the runner is heading for swings and lights up.
      * They fold up over the beam as the runner comes, so they never hide the road.
      */
-    private fun crossing(scene: Scene, section: TrailSection, s: Float, ahead: Float, t: Float, chosen: TrailRoad?) {
+    private fun crossing(scene: Scene, section: TrailSection, s: Float, ahead: Float, t: Float, chosen: TrailRoad?, z: Int) {
         if (s < 1f || s > TrailWorld.LAST) return
         val grown = TrailWorld.grown(s)
-        scene.put("gantry", 0f, 0f, s, grown)
+        scene.put(if (z == 5 || z == 7) "z${z}c" else "gantry", 0f, 0f, s, grown)
         val folded = TrailSection.smooth((FOLD_METRES - ahead) / 9f)
         if (folded >= 1f) return
         val shown = if (section.kind == TrailSpecial.HIGH_ROAD) section.roads.filterKeys { it == section.sky } else section.roads

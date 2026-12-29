@@ -12,9 +12,11 @@ out vec3 vNormal;
 out vec4 vColor;
 out float vGloss;
 out float vBoost;
+out vec3 vModel;
 
 void main() {
     vec3 p = aPosition.xyz * uScale;
+    vModel = p;
     vec3 n = aNormal.xyz;
     if (uJoints > 0) {
         int j = int(aPosition.w * 32767.0 + 0.5) * 3;

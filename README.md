@@ -31,6 +31,9 @@ Everything runs on the phone. Video is never saved or uploaded.
   oncoming trains, duck under signals and jump onto the elevated route over the train roofs.
   In World 7 **Copper Run**, ride a mine cart, switch tracks and jump the broken rails.
   Run `python3 tools/blender/trail_rail.py` to rebuild the railway models in the existing world.
+  Snowline Express and Copper Run use raised rails that follow the road through banked turns
+  and switches. The rooftop path has its own metal panels. Snow, cinders and suspended ore
+  buckets move on the round clock and freeze when the round pauses.
   On World 9 flight stages, every player's
   chosen character sprints down the runway, leaps into their colour-matched fighter jet and blasts
   off into a different route. Lean or step to steer, spread both arms to boost and lower them
@@ -61,7 +64,10 @@ Everything runs on the phone. Video is never saved or uploaded.
   and contact. The jet slows and banks according to the impact speed, material and point of contact.
   **Camera smoothing** steadies steering between tracking samples and **Jet tilt response**
   controls how quickly the jet banks and pitches. Rebuild flight
-  scenery with `python3 tools/blender/jetstream_course.py`. Run `python3 tools/blender/jetstream_hazards.py`
+  scenery with `python3 tools/blender/jetstream_course.py`. The riverbank, orchard and coral meshes
+  each have a matching WebP texture atlas. Lost River draws nearby banks, foliage and waterfalls
+  into a small reflection buffer for each pilot before shading the water.
+  Run `python3 tools/blender/jetstream_hazards.py`
   to bake the 24 side obstacles, 12 low and high barriers and their compound collision boxes together.
   Every act has a checkpoint in the middle, and the game goes on from there next time. One level
   takes 12 minutes; adjust **Length of a level**, the goals, **Running speed**, **Steering

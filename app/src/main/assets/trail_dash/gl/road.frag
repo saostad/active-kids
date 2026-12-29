@@ -1,13 +1,14 @@
 in vec3 vPosition;
 in vec3 vNormal;
 in vec3 vRoad;
+in float vRoof;
 flat in int vRibbon;
 uniform vec2 uPlace; // the road the runner is on, or will take, and the place on it
 uniform float uStart; // distance of the first node, repeating every 96 m
 out vec4 color;
 
 float line(float x, float at, float width) {
-    float w = fwidth(x) * 1.2;
+    float w = max(.0001, fwidth(x) * 1.2);
     return 1.0 - smoothstep(width, width + w, abs(x - at));
 }
 
@@ -39,12 +40,12 @@ void main() {
         } else if (pattern > 2.5) {
             // Gauge and sleeper spacing are shared with the three runner lanes.
             side = abs(x - 2.3*floor(x/2.3+.5));
-            ties = line(fract(s)-.5,0.,.12) * (1.-smoothstep(.86,.94,side));
-            float rail = line(side,.61,.081);
-            float bed = texture(uNoise,vec2(s*.13,x*.31)).g;
-            check = (.21+.65*bed)*(1.-.43*ties);
-            glow = .12*rail;
-            gloss = .09+.76*rail;
+            float ballast = texture(uNoise,vec2(s*.31,x*.37)).g;
+            float crossTie = abs(fract(s*.75)-.5);
+            ties = (1.-smoothstep(.11,.13+blur,crossTie))*(1.-smoothstep(.89,.96,side));
+            ties = mix(ties,.21,blur);
+            check = .28+.58*ballast;
+            gloss = .09;
         } else {
             // Panels with a line of light along their joints
             vec2 q = fract(vec2((x + 3.45) / 2.3, s / 6.0));
@@ -56,9 +57,34 @@ void main() {
         base = mix(l.roadB.rgb, l.roadA.rgb, check);
         base *= 0.86 + 0.28 * texture(uNoise, vec2(x, s) * 0.071).g;
         if (pattern > 2.5) {
-            base = mix(base,vec3(.34,.21,.17),ties*.84);
-            base = mix(base,vec3(.14,.20,.26),line(side,.61,.13));
-            base = mix(base,vec3(.78,.85,.94),line(side,.61,.061));
+            bool snow = pattern < 3.5;
+            // Raised polished rail heads, web and flange above the sleeper plates.
+            float d = abs(side-.61);
+            float cap = line(side,.61,.066);
+            float flange = line(side,.61,.118);
+            float plate = line(side,.61,.193);
+            float grain = texture(uNoise, vec2(x*.048,s*.8)).b;
+            vec3 timber = mix(vec3(.25,.11,.087),vec3(.67,.42,.27), grain);
+            if (snow) {
+                timber = mix(timber,vec3(.53,.76,.89),.63);
+                base += .14*smoothstep(.72,1.14,side);
+            }
+            base = mix(base,timber,ties);
+            base *= 1.-.28*(1.-smoothstep(.04,.33,d));
+            base = mix(base,vec3(.21,.24,.31),plate*ties);
+            base = mix(base,vec3(.14,.20,.32),flange);
+            base = mix(base,snow ? vec3(.58,.78,.93) : vec3(.64,.51,.43),cap);
+            base += .19*line(d,.058,.013)*(1.-blur);
+            gloss = mix(.08,.83,cap);
+            if (vRoof > 0.) {
+                float seam = 1.-smoothstep(.028,.084+blur,abs(mod(s,3.)-1.5));
+                float vent = smoothstep(.72,.78,side)*(1.-smoothstep(.9,.94,side));
+                vec3 panel = mix(vec3(.70,.85,.95),vec3(.11,.32,.44),vent*.79+seam*.27);
+                panel = mix(panel,vec3(.08,.61,.69),smoothstep(.97,1.,side));
+                panel += .07*grain;
+                base = mix(base,panel,vRoof);
+                gloss = mix(gloss,.32,vRoof);
+            }
         }
         // Lane lines and arrows that run ahead.
         float lanes = line(abs(x), 1.15, 0.045) * step(0.35, fract(s / 4.0) + blur);
@@ -84,6 +110,20 @@ void main() {
     float edge = pow(1.0 - max(dot(n, view), 0.0), 4.0);
     lit += mix(zone.skyLow.rgb, zone.skyHigh.rgb, clamp(mirror.y, 0.0, 1.0)) * gloss * edge * 0.75;
     lit += zone.sun.rgb * gloss * pow(max(dot(mirror, zone.sunWay.xyz), 0.0), 60.0) * 0.5;
+    if (l.roadB.a > 2.5) {
+        // Pools of light on the track are locked to the 12 m support spacing.
+        float span = abs(mod(s+6.,12.)-6.);
+        float edgeShade = smoothstep(1.85,4.18,abs(x));
+        if (l.roadB.a > 3.5) {
+            float pool = exp2(-.23*span*span);
+            lit *= vec3(.63,.68,.91) + pool*vec3(.68,.32,.065);
+            lit += vec3(.52,.19,.021)*edgeShade*pool;
+        } else {
+            float shade = smoothstep(1.,2.3,abs(mod(s+x*.55+12.,24.)-12.));
+            lit *= mix(vec3(.54,.72,.95),vec3(.92,.98,1.),shade);
+            lit *= 1.-.29*edgeShade;
+        }
+    }
     lit += l.accent.rgb * glow;
     color = vec4(sqrt(fogged(lit, vPosition)), 1.0);
 }

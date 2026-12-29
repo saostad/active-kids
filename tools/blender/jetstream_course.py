@@ -60,18 +60,34 @@ def rock(x, y, z, w, h, d, mat=STONE, n=8, sharp=False):
         tri(row[i], row[i-1], (x+.19*w, y+h, z), mat)
 
 
+def plant(x, y, z, width, height, angle, tile):
+    # Leaves reuse the light byte for four UV corners and the atlas tile.
+    dx, dz = cos(angle)*width*.5, sin(angle)*width*.5
+    a,b,c,d = ((x-dx,y+height,z-dz),(x+dx,y+height,z+dz),(x+dx,y,z+dz),(x-dx,y,z-dz))
+    k = tile*4
+    tri(a,b,c,LEAVES,uv=(k,k+1,k+2))
+    tri(c,d,a,LEAVES,uv=(k+2,k+3,k))
+
+
 def trees(side, z):
-    # Crossed cutouts for fine branches over a solid, shadowed riverbank.
-    for i in range(5):
-        x = side*r(16, 24)
-        h = r(21, 39) if i < 2 else r(3, 13)
-        y = -1 if i < 2 else -2
-        depth = z+r(-6, 6)
-        for angle in [r(-.42, .42), r(1.2, 2.05)]:
-            dx, dz = cos(angle)*h*.48, sin(angle)*h*.48
-            quad((x-dx, y+h, depth-dz), (x+dx, y+h, depth+dz),
-                 (x+dx, y, depth+dz), (x-dx, y, depth-dz), LEAVES)
-    rock(side*22, 0, z, 8, r(3, 12), 13)
+    # Alternating coves, forest and cliffs. The nearest leaves remain clear of
+    # a banking plane even at the outside edge of the flight corridor.
+    cove = .5+.5*sin(z*math.tau/384+side)
+    x = side*(24+17*cove)
+    h = r(17,32)
+    plant(x,-.7,z,h*1.1,h,r(-.42,.42),0)
+    if z%24==0:
+        plant(side*(20+7*cove),-.75,z+5,16,17,r(-.54,.54),1)
+    ledge = side*(16.5+2.8*cove)
+    rock(ledge,-1.2,z,4.3,r(2.35,4.1),9,STONE,n=9)
+    for j in range(3):
+        xx = side*r(14.6,17.2)
+        zz = z+4*j
+        plant(xx,-.36,zz,r(4,7),r(3.4,6.2),-side*r(.42,1.15),3)
+        plant(xx,-.26,zz,r(4.5,6.7),r(2.1,3.1),-side*r(.05,.38),4)
+    # Ferns over the tops of the banks and thickets further up the slopes.
+    plant(ledge,1.22,z,11,6,-side*.85,3)
+    plant(x+side*11,5,z,32,27,r(-.41,.41),1)
 
 
 def cliffs(side, zone):
@@ -165,109 +181,226 @@ def fjord():
 
 # Agricultural valley and submerged research preserve. The material ids for
 # these two worlds are local to their own shader palettes, starting at 16.
+# Additional materials use a separate range above the packed terrain palette.
+SPRING, BALLOON, CANVAS = 31, 35, 36
+STRIPE, RAY, BELLY, FIN = range(39, 43)
+
+
+def lathe(x, z, profile, mat, sides=12, striped=False):
+    prev = None
+    for y, radius in profile:
+        row = [(x+radius*cos(i*math.tau/sides),y,z+radius*sin(i*math.tau/sides)) for i in range(sides)]
+        if prev:
+            for i in range(sides):
+                quad(prev[i-1],row[i-1],row[i],prev[i],CANVAS if striped and i%2 else mat)
+        prev = row
+
+
+def crown(x, y, z, radius, mat):
+    # A scalloped silhouette, with the underside shaded into the branches.
+    last = None
+    for j,(dy,scale) in enumerate([(-.74,.18),(-.32,.91),(.28,1),(.79,.61),(1,.025)]):
+        row = []
+        for i in range(8):
+            a = math.tau*(i+.24*(j%2))/8
+            k = radius*scale*(1+.12*sin(i*11+x))
+            row.append((x+k*cos(a),y+dy*radius,z+k*sin(a)))
+        if last:
+            join(last,row,mat,.61+j*.115)
+        last = row
+
+
 def farms():
-    floor(115)
+    floor(125)
     for side in (-1,1):
         for z in range(0,768,12):
-            box(14*side,1,z,.44,2.2,.44,17)
-            box(14*side,1.41,z+6,.32,.36,12,17)
+            box(14*side,1,z,.42,2.24,.45,18)
+            box(14*side,2.1,z,.5,.24,.51,17)
+            box(14*side,1.54,z+6,.32,.34,12,18)
             box(14*side,.78,z+6,.3,.25,12,18)
-            x = side*r(18,34)
-            box(x,2,z,1.05,5,1.2,18)
-            rock(x,4,z,3.4,r(4,9),4,19 if z%36 else 20,7)
+            for i in range(3):
+                sunflower = (i+z//12)%3 == 0
+                plant(side*r(14.3,16.21),-.34,z+i*4,6.2,r(2.9,4.2) if sunflower else 2.1,
+                      -side*r(.51,1.24),3 if sunflower else 4)
+            if z%24 == 0:
+                x = side*r(20.5,28)
+                h = r(10.7,16.5)
+                tile = 2 if z%72==0 else 1
+                plant(x,-.52,z,h*.98,h,-side*.63,tile)
+                plant(x,-.52,z,h*.93,h,side*.75,tile)
+            else:
+                crown(side*19.5,.62,z,1.92,SPRING)
             for offset in (0,4,8):
                 box(side*61,.55,z+offset,46,1.01,2.5,20)
         for z in range(36 if side<0 else 94,768,128):
-            x = side*29
-            # Pitched barn, crossed white door straps, loft window and grain silo.
-            box(x,6,z,18,13,22,16)
+            x = side*30
+            # Timber siding, loft, lintels and a folded gable over double doors.
+            box(x,6,z,18,12,22,16)
+            for end in (-1,1):
+                zz = z+11.02*end
+                tri((x,17.94,zz),(x-9,12,zz),(x+9,12,zz),16)
+                box(x,13.6,zz+end*.13,2.78,2.69,.26,17)
+                box(x,13.6,zz+end*.3,2.34,2.27,.16,22)
             for sign in (-1,1):
-                box(x+sign*5,14.4,z,12,.78,24,21,-sign*.55)
-                box(x+sign*9,6,z-11.3,.8,12,.75,17)
-                box(x+sign*6,6,z-11.3,2.25,2.8,.76,22)
-            box(x,13.1,z,11,4,21.8,16)
-            box(x,4,z-11.4,8,8,.46,18)
-            for angle in (-.78,.78):
-                box(x,4,z-11.7,.49,10.46,.31,17,angle)
-            box(x,11.1,z-11.45,18.5,.58,.3,17)
-            box(x,13,z-11.1,2.5,2.65,.49,22)
-            box(x+side*14,10,z,6,20,6,17)
-            rock(x+side*14,19,z,5,6,5,21,8,True)
+                box(x+sign*4.81,14.91,z,12.53,.63,24,21,-sign*.59)
+                box(x+sign*4.81,14.91,z-12.04,12.53,.56,.28,17,-sign*.59)
+                box(x+sign*9,6,z-11.35,.76,12,.76,17)
+                box(x+sign*6.46,6,z-11.3,3.36,3.65,.51,17)
+                box(x+sign*6.46,6,z-11.65,2.93,3.12,.15,22)
+                box(x+sign*6.46,6,z-11.76,.17,3.22,.13,17)
+                box(x+sign*6.46,6,z-11.76,3,.19,.13,17)
+                box(x+sign*4.17,4,z-11.4,.5,8.48,.62,17)
+                box(x,4,z-11.7,.45,10.45,.31,17,sign*.78)
+            box(x,4,z-11.32,8,8,.46,18)
+            box(x,8.5,z-11.62,9,.55,.62,17)
+            box(x,11.83,z-11.4,18.5,.6,.58,17)
+            box(x,17.9,z,.86,.75,24.3,21)
+            lathe(x+side*14,z,[(0,4.6),(18,4.6),(19,4.32)],17)
+            lathe(x+side*14,z,[(19,4.72),(20,4.15),(22,2.87),(23,.2)],21)
             for j in range(4):
-                rock(side*(52+j*14),0,z+j*17,24,r(14,39),39,19,10)
+                crown(side*(58+j*14),-4,z+j*17,r(17,31),19)
             for j in range(3):
                 box(side*(18+j*2),1.26,z+32+j*2,3.5,2.5+j,4.5,20)
-            # A four-bladed wind pump above the wheat.
+            # A stone mill, with red-tipped sails rotating around a single hub.
             x = side*33
-            box(x,10,z+49,3,22,3,17)
+            lathe(x,z+54,[(0,7.3),(21,4.5)],17)
+            lathe(x,z+54,[(21,5.79),(22,5.81),(28,.25)],16)
+            lathe(x,z+54,[(7,6.57),(7.7,6.56)],18)
             for j in range(4):
-                angle = math.pi*.5*j+.64
-                box(x+6*cos(angle),20+6*sin(angle),z+47,12,1.9,.49,29,angle)
-                box(x+10*cos(angle),20+10*sin(angle),z+46.7,2.5,2,.32,30,angle)
+                a = math.pi*.5*j+.64
+                box(x+6*cos(a),20+6*sin(a),z+47,12,.63,.49,29,a)
+                box(x+8.2*cos(a),20+8.2*sin(a),z+47,7.3,1.9,.44,29,a)
+                box(x+11*cos(a),20+11*sin(a),z+46.7,1.83,2,.32,30,a)
+            crown(x,20,z+46,1.36,18)
+        # Hot air balloons are far above the flight corridor.
+        for z in (148,532):
+            x = side*r(39,67)
+            y = r(36,47)
+            zz = z+side*50
+            lathe(x,zz,[(y,2.1),(y+7,8),(y+13,9.1),(y+18,7.33),(y+21,3.3),(y+21.42,.1)],BALLOON,16,True)
+            box(x,y-4,zz,3,2.5,2.5,18)
+            for sign in (-1,1):
+                box(x+sign*1.54,y-1.74,zz,.16,3.45,.16,21)
+
+
+def ray(z):
+    # The two fins form a continuous wing with a pale underbelly. Material
+    # ids 40..42 share a bending wave in terrain.vert, anchored at the spine.
+    y = 17
+    for side in (-1,1):
+        last = None
+        for j in range(13):
+            u = j/12
+            x = side*u*13
+            a = z-4.4+7*u*u
+            b = z+5.4-2.7*u
+            t = 1.05*(1-u)
+            row = [(x,y,a),(x,y+t,(2*a+b)/3),(x,y+t*.56,(a+2*b)/3),(x,y,b),
+                   (x,y-t*.45,(a+2*b)/3),(x,y-t*.75,(2*a+b)/3)]
+            if last:
+                for k in range(6):
+                    quad(last[k-1],row[k-1],row[k],last[k],RAY if 1<=k<=3 or j>10 else BELLY)
+            last = row
+        quad((side*.9,y,z-3.9),(side*2.3,y,z-3.9),(side*2.6,y-.53,z-6),(side*1.85,y,z-6.3),FIN)
+    tri((-.46,y,z+4),(.46,y,z+4),(0,y+.35,z+16),RAY)
 
 
 def reef():
     floor(115,-3)
+    for z in (86,354,644):
+        ray(z)
     for side in (-1,1):
         for z in range(0,768,8):
             box(12.5*side,-1.2,z+4,.38,.38,8,BLUE)
             if z%32==0:
                 box(12.5*side,-2,z,1,4,1,25)
                 box(12.5*side,.37,z,1.2,.79,1.2,BLUE)
-            x = side*r(19,29)
+            x = side*r(20,31)
             rock(x,-3,z,6,r(7,18),8,25,7)
-            for j in range(4):
-                height=r(4,12)
-                stalk=side*r(15,23)
-                needle(stalk,-3,z+j*2,.91,height,26,r(-.8,.8))
-            if z%16==0:
-                for j in range(4):
-                    y=j*2
-                    rock(x+side*(j-4),y,z,3.7,1.35,3,23 if j%2 else 24,8)
+            for j in range(2):
+                height = r(5,12)
+                stalk = side*r(15.6,23)
+                prev = None
+                for k in range(6):
+                    u = k/5
+                    w = .61*(1-u*u)
+                    mid = stalk+.61*sin(u*6+j)
+                    row = [(mid+w*s,u*height-3,z+j*1.5+.43*cos(u*5+j)+s*.32) for s in (-1,1)]
+                    if prev:
+                        quad(prev[0],prev[1],row[1],row[0],26,.68+.32*u)
+                    prev = row
+            # Broken bands of kelp give way to coral gardens and fans.
+            tile = 1+(z//8+int(side))%4
+            width = r(7.2,10.8)
+            base = side*r(16.6,19.5)
+            plant(base,-3,z,width,r(7.6,13.9),-side*r(.48,1.15),tile)
+            plant(base,-3,z+1,width*.85,r(6.7,9.6),side*.35,2 if tile==2 else 4)
+            plant(side*14.9,-3,z+3.7,5.1,r(3.66,6.51),-side*.57,4 if tile==1 else 1)
             if z%64==0:
-                for j in range(5):
-                    xx=side*r(16,35)
-                    yy=r(7,23)
-                    zz=z+r(2,24)
-                    # Schools of fish. Their fins and bodies share a swim phase.
-                    # Elliptical cross sections, with a slender tail and dorsal fin.
+                for j in range(4):
+                    xx, yy, zz = side*r(16,35), r(7,23), z+r(2,24)
                     prev = None
-                    for step, radius in [(-2.2,.05),(-.38,1.07),(.93,.94),(1.72,.54),(2,.05)]:
+                    for k,(step,radius) in enumerate([(-2.2,.07),(-1.25,.75),(-.92,.92),(-.21,1.07),(.23,1.02),(1.11,.84),(1.6,.52),(2,.05)]):
                         pts = [(xx+step,yy+radius*cos(a*math.pi/4),zz+.59*radius*sin(a*math.pi/4)) for a in range(8)]
                         if prev:
-                            join(prev,pts,27)
-                        prev=pts
+                            join(prev,pts,STRIPE if k in (2,4,6) else 27)
+                        prev = pts
+                    # Dark eyes on both flanks of each striped fish.
+                    for facing in (-1,1):
+                        eye = zz+facing*.44
+                        quad((xx+1.17,yy+.05,eye),(xx+1.4,yy+.05,eye),(xx+1.4,yy+.29,eye),(xx+1.17,yy+.29,eye),38)
                     tri((xx-1.71,yy,zz),(xx-3.4,yy-1.3,zz),(xx-3.4,yy+1.3,zz),27)
                     tri((xx-.82,yy+.84,zz),(xx-1.35,yy+1.69,zz),(xx+.54,yy+.82,zz),27)
             if z%96==0:
                 rock(side*43,-4,z,16,r(22,48),23,25)
                 for j in range(3):
-                    box(side*(26+j*11),11,z+13,3,31-j*4,3,28)
+                    xx=side*(26+j*11)
+                    lathe(xx,z+13,[(-4,2.65),(23,1.91),(24,2.56)],28,9)
+                    for y in (0,5,10,15,20):
+                        lathe(xx,z+13,[(y,2.65),(y+.45,2.65)],25,9)
                 box(side*37,24,z+13,26,3.6,4,28,side*-.18)
 
 
 def ruins():
-    # Walls of falling water alternate with stepped terraces, broken columns and vines.
-    for z in range(0, 768, 96):
-        side = 1 if z%192 else -1
-        for i in range(4):
-            box(side*(27+i*2), 4.5*i+1, z+13, 13, 5, 35-i*4, BASALT)
-            box(side*(27+i*2), 4.5*i+3.5, z+13, 14, .7, 36-i*4, MOSS)
-        for i in range(5):
-            x = -side*(16.5+i*.18)
-            box(x, 10, z+i*4, 1.8, 21, 4.3, WATERFALL)
-            rock(x, .1, z+i*4, 3, 1.2, 3.5, SNOW, n=5)
+    # Four cascades are separated by open river. Each crosses the waterline
+    # where spray.vert emits mist and terrain.frag lights the foaming apron.
+    for index,z in enumerate(range(0,768,192)):
+        side = 1 if index%2 else -1
+        for j in range(12):
+            height = r(22,40)
+            zz = z+5*j
+            rock(side*26,-3,zz,10.2,height,7.9,STONE)
+            rock(side*34,5,zz,12,height+4,12,STONE)
+            plant(side*17,height*.51,zz,13,13,-side*.88,2)
+        for j in range(9):
+            x = side*r(14.35,15.75)
+            zz = z+12+j*2.85
+            height = 21+3.4*cos(j*.75)
+            # A bowed curtain of water with a lip, a fall and a wide toe.
+            last = None
+            for y, offset in [(height+.2,5),(height,2),(height-1,.8),(height-4,.4),(3,0),(-.3,-1.55)]:
+                row = [(x+side*offset,y,zz+shard) for shard in (-1.7,1.7)]
+                if last:
+                    quad(last[0],last[1],row[1],row[0],WATERFALL)
+                last = row
+            rock(x,.0,zz,2.4,r(.36,1.44),3.2,SNOW,n=7)
+        # Broken stone viaducts with hanging shoots on alternating bends.
+        if index%2==0:
+            for s in (-1,1):
+                for j in range(5):
+                    rock(s*19,3.3*j-2,z+77,6.2,6.6,6.1,STONE,9)
+            for j in range(11):
+                x = (j-5)*3.6
+                y = 16.8-.021*x*x
+                rock(x,y,z+77,4.2,r(3.4,5),5,STONE,8)
+                plant(x,y-3.2,z+72,6.4,r(4.4,6.7),r(-.45,.45),2)
+        # Distant alpine ridges break the horizon above the trees.
         for s in (-1,1):
-            x = s*16
-            for i in range(5):
-                box(x, i*3+1.3, z+54, 5.5, 2.97, 5.5, BASALT)
-                box(x, i*3+2.8, z+54, 5.7, .28, 5.7, MOSS)
-            box(x, 8, z+51, .5, 12, .5, BEACON)
-        box(0, 15, z+54, 39, 3, 5, BASALT)
-        box(0, 17, z+54, 41, 1.1, 7, MOSS)
-        for i in range(19):
-            h = r(.5,4)
-            box(r(-14,14), 15-h/2, z+51, .22, h, .25, MOSS, r(-.13,.13))
+            for j in range(4):
+                x = s*r(86,117)
+                h = r(42,71)
+                needle(x,-8,z+j*48,48,h,STONE,4)
+                needle(x+3,h*.655-8,z+j*48,19,h*.365,SNOW,s*4)
 
 
 def orbit():
@@ -298,12 +431,21 @@ def orbit():
                 box(x+side*25,y+13*i,z+60,8,8,45,PANEL)
                 box(x+side*25,y+13*i,z+37,5,4,2,BEACON)
 
+def save_banks(name, plants, data):
+    # Keep alpha-tested triangles in a separate draw behind opaque geometry.
+    solids, leaves = bytearray(), bytearray()
+    for i in range(0,len(data),24):
+        (leaves if data[i+6] == LEAVES else solids).extend(data[i:i+24])
+    save_sections(plants,leaves)
+    save_sections(name,solids)
+
+
 # Independent seeds keep crop layout changes from reshaping the reef.
-for name, build in [('farms', farms), ('reef', reef)]:
+for name, plants, build in [('farms', 'orchard', farms), ('reef', 'corals', reef)]:
     rand.seed(name)
     mesh = bytearray()
     build()
-    save_sections(name, mesh)
+    save_banks(name,plants,mesh)
 
 rand.seed(123)
 for name, build in [('frost',fjord), ('salvage',orbit)]:
@@ -331,11 +473,7 @@ for zone, name in [(0, "mesa"), (2, "jungle")]:
             rock(0,14,z,36,7,10)
             for side in (-1,1):
                 rock(side*21,0,z,7,24,10)
+        save_sections(name, mesh)
     else:
         ruins()
-        opaque, leaves = bytearray(), bytearray()
-        for i in range(0, len(mesh), 24):
-            (leaves if mesh[i+6] == LEAVES else opaque).extend(mesh[i:i+24])
-        save_sections("trees", leaves)
-        mesh = opaque
-    save_sections(name, mesh)
+        save_banks(name,"riverbank",mesh)

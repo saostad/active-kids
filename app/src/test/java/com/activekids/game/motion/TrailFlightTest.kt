@@ -620,17 +620,31 @@ class TrailFlightTest {
     }
 
     @Test
-    fun onlyTheCanopyUsesTransparentTrianglesIncludingAtTheLoopSeam() {
-        for (name in RallySector.entries.map { it.asset } + "trees") {
+    fun allFoliageLayersHaveTexturesAndCompleteAtlasCoordinatesAcrossTheLoopSeam() {
+        val layers = RallySector.entries.mapNotNull { it.vegetation }.toSet()
+        assertEquals(setOf("riverbank", "orchard", "corals"), layers)
+        for (name in RallySector.entries.map { it.asset } + layers) {
+            val cutout = name in layers
+            if (cutout) {
+                val atlas = File("src/main/assets/jetstream/$name.webp").inputStream().use { it.readNBytes(21) }
+                assertEquals("WEBPVP8X", atlas.copyOfRange(8, 16).decodeToString())
+                assertTrue("$name needs an alpha channel", atlas[20].toInt() and 16 != 0)
+            }
             val mesh = ByteBuffer.wrap(File("src/main/assets/jetstream/$name.mesh").readBytes()).order(ByteOrder.LITTLE_ENDIAN)
             val sections = List(26) { mesh.int }
             assertEquals(sections.take(10), sections.drop(16))
             assertEquals(sections.sum() * 8, mesh.remaining())
             val first = mesh.position()
+            val corners = mutableSetOf<Int>()
             for (i in first until mesh.limit() step 8) {
-                if ((mesh.get(i + 6).toInt() == 5) != (name == "trees")) {
+                if ((mesh.get(i + 6).toInt() == 5) != cutout) {
                     throw AssertionError("Wrong material in $name at byte $i")
                 }
+                if (cutout) corners += mesh.get(i + 7).toInt()
+            }
+            if (cutout) {
+                val start = if (name == "riverbank") 0 else 4
+                assertEquals(name, (start..19).toSet(), corners)
             }
         }
     }

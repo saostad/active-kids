@@ -140,7 +140,9 @@ internal class TrailLook(
         private const val CHECKS = 0f
         private const val SLABS = 1f
         private const val PANELS = 2f
-        private const val RAILS = 3f
+        // The renderer uses these two surface ids to choose the extruded rail profile.
+        const val SNOW_TRACK = 3f
+        const val MINE_TRACK = 4f
         private const val WATER = 0f
         private const val CLOUDS = 1f
         private const val SOLID = 2f
@@ -164,8 +166,8 @@ internal class TrailLook(
                 land(0xBADDF2, 0x5C9CD6, PANELS, 0.35f, 0xFFFFFF, 0x3D7DE0, 0f, 0xF4FAFF, 0x86B4DC, 0x4FA6DC, 0xA8F2FF, 44f, 24f, 0f, SOLID),
             ),
             TrailZone.SNOW_METRO to TrailLook(
-                0x158FEA, 0xDCF7FF, 0xFFF5DE, 0xB1D1F7, 0x78A9D0, -.38f, .64f, .003f, 0f, .23f, .38f, .13f, .6f, 1.05f,
-                land(0xD7EFF9, 0x90C6DA, RAILS, 0f, 0xFFF6E9, 0x30777F, 0f, 0xEEF9FF, 0xA6C7E1, 0x5F9BC9, 0xFFB431, 12f, 12f, -1f, SOLID),
+                0x1166EF, 0x88DEFF, 0xFFF1D4, 0x9AC4F1, 0x488CCC, -.65f, .64f, .0013f, 0f, .28f, .05f, .24f, .9f, 1.05f,
+                land(0xD8F6FF, 0x6BA4CF, SNOW_TRACK, 0f, 0xC2EBFF, 0x3E87BF, 0f, 0xD5F3FF, 0x75C5E9, 0x3B8AD3, 0xFFD38E, 12f, 12f, -1f, SOLID),
             ),
             TrailZone.LANTERN_HARBOR to TrailLook(
                 0x0A1440, 0x7A4A78, 0xFFC9A0, 0x5A6AA8, 0x241F4C, -0.4f, 0.36f, 0.0050f, 0.9f, 0.34f, 0f, 0.12f, 0.6f, 0.62f,
@@ -173,7 +175,7 @@ internal class TrailLook(
             ),
             TrailZone.COPPER_MINE to TrailLook(
                 0x23112A, 0x843829, 0xFFBB67, 0xA8767B, 0x481C25, .52f, .7f, .007f, .10f, 0f, 0f, .17f, .7f, .92f,
-                land(0x985838, 0x4C2931, RAILS, 0f, 0xDE8B21, 0x312534, .2f, 0xB95D37, 0x672938, 0x361D23, 0xFF8F26, 36f, 22f, -4f, SOLID),
+                land(0x925539, 0x432539, MINE_TRACK, 0f, 0x99603E, 0x312534, .08f, 0xB95D37, 0x672938, 0x361D23, 0xFF8F26, 36f, 22f, -4f, SOLID),
             ),
             TrailZone.STARLIGHT_CIRCUIT to TrailLook(
                 0x05061C, 0x3A1C66, 0xFFB0E8, 0x5A5AC0, 0x1C1450, 0.3f, 0.34f, 0.0085f, 1f, 0f, 0.45f, 0.10f, 0.2f, 0.7f,
@@ -434,7 +436,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             if (there?.paved(on, base + s) == false) return
             shadows.add(side + (there?.offset(on, base + s) ?: 0f), 0.04f + (there?.height(on, base + s) ?: 0f), s, size, 0f, 0f, 0f, strength)
         }
-        scenery(base, distance, scene)
+        scenery(base, distance, timeMs, scene)
         sights.draw(scene, base, distance, timeMs, ::zoneAt, aim)
         if (finishAt != null && finishAt - base in 1f..LAST) scene.put("goal", 0f, 0f, finishAt - base, grown(finishAt - base))
         for (item in items) {
@@ -576,7 +578,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
 
     fun zoneAt(s: Float) = (if (s < borderAt) here else next ?: here).zone
 
-    private fun scenery(base: Float, distance: Float, scene: Scene) = with(scene) {
+    private fun scenery(base: Float, distance: Float, timeMs: Long, scene: Scene) = with(scene) {
         if (next != null) put("arch", 0f, 0f, borderAt - base)
         fun slots(every: Float, block: (Int, Float, Float) -> Unit) {
             for (slot in floor(base / every).toInt() + 1..floor((base + LAST) / every).toInt()) {
@@ -595,20 +597,40 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             val spread = plan.at(at)?.spread(at) ?: 0f
             for (dir in listOf(-1f, 1f)) {
                 if (z == 5) {
+                    val block = slot * 2 + dir.toInt()
                     val building = when ((slot + dir.toInt()).mod(3)) {
                         0 -> "z5a"
                         1 -> "z5b"
                         else -> "z5d"
                     }
-                    put(building, dir * (10f + spread), -.15f, s, grown)
+                    val plaza = chance(block, 32) < .28f
+                    val setback = if (plaza) 6f else 0f
+                    put(building, dir * (11.3f + spread + setback), -.15f, s, grown)
+                    if (plaza) {
+                        put("snow_pine", dir * (8.4f + spread), -.3f, s, grown * 1.35f)
+                        put("snow_pine", dir * (9.5f + spread), -.3f, s + 3f, grown * .84f)
+                    }
                 } else {
                     put(if (slot % 2 == 0) "z7a" else "z7b", dir * (8.8f + spread), -.75f, s, grown)
-                    put("z7e", dir * (5.6f + spread), -.4f, s + 4f, grown)
-                    halo(dir * (4.46f + spread), 4.7f, s, 2.6f * grown, 0xFF9B32, .54f)
+                    if (slot % 3 == 0) put("z7e", dir * (5.6f + spread), -.4f, s + 4f, grown)
                 }
             }
             if (plan.near(at, 8f, 8f) == null && (z == 7 || slot % 2 == 0)) {
                 put("z${z}c", 0f, 0f, s, grown)
+                // Never run a cable across a fork or leave a loose end over a gap.
+                val span = if (z == 7) 12f else 24f
+                val wired = s + span < LAST && zoneAt(at + span).sceneryNumber == z && plan.near(at, span + 8f, 8f) == null
+                if (wired) put(if (z == 7) "lift_span" else "metro_wire", 0f, 0f, s)
+                for (side in listOf(-1f, 1f)) {
+                    if (z == 7) halo(side * 4.19f, 4.4f, s, 2.45f * grown, 0xFF9B32, .62f)
+                    else halo(side * 4.06f, 5.48f, s - .3f, .84f * grown, 0x32FFCA, .52f)
+                    if (z == 7 && wired) {
+                        // Opposite directions on the two sides of one continuous haul rope.
+                        val travel = timeMs * .004f * side
+                        val local = (travel + side * span - at).mod(4f * span)
+                        if (local < span) put("ore_bucket", side * 3.2f, 6.42f, s + local)
+                    }
+                }
             }
         }
         // Tall landmarks far out, a row of props along the road, and small plants at its edge.
@@ -629,7 +651,8 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                 }
                 3 -> if (r < 0.72f) put("z3a", side * far * 0.7f, 0f, at - base, size * 1.9f, yaw, 2f, 0f, 0f) else put("z3c", side * (13.5f + spread), -0.9f, at - base, 1.5f * grown, face, 1f, 0f, 0f)
                 4 -> put(if (r < 0.55f) "z4c" else "z4b", side * far, -2f, at - base, size * if (r < 0.55f) 1.3f else 2.6f, yaw, 2f, 0f, 0f)
-                5 -> put("z5e", side * (5.35f + spread), 0f, at - base, grown)
+                5 -> if (slot.mod(3) == 0) put("z5e", side * (5.56f + spread), 0f, at - base, grown)
+                    else put("snow_pine", side * (6.18f + spread), -.15f, at - base, size * .78f)
                 6 -> if (r < 0.6f) put("z6b", side * far * 0.75f, 0.2f, at - base, size * 1.25f, face, 2f, 0f, 0f) else put("z6c", side * far * 0.8f, 0f, at - base, size * 1.6f, yaw, 2f, 0f, 0f)
                 7 -> Unit
                 else -> put(if (r < 0.4f) "z8a" else if (r < 0.7f) "z8e" else "z8c", side * far * 0.9f, -5f, at - base, size * 1.35f, yaw, 2f, 0f, 0f)

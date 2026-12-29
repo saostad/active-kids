@@ -4,6 +4,8 @@ flat out int vRibbon;
 out vec3 vPosition;
 out vec3 vNormal;
 out vec3 vRoad; // side, distance, part
+out float vRoof;
+uniform bool uMetro;
 
 bool paved(vec4 r) { return r.z < r.w; }
 
@@ -14,6 +16,8 @@ void main() {
     vec4 r = ribbon(road, row);
     float x = aCross.x, y = aCross.y;
     float part = aCross.w;
+    vRoof = uMetro ? smoothstep(1.5,3.,r.y) : 0.;
+    if (part == 0.) y *= 1.-vRoof;
     if (!paved(r)) {
         part = 2.0;
         // A road ends in a wall: the last ring is repeated, then pulled together into one point.
@@ -40,7 +44,8 @@ void main() {
     float s = float(row) * NODE_STEP;
     roadFrame(s, at, right, up);
     vPosition = at + right * (r.x + x) + up * (r.y + y);
-    vNormal = right * aCross.z + up * sqrt(max(0.0, 1.0 - aCross.z * aCross.z));
+    float tilt = part == 0. ? aCross.z*(1.-vRoof) : aCross.z;
+    vNormal = right * tilt + up * sqrt(max(0.0, 1.0 - tilt*tilt));
     vRoad = vec3(x, s, part);
     vRibbon = road;
     gl_Position = project(vPosition);

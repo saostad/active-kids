@@ -2,6 +2,7 @@ in vec3 vPosition;
 in float vHeight;
 in float vNear;
 flat in int vLand;
+uniform sampler2D uStone;
 out vec4 color;
 
 void main() {
@@ -48,7 +49,13 @@ void main() {
         vec2 e = clamp((abs(fract(cell * 0.5) - 0.5) * 2.0 - 0.5) / max(fwidth(cell), vec2(0.02)), -1.0, 1.0);
         float check = mix(0.5 + 0.5 * e.x * e.y, 0.5, smoothstep(25.0, 110.0, far));
         vec3 top = l.top.rgb * (0.80 + 0.16 * check + 0.22 * grain);
+        if (l.roadB.a > 2.5) {
+            float drift = texture(uNoise,q*.016).r;
+            top = l.top.rgb*(.78+.17*grain+.18*drift);
+        }
         vec3 rock = l.side.rgb * (0.72 + 0.4 * texture(uNoise, vec2(q.x + q.y, vPosition.y * 2.4) * 0.06).g);
+        vec3 grainColor = texture(uStone,vec2(q.x+q.y,vPosition.y)*.097).rgb;
+        rock *= .53+1.14*grainColor;
         float beach = (1.0 - smoothstep(0.3, 1.6, vHeight)) * step(l.accent.a, 0.5);
         vec3 base = mix(mix(top, rock, steep), vec3(0.96, 0.85, 0.62), beach);
         base *= base;

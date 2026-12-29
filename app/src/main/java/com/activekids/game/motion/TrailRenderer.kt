@@ -1,7 +1,9 @@
 package com.activekids.game.motion
 
 import android.content.res.AssetManager
+import android.graphics.BitmapFactory
 import android.opengl.GLES30.*
+import android.opengl.GLUtils
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -43,6 +45,8 @@ internal class TrailRenderer(private val assets: AssetManager) {
             glUseProgram(id)
             glUniform1i(at("uNoise"), 0)
             glUniform1i(at("uPath"), 1)
+            glUniform1i(at("uPanorama"), 2)
+            glUniform1i(at("uStone"), 3)
         }
 
         fun at(name: String) = names.getOrPut(name) { glGetUniformLocation(id, name) }
@@ -61,6 +65,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
     private val sky = Program("sky.vert", "sky.frag", road = false)
     private val glow = Program("glow.vert", "glow.frag")
     private val streak = Program("streak.vert", "streak.frag")
+    private val weather = Program("drift.vert", "drift.frag")
 
     private val meshes = HashMap<String, Mesh>()
     private var joints = 0
@@ -75,6 +80,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
     private val streakVao = vertexArray()
     private val emptyVao = vertexArray()
     private val roadMesh: Mesh
+    private val trackMesh: Mesh
     private val landMesh: Mesh
     private val noiseTex: Int
     private var flightCourse: JetstreamCourse? = null
@@ -82,7 +88,8 @@ internal class TrailRenderer(private val assets: AssetManager) {
 
     init {
         loadWorld()
-        roadMesh = roadStrip()
+        roadMesh = roadStrip(rails = false)
+        trackMesh = roadStrip(rails = true)
         landMesh = landSheet()
         noiseTex = noise()
         glDepthFunc(GL_LEQUAL)
@@ -160,9 +167,9 @@ internal class TrailRenderer(private val assets: AssetManager) {
         return out.toShortArray()
     }
 
-    private fun roadStrip(): Mesh {
+    private fun roadStrip(rails: Boolean): Mesh {
         // Side, height, sideways part of the normal, part. Pairs so every face keeps its own normal.
-        val profile = listOf(
+        val profile = mutableListOf(
             floatArrayOf(-4.15f, -1.25f, -1f, 2f), floatArrayOf(-4.15f, 0.16f, -1f, 2f),
             floatArrayOf(-4.15f, 0.16f, 0f, 1f), floatArrayOf(-3.62f, 0.16f, 0f, 1f),
             floatArrayOf(-3.62f, 0.16f, 0.9f, 1f), floatArrayOf(-3.52f, 0f, 0.9f, 1f),
@@ -173,6 +180,23 @@ internal class TrailRenderer(private val assets: AssetManager) {
             // The underside shows inside a loop.
             floatArrayOf(4.15f, -1.25f, 0f, 2f), floatArrayOf(-4.15f, -1.25f, 0f, 2f),
         )
+        if (rails) {
+            // The raised steel heads are part of the road strip. Every vertex
+            // follows its branch, including bends, banking and missing spans.
+            val bed = buildList {
+                for (lane in -1..1) for (side in listOf(-1f, 1f)) {
+                    val x = lane * TrailWorld.LANE + side * .61f
+                    add(floatArrayOf(x - .11f, 0f, 0f, 0f))
+                    add(floatArrayOf(x - .09f, .083f, -.94f, 0f))
+                    add(floatArrayOf(x - .065f, .108f, 0f, 0f))
+                    add(floatArrayOf(x + .065f, .108f, 0f, 0f))
+                    add(floatArrayOf(x + .09f, .083f, .94f, 0f))
+                    add(floatArrayOf(x + .11f, 0f, 0f, 0f))
+                }
+            }
+            profile.subList(7, 9).clear()
+            profile.addAll(7, bed)
+        }
         val rows = TrailCourse.NODES - 1
         val values = FloatArray(rows * profile.size * 5)
         var at = 0
@@ -189,7 +213,8 @@ internal class TrailRenderer(private val assets: AssetManager) {
         glEnableVertexAttribArray(1)
         glVertexAttribPointer(0, 4, GL_FLOAT, false, 20, 0)
         glVertexAttribPointer(1, 1, GL_FLOAT, false, 20, 16)
-        val index = gridIndices(profile.size, rows) { it in setOf(1, 3, 5, 9, 11, 13, 15) }
+        val seams = setOf(1, 3, 5, profile.size - 9, profile.size - 7, profile.size - 5, profile.size - 3)
+        val index = gridIndices(profile.size, rows) { it in seams }
         static(GL_ELEMENT_ARRAY_BUFFER, index)
         glBindVertexArray(0)
         return Mesh(vao, index.size, 1f)
@@ -287,7 +312,22 @@ internal class TrailRenderer(private val assets: AssetManager) {
         glBufferData(GL_ARRAY_BUFFER, values.size * 4, floats(values), GL_STREAM_DRAW)
     }
 
-    private fun course() = flightCourse ?: JetstreamCourse(assets, noiseTex) { kind, scale ->
+    private val textures = HashMap<String, Int>()
+
+    // Share the same upload between the runway, ground courses and both flight sectors.
+    private fun texture(name: String): Int = textures.getOrPut(name) {
+        val tex = IntArray(1)
+        glGenTextures(1, tex, 0)
+        glBindTexture(GL_TEXTURE_2D, tex[0])
+        val bitmap = assets.open("jetstream/$name.webp").use { checkNotNull(BitmapFactory.decodeStream(it)) }
+        GLUtils.texImage2D(GL_TEXTURE_2D, 0, bitmap, 0)
+        bitmap.recycle()
+        glGenerateMipmap(GL_TEXTURE_2D)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
+        tex[0]
+    }
+
+    private fun course() = flightCourse ?: JetstreamCourse(assets, noiseTex, ::texture) { kind, scale ->
         val mesh = meshes.getValue(kind.mesh)
         glBindVertexArray(mesh.vao)
         glUniform1f(scale, mesh.scale)
@@ -295,8 +335,19 @@ internal class TrailRenderer(private val assets: AssetManager) {
     }.also { flightCourse = it }
 
     fun prepareFlight(stage: TrailStage) {
-        course().prepare(stage.flightSector(false))
-        course().prepare(stage.flightSector(true))
+        // Drivers may defer program specialization and texture uploads until
+        // the first draw. Exercise both sectors before the first window swap,
+        // while the loading view is still up. The first real frame clears it.
+        glViewport(0, 0, 1, 1)
+        for (secondHalf in listOf(false, true)) {
+            val sample = RallyFrame(
+                stage.flightSector(secondHalf), time = 0f, distance = 0f, position = 0f, speed = 0f,
+                bank = 0f, thrust = 0f, remaining = 1f, obstacle = 0f, radius = 1f,
+                sincePass = 0f, passedObstacle = 0f, span = 1f,
+            )
+            course().render(sample, 0, 0, 1, 1)
+        }
+        glBindVertexArray(0)
         checkGl("prepare flight")
     }
 
@@ -322,12 +373,16 @@ internal class TrailRenderer(private val assets: AssetManager) {
             }
             glViewport(x, y, w, h)
             tile.flight?.let {
-                course().render(it, w.toFloat() / h)
+                course().render(it, x, y, w, h)
                 return@forEachIndexed
             }
             val frame = tile.frame ?: return@forEachIndexed
             glActiveTexture(GL_TEXTURE0)
             glBindTexture(GL_TEXTURE_2D, noiseTex)
+            glActiveTexture(GL_TEXTURE2)
+            glBindTexture(GL_TEXTURE_2D, texture("sky"))
+            glActiveTexture(GL_TEXTURE3)
+            glBindTexture(GL_TEXTURE_2D, texture("mossy_rock"))
             view(i, frame)
         }
         glBindVertexArray(0)
@@ -360,9 +415,13 @@ internal class TrailRenderer(private val assets: AssetManager) {
         }
         road.use(frame)
         glUniform1f(road.at("uStart"), frame.roadStart)
-        glBindVertexArray(roadMesh.vao)
+        val surface = frame.lands[7]
+        glUniform1i(road.at("uMetro"), if (surface == TrailLook.SNOW_TRACK) 1 else 0)
+        val tracks = surface == TrailLook.SNOW_TRACK || surface == TrailLook.MINE_TRACK
+        val strip = if (tracks) trackMesh else roadMesh
+        glBindVertexArray(strip.vao)
         glUniform2f(road.at("uPlace"), frame.road.ordinal.toFloat(), frame.lane)
-        glDrawElementsInstanced(GL_TRIANGLES, roadMesh.indices, GL_UNSIGNED_SHORT, 0, TrailRoad.entries.size)
+        glDrawElementsInstanced(GL_TRIANGLES, strip.indices, GL_UNSIGNED_SHORT, 0, TrailRoad.entries.size)
         land.use(frame)
         // Handed over on their own: some drivers read zeros from the block in a vertex shader.
         for (i in 0..1) {
@@ -378,6 +437,12 @@ internal class TrailRenderer(private val assets: AssetManager) {
         glDepthMask(false)
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+        if (tracks) {
+            weather.use(frame)
+            glUniform1f(weather.at("uStart"), frame.roadStart)
+            glUniform1i(weather.at("uSnow"), if (surface == TrailLook.SNOW_TRACK) 1 else 0)
+            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 288)
+        }
         if (frame.glows.isNotEmpty()) {
             glow.use(frame)
             glBindVertexArray(glowVao)

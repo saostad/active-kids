@@ -1,4 +1,5 @@
 in vec2 vView;
+uniform sampler2D uPanorama;
 out vec4 color;
 
 float ridge(float a, float seed, float jag) {
@@ -36,6 +37,10 @@ void main() {
             float cover = smoothstep(1.0 - zone.skyLow.a, 1.08 - zone.skyLow.a * 0.72, d) * smoothstep(0.0, 0.14, h);
             float shade = smoothstep(0.35, 0.85, texture(uNoise, q + zone.sunWay.xz * 0.025).r);
             c = mix(c, mix(vec3(1.0), zone.skyLow.rgb * 0.82, shade * 0.75) * (zone.sun.rgb * 0.45 + 0.55), cover * 0.9);
+            vec2 uv = vec2(.52+atan(way.x,way.z)*.159155+t*.00032,clamp(1.-asin(min(1.,h))*.637,.48,.996));
+            vec3 cloud = texture(uPanorama,uv).rgb;
+            float amount = smoothstep(.55,.95,cloud.r)*smoothstep(.01,.13,h);
+            c = mix(c,cloud*cloud*(.64*zone.sun.rgb+.36*zone.skyLow.rgb),amount*.79);
         }
     }
     float tall = zone.sunWay.w;

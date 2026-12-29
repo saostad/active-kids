@@ -1,9 +1,7 @@
 package com.activekids.game.motion
 
 import android.content.res.AssetManager
-import android.graphics.BitmapFactory
 import android.opengl.GLES30.*
-import android.opengl.GLUtils
 import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 import java.nio.ByteBuffer
@@ -16,13 +14,14 @@ import kotlin.math.sin
 internal enum class RallySector(
     val asset: String, private val en: String, private val fa: String,
     val a: Float, val wa: Float, val b: Float, val wb: Float, val c: Float, val wc: Float,
+    val vegetation: String? = null,
 ) {
     MESA("mesa", "Sunset Mesa", "درهٔ غروب", 20f, 97f, 5.6f, 46f, 2.5f, 61f),
     FROST("frost", "Icebreaker Bay", "خلیج یخ‌شکن‌ها", 33f, 160f, 4f, 58f, .65f, 95f),
-    JUNGLE("jungle", "Lost River", "رودخانهٔ گمشده", 14f, 66f, 3.5f, 38f, 1.2f, 76f),
+    JUNGLE("jungle", "Lost River", "رودخانهٔ گمشده", 14f, 66f, 3.5f, 38f, 1.2f, 76f, "riverbank"),
     SALVAGE("salvage", "Orbital Docks", "اسکلهٔ مداری", 24f, 174f, 5f, 84f, 10f, 102f),
-    FARMS("farms", "Harvest Valley", "دشت گندم", 22f, 128f, 6f, 66f, 2.4f, 90f),
-    REEF("reef", "Sunken Gardens", "باغ‌های زیر آب", 13f, 88f, 4f, 46f, 4.5f, 87f);
+    FARMS("farms", "Harvest Valley", "دشت گندم", 22f, 128f, 6f, 66f, 2.4f, 90f, "orchard"),
+    REEF("reef", "Sunken Gardens", "باغ‌های زیر آب", 13f, 88f, 4f, 46f, 4.5f, 87f, "corals");
 
     val title get() = tr(en, fa)
     fun bend(at: Float) = a * sin(at / wa) + b * sin(at / wb)
@@ -106,13 +105,18 @@ internal data class RallyFrame(
 }
 
 /** Owns a private ES context's resources. Destroying the context releases the buffers and programs together. */
-internal class JetstreamCourse(private val assets: AssetManager, private val noise: Int, private val drawCargo: (TrailThrow, Int) -> Unit) {
+internal class JetstreamCourse(
+    private val assets: AssetManager, private val noise: Int, private val texture: (String) -> Int,
+    private val drawCargo: (TrailThrow, Int) -> Unit,
+) {
     private fun source(name: String) = assets.open("jetstream/$name").bufferedReader().use { it.readText() }
     private val header = "#version 300 es\nprecision highp float;\n" + source("flight.glsl")
 
     private fun shader(type: Int, name: String): Int {
         val id = glCreateShader(type)
-        glShaderSource(id, header + source(name))
+        val body = source(name)
+        val grove = "#include \"grove.glsl\""
+        glShaderSource(id, header + if (grove in body) body.replace(grove, source("grove.glsl")) else body)
         glCompileShader(id)
         val status = IntArray(1)
         glGetShaderiv(id, GL_COMPILE_STATUS, status, 0)
@@ -130,7 +134,7 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
             glGetProgramiv(id, GL_LINK_STATUS, status, 0)
             check(status[0] != 0) { "$fragment: ${glGetProgramInfoLog(id)}" }
             glUseProgram(id)
-            listOf("sky", "noiseMap", "leafMap", "surfaceMap").forEachIndexed { i, name ->
+            listOf("sky", "noiseMap", "leafMap", "surfaceMap", "reflectionMap", "plants").forEachIndexed { i, name ->
                 glUniform1i(uniform(name), i)
             }
         }
@@ -240,19 +244,58 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
     private val terrainMeshes = HashMap<RallySector, Mesh>()
     private val obstacles = HashMap<RallySector, Mesh>()
     private val racer = Mesh("interceptor", racer = true)
-    private val canopy by lazy { Mesh("trees", sectioned = true) }
+    private inner class PlantLayer(name: String) {
+        val mesh = Mesh(name, sectioned = true)
+        val atlas = texture(name)
+    }
+    private val vegetation = HashMap<RallySector, PlantLayer>()
     private val foliage by lazy { Program("terrain", "foliage") }
+    private val river by lazy { River() }
 
-    private fun texture(name: String): Int {
-        val tex = IntArray(1)
-        glGenTextures(1, tex, 0)
-        glBindTexture(GL_TEXTURE_2D, tex[0])
-        val bitmap = assets.open("jetstream/$name.webp").use { checkNotNull(BitmapFactory.decodeStream(it)) }
-        GLUtils.texImage2D(GL_TEXTURE_2D, 0, bitmap, 0)
-        bitmap.recycle()
-        glGenerateMipmap(GL_TEXTURE_2D)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
-        return tex[0]
+    /** A small reflection buffer is reused between pilots. Each bank, tree and
+     * waterfall is projected again using this tile's own camera and road bend. */
+    private inner class River {
+        val spray = Program("spray", "spray")
+        private val mirror = Program("terrain", "reflection")
+        private val framebuffer = IntArray(1)
+        private val reflection = IntArray(1)
+        private val depth = IntArray(1)
+
+        init {
+            glGenFramebuffers(1, framebuffer, 0)
+            glBindFramebuffer(GL_FRAMEBUFFER, framebuffer[0])
+            glGenTextures(1, reflection, 0)
+            bind(4, reflection[0])
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, MIRROR_W, MIRROR_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, reflection[0], 0)
+            glGenRenderbuffers(1, depth, 0)
+            glBindRenderbuffer(GL_RENDERBUFFER, depth[0])
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, MIRROR_W, MIRROR_H)
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth[0])
+            val status = glCheckFramebufferStatus(GL_FRAMEBUFFER)
+            glBindFramebuffer(GL_FRAMEBUFFER, 0)
+            check(status == GL_FRAMEBUFFER_COMPLETE) { "River reflection framebuffer status $status" }
+            glUseProgram(mirror.id)
+            glUniform1i(mirror.uniform("mirrorPass"), 1)
+        }
+
+        fun reflect(frame: RallyFrame, aspect: Float, start: Float, first: Int, mesh: Mesh) {
+            glBindFramebuffer(GL_FRAMEBUFFER, framebuffer[0])
+            glViewport(0, 0, MIRROR_W, MIRROR_H)
+            glClearColor(0f, 0f, 0f, 0f)
+            glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
+            mirror.use(frame, aspect)
+            glUniform1f(mirror.offset, start)
+            // Distant reflections disappear into the sky near the horizon.
+            mesh.drawRange(first, first + MIRROR_SECTIONS)
+            vegetation.getValue(frame.sector).mesh.drawRange(first, first + MIRROR_SECTIONS)
+            glBindFramebuffer(GL_FRAMEBUFFER, 0)
+            bind(4, reflection[0])
+        }
     }
 
     private val leaves by lazy { texture("canopy") }
@@ -269,19 +312,22 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
         glBindTexture(GL_TEXTURE_2D, texture)
     }
 
-    /** Prepare both halves before boarding, including the jungle's cutout-only program. */
+    /** Upload both halves and compile the vegetation programs before boarding. */
     fun prepare(sector: RallySector) {
         terrainMeshes.getOrPut(sector) {
-            if (sector == RallySector.JUNGLE) {
+            sector.vegetation?.let { name ->
                 foliage
-                canopy
+                vegetation[sector] = PlantLayer(name)
+            }
+            if (sector == RallySector.JUNGLE) {
                 leaves
+                river
             }
             surfaces[sector] = when (sector) {
                 RallySector.MESA -> rock
-                RallySector.JUNGLE, RallySector.FARMS -> moss
+                RallySector.JUNGLE, RallySector.FARMS, RallySector.REEF -> moss
                 RallySector.FROST -> ice
-                RallySector.SALVAGE, RallySector.REEF -> alloy
+                RallySector.SALVAGE -> alloy
             }
             obstacles[sector] = Mesh("${sector.asset}_hazards", hazards = true)
             Mesh(sector.asset, sectioned = true)
@@ -290,15 +336,28 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
 
     /** One viewport in the same multisampled window as the runway. The jet owns the
      * near half of the depth range so a passing rock never hides the controls. */
-    fun render(frame: RallyFrame, aspect: Float) {
+    fun render(frame: RallyFrame, tileX: Int, tileY: Int, width: Int, height: Int) {
+        val aspect = width.toFloat() / height
         prepare(frame.sector)
         val mesh = terrainMeshes.getValue(frame.sector)
+        val section = (frame.distance / SECTION_LENGTH).toInt() - 1
+        val first = (section - 1).mod(SECTIONS) + 1
+        val start = (section - first) * SECTION_LENGTH
+        val end = first + VISIBLE_SECTIONS
         bind(0, panorama)
         bind(1, noise)
         bind(3, surfaces.getValue(frame.sector))
-        if (frame.sector == RallySector.JUNGLE) bind(2, leaves)
         glDisable(GL_BLEND)
         glEnable(GL_DEPTH_TEST)
+        val layer = vegetation[frame.sector]
+        if (layer != null) {
+            bind(2, if (frame.sector == RallySector.JUNGLE) leaves else layer.atlas)
+            bind(5, layer.atlas)
+        }
+        if (frame.sector == RallySector.JUNGLE) {
+            river.reflect(frame, aspect, start, first, mesh)
+            glViewport(tileX, tileY, width, height)
+        }
         glDepthRangef(0f, .5f)
         ship.use(frame, aspect)
         glUniform4f(ship.craft, frame.jetX, frame.jetY, 13f, frame.jetScale)
@@ -344,11 +403,6 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
         }
 
         glDepthRangef(.5f, 1f)
-        val section = (frame.distance / SECTION_LENGTH).toInt() - 1
-        val first = (section - 1).mod(SECTIONS) + 1
-        val start = (section - first) * SECTION_LENGTH
-        val end = first + VISIBLE_SECTIONS
-
         val split = frame.bridge
         val crossing = split?.crossing == true
         if (split != null) {
@@ -396,10 +450,10 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
         mesh.drawRange(first, end)
 
         // Opaque surfaces first so the GPU can reject hidden pixels before shading.
-        if (frame.sector == RallySector.JUNGLE) {
+        if (layer != null) {
             foliage.use(frame, aspect)
             glUniform1f(foliage.offset, start)
-            canopy.drawRange(first, end)
+            layer.mesh.drawRange(first, end)
         }
         glBindVertexArray(0)
         sky.use(frame, aspect)
@@ -408,6 +462,10 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
         glDepthMask(false)
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+        if (frame.sector == RallySector.JUNGLE) {
+            river.spray.use(frame, aspect)
+            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 72)
+        }
         if (split != null && crossing) {
             for (road in split.fork.section.roads.keys) {
                 val at = split.fork.span
@@ -492,5 +550,8 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
         private const val SECTIONS = 16
         private const val SECTION_LENGTH = 48f
         private const val VISIBLE_SECTIONS = 10
+        private const val MIRROR_SECTIONS = 4
+        private const val MIRROR_W = 384
+        private const val MIRROR_H = 216
     }
 }

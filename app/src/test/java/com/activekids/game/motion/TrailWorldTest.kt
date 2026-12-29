@@ -95,6 +95,32 @@ class TrailWorldTest {
     }
 
     @Test
+    fun oreBucketsFollowTheRoundClockAndKeepClearOfTheFork() {
+        val zone = TrailZone.COPPER_MINE
+        val rails = TrailPlan(4, speed, 150f, 214f, 275f, zone)
+        val world = TrailWorld(TrailCourse(Random(4), rails), 4)
+        val runners = listOf(runner(TrailRoad.MAIN, 0f))
+        world.start(zone, TrailLook.Light.DAY, 0f)
+        world.advance(16, 0f, zone, TrailLook.Light.DAY, null, TrailLook.Light.DAY, TrailRoad.MAIN, runners, boosting = false)
+        fun bucketPositions(time: Long): List<Float> {
+            val frame = world.frame(0f, time, 0f, emptyList(), runners, TrailSparks(Random(1)), 0f to 0f)
+            val group = frame.meshes.indexOf("ore_bucket")
+            assertTrue("No moving ore on a wired stretch", group >= 0 && "lift_span" in frame.meshes)
+            val first = frame.counts.take(group).sum()
+            return List(frame.counts[group]) {
+                val offset = (first + it) * TrailWorld.THING_FLOATS
+                val at = frame.things[offset + 2] - frame.view[16]
+                assertTrue("Bucket over a switch at $at", rails.near(at, 8f, 8f) == null)
+                assertTrue("Bucket below the gantry", frame.things[offset + 1] > 4f)
+                at
+            }
+        }
+        val paused = bucketPositions(100)
+        assertEquals(paused, bucketPositions(100))
+        assertTrue(paused != bucketPositions(600))
+    }
+
+    @Test
     fun passingTrainsAndMissedGoldCannotCoverTheChaseCamera() {
         val world = TrailWorld(TrailCourse(Random(4), plan), 4)
         val zone = TrailZone.SNOW_METRO
