@@ -11,6 +11,7 @@ import com.activekids.audio.VoiceCue
 import com.activekids.game.motion.CoasterCourse
 import com.activekids.game.motion.HorseJumpCourse
 import com.activekids.game.motion.MagicPianoLibrary
+import com.activekids.game.motion.BalloonVolleyGame
 import com.activekids.game.motion.TrailDashGame
 import com.activekids.game.motion.TrailMission
 import com.activekids.game.motion.TrailStart
@@ -426,9 +427,15 @@ internal class ObjectiveGame(
                     ArcadeArt.drawOutlinedText(canvas, status, GameSpace.WIDTH - 44f, 64f, 30f, Color.WHITE, Paint.Align.RIGHT)
                 }
             } else if (kind == GameKind.BALLOON_VOLLEY) {
-                ArcadeArt.drawOutlinedText(canvas, progressLabel, 44f, 987f, 32f, Color.WHITE, Paint.Align.LEFT)
+                val volley = innerGame as? BalloonVolleyGame
+                val progress = if (volley != null) {
+                    val count = AppLocale.num(volley.sharedReturns % volley.returnsPerPoint)
+                    val interval = AppLocale.num(volley.returnsPerPoint)
+                    "$progressLabel   ·   " + tr("Returns $count / $interval", "برگشت $count / $interval")
+                } else progressLabel
+                ArcadeArt.drawOutlinedText(canvas, progress, 44f, 1048f, 29f, Color.WHITE, Paint.Align.LEFT)
                 livesSummaryText?.let { lives ->
-                    ArcadeArt.drawOutlinedText(canvas, lives, 44f, 1030f, 30f, Color.WHITE, Paint.Align.LEFT)
+                    ArcadeArt.drawOutlinedText(canvas, lives, GameSpace.WIDTH - 44f, 1048f, 30f, Color.WHITE, Paint.Align.RIGHT)
                 }
             } else {
                 drawLiveGoalPill(canvas)
@@ -690,7 +697,13 @@ internal class ObjectiveGame(
         }
 
         // Score + Goal + New High Score Ribbon
-        val scoreLine = if (trail != null) "${trail.stage?.title}   •   $progressLabel" else tr(
+        val volley = innerGame as? BalloonVolleyGame
+        val scoreLine = if (volley != null) {
+            val returns = AppLocale.num(volley.sharedReturns)
+            val earned = AppLocale.num(objective.points)
+            val needed = AppLocale.num(goal.target)
+            tr("Goal  $earned / $needed   ·   $returns returns", "هدف  $earned / $needed   ·   $returns برگشت")
+        } else if (trail != null) "${trail.stage?.title}   •   $progressLabel" else tr(
             "${if (goal.shared) "Team Score" else "Best Score"}: ${objective.points}   •   Goal: ${goal.target}",
             "${if (goal.shared) "امتیاز تیم" else "بهترین امتیاز"}: ${AppLocale.num(objective.points)}   •   هدف: ${AppLocale.num(goal.target)}",
         )

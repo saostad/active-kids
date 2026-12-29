@@ -624,37 +624,35 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 )
             }
             is BalloonVolleyGame -> {
-                val balloons = game.activeBalloonsForSim
-                val ball = balloons.firstOrNull()
-                val defendLeft = totalPlayers == 1 || slot == 0
-                val onOwnSide = ball != null && if (defendLeft) ball.x <= 990f else ball.x >= 930f
-                val target = ball?.takeIf { onOwnSide }
-                val sIdx = slot.coerceIn(0, 3)
-                val prevX = volleyBodyCx[sIdx].takeIf { it.isFinite() } ?: if (defendLeft) 520f else 1400f
-                val rawGoalX = when {
-                    target != null -> (target.x + if (defendLeft) -46f else 46f).coerceIn(
-                        if (defendLeft) 180f else 1040f,
-                        if (defendLeft) 880f else 1740f,
-                    )
-                    else -> if (defendLeft) 520f else 1400f
+                val ball = game.activeBalloonsForSim.single()
+                val left = totalPlayers == 1 || slot == 0
+                val sign = if (left) 1f else -1f
+                val home = if (left) 520f else 1400f
+                val assigned = if (left) game.aimForSim < 960f else game.aimForSim >= 960f
+                val watch = if (left) ball.x <= 990f else ball.x >= 930f
+                val incoming = watch && ball.vy > 0f
+                val previous = volleyBodyCx[slot].takeIf { it.isFinite() } ?: home
+                val aim = when {
+                    watch -> ball.x
+                    assigned -> game.aimForSim
+                    else -> home
                 }
-                val cx = prevX + (rawGoalX - prevX).coerceIn(-36f, 36f)
-                volleyBodyCx[sIdx] = cx
+                val position = (aim - sign * torso * .78f).coerceIn(if (left) 180f else 1060f, if (left) 860f else 1740f)
+                val cx = previous + (position - previous).coerceIn(-19f, 19f)
+                volleyBodyCx[slot] = cx
                 val shY = baseHipY - torso
-                val hitX = target?.let { it.x + if (defendLeft) -28f else 28f }
-                val hitY = target?.let { it.y + 30f }
-                val lx = if (hitX != null && !defendLeft) hitX else cx - torso * 0.56f
-                val ly = if (hitY != null && !defendLeft) hitY else shY + torso * 0.15f
-                val rx = if (hitX != null && defendLeft) hitX else cx + torso * 0.56f
-                val ry = if (hitY != null && defendLeft) hitY else shY + torso * 0.15f
-                buildStandingPose(
-                    cx,
-                    baseHipY,
-                    torso,
-                    Point(lx, ly),
-                    Point(rx, ry),
-                    mirror,
-                )
+                fun reach(index: Int): Point {
+                    val side = if (index == 0) -1f else 1f
+                    val shoulder = Point(cx + side * .36f * torso, shY)
+                    val striking = incoming && side == sign && ball.y >= shY - torso * .6f
+                    val near = striking && ball.y >= shY - torso * .18f
+                    val handX = if (striking) ball.x - sign * (if (near) 44f else 122f) else cx + side * torso * .7f
+                    val handY = if (striking) ball.y + (if (near) 48f else 140f) else shY + torso * .52f
+                    val hand = smoothHand(slot, index, handX, handY, 48f)
+                    val scale = minOf(1f, 1.18f * torso / shoulder.distanceTo(hand).coerceAtLeast(1f))
+                    return Point(shoulder.x + scale * (hand.x - shoulder.x), shY + scale * (hand.y - shY))
+                }
+                buildStandingPose(cx, baseHipY, torso, reach(0), reach(1), mirror)
             }
             is AnimalSafariGame -> {
                 val shY = baseHipY - torso

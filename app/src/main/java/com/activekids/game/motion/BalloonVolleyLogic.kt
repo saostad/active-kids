@@ -6,10 +6,9 @@ import com.activekids.settings.GameDifficulty
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.cos
+import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.hypot
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 internal enum class VolleySide {
@@ -82,6 +81,8 @@ internal data class VolleyEvent(
     val impactSpeed: Float = 0f,
     val scorerIsBot: Boolean = false,
     val loserIsBot: Boolean = false,
+    val spike: Boolean = false,
+    val block: Boolean = false,
 )
 
 /**
@@ -98,6 +99,8 @@ internal class BalloonVolleyLogic(
     private val difficulty: GameDifficulty = GameDifficulty.MEDIUM,
     settings: AppSettings = AppSettings(),
 ) {
+    // The margin measures the gap from the top edge to the surface of the ball.
+    val ceilingY = GameSpace.HEIGHT * settings.volleyTopMarginPercent / 100f
     private val airScale = (3.4f / settings.volleyAirTimeSeconds.coerceIn(2f, 5f)).coerceIn(0.68f, 1.7f)
     val gravityPx: Float = when (difficulty) {
         GameDifficulty.EASY -> 430f
@@ -148,7 +151,16 @@ internal class BalloonVolleyLogic(
         var vx: Float = 0f,
         var vy: Float = 0f,
         var lastSeenMs: Long = 0L,
-    )
+        var originX: Float = x,
+        var originY: Float = y,
+        var positioned: Boolean = false,
+    ) {
+        fun restart() {
+            originX = x
+            originY = y
+            positioned = false
+        }
+    }
 
     private val limbStates = HashMap<Int, LimbState>(16)
     private val limbCooldownMs = HashMap<Int, Long>(16)
@@ -180,13 +192,23 @@ internal class BalloonVolleyLogic(
     var rightSlot: Int = 1
         private set
 
-    var leftScore = 0
+    private val pointsBySlot = IntArray(2)
+    private val activePoints = IntArray(2)
+    private val struckThisRally = BooleanArray(2)
+    private var computerPoints = 0
+    var botSide: VolleySide? = VolleySide.RIGHT
         private set
-    var rightScore = 0
-        private set
+    val leftScore get() = scoreFor(VolleySide.LEFT)
+    val rightScore get() = scoreFor(VolleySide.RIGHT)
     private val mistakesBySlot = IntArray(2)
     var botMistakes = 0
         private set
+
+    val returnsPerPoint = settings.volleyReturnsPerGoalPoint
+    var sharedReturns = 0
+        private set
+    val activeScore get() = activePoints.max()
+    val goalProgress get() = activeScore + sharedReturns / returnsPerPoint
 
     var rallyCount = 0
         private set
@@ -226,12 +248,12 @@ internal class BalloonVolleyLogic(
 
     fun mistakesFor(slot: Int): Int = if (slot in mistakesBySlot.indices) mistakesBySlot[slot] else 0
 
-    fun scoreFor(side: VolleySide): Int = if (side == VolleySide.LEFT) leftScore else rightScore
+    fun scoreFor(side: VolleySide): Int = humanSlotFor(side)?.let { pointsBySlot[it] } ?: computerPoints
 
     fun humanSlotFor(side: VolleySide): Int? = when {
-        twoPlayerMode -> if (side == VolleySide.LEFT) leftSlot else rightSlot
-        side == VolleySide.LEFT -> 0
-        else -> null
+        side == botSide -> null
+        side == VolleySide.LEFT -> leftSlot
+        else -> rightSlot
     }
 
     fun advance(dtMs: Long, poses: Map<Int, MotionPose>): IntArray {
@@ -243,48 +265,61 @@ internal class BalloonVolleyLogic(
         tickTimers(clampedDt)
         if (clampedDt == 0L) return gained
 
-        // Transition seamlessly to 2P head-to-head the instant a second human player is enrolled.
-        if (count >= 2 && poses.containsKey(0) && poses.containsKey(1)) {
-            if (!twoPlayerMode) {
-                twoPlayerMode = true
-                bot = bot.copy(active = false)
-                assignSidesFromPositions(poses, force = true)
-            } else if (phase == VolleyPhase.POINT_PAUSE) {
-                assignSidesFromPositions(poses, force = false)
-            }
-        } else if (!twoPlayerMode) {
-            leftSlot = 0
-            bot = bot.copy(active = true)
+        // A temporary opponent occupies an empty court without taking the missing seat's
+        // identity, score or hearts. Retire it immediately on the enrolled player's return.
+        val both = count == 2 && 0 in poses && 1 in poses
+        if (both && (!twoPlayerMode || phase == VolleyPhase.POINT_PAUSE)) {
+            assignSidesFromPositions(poses, force = !twoPlayerMode)
+            twoPlayerMode = true
+        }
+        val vacant = when {
+            both -> null
+            !twoPlayerMode -> VolleySide.RIGHT
+            leftSlot in poses -> VolleySide.RIGHT
+            rightSlot in poses -> VolleySide.LEFT
+            else -> botSide
+        }
+        if (vacant != botSide) {
+            botSide = vacant
+            bot = VolleyBotState(active = vacant != null)
+            botTargetX = bot.x
+            botPlanTimerMs = 0
+            botJumpCooldownMs = 0
+            computerPoints = 0
+            limbStates.clear()
+            limbCooldownMs.clear()
         }
 
-        val dtSec = (clampedDt / 1000f).coerceIn(0.001f, 0.12f)
-
-        // Update AI Bot movement and synthesize its physical pose when playing solo.
-        val botPose = if (!twoPlayerMode) updateBot(clampedDt, dtSec) else null
-
+        val dtSec = clampedDt / 1000f
+        val botPose = vacant?.let { updateBot(clampedDt, dtSec) }
         // Build tracked physical colliders for all active players (and AI Bot in 1P).
         val colliders = buildColliders(poses, botPose, dtSec)
 
         // Advance physics in fixed <= 1/120s substeps so fast swings never tunnel through ball or net.
-        val steps = (dtSec / MAX_SUBSTEP_SEC).toInt().coerceAtLeast(1)
+        val steps = ceil(dtSec / MAX_SUBSTEP_SEC).toInt().coerceAtLeast(1)
         val subDt = dtSec / steps
-        val subDtMs = (clampedDt / steps).coerceAtLeast(1L)
 
         for (step in 0 until steps) {
             val t0 = step.toFloat() / steps
             val t1 = (step + 1).toFloat() / steps
-            stepPhysics(subDt, subDtMs, colliders, t0, t1, gained)
+            val waiting = phase == VolleyPhase.POINT_PAUSE
+            stepPhysics(subDt, colliders, t0, t1, gained)
+            if (waiting) {
+                val portion = (step + 1L) * clampedDt / steps - step.toLong() * clampedDt / steps
+                servePauseMs = (servePauseMs - portion).coerceAtLeast(0L)
+                if (servePauseMs == 0L) {
+                    serveCount++
+                    limbStates.values.forEach { it.restart() }
+                    ball = createServeBall(nextServeSide, serveCount)
+                    trailBuf.clear()
+                    phase = VolleyPhase.RALLY
+                }
+            }
         }
 
-        // Handle post-point serve countdown.
-        if (phase == VolleyPhase.POINT_PAUSE) {
-            servePauseMs = (servePauseMs - clampedDt).coerceAtLeast(0L)
-            if (servePauseMs == 0L) {
-                serveCount++
-                ball = createServeBall(nextServeSide, serveCount)
-                trailBuf.clear()
-                phase = VolleyPhase.RALLY
-            }
+        if (phase == VolleyPhase.RALLY && ((ball.lastHitSide == null && ball.vx == 0f) || _events.isNotEmpty())) {
+            landingX = if (ball.vx == 0f && ball.omegaDeg == 0f) ball.x
+                else predictBallLandingX(ball, FLOOR_Y - ball.radius)
         }
 
         // Sample smooth visual motion trail when ball is moving briskly.
@@ -343,14 +378,18 @@ internal class BalloonVolleyLogic(
     }
 
     private fun updateBot(dtMs: Long, dtSec: Float): MotionPose {
+        // Plan in canonical right-court coordinates, then reflect the visible robot and colliders together.
+        val mirror = botSide == VolleySide.LEFT
+        val ball = if (mirror) this.ball.copy(x = GameSpace.WIDTH - this.ball.x, vx = -this.ball.vx,
+            omegaDeg = -this.ball.omegaDeg) else this.ball
         botPlanTimerMs += dtMs
         val ballComingRight = phase == VolleyPhase.RALLY && (ball.x > NET_X - 90f || ball.vx > 70f)
 
         if (botPlanTimerMs >= botReactionMs) {
             botPlanTimerMs = 0L
             botTargetX = if (ballComingRight) {
-                val isOwnServe = ball.lastHitSide == null && nextServeSide == VolleySide.RIGHT
-                val predictedX = if (isOwnServe) ball.x else predictBallLandingX(targetY = 690f)
+                val isOwnServe = ball.lastHitSide == null && nextServeSide == botSide
+                val predictedX = if (isOwnServe) ball.x else predictBallLandingX(ball, targetY = 690f)
                 val jitter = if (isOwnServe) {
                     0f
                 } else {
@@ -398,12 +437,12 @@ internal class BalloonVolleyLogic(
         val reachTargetX = if (ballComingRight && ball.x > NET_X + 10f && hypot(ball.x - newX, ball.y - shY) < 235f) {
             (ball.x + 24f).coerceIn(newX - 96f, newX + 96f)
         } else {
-            newX - 64f
+            newX - torso * .65f
         }
         val reachTargetY = if (ballComingRight && ball.x > NET_X + 10f && hypot(ball.x - newX, ball.y - shY) < 235f) {
             (ball.y + 30f).coerceIn(shY - 125f, hipY + 55f)
         } else {
-            shY - 25f
+            shY + torso * .36f
         }
         val handLerp = minOf(1f, dtSec * 10f)
         val reachX = bot.reachX + (reachTargetX - bot.reachX) * handLerp
@@ -419,45 +458,48 @@ internal class BalloonVolleyLogic(
             reachY = reachY,
         )
 
-        val lShoulder = Point(newX - 52f, shY)
-        val rShoulder = Point(newX + 52f, shY)
-        val leftHand = Point(reachX, reachY)
-        val rightHand = Point(newX + 90f, shY + 28f)
-        val leftFoot = Point(newX - 44f, newY - 18f)
-        val rightFoot = Point(newX + 44f, newY - 18f)
+        fun courtX(x: Float) = if (mirror) GameSpace.WIDTH - x else x
         return MotionPose(
-            left = Arm(lShoulder, leftHand),
-            right = Arm(rShoulder, rightHand),
-            hipCenter = Point(newX, hipY),
+            left = Arm(Point(courtX(newX - 52f), shY), Point(courtX(reachX), reachY)),
+            right = Arm(Point(courtX(newX + 52f), shY), null),
+            hipCenter = Point(courtX(newX), hipY),
             torsoHeight = torso,
-            leftLeg = Leg(Point(newX - 30f, hipY), Point(newX - 36f, hipY + 115f), leftFoot, leftFoot),
-            rightLeg = Leg(Point(newX + 30f, hipY), Point(newX + 36f, hipY + 115f), rightFoot, rightFoot),
         )
     }
 
-    private fun predictBallLandingX(targetY: Float): Float {
-        var x = ball.x
-        var y = ball.y
-        var vx = ball.vx
-        var vy = ball.vy
-        val step = 0.04f
-        repeat(45) {
-            val speed = hypot(vx, vy)
-            val drag = AIR_LIN_DRAG + AIR_QUAD_DRAG * speed
-            vx -= vx * drag * step
-            vy += (gravityPx - vy * drag) * step
-            x += vx * step
-            y += vy * step
-            if (x - ball.radius < LEFT_WALL) {
-                x = LEFT_WALL + ball.radius
-                vx = abs(vx) * WALL_RESTITUTION
-            } else if (x + ball.radius > RIGHT_WALL) {
-                x = RIGHT_WALL - ball.radius
-                vx = -abs(vx) * WALL_RESTITUTION
-            }
-            if (vy > 0f && y >= targetY) return x
+    private class Flight {
+        var x = 0f
+        var y = 0f
+        var vx = 0f
+        var vy = 0f
+        var omega = 0f
+        var spin = 0f
+
+        fun reset(ball: VolleyBall) {
+            x = ball.x
+            y = ball.y
+            vx = ball.vx
+            vy = ball.vy
+            omega = ball.omegaDeg
+            spin = ball.spinDeg
         }
-        return x
+    }
+
+    private val live = Flight()
+    private val forecast = Flight()
+    var landingX: Float = ball.x
+        private set
+
+    /** Head for where the same spinning ball will actually arrive, including blocks by the tape. */
+    private fun predictBallLandingX(ball: VolleyBall, targetY: Float): Float {
+        forecast.reset(ball)
+        // Stop after an uninterrupted rise at the speed cap followed by a full court-height fall.
+        val horizon = (2f * MAX_BALL_SPEED / gravityPx + 2f * sqrt(2f * FLOOR_Y / gravityPx))
+        repeat(ceil(horizon / MAX_SUBSTEP_SEC).toInt()) {
+            fly(forecast, MAX_SUBSTEP_SEC, false)
+            if (forecast.vy > 0f && forecast.y >= targetY) return forecast.x
+        }
+        return forecast.x
     }
 
     private fun buildColliders(
@@ -485,13 +527,11 @@ internal class BalloonVolleyLogic(
             }
         }
 
-        if (twoPlayerMode) {
-            poses[leftSlot]?.let { addPose(leftSlot, VolleySide.LEFT, it, reachPad) }
-            poses[rightSlot]?.let { addPose(rightSlot, VolleySide.RIGHT, it, reachPad) }
-        } else {
-            poses[0]?.let { addPose(0, VolleySide.LEFT, it, reachPad) }
-            botPose?.let { addPose(BOT_SLOT, VolleySide.RIGHT, it, -6f, includeFeet = false, includeOffHand = false) }
-        }
+        poses[leftSlot]?.let { addPose(leftSlot, VolleySide.LEFT, it, reachPad) }
+        if (twoPlayerMode) poses[rightSlot]?.let { addPose(rightSlot, VolleySide.RIGHT, it, reachPad) }
+        botPose?.let { addPose(BOT_SLOT, checkNotNull(botSide), it, -6f, includeFeet = false, includeOffHand = false) }
+        // A hand or foot seen after a dropout starts a fresh trajectory.
+        limbStates.entries.removeAll { it.value.lastSeenMs != elapsedMs }
         return out
     }
 
@@ -526,6 +566,7 @@ internal class BalloonVolleyLogic(
                 prev.y = pt.y
                 prev.vx = vx
                 prev.vy = vy
+                if (hypot(pt.x - prev.originX, pt.y - prev.originY) >= radius) prev.positioned = true
                 prev.lastSeenMs = elapsedMs
             } else {
                 // Reject single-frame tracking teleports so a glitched hand never sweeps across the court.
@@ -537,6 +578,7 @@ internal class BalloonVolleyLogic(
                 prev.y = pt.y
                 prev.vx = 0f
                 prev.vy = 0f
+                prev.restart()
                 prev.lastSeenMs = elapsedMs
             }
         } else {
@@ -549,20 +591,13 @@ internal class BalloonVolleyLogic(
         out += TrackedCollider(key, side, slot, part, prevX, prevY, pt.x, pt.y, vx, vy, radius)
     }
 
-    private fun stepPhysics(
-        dtSec: Float,
-        dtMs: Long,
-        colliders: List<TrackedCollider>,
-        t0: Float,
-        t1: Float,
-        gained: IntArray,
-    ) {
-        var bx = ball.x
-        var by = ball.y
-        var vx = ball.vx
-        var vy = ball.vy
-        var omegaDeg = ball.omegaDeg
-        var spinDeg = ball.spinDeg
+    private fun fly(state: Flight, dtSec: Float, report: Boolean) {
+        var bx = state.x
+        var by = state.y
+        var vx = state.vx
+        var vy = state.vy
+        var omegaDeg = state.omega
+        var spinDeg = state.spin
 
         // 1. Real aerodynamic forces: gravity + linear/quadratic air drag + Magnus spin curve.
         val speed = hypot(vx, vy)
@@ -585,7 +620,7 @@ internal class BalloonVolleyLogic(
             val impact = abs(vx)
             vx = impact * WALL_RESTITUTION
             omegaDeg = (omegaDeg * 0.8f - vy * 0.25f).coerceIn(-MAX_SPIN_DEG, MAX_SPIN_DEG)
-            if (phase == VolleyPhase.RALLY && impact > 90f) {
+            if (report && phase == VolleyPhase.RALLY && impact > 90f) {
                 _events += VolleyEvent(VolleyEventType.WALL_BOUNCE, VolleySide.LEFT, x = LEFT_WALL, y = by, impactSpeed = impact)
             }
         } else if (bx + ball.radius > RIGHT_WALL) {
@@ -593,17 +628,17 @@ internal class BalloonVolleyLogic(
             val impact = abs(vx)
             vx = -impact * WALL_RESTITUTION
             omegaDeg = (omegaDeg * 0.8f + vy * 0.25f).coerceIn(-MAX_SPIN_DEG, MAX_SPIN_DEG)
-            if (phase == VolleyPhase.RALLY && impact > 90f) {
+            if (report && phase == VolleyPhase.RALLY && impact > 90f) {
                 _events += VolleyEvent(VolleyEventType.WALL_BOUNCE, VolleySide.RIGHT, x = RIGHT_WALL, y = by, impactSpeed = impact)
             }
         }
 
-        if (by - ball.radius < CEILING_Y) {
-            by = CEILING_Y + ball.radius
+        if (by - ball.radius < ceilingY) {
+            by = ceilingY + ball.radius
             val impact = abs(vy)
             vy = impact * CEILING_RESTITUTION
-            if (phase == VolleyPhase.RALLY && impact > 90f) {
-                _events += VolleyEvent(VolleyEventType.WALL_BOUNCE, if (bx < NET_X) VolleySide.LEFT else VolleySide.RIGHT, x = bx, y = CEILING_Y, impactSpeed = impact)
+            if (report && phase == VolleyPhase.RALLY && impact > 90f) {
+                _events += VolleyEvent(VolleyEventType.WALL_BOUNCE, if (bx < NET_X) VolleySide.LEFT else VolleySide.RIGHT, x = bx, y = ceilingY, impactSpeed = impact)
             }
         }
 
@@ -624,8 +659,8 @@ internal class BalloonVolleyLogic(
                     vx -= (1f + NET_TAPE_RESTITUTION) * vn * nx
                     vy -= (1f + NET_TAPE_RESTITUTION) * vn * ny
                     omegaDeg = (omegaDeg + (vx * ny - vy * nx) * 0.22f).coerceIn(-MAX_SPIN_DEG, MAX_SPIN_DEG)
-                    netShake = maxOf(netShake, (impact / 520f).coerceIn(0.35f, 1f))
-                    if (phase == VolleyPhase.RALLY) {
+                    if (report) netShake = maxOf(netShake, (impact / 520f).coerceIn(0.35f, 1f))
+                    if (report && phase == VolleyPhase.RALLY) {
                         _events += VolleyEvent(VolleyEventType.NET_HIT, if (bx < NET_X) VolleySide.LEFT else VolleySide.RIGHT, x = NET_X, y = NET_TOP_Y, impactSpeed = impact)
                     }
                 }
@@ -642,18 +677,37 @@ internal class BalloonVolleyLogic(
             }
             vy *= 0.84f
             if (impact > 40f) {
-                netShake = maxOf(netShake, (impact / 500f).coerceIn(0.3f, 0.95f))
-                if (phase == VolleyPhase.RALLY) {
+                if (report) netShake = maxOf(netShake, (impact / 500f).coerceIn(0.3f, 0.95f))
+                if (report && phase == VolleyPhase.RALLY) {
                     _events += VolleyEvent(VolleyEventType.NET_HIT, if (onLeft) VolleySide.LEFT else VolleySide.RIGHT, x = NET_X, y = by, impactSpeed = impact)
                 }
             }
         }
 
-        ball = ball.copy(x = bx, y = by, vx = vx, vy = vy, spinDeg = spinDeg, omegaDeg = omegaDeg)
+        state.x = bx
+        state.y = by
+        state.vx = vx
+        state.vy = vy
+        state.spin = spinDeg
+        state.omega = omegaDeg
+    }
+
+    private fun stepPhysics(
+        dtSec: Float,
+        colliders: List<TrackedCollider>,
+        t0: Float,
+        t1: Float,
+        gained: IntArray,
+    ) {
+        live.reset(ball)
+        fly(live, dtSec, true)
+        val startX = ball.x
+        val startY = ball.y
+        ball = ball.copy(x = live.x, y = live.y, vx = live.vx, vy = live.vy, spinDeg = live.spin, omegaDeg = live.omega)
 
         // 4. Swept-sphere player limb collisions (only while rally is live).
         if (phase == VolleyPhase.RALLY) {
-            resolveLimbCollisions(colliders, t0, t1)
+            resolveLimbCollisions(colliders, t0, t1, startX, startY)
         }
 
         // 5. Sand floor contact -> decides the point immediately and bounces naturally on the sand!
@@ -676,12 +730,14 @@ internal class BalloonVolleyLogic(
             if (phase == VolleyPhase.RALLY) {
                 val landedSide = if (landedX < NET_X) VolleySide.LEFT else VolleySide.RIGHT
                 val winnerSide = landedSide.other
-                if (winnerSide == VolleySide.LEFT) leftScore++ else rightScore++
-
                 val winnerSlot = humanSlotFor(winnerSide)
                 val loserSlot = humanSlotFor(landedSide)
                 if (winnerSlot != null && winnerSlot in gained.indices) {
                     gained[winnerSlot] += 1
+                    pointsBySlot[winnerSlot]++
+                    if (struckThisRally[winnerSlot]) activePoints[winnerSlot]++
+                } else {
+                    computerPoints++
                 }
                 if (loserSlot != null && loserSlot in mistakesBySlot.indices) {
                     mistakesBySlot[loserSlot]++
@@ -689,6 +745,7 @@ internal class BalloonVolleyLogic(
                     botMistakes++
                 }
 
+                struckThisRally.fill(false)
                 lastPointWinnerSide = winnerSide
                 nextServeSide = landedSide
                 val completedRally = rallyCount
@@ -713,9 +770,12 @@ internal class BalloonVolleyLogic(
         }
     }
 
-    private fun resolveLimbCollisions(colliders: List<TrackedCollider>, t0: Float, t1: Float) {
-        val bx = ball.x
-        val by = ball.y
+    private fun resolveLimbCollisions(
+        colliders: List<TrackedCollider>, t0: Float, t1: Float, startX: Float, startY: Float,
+    ) {
+        var first = Float.POSITIVE_INFINITY
+        var bx = ball.x
+        var by = ball.y
         var best: TrackedCollider? = null
         var bestCx = 0f
         var bestCy = 0f
@@ -724,22 +784,32 @@ internal class BalloonVolleyLogic(
         for (c in colliders) {
             if ((limbCooldownMs[c.key] ?: 0L) > 0L) continue
             // Keep each player defending their own side (with slight reach right over the top of the net).
-            if (c.side == VolleySide.LEFT && bx > NET_X + NET_REACH_ALLOWANCE) continue
-            if (c.side == VolleySide.RIGHT && bx < NET_X - NET_REACH_ALLOWANCE) continue
+            if (c.side == VolleySide.LEFT && ball.x > NET_X + NET_REACH_ALLOWANCE) continue
+            if (c.side == VolleySide.RIGHT && ball.x < NET_X - NET_REACH_ALLOWANCE) continue
 
             val sx0 = c.prevX + (c.x - c.prevX) * t0
             val sy0 = c.prevY + (c.y - c.prevY) * t0
             val sx1 = c.prevX + (c.x - c.prevX) * t1
             val sy1 = c.prevY + (c.y - c.prevY) * t1
-            val (cx, cy) = closestPointOnSegment(sx0, sy0, sx1, sy1, bx, by)
-            val d = hypot(bx - cx, by - cy)
-            val minDist = ball.radius + c.radius
-            if (d < minDist && d < bestDist) {
-                bestDist = d
-                best = c
-                bestCx = cx
-                bestCy = cy
-            }
+            val at = firstDiscContact(
+                startX - sx0, startY - sy0, ball.x - sx1, ball.y - sy1, ball.radius + c.radius,
+            ) ?: continue
+            if (at >= first) continue
+            val hitX = startX + at * (ball.x - startX)
+            val hitY = startY + at * (ball.y - startY)
+            val cx = sx0 + at * (sx1 - sx0)
+            val cy = sy0 + at * (sy1 - sy0)
+            // A limb moving away cannot repeatedly propel a ball pinned against a boundary.
+            if (ball.lastHitSide == c.side && ball.lastHitSlot == c.slot &&
+                (ball.vx - c.vx) * (hitX - cx) + (ball.vy - c.vy) * (hitY - cy) >= 0f
+            ) continue
+            first = at
+            best = c
+            bx = hitX
+            by = hitY
+            bestDist = hypot(hitX - cx, hitY - cy)
+            bestCx = cx
+            bestCy = cy
         }
 
         val hit = best ?: return
@@ -756,7 +826,7 @@ internal class BalloonVolleyLogic(
 
         // Separate penetration immediately so the ball never sticks inside a hand or foot.
         val sepX = (bestCx + nx * (minDist + 1.5f)).coerceIn(LEFT_WALL + ball.radius, RIGHT_WALL - ball.radius)
-        val sepY = (bestCy + ny * (minDist + 1.5f)).coerceIn(CEILING_Y + ball.radius, FLOOR_Y - ball.radius - 2f)
+        val sepY = (bestCy + ny * (minDist + 1.5f)).coerceIn(ceilingY + ball.radius, FLOOR_Y - ball.radius - 2f)
 
         val restitution = when (hit.part) {
             VolleyHitPart.FOOT -> 0.96f
@@ -816,8 +886,19 @@ internal class BalloonVolleyLogic(
         val squashAmt = (impactSpeed / 1_100f).coerceIn(0.16f, 0.38f)
         val squashAngle = atan2(ny, nx) * (180f / PI.toFloat())
 
+        // Count getting into position, even if the player is still at the exact instant of contact.
+        // Each body part must move by its contact radius again before it can earn credit.
+        val activeStrike = hit.slot >= 0 && limbStates[hit.key]?.positioned == true
+        if (activeStrike) struckThisRally[hit.slot] = true
+        if (hit.slot >= 0) {
+            for (collider in colliders) {
+                if (collider.slot == hit.slot) limbStates[collider.key]?.restart()
+            }
+        }
         val crossedFromOpponent = ball.lastHitSide != null && ball.lastHitSide != hit.side
         if (crossedFromOpponent) {
+            // A human return against either opponent contributes. A bot's own shots never do.
+            if (activeStrike && hit.slot != ball.lastHitSlot) sharedReturns++
             rallyCount++
             bestRally = maxOf(bestRally, rallyCount)
             streak++
@@ -857,6 +938,10 @@ internal class BalloonVolleyLogic(
             rally = rallyCount,
             streak = streak,
             hitPart = hit.part,
+            spike = hit.part == VolleyHitPart.HAND && ny > 0f && newVy > 0f && by < NET_TOP_Y &&
+                hit.vy > 0f && (if (hit.side == VolleySide.LEFT) newVx > 0f else newVx < 0f),
+            block = crossedFromOpponent && by < NET_TOP_Y && abs(bx - NET_X) <= minDist + NET_REACH_ALLOWANCE &&
+                (if (hit.side == VolleySide.LEFT) newVx > 0f else newVx < 0f),
             impactSpeed = impactSpeed,
         )
         if (crossedFromOpponent && rallyCount in RALLY_MILESTONES) {
@@ -870,15 +955,6 @@ internal class BalloonVolleyLogic(
                 streak = rallyCount,
             )
         }
-    }
-
-    private fun closestPointOnSegment(ax: Float, ay: Float, bx: Float, by: Float, px: Float, py: Float): Pair<Float, Float> {
-        val abx = bx - ax
-        val aby = by - ay
-        val abLenSq = abx * abx + aby * aby
-        if (abLenSq < 1e-4f) return ax to ay
-        val t = (((px - ax) * abx + (py - ay) * aby) / abLenSq).coerceIn(0f, 1f)
-        return (ax + abx * t) to (ay + aby * t)
     }
 
     private fun createServeBall(side: VolleySide, id: Int): VolleyBall {
@@ -896,7 +972,6 @@ internal class BalloonVolleyLogic(
     internal companion object {
         const val LEFT_WALL = 72f
         const val RIGHT_WALL = 1848f
-        const val CEILING_Y = 72f
         const val FLOOR_Y = 988f
         const val NET_X = GameSpace.WIDTH / 2f
         const val NET_TOP_Y = 600f

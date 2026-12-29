@@ -1,6 +1,9 @@
 package com.activekids.game.motion
 
+import com.activekids.ActiveKidsApp
 import com.activekids.game.DisplayFont
+import com.activekids.i18n.tr
+import java.lang.ref.WeakReference
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,43 +14,29 @@ import java.io.IOException
 internal class BalloonVolleyAssets(
     val balloon: Bitmap?,
     val volleyball: Bitmap?,
-    val partyPopper: Bitmap?,
     val confettiBall: Bitmap?,
-    val sun: Bitmap?,
-    val palm: Bitmap?,
-    val star: Bitmap?,
-    val umbrella: Bitmap?,
-    val fxRing: Bitmap?,
-    val fxSpark: Bitmap?,
-    val fxTwirl: Bitmap?,
+    val buddy: Bitmap?,
     val skyBg: Bitmap?,
     val displayTypeface: Typeface?,
 ) {
     companion object {
-        private var cachedContext: Context? = null
+        private var cachedContext: WeakReference<Context>? = null
         private var cached: BalloonVolleyAssets? = null
 
         fun load(context: Context?): BalloonVolleyAssets {
             val appCtx = context?.applicationContext ?: return EMPTY
             synchronized(this) {
-                cached?.takeIf { cachedContext === appCtx }?.let { return it }
+                cached?.takeIf { cachedContext?.get() === appCtx }?.let { return it }
                 val font = DisplayFont.load(appCtx)
                 val loaded = BalloonVolleyAssets(
                     balloon = decode(appCtx, "balloon.webp"),
                     volleyball = decode(appCtx, "volleyball.webp"),
-                    partyPopper = decode(appCtx, "party_popper.webp"),
                     confettiBall = decode(appCtx, "confetti_ball.webp"),
-                    sun = decode(appCtx, "sun.webp"),
-                    palm = decode(appCtx, "palm.webp"),
-                    star = decode(appCtx, "star.webp"),
-                    umbrella = decode(appCtx, "umbrella.webp"),
-                    fxRing = decode(appCtx, "fx_ring.webp"),
-                    fxSpark = decode(appCtx, "fx_spark.webp"),
-                    fxTwirl = decode(appCtx, "fx_twirl.webp"),
-                    skyBg = decode(appCtx, "sky_bg.webp"),
+                    buddy = decode(appCtx, "buddy.webp"),
+                    skyBg = decode(appCtx, "bay.webp") ?: decode(appCtx, "sky_bg.webp"),
                     displayTypeface = font,
                 )
-                cachedContext = appCtx
+                cachedContext = WeakReference(appCtx)
                 cached = loaded
                 return loaded
             }
@@ -55,12 +44,16 @@ internal class BalloonVolleyAssets(
 
         private fun decode(context: Context, name: String): Bitmap? = try {
             context.assets.open("balloon_volley/$name").use(BitmapFactory::decodeStream)
-        } catch (_: IOException) {
+                ?: throw IOException("Unreadable artwork")
+        } catch (e: IOException) {
+            (context.applicationContext as? ActiveKidsApp)?.notices?.fallback("volley-art",
+                tr("Beach artwork unavailable. Reinstall to restore it.", "تصاویر ساحل در دسترس نیست. برنامه را دوباره نصب کنید."),
+                "volley", "Load $name", e.javaClass.simpleName, "simplified beach or equipment")
             null
         }
 
         internal val EMPTY = BalloonVolleyAssets(
-            null, null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null, null,
         )
     }
 }

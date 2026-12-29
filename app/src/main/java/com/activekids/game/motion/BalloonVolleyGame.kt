@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -26,7 +25,7 @@ import com.activekids.settings.AppSettings
 import com.activekids.settings.LimbInputMode
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
+import kotlin.math.sqrt
 import kotlin.math.hypot
 import kotlin.math.sin
 
@@ -77,25 +76,11 @@ internal class BalloonVolleyGame(
     }
     private val rect = RectF()
     private val spriteRect = RectF()
-    private val path = Path()
 
-    private val skyGradient = LinearGradient(
-        0f, 0f, 0f, 520f,
-        intArrayOf(0xFF0EA5E9.toInt(), 0xFF38BDF8.toInt(), 0xFFBAE6FD.toInt()),
-        floatArrayOf(0f, 0.52f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-    private val oceanGradient = LinearGradient(
-        0f, 500f, 0f, 660f,
-        intArrayOf(0xFF0284C7.toInt(), 0xFF0EA5E9.toInt()),
-        null,
-        Shader.TileMode.CLAMP,
-    )
-    private val sandGradient = LinearGradient(
-        0f, SAND_TOP_Y, 0f, GameSpace.HEIGHT,
-        intArrayOf(0xFFFDE68A.toInt(), 0xFFF59E0B.toInt(), 0xFFD97706.toInt()),
-        floatArrayOf(0f, 0.45f, 1f),
-        Shader.TileMode.CLAMP,
+    private val armor = LinearGradient(
+        -66f, 0f, 66f, 0f,
+        intArrayOf(0xFFC04B25.toInt(), 0xFFFD853F.toInt(), 0xFFFFB751.toInt(), 0xFFE05A23.toInt()),
+        floatArrayOf(0f, .25f, .7f, 1f), Shader.TileMode.CLAMP,
     )
     private val ballFallbackShader = RadialGradient(
         -22f, -24f, 88f,
@@ -104,11 +89,15 @@ internal class BalloonVolleyGame(
         Shader.TileMode.CLAMP,
     )
 
+    override val objective get() = logic.goalProgress
+    internal val sharedReturns get() = logic.sharedReturns
+    internal val returnsPerPoint get() = logic.returnsPerPoint
     override val mistakes get() = logic.collisions
     override val playerMistakes get() = logic.playerMistakes
     override val streak get() = logic.rallyCount
     override val feverActive get() = logic.rallyCount >= 4
 
+    internal val aimForSim get() = logic.landingX
     internal val activeBalloonsForSim: List<VolleyBall> get() = logic.balloons
 
     override fun readyToPlay(poses: Map<Int, MotionPose>, dtMs: Long): Boolean {
@@ -150,10 +139,14 @@ internal class BalloonVolleyGame(
                     }
                     val count = if (ev.impactSpeed > 780f) 16 else 9
                     fx.burst(ev.x, ev.y, ParticleStyle.SPARKLE, count, col, 300f, 11f, 360L)
-                    if (ev.impactSpeed > 900f && ev.slot >= 0) {
-                        val tag = if (ev.hitPart == VolleyHitPart.FOOT) tr("POWER KICK!", "شوت قدرتی!") else tr("SPIKE!", "آبشار!")
-                        fx.popup(tag, ev.x, ev.y - 68f, col, 40f, 650L)
+                    val tag = when {
+                        ev.slot < 0 -> null
+                        ev.spike -> tr("SPIKE!", "آبشار!")
+                        ev.block -> tr("BLOCK!", "دفاع!")
+                        ev.hitPart == VolleyHitPart.FOOT -> tr("KICK!", "شوت!")
+                        else -> null
                     }
+                    if (tag != null) fx.popup(tag, ev.x, maxOf(195f, ev.y - 68f), col, 40f, 650L)
                 }
                 VolleyEventType.NET_HIT -> {
                     cue(SoundFx.Sfx.TICK)
@@ -163,12 +156,8 @@ internal class BalloonVolleyGame(
                     cue(SoundFx.Sfx.TICK)
                 }
                 VolleyEventType.POINT_SCORED -> {
-                    if (ev.scorerIsBot) {
-                        cue(SoundFx.Sfx.POP)
-                        fx.shake(12f, 220L)
-                        fx.flash(0xFFEF4444.toInt(), 58, 180L)
-                    } else {
-                        cue(SoundFx.Sfx.HOOP_CHIME)
+                    if (!ev.scorerIsBot) {
+                        if (ev.loserIsBot) cue(SoundFx.Sfx.HOOP_CHIME)
                         fx.confettiShower(GameSpace.WIDTH, 18)
                     }
                     fx.burst(ev.x, ev.y, ParticleStyle.BUBBLE_DROP, 14, 0xFFFCD34D.toInt(), 260f, 12f, 440L)
@@ -177,7 +166,7 @@ internal class BalloonVolleyGame(
                         logic.twoPlayerMode -> tr("P${ev.slot + 1} SCORES!", "امتیاز ${AppLocale.playerTag(ev.slot)}!")
                         else -> tr("POINT! +1", "امتیاز! +۱")
                     }
-                    val bannerCol = if (ev.side == VolleySide.LEFT) LEFT_COLOR else RIGHT_COLOR
+                    val bannerCol = if (ev.side == VolleySide.LEFT) leftColor else rightColor
                     fx.popup(label, CENTER_X, 270f, bannerCol, 58f, 1_150L)
                 }
                 VolleyEventType.STREAK_MILESTONE -> {
@@ -195,47 +184,25 @@ internal class BalloonVolleyGame(
             drawAiBeachBuddy(canvas, logic.bot)
         }
         drawVolleyballNet(canvas)
-        drawBallAndFx(canvas)
         drawPlayerVolleyCues(canvas)
         drawScoreboard(canvas)
         drawServePrompt(canvas)
+        drawBallAndFx(canvas)
     }
 
     private fun drawBeachCourt(canvas: Canvas) {
-        stage.scenery(canvas) {
-            paint.shader = skyGradient
-            canvas.drawRect(0f, 0f, GameSpace.WIDTH, 520f, paint)
-            paint.shader = oceanGradient
-            canvas.drawRect(0f, 500f, GameSpace.WIDTH, 660f, paint)
-            paint.shader = null
-
-            // Distant sunlit sand shore behind the playable court
-            paint.color = 0xFFE6B86A.toInt()
-            canvas.drawRect(0f, 655f, GameSpace.WIDTH, SAND_TOP_Y, paint)
-
-            assets.palm?.let { palm ->
-                bitmapPaint.alpha = 210
-                spriteRect.set(-16f, 670f, 148f, 960f)
-                canvas.drawBitmap(palm, null, spriteRect, bitmapPaint)
-                canvas.withSave {
-                    translate(GameSpace.WIDTH, 0f)
-                    scale(-1f, 1f)
-                    spriteRect.set(-16f, 665f, 148f, 955f)
-                    drawBitmap(palm, null, spriteRect, bitmapPaint)
-                }
-                bitmapPaint.alpha = 255
-            }
-
-            paint.shader = sandGradient
-            canvas.drawRect(0f, SAND_TOP_Y, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
-            paint.shader = null
+        assets.skyBg?.let { beach ->
+            bitmapPaint.alpha = stage.sceneryAlpha
+            rect.set(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)
+            canvas.drawBitmap(beach, null, rect, bitmapPaint)
+            bitmapPaint.alpha = 255
         }
         stage.shade(canvas)
 
         // Subtle court side color strips on the sand so Left vs Right halves are immediately obvious
-        paint.color = ColorUtils.setAlphaComponent(LEFT_COLOR, 48)
+        paint.color = ColorUtils.setAlphaComponent(leftColor, 48)
         canvas.drawRect(BalloonVolleyLogic.LEFT_WALL, FLOOR_Y - 12f, CENTER_X - 8f, FLOOR_Y + 26f, paint)
-        paint.color = ColorUtils.setAlphaComponent(RIGHT_COLOR, 48)
+        paint.color = ColorUtils.setAlphaComponent(rightColor, 48)
         canvas.drawRect(CENTER_X + 8f, FLOOR_Y - 12f, BalloonVolleyLogic.RIGHT_WALL, FLOOR_Y + 26f, paint)
 
         // Crisp court floor line & side boundary markers
@@ -252,22 +219,9 @@ internal class BalloonVolleyGame(
         // Subtle vertical court wall lines (ball bounces off these!)
         strokePaint.color = 0x38FFFFFF
         strokePaint.strokeWidth = 3f
-        canvas.drawLine(BalloonVolleyLogic.LEFT_WALL, BalloonVolleyLogic.CEILING_Y, BalloonVolleyLogic.LEFT_WALL, FLOOR_Y, strokePaint)
-        canvas.drawLine(BalloonVolleyLogic.RIGHT_WALL, BalloonVolleyLogic.CEILING_Y, BalloonVolleyLogic.RIGHT_WALL, FLOOR_Y, strokePaint)
+        canvas.drawLine(BalloonVolleyLogic.LEFT_WALL, logic.ceilingY, BalloonVolleyLogic.LEFT_WALL, FLOOR_Y, strokePaint)
+        canvas.drawLine(BalloonVolleyLogic.RIGHT_WALL, logic.ceilingY, BalloonVolleyLogic.RIGHT_WALL, FLOOR_Y, strokePaint)
 
-        // Side ownership labels right along the court sand
-        val leftLabel = if (logic.twoPlayerMode) {
-            tr("P${logic.leftSlot + 1} COURT", "زمین ${AppLocale.playerTag(logic.leftSlot)}")
-        } else {
-            tr("YOUR COURT", "زمین تو")
-        }
-        val rightLabel = if (logic.twoPlayerMode) {
-            tr("P${logic.rightSlot + 1} COURT", "زمین ${AppLocale.playerTag(logic.rightSlot)}")
-        } else {
-            tr("CPU COURT", "زمین ربات")
-        }
-        ArcadeArt.drawOutlinedText(canvas, leftLabel, 516f, FLOOR_Y + 22f, 20f, LEFT_COLOR, outlineWidth = 3f)
-        ArcadeArt.drawOutlinedText(canvas, rightLabel, 1404f, FLOOR_Y + 22f, 20f, RIGHT_COLOR, outlineWidth = 3f)
     }
 
     private fun drawVolleyballNet(canvas: Canvas) {
@@ -307,59 +261,77 @@ internal class BalloonVolleyGame(
         canvas.drawCircle(nx, netTop, halfW + 4f, strokePaint)
     }
 
+    // Two linked segments keep feet planted and the glove centered on the physical collider.
+    private fun limb(canvas: Canvas, ax: Float, ay: Float, bx: Float, by: Float, bend: Float, length: Float) {
+        val dx = bx - ax
+        val dy = by - ay
+        val d = hypot(dx, dy).coerceAtLeast(1f)
+        val lift = bend * sqrt(maxOf(0f, length * length - d * d / 4f)) / d
+        val mx = (ax + bx) * .5f - dy * lift
+        val my = maxOf(ay, (ay + by) * .5f + dx * lift)
+        strokePaint.color = 0xFF0B3140.toInt()
+        strokePaint.strokeWidth = 33f
+        canvas.drawLine(ax, ay, mx, my, strokePaint)
+        canvas.drawLine(mx, my, bx, by, strokePaint)
+        strokePaint.strokeWidth = 22f
+        strokePaint.color = 0xFFD8E8E9.toInt()
+        canvas.drawLine(ax, ay, mx, my, strokePaint)
+        canvas.drawLine(mx, my, bx, by, strokePaint)
+        paint.color = 0xFF0C4354.toInt()
+        canvas.drawCircle(mx, my, 22f, paint)
+        paint.color = 0xFF8CDDDB.toInt()
+        canvas.drawCircle(mx, my, 10f, paint)
+    }
+
     private fun drawAiBeachBuddy(canvas: Canvas, bot: VolleyBotState) {
-        val hipY = bot.y - 235f
-        val shY = hipY - bot.torsoHeight
-        val headY = shY - bot.torsoHeight * 0.26f
-        val stride = sin(playTimeMs * 0.015f) * (bot.vx / 500f).coerceIn(-1f, 1f) * 32f
-
-        // Ground shadow under bot
-        paint.color = 0x55000000
-        rect.set(bot.x - 56f, FLOOR_Y - 12f, bot.x + 56f, FLOOR_Y + 10f)
-        canvas.drawOval(rect, paint)
-
-        // Legs
-        strokePaint.color = 0xFFFB923C.toInt()
-        strokePaint.strokeWidth = 16f
-        canvas.drawLine(bot.x - 24f, hipY, bot.x - 36f - stride, bot.y - 16f, strokePaint)
-        canvas.drawLine(bot.x + 24f, hipY, bot.x + 36f + stride, bot.y - 16f, strokePaint)
-
-        // Torso jersey
-        paint.color = 0xFFFB923C.toInt()
-        rect.set(bot.x - 42f, shY, bot.x + 42f, hipY + 12f)
-        canvas.drawRoundRect(rect, 26f, 26f, paint)
-        strokePaint.color = Color.WHITE
-        strokePaint.strokeWidth = 3f
-        canvas.drawRoundRect(rect, 26f, 26f, strokePaint)
-
-        // Arms (left arm physically reaches toward the ball at bot.reachX / bot.reachY)
-        strokePaint.color = 0xFFFED7AA.toInt()
-        strokePaint.strokeWidth = 15f
-        canvas.drawLine(bot.x - 38f, shY + 14f, bot.reachX, bot.reachY, strokePaint)
-        canvas.drawLine(bot.x + 38f, shY + 14f, bot.x + 88f, shY + 34f, strokePaint)
-
-        // Striking hand glove highlight
-        paint.color = 0xFFFFEDD5.toInt()
-        canvas.drawCircle(bot.reachX, bot.reachY, 20f, paint)
-        strokePaint.color = RIGHT_COLOR
-        strokePaint.strokeWidth = 3.5f
-        canvas.drawCircle(bot.reachX, bot.reachY, 20f, strokePaint)
-
-        // Head + sporty visor
-        paint.color = 0xFFFED7AA.toInt()
-        canvas.drawCircle(bot.x, headY, 42f, paint)
-        strokePaint.color = RIGHT_COLOR
-        strokePaint.strokeWidth = 4f
-        canvas.drawCircle(bot.x, headY, 42f, strokePaint)
-        paint.color = 0xFF0F172A.toInt()
-        canvas.drawCircle(bot.x - 14f, headY - 4f, 5f, paint)
-        canvas.drawCircle(bot.x + 6f, headY - 4f, 5f, paint)
-        // Visor facing left toward the player
-        paint.color = RIGHT_COLOR
-        rect.set(bot.x - 52f, headY - 36f, bot.x + 32f, headY - 18f)
-        canvas.drawRoundRect(rect, 9f, 9f, paint)
-
-        ArcadeArt.drawOutlinedText(canvas, tr("CPU", "ربات"), bot.x, headY - 54f, 22f, RIGHT_COLOR, outlineWidth = 3.5f)
+        val hip = bot.y - 235f
+        val shoulders = hip - bot.torsoHeight
+        val head = shoulders - bot.torsoHeight * .26f
+        val stride = sin(playTimeMs * .015f) * (bot.vx / 500f).coerceIn(-1f, 1f)
+        val jump = (FLOOR_Y - bot.y) / bot.torsoHeight
+        val mirror = logic.botSide == VolleySide.LEFT
+        canvas.withSave {
+            if (mirror) scale(-1f, 1f, CENTER_X, FLOOR_Y)
+            translate(bot.x, 0f)
+            paint.color = Color.argb((115 - 80 * jump).toInt(), 33, 20, 35)
+            drawOval(-108f, FLOOR_Y - 14f, 108f, FLOOR_Y + 11f, paint)
+            for (leg in -1..1 step 2) {
+                val x = leg * (48f + 54f * stride)
+                val y = bot.y - 23f - maxOf(0f, leg * stride) * 51f - jump * 66f
+                limb(this, leg * 32f, hip, x, y, 1f, 119f)
+                paint.color = 0xFF0A3549.toInt()
+                drawRoundRect(x - 48f, y - 16f, x + 32f, y + 23f, 17f, 17f, paint)
+                paint.color = 0xFFFF983B.toInt()
+                drawRoundRect(x - 46f, y - 21f, x + 30f, y + 12f, 17f, 17f, paint)
+            }
+            limb(this, 48f, shoulders + 42f, 108f - stride * 26f, hip - 38f, -1f, 92f)
+            paint.color = 0xFF12384A.toInt()
+            drawRoundRect(-56f, shoulders + 14f, 56f, hip + 30f, 47f, 47f, paint)
+            paint.color = Color.WHITE
+            paint.shader = armor
+            drawRoundRect(-69f, shoulders, 69f, hip - 23f, 52f, 52f, paint)
+            paint.shader = null
+            paint.color = 0xFF0E3542.toInt()
+            drawRoundRect(-43f, shoulders + 78f, 30f, shoulders + 129f, 20f, 20f, paint)
+            paint.color = 0xFF70FFEC.toInt()
+            for (i in 0..2) drawRoundRect(-31f + i * 19, shoulders + 91f, -20f + i * 19, shoulders + 115f, 4f, 4f, paint)
+            val visor = assets.buddy
+            if (visor != null) {
+                spriteRect.set(-65f, head - 65f, 65f, head + 65f)
+                drawBitmap(visor, null, spriteRect, bitmapPaint)
+            } else {
+                paint.color = 0xFFFFB751.toInt()
+                drawCircle(0f, head, 52f, paint)
+            }
+            val hx = bot.reachX - bot.x
+            limb(this, -52f, shoulders + 28f, hx, bot.reachY, -1f, 113f)
+            paint.color = 0xFF0A3549.toInt()
+            drawCircle(hx, bot.reachY, 40f, paint)
+            paint.color = 0xFFFFA53B.toInt()
+            drawCircle(hx, bot.reachY, 35f, paint)
+            paint.color = 0xFFFFE5B0.toInt()
+            drawOval(hx - 24f, bot.reachY - 25f, hx + 12f, bot.reachY - 8f, paint)
+        }
     }
 
     private fun drawBallAndFx(canvas: Canvas) {
@@ -385,18 +357,22 @@ internal class BalloonVolleyGame(
 
         val b = logic.ball
         // Dynamic ground shadow directly underneath the ball for real-world depth & landing cue
-        val prox = ((b.y - BalloonVolleyLogic.CEILING_Y) / (FLOOR_Y - BalloonVolleyLogic.CEILING_Y)).coerceIn(0.1f, 1f)
+        val prox = ((b.y - logic.ceilingY) / (FLOOR_Y - logic.ceilingY)).coerceIn(0.1f, 1f)
         val shadowW = b.radius * (0.35f + 0.72f * prox)
         paint.color = ColorUtils.setAlphaComponent(0xFF451A03.toInt(), (prox * 110f).toInt())
         rect.set(b.x - shadowW, FLOOR_Y - 11f, b.x + shadowW, FLOOR_Y + 11f)
         canvas.drawOval(rect, paint)
 
-        // Low-drop danger ring on the sand directly below the ball
-        if (logic.phase == VolleyPhase.RALLY && b.y > 710f && b.vy > 0f) {
-            val pulse = 0.5f + 0.5f * abs(sin(playTimeMs * 0.02f))
-            strokePaint.color = ColorUtils.setAlphaComponent(0xFFFB7185.toInt(), (140 + pulse * 115f).toInt())
-            strokePaint.strokeWidth = 4.5f
-            canvas.drawOval(rect, strokePaint)
+        // The dark shadow shows height. These two chevrons bracket the predicted landing.
+        if (logic.phase == VolleyPhase.RALLY && b.vy > 0f) {
+            val x = logic.landingX
+            val width = b.radius * (1.2f - .5f * prox)
+            strokePaint.strokeWidth = 8f
+            strokePaint.color = if (b.y > 710f) 0xFFFF7865.toInt() else 0xFFFFF1AB.toInt()
+            for (i in -1..1 step 2) {
+                canvas.drawLine(x + i * width, FLOOR_Y - 12f, x + i * (width + 24f), FLOOR_Y - 29f, strokePaint)
+                canvas.drawLine(x + i * width, FLOOR_Y - 12f, x + i * (width + 24f), FLOOR_Y + 5f, strokePaint)
+            }
         }
 
         // Directional elastic squash-and-stretch along the real impact normal angle
@@ -438,9 +414,9 @@ internal class BalloonVolleyGame(
         for (slot in 0 until playerCount) {
             val pose = lastPoses[slot] ?: continue
             val sideColor = when {
-                !logic.twoPlayerMode -> LEFT_COLOR
-                slot == logic.leftSlot -> LEFT_COLOR
-                else -> RIGHT_COLOR
+                !logic.twoPlayerMode -> leftColor
+                slot == logic.leftSlot -> leftColor
+                else -> rightColor
             }
             for (pt in pose.limbPoints(includeFeet = true)) {
                 paint.color = ColorUtils.setAlphaComponent(sideColor, 50)
@@ -457,16 +433,22 @@ internal class BalloonVolleyGame(
         }
     }
 
+    private fun label(side: VolleySide) = when {
+        logic.botSide == side -> tr("CPU", "ربات")
+        !logic.twoPlayerMode -> tr("YOU", "تو")
+        else -> AppLocale.playerTag(if (side == VolleySide.LEFT) logic.leftSlot else logic.rightSlot)
+    }
+
     private fun drawScoreboard(canvas: Canvas) {
         // Compact top-center competition scoreboard (leaves the entire sky open for high volleys)
-        val leftName = if (logic.twoPlayerMode) AppLocale.playerTag(logic.leftSlot) else tr("YOU", "تو")
-        val rightName = if (logic.twoPlayerMode) AppLocale.playerTag(logic.rightSlot) else tr("CPU", "ربات")
+        val leftName = label(VolleySide.LEFT)
+        val rightName = label(VolleySide.RIGHT)
         ArcadeArt.drawGlassPill(canvas, CENTER_X - 248f, 18f, CENTER_X + 248f, 94f, 28f, 0xCC0A1526.toInt(), 0x88FFFFFF.toInt(), 2.5f)
-        drawDisplayText(canvas, leftName, CENTER_X - 165f, 68f, 28f, LEFT_COLOR, outlineWidth = 4f)
+        drawDisplayText(canvas, leftName, CENTER_X - 165f, 68f, 28f, leftColor, outlineWidth = 4f)
         drawDisplayText(canvas, "${logic.leftScore}", CENTER_X - 66f, 72f, 44f, Color.WHITE, outlineWidth = 5f)
         drawDisplayText(canvas, "–", CENTER_X, 70f, 36f, 0xFF94A3B8.toInt(), outlineWidth = 4f)
         drawDisplayText(canvas, "${logic.rightScore}", CENTER_X + 66f, 72f, 44f, Color.WHITE, outlineWidth = 5f)
-        drawDisplayText(canvas, rightName, CENTER_X + 165f, 68f, 28f, RIGHT_COLOR, outlineWidth = 4f)
+        drawDisplayText(canvas, rightName, CENTER_X + 165f, 68f, 28f, rightColor, outlineWidth = 4f)
 
         if (logic.rallyCount >= 2 && logic.phase == VolleyPhase.RALLY) {
             ArcadeArt.drawOutlinedText(
@@ -485,7 +467,7 @@ internal class BalloonVolleyGame(
         if (logic.phase != VolleyPhase.RALLY || logic.ball.lastHitSide != null) return
         if (!hints.show("volley-serve", logic.serveCount)) return
         val x = if (logic.nextServeSide == VolleySide.LEFT) 520f else 1400f
-        val text = if (!logic.twoPlayerMode && logic.nextServeSide == VolleySide.RIGHT) {
+        val text = if (logic.botSide == logic.nextServeSide) {
             tr("CPU SERVE", "سرویس ربات")
         } else {
             tr("HIT OVER THE NET!", "از روی تور ردش کن!")
@@ -495,7 +477,7 @@ internal class BalloonVolleyGame(
 
     override fun drawTopHud(canvas: Canvas) {
         val clock = "%d:%02d".format(secondsLeft / 60, secondsLeft % 60)
-        ArcadeArt.drawOutlinedText(canvas, clock, CENTER_X, 1030f, 36f, Color.WHITE, outlineWidth = 4.5f)
+        ArcadeArt.drawOutlinedText(canvas, AppLocale.digits(clock), CENTER_X, 1050f, 36f, Color.WHITE, outlineWidth = 4.5f)
     }
 
     private fun drawDisplayText(
@@ -524,12 +506,12 @@ internal class BalloonVolleyGame(
         canvas.drawText(rendered, x, y, displayTextPaint)
     }
 
+    private val leftColor get() = Palette.player(logic.leftSlot)
+    private val rightColor get() = Palette.player(logic.rightSlot)
+
     private companion object {
         const val CENTER_X = GameSpace.WIDTH / 2f
-        const val SAND_TOP_Y = 954f
         const val FLOOR_Y = BalloonVolleyLogic.FLOOR_Y
         const val TRACKING_GRACE_MS = 1_500L
-        val LEFT_COLOR = Palette.player(0)
-        val RIGHT_COLOR = Palette.player(1)
     }
 }
