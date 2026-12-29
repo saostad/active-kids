@@ -275,6 +275,7 @@ data class AppSettings(
     val zombieBonusEveryBreaks: Int = 1,
     val zombieShieldHits: Int = 2,
     val duckShotsPerPass: Int = 3,
+    val duckChainInterval: Int = 3,
     val duckTrafficInterval: Int = 3,
     val duckMaxBirds: Int = 3,
     val duckFinalSpeed: Float = 1.6f,
@@ -1334,6 +1335,9 @@ object SettingSpecs {
                 1f..5f, 1f, " hits", { it.zombieShieldHits.toFloat() }, { s, v -> s.copy(zombieShieldHits = v.roundToInt()) }),
         )),
         SettingSectionSpec("Duck Pond", "Duck Pond", "برکه اردک‌ها", listOf(
+            gameNumber("duckChainInterval", "Precision bonus", "Every Nth consecutive tag earns two points. Set to zero to disable.",
+                "پاداش دقت", "هر چند برخورد پیاپی دو امتیاز بدهد. صفر یعنی خاموش.",
+                0f..8f, 1f, "", { it.duckChainInterval.toFloat() }, { s, v -> s.copy(duckChainInterval = v.roundToInt()) }),
             gameNumber("duckShotsPerPass", "Shots per target", "Bubble shots available on each Medium or Hard pass. Hard removes one.",
                 "تیر برای هر هدف", "تعداد شلیک حبابی در هر عبور در حالت متوسط یا سخت. حالت سخت یکی کمتر می‌دهد.",
                 2f..6f, 1f, "", { it.duckShotsPerPass.toFloat() }, { s, v -> s.copy(duckShotsPerPass = v.roundToInt()) }),

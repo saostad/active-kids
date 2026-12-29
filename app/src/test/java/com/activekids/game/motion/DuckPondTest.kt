@@ -1,5 +1,10 @@
 package com.activekids.game.motion
 
+import com.activekids.game.effectiveFor
+import com.activekids.game.roundGoal
+import com.activekids.game.GameKind
+import com.activekids.settings.AppSettings
+import com.activekids.settings.GameDifficulty
 import kotlin.random.Random
 import org.junit.Assert.*
 import org.junit.Test
@@ -183,6 +188,101 @@ class DuckPondTest {
             }
             assertEquals((1..cap).toSet(), sizes)
             assertEquals(2500L, flight.duration)
+        }
+    }
+
+    @Test fun lastInstantShowsNoLockAndOldBubblesCannotTagANewPass() {
+        val flight = DuckFlight(4000, 450, Random(3), finalSpeed = 1f)
+        flight.advance(3980)
+        assertFalse(flight.onTarget(flight.lane))
+        assertTrue(flight.shoot(flight.lane))
+        var misses = 0
+        flight.advance(20) { _, hit -> if (!hit) misses++ }
+        assertEquals(2, flight.pass)
+        assertTrue(flight.bubbles.isEmpty())
+        assertEquals(1, misses)
+    }
+
+    @Test fun hardFlocksNeverNeedMoreBubblesThanThePassProvides() {
+        for (capacity in 1..2) {
+            val flight = DuckFlight(3000, 300, Random(17), assisted = false, capacity = capacity,
+                maxBirds = 3, roundMs = 12000)
+            repeat(9) {
+                assertTrue("pass ${flight.pass}: ${flight.birdCount} birds, ${flight.ammo} bubbles",
+                    flight.birdCount <= flight.ammo)
+                flight.advance(flight.duration)
+            }
+        }
+    }
+
+    @Test fun aLockedShotCanReachEveryKindOfIncomingTargetWhileItMoves() {
+        val failed = mutableListOf<String>()
+        for (pass in listOf(2, 4, 6)) for (age in listOf(500L, 1800L, 2800L)) {
+            val flight = DuckFlight(4000, 950, Random(18), assisted = false, capacity = 2,
+                incomingInterval = 2, trafficInterval = 8, finalSpeed = 1f)
+            flight.advance(4000L * (pass - 1) + age)
+            assertTrue(flight.incoming)
+            assertTrue(flight.onTarget(flight.lane))
+            assertTrue(flight.shoot(flight.lane))
+            flight.advance(950)
+            if (!flight.tagged) failed += "${flight.hazard} at $age"
+        }
+        assertTrue(failed.toString(), failed.isEmpty())
+    }
+
+    @Test fun flightPathWarnsBeforeBubbleAndAircraftMeetAndWarmupCannotUseProtection() {
+        fun flight() = DuckFlight(4000, 450, Random(3), assisted = false,
+            capacity = 3, trafficInterval = 2, incomingInterval = 5, finalSpeed = 1f)
+        val warned = flight()
+        warned.advance(5678)
+        assertTrue(warned.trafficVisible)
+        assertTrue(warned.crossingRisk(1))
+        assertFalse(warned.crossingRisk(2))
+        warned.atRisk = false
+        assertTrue(warned.shoot(1))
+        var alerts = 0
+        warned.advance(450, onTrafficHit = { alerts++ })
+        assertEquals(1, alerts)
+        assertEquals(0, warned.impacts)
+        warned.atRisk = true
+        warned.bubbles += PondBubble(warned.trafficX, warned.trafficY, 0f, -1f, DuckShotMove.KICK)
+        warned.advance(1)
+        assertEquals(1, warned.impacts)
+    }
+
+    @Test fun cleanTagsEarnTheSelectedBonusAndAMissRestartsTheSequence() {
+        val points = PondChain(3)
+        assertEquals(listOf(1, 1, 2, 1, 1, 2), List(6) { points.hit() })
+        points.hit()
+        points.reset()
+        assertEquals(0, points.count)
+        assertEquals(listOf(1, 1, 2), List(3) { points.hit() })
+        val off = PondChain(0)
+        assertEquals(12, List(12) { off.hit() }.sum())
+    }
+
+    @Test fun deliberateAimingAndLateShotsBeatTheGoalWhileNeverFiringDoesNot() {
+        val game = GameKind.DUCK_POND
+        for (difficulty in GameDifficulty.entries) {
+            val settings = AppSettings(roundSeconds = 30).withAllDifficulties(difficulty)
+            val tuned = settings.effectiveFor(game)
+            val target = game.roundGoal(settings).target
+            for (seed in 0..9) {
+                val flight = DuckFlight((tuned.duckFlightSeconds * 1000).toLong(), (tuned.duckHoldSeconds * 1000).toLong(),
+                    Random(seed), assisted = difficulty == GameDifficulty.EASY,
+                    capacity = tuned.duckShotsPerPass - if (difficulty == GameDifficulty.HARD) 1 else 0,
+                    roundMs = 30000)
+                var hits = 0
+                repeat(600) { frame ->
+                    if (frame % 30 == 15 && frame % 120 != 15 && flight.onTarget(flight.lane) && !flight.crossingRisk(flight.lane))
+                        flight.shoot(flight.lane)
+                    flight.advance(50) { _, hit -> if (hit) hits++ }
+                }
+                assertTrue("$difficulty seed=$seed hits=$hits target=$target", hits >= target)
+                val idle = DuckFlight(4500, 450, Random(seed))
+                idle.advance(30000) { _, _ -> fail("No shots were fired") }
+                assertEquals(0, idle.shots)
+            }
         }
     }
 
