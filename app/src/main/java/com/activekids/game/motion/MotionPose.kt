@@ -21,6 +21,8 @@ internal data class MotionPose(
     val measuredTorso: Boolean = true,
     /** At least one hip contributed to hipCenter, even if the other is occluded. */
     val measuredHip: Boolean = measuredTorso,
+    val takeoffSample: MotionPose? = null,
+    val captureMs: Long? = null,
 )
 
 internal val MotionPose.hasFullBody get() =
@@ -161,4 +163,12 @@ internal fun TrackedPlayer.resilientMotionPose(
     } else {
         MotionPose(right, left, hipCenter, torsoHeight, rightLeg, leftLeg, sampleIntervalMs, measuredTorso = false, measuredHip = measuredHip)
     }
+}
+
+/** Only pair observations from the same tracked player. Coasting never creates a takeoff. */
+internal fun TrackedPlayer.forTakeoff(filtered: MotionPose, transform: FrameTransform, visibility: Float): MotionPose {
+    if (isCoasting) return filtered.copy(measuredTorso = false, measuredHip = false)
+    val source = takeoffLandmarks ?: return filtered
+    val measured = copy(landmarks = source).motionPose(transform, visibility)
+    return filtered.copy(takeoffSample = measured, captureMs = captureMs)
 }

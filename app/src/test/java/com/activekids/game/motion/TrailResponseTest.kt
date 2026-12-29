@@ -23,6 +23,63 @@ class TrailResponseTest {
 
     private val trackers = listOf(Tracker("cool phone", 17, 50), Tracker("hot phone", 33, 80), Tracker("slow tracker", 66, 120))
 
+    /** Project a knee dip, push, flight and landing through the real pose filter. Time zero
+     * is the last instant with both feet planted. Include repeats at the screen rate. */
+    @Test
+    fun takeoffDoesNotWaitForTheSmoothedFeetAndOnlyFiresOnce() {
+        val tx = FrameTransform(1920f, 1080f, 640f, 480f, false)
+        val settings = AppSettings()
+        fun playHop(every: Long, phase: Long, immediate: Boolean, dip: Float): Int {
+            val smoother = PoseSmoother(beta = settings.motionResponse)
+            val trail = TrailDashLogic(60_000, 60_000, .55f, .25f, 600, enableAdvancedFeatures = true)
+            var previous: MotionPose? = null
+            var due = -1000L + phase
+            var jump: Int? = null
+            for (time in -1000L..1200L step 8L) {
+                if (previous == null || time >= due) {
+                    val h = when {
+                        time < -360 -> 0f
+                        time < -160 -> -dip * minimumJerk((time + 360f) / 200f)
+                        time < 0 -> -dip * (1f - ((time + 160f) / 160f) * ((time + 160f) / 160f))
+                        time <= 400 -> TrailMotion.arc(time / 400f) * .41f
+                        else -> 0f
+                    }
+                    val foot = maxOf(h, 0f)
+                    val marks = List(33) { i ->
+                        val y = when (i) {
+                            11, 12 -> .40f - .2f * h
+                            25, 26 -> .75f - .10f * (h + foot)
+                            in 27..32 -> .90f - .20f * foot
+                            else -> .60f - .20f * h
+                        }
+                        Landmark(if (i % 2 == 0) .55f else .45f, y, .95f)
+                    }
+                    val person = smoother.smooth(listOf(TrackedPlayer(0, marks)), time + 2000, keepTakeoff = immediate).single()
+                    val pose = person.forTakeoff(checkNotNull(person.motionPose(tx, .5f)), tx, .5f)
+                    if (previous == null) trail.calibrate(0, pose)
+                    previous = pose
+                    due += every
+                }
+                val runner = checkNotNull(trail.runner(0))
+                val before = runner.jumpStartedAtMs
+                trail.advance(8L, checkNotNull(previous))
+                if (before != runner.jumpStartedAtMs) {
+                    assertEquals("Duplicate takeoff", null, jump)
+                    jump = time.toInt()
+                }
+            }
+            return checkNotNull(jump) { "No jump at $every ms" }
+        }
+        for (tracker in trackers) for (dip in listOf(.31f, .18f)) {
+            val delays = (0 until tracker.everyMs step 8L).map { phase ->
+                playHop(tracker.everyMs, phase, true, dip)
+            }
+            println("Takeoff ${tracker.everyMs} ms, dip=$dip, min=${delays.min()}, mean=${delays.average()}, max=${delays.max()}")
+            assertTrue("Delayed $delays", delays.max() <= tracker.everyMs + 8)
+            assertTrue("Predicted too early", delays.min() >= -settings.motionLeadMs)
+        }
+    }
+
     /** A side step of [torsos] torso heights that takes [ms], as people really move: slow, fast, slow. */
     private class Step(val torsos: Float, val ms: Long)
 

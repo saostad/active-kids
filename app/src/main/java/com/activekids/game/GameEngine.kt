@@ -955,7 +955,7 @@ class GameEngine(
                 recoverableTrackIds = if (liveRound) roster.reservedTrackIds else emptySet(),
             )
             poseSmoother.beta = s.motionResponse
-            roomPlayers = if (usesLiveRoster) poseSmoother.smooth(tracked, frame.timestampMs) else tracked
+            roomPlayers = if (usesLiveRoster) poseSmoother.smooth(tracked, frame.timestampMs, keepTakeoff = game?.kind == GameKind.TRAIL_DASH) else tracked
             statsFrames++
         }
 

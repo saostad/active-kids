@@ -201,6 +201,12 @@ internal class TrailDashGame(
     internal fun flightTargetLean(slot: Int): Float = flightParty?.targetLean(slot) ?: 0f
     internal fun flightSpreadArms(slot: Int): Boolean = flightParty?.spreadArms(slot) == true
 
+    override fun extractPose(player: com.activekids.pose.TrackedPlayer, transform: com.activekids.pose.FrameTransform,
+                             visibility: Float): MotionPose? {
+        val filtered = super.extractPose(player, transform, visibility) ?: return null
+        return player.forTakeoff(filtered, transform, visibility)
+    }
+
     override fun onPlayersEliminated(newlyEliminated: Set<Int>) {
         party?.eliminate(eliminatedSlots)
         flightParty?.eliminate(eliminatedSlots)
@@ -220,6 +226,16 @@ internal class TrailDashGame(
         }
         val ground = checkNotNull(party)
         val scored = ground.advance(dtMs, poses)
+        for ((seat, pose) in poses) {
+            val stamp = pose.captureMs ?: continue
+            val run = ground.runs[seat] ?: continue
+            val runner = run.runner
+            if (runner.jumpStartedAtMs == run.trail.elapsedMs && dtMs > 0L) {
+                // Diagnostic only. No images, body coordinates or identifiers are recorded.
+                val source = if (runner.sprung) "spring" else runner.takeoff.source
+                android.util.Log.i("TrailJump", "source=$source inputAgeMs=${android.os.SystemClock.uptimeMillis() - stamp} sampleMs=${pose.sampleIntervalMs} tickMs=$dtMs")
+            }
+        }
         updatePace()
         for ((slot, run) in ground.runs) if (slot in scores.indices) scores[slot] += run.gained
         return scored
