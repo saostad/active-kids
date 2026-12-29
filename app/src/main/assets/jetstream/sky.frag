@@ -2,7 +2,7 @@ in vec2 uv;
 uniform sampler2D sky;
 out vec4 color;
 void main() {
-    vec2 d = turn(-helm.y)*vec2(uv.x*2.-1., (uv.y*2.-1.165)/aspect);
+    vec2 d = turn(-helm.y)*vec2(uv.x*2.-1.-viewCfg.y, (uv.y*2.-1.165-viewCfg.z)/aspect);
     vec3 ray = normalize(vec3(d, 1.015-.09*flight.w));
     vec2 st = vec2(.526+(atan(ray.x, ray.z)+helm.z)*.159, clamp(.999-asin(ray.y)*.637, .48, .997));
     vec3 clouds = texture(sky, st).rgb;
@@ -24,5 +24,5 @@ void main() {
     }
     float sun = length(d-vec2(.39-helm.z,.285));
     c += vec3(1.,.7,.32)*.027/max(.022,sun);
-    color = vec4(c, 0.);
+    color = vec4(finishLight(c), 1.);
 }

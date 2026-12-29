@@ -287,12 +287,19 @@ internal class TrailRenderer(private val assets: AssetManager) {
         glBufferData(GL_ARRAY_BUFFER, values.size * 4, floats(values), GL_STREAM_DRAW)
     }
 
+    private fun course() = flightCourse ?: JetstreamCourse(assets, noiseTex).also { flightCourse = it }
+
+    fun prepareFlight(stage: TrailStage) {
+        course().prepare(stage.flightSector(false))
+        course().prepare(stage.flightSector(true))
+        checkGl("prepare flight")
+    }
+
     fun render(picture: TrailPicture, width: Int, height: Int) {
         glDisable(GL_SCISSOR_TEST)
         glDepthMask(true)
         glClearColor(0.02f, 0.03f, 0.07f, 1f)
         glClear(GL_DEPTH_BUFFER_BIT or GL_COLOR_BUFFER_BIT)
-        var flightViews: ArrayList<JetstreamCourse.FlightView>? = null
         picture.tiles.forEachIndexed { i, tile ->
             val (left, top, wide, high) = tile.place
             // Both edges are rounded, so neighbours meet without a gap.
@@ -301,12 +308,6 @@ internal class TrailRenderer(private val assets: AssetManager) {
             val w = ((left + wide) * width).roundToInt() - x
             val h = height - (top * height).roundToInt() - y
             if (w < 2 || h < 2) return@forEachIndexed
-            val flight = tile.flight
-            if (flight != null) {
-                val list = flightViews ?: ArrayList<JetstreamCourse.FlightView>(4).also { flightViews = it }
-                list += JetstreamCourse.FlightView(flight, x, y, w, h, tile.place)
-                return@forEachIndexed
-            }
             if (picture.tiles.subList(0, i).any { it.place.overlaps(tile.place) }) {
                 // A view that is closing lies under the ones that take its place.
                 glEnable(GL_SCISSOR_TEST)
@@ -314,16 +315,15 @@ internal class TrailRenderer(private val assets: AssetManager) {
                 glClear(GL_DEPTH_BUFFER_BIT)
                 glDisable(GL_SCISSOR_TEST)
             }
+            glViewport(x, y, w, h)
+            tile.flight?.let {
+                course().render(it, w.toFloat() / h)
+                return@forEachIndexed
+            }
             val frame = tile.frame ?: return@forEachIndexed
             glActiveTexture(GL_TEXTURE0)
             glBindTexture(GL_TEXTURE_2D, noiseTex)
-            glViewport(x, y, w, h)
             view(i, frame)
-        }
-        flightViews?.let { views ->
-            val course = flightCourse ?: JetstreamCourse(assets).also { flightCourse = it }
-            course.renderBatch(views)
-            glDepthFunc(GL_LEQUAL)
         }
         glBindVertexArray(0)
         checkGl("render")

@@ -5,6 +5,10 @@ import com.activekids.game.GameProgressRepository
 import com.activekids.game.HintBudget
 import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -51,6 +55,66 @@ class TrailFlightTest {
             cue = { cued += it },
             seed = 7,
         )
+    }
+
+    @Test
+    fun cameraRejectsTrackingJitterWithoutDelayingTheJetOrDriftingOnPause() {
+        for (tick in listOf(8L, 16L)) {
+            val p = party(custom = settings.copy(jetBoardingSeconds = 0f))
+            p.gather(mapOf(0 to pose()), tick)
+            fun move(ms: Long, input: Float): RallyFrame {
+                p.advance(ms, mapOf(0 to pose(leanX = input)))
+                return checkNotNull(p.picture?.tiles?.single()?.flight)
+            }
+            // A stationary child with alternating tracking error on 31 Hz samples.
+            val samples = List(128) { move(tick, if ((it * tick / 32) % 2 == 0L) 2f else -2f) }.takeLast(64)
+            val cameraRange = samples.maxOf { it.cameraPosition } - samples.minOf { it.cameraPosition }
+            val jetRange = samples.maxOf { it.position } - samples.minOf { it.position }
+            assertTrue("camera range $cameraRange for jet range $jetRange at $tick ms", cameraRange < jetRange / 10)
+            val step = move(tick, 80f)
+            assertTrue(step.position > samples.last().position)
+            assertEquals(step, move(0, -80f))
+            val settled = move(500, 80f)
+            assertEquals(.8f, settled.position, .001f)
+            assertEquals(settled.position, settled.cameraPosition, .005f)
+        }
+    }
+
+    @Test
+    fun smoothingDoesNotChangeSteeringOrOutcomesAndKeepsTheJetInView() {
+        val direct = settings.copy(jetBoardingSeconds = 0f, jetSteerSpeed = 6f, jetCameraSmoothingMs = 0f)
+        val a = party(custom = direct)
+        val b = party(custom = direct.copy(jetCameraSmoothingMs = 80f))
+        for (p in listOf(a, b)) p.gather(mapOf(0 to pose()), 16L)
+        repeat(400) { i ->
+            val poses = mapOf(0 to pose(leanX = if (i % 80 < 40) 90f else -90f, armsOut = i % 100 < 50))
+            a.advance(16L, poses)
+            b.advance(16L, poses)
+            val raw = checkNotNull(a.picture?.tiles?.single()?.flight)
+            val smooth = checkNotNull(b.picture?.tiles?.single()?.flight)
+            assertEquals(raw.position, raw.cameraPosition, 0f)
+            assertEquals(raw.position, smooth.position, 0f)
+            assertEquals(raw.remaining, smooth.remaining, 0f)
+            assertTrue(abs(smooth.cameraPosition - smooth.position) <= .451f)
+            assertEquals(a.missionDone, b.missionDone)
+            assertEquals(a.runs.getValue(0).race.hits, b.runs.getValue(0).race.hits)
+        }
+    }
+
+    @Test
+    fun onlyTheCanopyUsesTransparentTrianglesIncludingAtTheLoopSeam() {
+        for (name in RallySector.entries.map { it.asset } + "trees") {
+            val mesh = ByteBuffer.wrap(File("src/main/assets/jetstream/$name.mesh").readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+            val sections = List(26) { mesh.int }
+            assertEquals(sections.take(10), sections.drop(16))
+            assertEquals(sections.sum() * 8, mesh.remaining())
+            val first = mesh.position()
+            for (i in first until mesh.limit() step 8) {
+                if ((mesh.get(i + 6).toInt() == 5) != (name == "trees")) {
+                    throw AssertionError("Wrong material in $name at byte $i")
+                }
+            }
+        }
     }
 
     @Test

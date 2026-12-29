@@ -61,6 +61,13 @@ class GameView(
 
     /** Asks for a new picture, unless leaving one out makes the following ones reach the screen sooner. */
     internal fun refresh() {
+        // The 3D surface has its own queue (PictureLine). A skipped HUD redraw
+        // must not also drop a world frame or delay it behind the UI traversal.
+        val world = trailSurface
+        if (world != null && !dark && !world.failed) {
+            val dash = (engine.game as? ObjectiveGame)?.innerGame as? TrailDashGame
+            dash?.picture?.let(world::present)
+        }
         if (watch?.takeLeaveOut() == true && engine.settings.fastDisplay) return
         invalidate()
     }
@@ -84,7 +91,9 @@ class GameView(
         val trail = engine.game?.kind == GameKind.TRAIL_DASH && !spared
         if (trail && trailSurface == null) {
             val lines = engine.settings.trailDetailLines
-            trailSurface = TrailSurface(context, if (isTvPresentation || !engine.onTv) lines else minOf(lines, PREVIEW_LINES)).also { addView(it) }
+            val stage = ((engine.game as? ObjectiveGame)?.innerGame as? TrailDashGame)?.stage
+            val detail = if (isTvPresentation || !engine.onTv) lines else minOf(lines, PREVIEW_LINES)
+            trailSurface = TrailSurface(context, detail, stage?.takeIf { it.isFlight }).also { addView(it) }
         } else if (!trail) {
             trailSurface?.let(::removeView)
             trailSurface = null
@@ -313,7 +322,6 @@ class GameView(
         val world = trailSurface
         val worldShown = dash != null && world != null && ridingNow() && !world.failed
         // Clears a window through to the world behind it. While hidden, the background covers it.
-        if (dash != null && world?.failed == false) dash.picture?.let(world::present)
         if (worldShown) super.dispatchDraw(canvas)
         val scale = min(width / GameSpace.WIDTH, height / GameSpace.HEIGHT)
         canvas.save()

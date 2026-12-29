@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicReference
  * window's queue, which added three to four frames between a step and the runner's answer.
  */
 @SuppressLint("ViewConstructor")
-internal class TrailSurface(context: Context, private val lines: Int) : SurfaceView(context), SurfaceHolder.Callback {
+internal class TrailSurface(context: Context, private val lines: Int, private val flight: TrailStage?) : SurfaceView(context), SurfaceHolder.Callback {
     private val app = context.applicationContext as ActiveKidsApp
     private var renderer: Renderer? = null
     private var picture: TrailPicture? = null
@@ -119,7 +119,7 @@ internal class TrailSurface(context: Context, private val lines: Int) : SurfaceV
             // One picture per signal. Letting new ones replace waiting ones (0) sounds quicker, but the display then
             // took only every second picture: 30 a second instead of 60.
             eglSwapInterval(display, 1)
-            world = TrailRenderer(app.assets)
+            world = TrailRenderer(app.assets).also { renderer -> flight?.let(renderer::prepareFlight) }
             pace = app.getSystemService(PerformanceHintManager::class.java)?.createHintSession(intArrayOf(Process.myTid()), WORK_NS)
         }
 

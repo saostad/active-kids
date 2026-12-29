@@ -130,6 +130,23 @@ def cliffs(side, zone):
         prev = row
 
 
+def save_sections(name, mesh):
+    # A small index lets the GPU skip sections beyond the camera's draw distance.
+    sections = [bytearray() for _ in range(16)]
+    for i in range(0, len(mesh), 24):
+        z = sum(struct.unpack_from("<h", mesh, i+j)[0] for j in (4, 12, 20))/(3*16)
+        sections[max(0, min(15, int(z/48)))].extend(mesh[i:i+24])
+    # Append the first ten sections so every view spans a contiguous ten-section range,
+    # including views straddling the end of the loop.
+    for section in sections[:10]:
+        copy = section.copy()
+        for i in range(4, len(copy), 8):
+            struct.pack_into("<h", copy, i, struct.unpack_from("<h", copy, i)[0] + 768*16)
+        sections.append(copy)
+    index = struct.pack("<26I", *(len(section)//8 for section in sections))
+    (out/(name+".mesh")).write_bytes(index + b"".join(sections))
+
+
 for zone, name in enumerate(["mesa", "frost", "jungle", "salvage"]):
     mesh = bytearray()
     for z in range(0, 768, 4):
@@ -165,20 +182,15 @@ for zone, name in enumerate(["mesa", "frost", "jungle", "salvage"]):
                 arch(z, 15.8, 1.5, METAL)
                 if z%384 < 144:
                     arch(z, 17, 16, METAL)
-    # A small index lets the GPU skip sections beyond the camera's draw distance.
-    sections = [bytearray() for _ in range(16)]
-    for i in range(0, len(mesh), 24):
-        z = sum(struct.unpack_from("<h", mesh, i+j)[0] for j in (4, 12, 20))/(3*16)
-        sections[max(0, min(15, int(z/48)))].extend(mesh[i:i+24])
-    # Append the first ten sections so every view spans a contiguous ten-section range,
-    # including views straddling the end of the loop.
-    for section in sections[:10]:
-        copy = section.copy()
-        for i in range(4, len(copy), 8):
-            struct.pack_into("<h", copy, i, struct.unpack_from("<h", copy, i)[0] + 768*16)
-        sections.append(copy)
-    index = struct.pack("<26I", *(len(section)//8 for section in sections))
-    (out/(name+".mesh")).write_bytes(index + b"".join(sections))
+    # Only the transparent cutouts need a shader with discard. Keep the river
+    # and banks on the same early depth-test path as the other courses.
+    if zone == 2:
+        opaque, leaves = bytearray(), bytearray()
+        for i in range(0, len(mesh), 24):
+            (leaves if mesh[i+6] == LEAVES else opaque).extend(mesh[i:i+24])
+        save_sections("trees", leaves)
+        mesh = opaque
+    save_sections(name, mesh)
 
 mesh = bytearray()
 rock(0, 0, 0, 1.06, 8, 3.6, HAZARD, 11)

@@ -22,6 +22,7 @@ import com.activekids.settings.GameDifficulty
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
@@ -363,6 +364,8 @@ internal class TrailFlightRun(
     private val sparks = TrailSparks(Random(seed + 7))
     private val fx = GameEffects()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val vignette = Paint()
+    private var vignetteHeight = 0f
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val type = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC)
@@ -385,6 +388,10 @@ internal class TrailFlightRun(
     private var neutralLean = 0f
     private var neutralHipX = 0f
     private var calibrated = false
+    private val smoothingMs = rules.jetCameraSmoothingMs
+    private var cameraPosition = 0f
+    // Velocity in normalized camera time (one unit = smoothingMs).
+    private var cameraVelocity = 0f
     private var bank = 0f
     private var thrust = 0f
     private var shakeMs = 0L
@@ -543,7 +550,6 @@ internal class TrailFlightRun(
         val prevNearMisses = race.nearMisses
         val prevCheckpoint = race.checkpoint
         val prevBoosting = race.boosting
-        val prevPosition = race.position
 
         // Dual control: torso lean steers primarily, while stepping sideways also gently assists steering.
         val leanDelta = if (pose.measuredTorso) pose.lean - neutralLean else 0f
@@ -552,7 +558,21 @@ internal class TrailFlightRun(
         race.advance(dtMs, combinedLean, race.armsOut(pose))
 
         if (dtMs > 0L) {
-            val sweep = ((race.position - prevPosition) * 1000f / dtMs).coerceIn(-4f, 4f)
+            // Exact critically damped follow for a held target. Only the view has inertia:
+            // the jet, radar, score and collisions all use the current steering sample.
+            val previous = cameraPosition
+            if (smoothingMs == 0f) {
+                cameraPosition = race.position
+            } else {
+                val t = dtMs / smoothingMs
+                val decay = exp(-t)
+                val error = cameraPosition - race.position
+                val change = (cameraVelocity + error) * t
+                // Leave room for both wings during a full-speed reversal at maximum smoothing.
+                cameraPosition = race.position + ((error + change) * decay).coerceIn(-MAX_CAMERA_LAG, MAX_CAMERA_LAG)
+                cameraVelocity = (cameraVelocity - change) * decay
+            }
+            val sweep = ((cameraPosition - previous) * 1000f / dtMs).coerceIn(-4f, 4f)
             val angle = (-race.position * .76f - sweep * .14f).coerceIn(-1.08f, 1.08f)
             bank += (angle - bank) * (dtMs / (dtMs + 80f))
             thrust += ((if (race.boosting) 1f else 0f) - thrust) * (dtMs / (dtMs + 130f))
@@ -568,7 +588,7 @@ internal class TrailFlightRun(
         val hitWall = hit && !hitRock
         val nearMiss = race.nearMisses > prevNearMisses
 
-        val shipX = 960f + race.position * 155f
+        val shipX = GameSpace.WIDTH * shipOnScreen()
         if (nearMiss) {
             fx.burst(shipX, SHIP_Y, ParticleStyle.SPARKLE, 18, accent.toInt())
             fx.popup(tr("NEAR MISS +1", "عبور نزدیک ۱+"), shipX, SHIP_Y - 105f, accent.toInt())
@@ -609,10 +629,10 @@ internal class TrailFlightRun(
             time = elapsedMs / 1000f,
             distance = race.distance * SCALE,
             position = race.position,
+            cameraPosition = cameraPosition,
             speed = race.speed,
             bank = bank,
             thrust = thrust,
-            opacity = 1f,
             remaining = race.remaining * SCALE,
             obstacle = race.obstacle * 12f,
             radius = race.obstacleRadius * 12f,
@@ -625,6 +645,13 @@ internal class TrailFlightRun(
             shakeY = sy,
             flash = flash,
         )
+    }
+
+    // Project the jet centre just as pilot() and project() do in flight.glsl.
+    private fun shipOnScreen(): Float {
+        val angle = -.106f * cameraPosition
+        val x = 12f * race.position - 9.55f * cameraPosition
+        return .5f + (x * cos(angle) + 3.91f * sin(angle)) * (1.015f - .09f * thrust) / 26f
     }
 
     fun drawBoardingHud(canvas: Canvas, width: Float, height: Float, progress: Float, alone: Boolean) {
@@ -659,16 +686,17 @@ internal class TrailFlightRun(
         checkpointBannerMs: Long,
         hints: HintBudget,
     ) {
-        // Subtle edge vignette for crisp HUD contrast.
-        paint.shader = LinearGradient(
-            0f, 0f, 0f, height,
-            intArrayOf(0x78071022, 0x00071022, 0x00071022, 0x90030A18.toInt()),
-            floatArrayOf(0f, 0.16f, 0.80f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        paint.color = Color.WHITE
-        canvas.drawRect(0f, 0f, width, height, paint)
-        paint.shader = null
+        // Only the split-screen transition changes the gradient's height.
+        if (height != vignetteHeight) {
+            vignetteHeight = height
+            vignette.shader = LinearGradient(
+                0f, 0f, 0f, height,
+                intArrayOf(0x78071022, 0x00071022, 0x00071022, 0x90030A18.toInt()),
+                floatArrayOf(0f, 0.16f, 0.80f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, width, height, vignette)
 
         val mid = width / 2f
         val pad = if (alone) 44f else 28f
@@ -749,7 +777,7 @@ internal class TrailFlightRun(
         // Wingtip sparks when skimming canyon wall.
         if (race.skimming) {
             val side = if (race.position > 0) 1 else -1
-            val sx = mid + race.position * (width * 0.08f) + side * (width * 0.096f)
+            val sx = width * (shipOnScreen() + side * .096f)
             for (i in 0 until 18) {
                 val phase = (race.distance / 94f + i * .618f) % 1f
                 val dx = side * (120f + i * 16f)
@@ -813,6 +841,8 @@ internal class TrailFlightRun(
 
     companion object {
         private const val SCALE = 0.46f
+        // Half-frustum at the tail minus wing span and fully steered jet offset, in lane units.
+        private const val MAX_CAMERA_LAG = .45f
         private const val SHIP_Y = 755f
         private const val RUNWAY_START = 16f
         private const val JET_ANCHOR = 52f

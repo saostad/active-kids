@@ -11,7 +11,7 @@ import android.util.Log
 import kotlin.random.Random
 
 /**
- * Draws all eight levels of Trail Dash into memory on a real phone and reports how long a picture takes.
+ * Draws all ground levels and each flight sector of Trail Dash into memory on a real phone and reports how long a picture takes.
  * With -e views it draws the split screen of that many players.
  * It checks the shaders on the phone's own driver and works while the phone is locked.
  *
@@ -61,22 +61,31 @@ class TrailPictureTime : Instrumentation() {
         val world = TrailWorld(TrailCourse(Random(4), plan), 4)
         val lights = TrailLook.Light.entries
         val pixel = java.nio.ByteBuffer.allocateDirect(4)
-        for ((z, zone) in TrailZone.entries.withIndex()) {
+        val scenes = TrailZone.entries.flatMap { zone ->
+            if (zone.flight) RallySector.entries.map { zone to it } else listOf(zone to null)
+        }
+        for ((zone, sector) in scenes) {
+            val z = zone.ordinal
+            val name = sector?.name ?: zone.name
             val times = FloatArray(PICTURES)
             var prepare = 0L
-            if (zone.flight) {
+            if (sector != null) {
                 for (i in 0 until PICTURES) {
                     val time = i * 16L
                     val before = System.nanoTime()
-                    val sector = RallySector.entries[(i / 100) % RallySector.entries.size]
+                    // Sweep a full loop, alternating boost and cruise. Offset the views so
+                    // split-screen doesn't measure four identical texture/cache lookups.
                     val flight = RallyFrame(
-                        sector = sector, time = time / 1000f, distance = i * 5.2f, position = 0.25f, speed = 870f,
-                        bank = -0.2f, thrust = if (i % 120 < 40) 1f else 0f, opacity = 1f,
+                        sector = sector, time = time / 1000f, distance = i * 2.1f, position = 0.25f, speed = 870f,
+                        bank = -0.2f, thrust = if (i % 120 < 40) 1f else 0f,
                         remaining = 200f - (i % 60) * 3f, obstacle = 0f, radius = 5f, sincePass = 30f, passedObstacle = 0f,
                     )
+                    val picture = TrailPicture(places.mapIndexed { j, place ->
+                        TrailPicture.Tile(null, place, flight.copy(distance = flight.distance + j * 47f))
+                    })
                     val ready = System.nanoTime()
                     prepare += ready - before
-                    renderer.render(TrailPicture(places.map { TrailPicture.Tile(null, it, flight) }), WIDTH, HEIGHT)
+                    renderer.render(picture, WIDTH, HEIGHT)
                     glReadPixels(WIDTH / 2, HEIGHT / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel)
                     times[i] = (System.nanoTime() - ready) / 1e6f
                 }
@@ -105,10 +114,13 @@ class TrailPictureTime : Instrumentation() {
                 }
             }
             val error = glGetError()
-            check(error == GL_NO_ERROR) { "GL error $error in $zone" }
+            check(error == GL_NO_ERROR) { "GL error $error in $name" }
             val sorted = times.drop(20).sorted()
             report.append(
-                "%-18s picture %.1f ms, slowest twentieth %.1f ms, preparing %.2f ms\n".format(zone.name, sorted[sorted.size / 2], sorted[sorted.size * 19 / 20], prepare / 1e6 / PICTURES),
+                "%-18s first %.1f ms, median %.2f ms, p95 %.2f ms, over 60 Hz budget %d/%d, preparing %.2f ms\n".format(
+                    name, times.first(), sorted[sorted.size / 2], sorted[sorted.size * 19 / 20],
+                    sorted.count { it > 1000f / 60 }, sorted.size, prepare / 1e6 / PICTURES,
+                ),
             )
         }
         eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)

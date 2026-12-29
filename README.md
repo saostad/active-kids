@@ -32,6 +32,9 @@ Everything runs on the phone. Video is never saved or uploaded.
   off into sandstone, ice, jungle and orbital canyons: lean or step sideways to dodge canyon hazards,
   spread both arms to boost, and lower them near a wall to recharge (with its own four-track
   electronic score and real turbine/impact audio, rebuilt with `python3 tools/audio/jetstream.py`).
+  Gold hoops show safe routes around the red rocks. Any clean pass counts. **Camera smoothing**
+  in **Trail Dash · Jet Flight** steadies the view without changing steering. Rebuild flight
+  scenery with `python3 tools/blender/jetstream_course.py`.
   Every act has a checkpoint in the middle, and the game goes on from there next time. One level
   takes 12 minutes; adjust **Length of a level**, the goals, **Running speed**, **Steering
   look-ahead** and **Trail Dash · Jet Flight** settings in Settings, and **3D picture detail** in
@@ -74,6 +77,11 @@ To run just the desktop playability simulations, use
 `mise exec -- ./gradlew testDebugUnitTest --tests '*PlayabilitySimulationTest'`.
 They advance the game rules with simulated reaction delays, irregular frame intervals, and missed
 moves. They check a route to a win for each game and cover the loss conditions.
+
+For Trail Dash, `TrailPictureTime` reports first frame, median and p95 render times separately
+for every ground level and flight sector. Compare the same view counts and heat conditions.
+The offscreen test includes GPU readback. To measure delivery during play, use the Perfetto
+commands in `tools/trail_pacing.sql` and compare gaps over 25 ms on the 60 Hz TV.
 
 On the phone: Settings → About phone → tap **Build number** 7× → Developer options → **USB debugging**.
 
