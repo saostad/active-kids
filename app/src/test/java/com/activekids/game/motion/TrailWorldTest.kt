@@ -20,14 +20,14 @@ class TrailWorldTest {
 
     private class Shot(val frame: TrailFrame, val distance: Float, val zone: TrailZone, val road: TrailRoad, val runner: TrailWorld.RunnerView, val checkpointAt: Float)
 
-    /** Runs through all eight levels, 40 seconds each with a checkpoint in the middle, takes every road in turn and hands every picture over. */
+    /** Runs through each ground level for 40 seconds with a checkpoint in the middle. */
     private fun travel(wide: Float = GameSpace.WIDTH, high: Float = GameSpace.HEIGHT, see: (Shot) -> Unit) {
         val world = TrailWorld(TrailCourse(Random(4), plan), 4)
         val step = 40L
         var forks = 0
         var last: TrailSection? = null
         var road = TrailRoad.MAIN
-        for (tick in 0 until 8_000) {
+        for (tick in 0 until TrailZone.running.size * 1_000) {
             val time = tick * step
             val zone = TrailZone.running[(time / 40_000L).toInt()]
             val distance = time * speed
@@ -156,10 +156,24 @@ class TrailWorldTest {
             used += frame.runners.map { it.mesh }
         }
         // What the game itself puts on the road.
-        used += (1..8).flatMap { listOf("jump$it", "block$it", "duck$it") }
+        val zones = TrailZone.running.map { it.sceneryNumber }
+        used += zones.flatMap { listOf("jump$it", "block$it", "duck$it") }
+        used += listOf("tide_boom", "tide_sail", "tide_crab")
         used += listOf("pad", "box", "heart", "spring", "pot", "orb", "goal", "bunny", "chick", "penguin", "dragon", "dragonbody")
         used += TrailThrow.entries.map { it.mesh }
-        used += (1..8).map { "cave$it" }
+        used += zones.map { "cave$it" }
+        val coast = TrailZone.TIDAL_ISLES
+        for (act in 1..TrailStage.ACTS) {
+            val route = TrailPlan(4, speed, 150f, 214f, 275f, coast, act)
+            val island = TrailWorld(TrailCourse(Random(4), route), 4)
+            val racers = listOf(runner(TrailRoad.MAIN, 0f))
+            island.start(coast, TrailLook.Light.DAY, 0f)
+            val frame = island.frame(0f, 0L, 0f, emptyList(), racers, TrailSparks(Random(1)), 0f to 0f)
+            val landmark = listOf("shore_tree", "tide_skiff", "tide_beacon")[act-1]
+            assertTrue("Missing $landmark", landmark in frame.meshes)
+            assertEquals(listOf(TrailLook.HEADLAND, TrailLook.PIER, TrailLook.BREAKWATER)[act-1], frame.lands[7])
+            used += frame.meshes
+        }
         used += TrailCharacter.entries.flatMap { listOf(it.name.lowercase(), "${it.name.lowercase()}_ball", "jet_${it.name.lowercase()}") }
         assertTrue("Missing: ${used - meshes}", meshes.containsAll(used))
         assertTrue("Never shown: ${meshes - used}", (meshes - used).isEmpty())
@@ -182,7 +196,7 @@ class TrailWorldTest {
             }
             before = shot
         }
-        assertEquals(8, arches)
+        assertEquals(TrailZone.running.size, arches)
     }
 
     /** Names in the file the renderer loads, read the way trail_world.py describes it. */

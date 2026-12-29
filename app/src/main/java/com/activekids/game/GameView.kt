@@ -247,6 +247,7 @@ class GameView(
             when {
                 GameMenuOverlay.BACK_CTRL.contains(gx, gy) -> engine.cancelTrailCharacterSelection()
                 GameMenuOverlay.TRAIL_CHAPTER_CTRL.contains(gx, gy) -> engine.toggleTrailFlightChapter()
+                GameMenuOverlay.TRAIL_ISLAND_CTRL.contains(gx, gy) -> engine.toggleTrailIslands()
                 GameMenuOverlay.PREV_CTRL.contains(gx, gy) || GameMenuOverlay.PREV_CARD.contains(gx, gy) -> engine.browseGames(-1)
                 GameMenuOverlay.NEXT_CTRL.contains(gx, gy) || GameMenuOverlay.NEXT_CARD.contains(gx, gy) -> engine.browseGames(1)
                 GameMenuOverlay.START_CTRL.contains(gx, gy) || GameMenuOverlay.GAME_CARD.contains(gx, gy) -> engine.startGame(engine.selectedGame)

@@ -183,6 +183,7 @@ internal class TrailSection(
 internal class TrailPlan(
     seed: Int, val metresPerMs: Float, first: Float, private val every: Float, private val branch: Float,
     private val zone: TrailZone? = null,
+    val act: Int = 1,
 ) {
     private val random = Random(seed)
     private val sections = ArrayList<TrailSection>()
@@ -203,6 +204,14 @@ internal class TrailPlan(
 
     /** Rail districts have their own sequences. Other roads alternate forks with stunts. */
     private fun refill(): TrailSpecial {
+        if (zone == TrailZone.TIDAL_ISLES) {
+            order.addAll(when (act) {
+                1 -> listOf(TrailSpecial.BIG_JUMP, TrailSpecial.HIGH_ROAD, TrailSpecial.LOOP, TrailSpecial.TRIPLE)
+                2 -> listOf(TrailSpecial.TRIPLE, TrailSpecial.BIG_JUMP, TrailSpecial.FORK, TrailSpecial.CORKSCREW)
+                else -> listOf(TrailSpecial.HIGH_ROAD, TrailSpecial.CORKSCREW, TrailSpecial.TRIPLE, TrailSpecial.BIG_JUMP)
+            })
+            return order.removeFirst()
+        }
         // In the city a jump takes the runner up to the train roofs.
         // The mine follows switches and broken track, with a banked spiral.
         if (zone == TrailZone.SNOW_METRO) {

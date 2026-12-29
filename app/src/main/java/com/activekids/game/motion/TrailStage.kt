@@ -28,7 +28,11 @@ data class TrailStage(val zone: TrailZone, val act: Int) {
     val next: TrailStage? get() = (index + 1).takeIf { it < COUNT }?.let(::at)
     val label: String get() = "${AppLocale.num(zone.ordinal + 1)}-${AppLocale.num(act)}"
     val title: String get() {
-        val name = if (!isFlight) zone.title else when (route) {
+        val name = if (zone == TrailZone.TIDAL_ISLES) when (act) {
+            1 -> tr("Windward Bluffs", "بلندی‌های بادگیر")
+            2 -> tr("Regatta Pier", "اسکلهٔ بادبان‌ها")
+            else -> tr("Storm Beacon", "فانوس طوفان")
+        } else if (!isFlight) zone.title else when (route) {
             FlightRoute.CANYON -> tr("Canyon to Canopy", "از دره تا جنگل")
             FlightRoute.SLALOM -> tr("Ice to Harvest", "از یخ تا دشت گندم")
             FlightRoute.STATION -> tr("Orbit to Ocean", "از مدار تا اقیانوس")
@@ -105,6 +109,7 @@ data class TrailStage(val zone: TrailZone, val act: Int) {
 
         val FIRST = TrailStage(TrailZone.entries.first(), 1)
         val FIRST_FLIGHT = TrailStage(TrailZone.JETSTREAM, 1)
+        val FIRST_ISLAND = TrailStage(TrailZone.TIDAL_ISLES, 1)
 
         fun at(index: Int) = index.coerceIn(0, COUNT - 1).let { TrailStage(TrailZone.entries[it / ACTS], it % ACTS + 1) }
     }

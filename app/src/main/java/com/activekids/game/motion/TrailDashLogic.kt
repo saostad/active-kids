@@ -118,12 +118,17 @@ enum class TrailZone private constructor(
     LANTERN_HARBOR("LANTERN HARBOR", "بندر فانوس", "Night Docks", "اسکله شبانه", 0xFFFFCF85, 0xFF123238, TrailObstacleKind.VINE),
     COPPER_MINE("COPPER RUN", "واگن معدن مس", "Ride the mine rails", "ریل‌های زیرزمینی", 0xFFFFBC4A, 0xFF482431, TrailObstacleKind.VINE),
     STARLIGHT_CIRCUIT("STARLIGHT CIRCUIT", "پیست ستارگان", "Orbital Skyline", "افق کهکشانی", 0xFFFF91D2, 0xFF15163C, TrailObstacleKind.VINE),
-    JETSTREAM("JETSTREAM SKY", "پرواز جت", "Supersonic Canyon Flight", "پرواز مافوق صوت در دره‌ها", 0xFF35E6FF, 0xFF102448, TrailObstacleKind.BOULDER, flight = true);
+    JETSTREAM("JETSTREAM SKY", "پرواز جت", "Supersonic Canyon Flight", "پرواز مافوق صوت در دره‌ها", 0xFF35E6FF, 0xFF102448, TrailObstacleKind.BOULDER, flight = true),
+    TIDAL_ISLES("TIDAL ISLES", "جزایر مد", "Cliffs, sailboats and a storm beacon", "صخره‌های ساحلی، قایق‌ها و فانوس دریایی", 0xFF42E5C5, 0xFF103858);
 
     val title: String get() = tr(enTitle, faTitle)
     val subtitle: String get() = tr(enSubtitle, faSubtitle)
-    /** 1-based scenery asset index (1..8). Flight zones reuse a ground world for their boarding runway. */
-    internal val sceneryNumber: Int get() = if (flight) 5 else ordinal + 1
+    /** Ground assets are numbered independently of the flight chapter. */
+    internal val sceneryNumber: Int get() = when (this) {
+        JETSTREAM -> 5
+        TIDAL_ISLES -> 9
+        else -> ordinal + 1
+    }
 
     companion object {
         val running: List<TrailZone> get() = entries.filterNot { it.flight }
@@ -149,8 +154,9 @@ internal data class TrailObstacle(
     val lane: TrailLane, val kind: TrailObstacleKind, val arrivesAtMs: Long, val road: TrailRoad = TrailRoad.MAIN,
     /** When the boss threw it, in course milliseconds. */
     val thrownAtMs: Long? = null,
+    val fullWidth: Boolean = false,
 ) {
-    fun blocks(at: TrailLane) = kind == TrailObstacleKind.GAP || lane == at
+    fun blocks(at: TrailLane) = fullWidth || kind == TrailObstacleKind.GAP || lane == at
 }
 internal data class TrailCoin(
     val lane: TrailLane, val arrivesAtMs: Long, val elevated: Boolean = false, val road: TrailRoad = TrailRoad.MAIN,
@@ -1407,6 +1413,15 @@ internal class TrailDashLogic(
             val twoObstacles = !first && (metro || (intensity == 2 && random.nextFloat() < 0.45f) || (intensity >= 3 && random.nextFloat() < 0.60f))
             val allLanes = TrailLane.entries
             val heartRow = !first && runnersMissingHearts.isNotEmpty() && nextArrivalMs >= nextHeartAtMs
+            // A breaker spans the whole deck, a lowered sail demands a duck.
+            // Keep all recovery rows free of compulsory moves.
+            val crossing = if (currentZone == TrailZone.TIDAL_ISLES && !heartRow) {
+                when (spawnIndex % 4) {
+                    1 -> if (stage?.act == 2) TrailObstacleKind.VINE else TrailObstacleKind.LOG
+                    3 -> if (stage?.act == 2) TrailObstacleKind.LOG else TrailObstacleKind.VINE
+                    else -> null
+                }
+            } else null
             val openLane = when {
                 first -> TrailLane.LEFT
                 heartRow -> TrailLane.CENTER
@@ -1417,21 +1432,22 @@ internal class TrailDashLogic(
                 }
                 else -> allLanes[random.nextInt(allLanes.size)]
             }
-            val blockedLanes = if (first) {
+            val blockedLanes = if (first || crossing != null) {
                 listOf(TrailLane.CENTER)
             } else {
                 val candidates = allLanes.filter { it != openLane }
                 if (twoObstacles) candidates else listOf(candidates[random.nextInt(candidates.size)])
             }
             val previousLane = previousOnlyOpenLane
-            if (twoObstacles && previousLane != null && abs(openLane.ordinal - previousLane.ordinal) == allLanes.lastIndex) {
+            if (crossing == null && twoObstacles && previousLane != null && abs(openLane.ordinal - previousLane.ordinal) == allLanes.lastIndex) {
                 nextArrivalMs += crossTrackExtraMs
             }
-            previousOnlyOpenLane = openLane.takeIf { twoObstacles }
+            previousOnlyOpenLane = openLane.takeIf { twoObstacles && crossing == null }
 
             var hurdleLane: TrailLane? = null
             for (obsLane in blockedLanes) {
                 val kind = when {
+                    crossing != null -> crossing
                     first && startMs == 0L -> TrailObstacleKind.LOG
                     metro && obsLane == blockedLanes.first() -> TrailObstacleKind.BOULDER
                     metro -> if (spawnIndex % 2 == 0) TrailObstacleKind.LOG else TrailObstacleKind.VINE
@@ -1446,12 +1462,17 @@ internal class TrailDashLogic(
                     else -> TrailObstacleKind.BOULDER
                 }
                 if (kind == TrailObstacleKind.LOG && hurdleLane == null) hurdleLane = obsLane
-                pending.addLast(TrailObstacle(obsLane, kind, nextArrivalMs))
+                pending.addLast(TrailObstacle(obsLane, kind, nextArrivalMs, fullWidth = crossing != null))
             }
 
             if (heartRow) {
                 pendingItems.addLast(TrailTrackItem(TrailLane.CENTER, TrailTrackItemKind.HEART, nextArrivalMs))
                 nextHeartAtMs = nextArrivalMs + checkNotNull(heartIntervalMs)
+            } else if (crossing != null) {
+                for (offset in listOf(-180L, -90L, 0L, 90L, 180L)) {
+                    pendingCoins.addLast(TrailCoin(openLane, (nextArrivalMs + offset).coerceAtLeast(courseMs + 1L),
+                        elevated = crossing == TrailObstacleKind.LOG))
+                }
             } else if (!first) {
                 if (!metro && hurdleLane != null && random.nextFloat() < 0.65f) {
                     for (offset in listOf(-180L, -90L, 0L, 90L, 180L)) {

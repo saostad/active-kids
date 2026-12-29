@@ -66,19 +66,21 @@ class TrailPictureTime : Instrumentation() {
         val places = TrailScreens.places(views)
         val renderer = TrailRenderer(targetContext.assets)
 
-        val plan = TrailPlan(4, SPEED, 150f, 214f, 275f)
-        val world = TrailWorld(TrailCourse(Random(4), plan), 4)
         val lights = TrailLook.Light.entries
         val pixel = java.nio.ByteBuffer.allocateDirect(4)
         val scenes = TrailZone.entries.flatMap { zone ->
-            if (zone.flight) RallySector.entries.map { zone to it } else listOf(zone to null)
+            when {
+                zone.flight -> RallySector.entries.map { Triple(zone, it, 1) }
+                zone == TrailZone.TIDAL_ISLES -> (1..TrailStage.ACTS).map { Triple(zone, null, it) }
+                else -> listOf(Triple(zone, null, 1))
+            }
         }
         if (gallery) captureGates(renderer, report)
-        for ((zone, sector) in scenes) {
+        for ((zone, sector, act) in scenes) {
             if (gallery) break
             if (flightOnly && sector == null) continue
             val z = zone.ordinal
-            val name = sector?.name ?: zone.name
+            val name = sector?.name ?: if (zone == TrailZone.TIDAL_ISLES) "${zone.name}_$act" else zone.name
             val times = FloatArray(PICTURES)
             var prepare = 0L
             if (sector != null) {
@@ -107,7 +109,10 @@ class TrailPictureTime : Instrumentation() {
                     times[i] = (System.nanoTime() - ready) / 1e6f
                 }
             } else {
-                world.start(zone, lights[z % lights.size], z * 2_000f)
+                val plan = TrailPlan(4, SPEED, 150f, 214f, 275f, zone, act)
+                val world = TrailWorld(TrailCourse(Random(4), plan), 4)
+                val lighting = if (zone == TrailZone.TIDAL_ISLES) lights[act - 1] else lights[z % lights.size]
+                world.start(zone, lighting, z * 2_000f)
                 for (i in 0 until PICTURES) {
                     val time = i * 16L
                     val distance = z * 2_000f + time * SPEED * 3f
@@ -119,7 +124,7 @@ class TrailPictureTime : Instrumentation() {
                         )
                     }
                     val before = System.nanoTime()
-                    world.advance(16L, distance, zone, lights[z % lights.size], null, lights[z % lights.size], road, runners, boosting = true)
+                    world.advance(16L, distance, zone, lighting, null, lighting, road, runners, boosting = true)
                     val items = (1..14).map { TrailWorld.Item(if (it % 3 == 0) "jump${zone.sceneryNumber}" else "ring", (it % 3 - 1) * 2.3f, 1f, distance + it * 9f, road = road) }
                     val frame = world.frame(distance, time, 0.5f, items, runners, TrailSparks(Random(1)), 0f to 0f, road)
                     val ready = System.nanoTime()

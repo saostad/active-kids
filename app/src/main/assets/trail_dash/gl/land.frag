@@ -25,6 +25,12 @@ void main() {
             lit += zone.sun.rgb * pow(max(dot(mirror, zone.sunWay.xyz), 0.0), 90.0) * 1.6;
             float foam = smoothstep(0.60, 0.70, shore * 0.62 + texture(uNoise, q * 0.09 + t * 0.02).r * 0.45);
             lit = mix(lit, vec3(0.92) * (zone.ambient.rgb + zone.sun.rgb * 0.6), foam * step(-2.4, vHeight));
+            if (l.roadB.a > 4.5) {
+                vec2 swell = texture(uNoise, q*.023+vec2(t*.015,-t*.01)).gb;
+                float sea = 1.-smoothstep(.011,.052,abs(swell.x+.22*swell.y-.64));
+                lit += sea*vec3(.056,.19,.21)*(.26+.8*edge);
+                if (l.roadB.a > 6.5) lit += vec3(.09,.3,.48)*pow(max(0.,wave.x+wave.y),3.);
+            }
         } else if (kind < 1.5) {
             float puff = texture(uNoise, q * 0.0024 + t * 0.0012).r * 0.6 + texture(uNoise, q * 0.0083 - t * 0.002).g * 0.4;
             lit = mix(deep, vec3(1.0), smoothstep(0.32, 0.72, puff)) * (zone.ambient.rgb * 0.75 + zone.sun.rgb * 0.45);

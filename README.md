@@ -21,9 +21,10 @@ Everything runs on the phone. Video is never saved or uploaded.
   opens full screen on the phone when using it by itself or mirroring it. Tap **Phone controls** for Settings.
 - **Bubble Pop**: a countdown, then bubbles float up for players to pop with their hands. Per-player
   scores, a timer, a results screen and synthesized sound effects.
-- **Trail Dash**: choose Sonic, Volt, Nova, or Blaze, then run through eight ground levels and
-  World 9 **Jetstream Sky** (three supersonic flight acts, unlocked right away from the runner picker
-  or stage selector). On ground stages, lean or step sideways to change lanes, hop over hurdles and
+- **Trail Dash**: choose Sonic, Volt, Nova, or Blaze. There are 30 acts across eight original
+  running worlds, World 9 **Jetstream Sky** and World 10 **Tidal Isles**. The first act of each
+  new chapter is open immediately from the runner picker or stage selector.
+  On ground stages, lean or step sideways to change lanes, hop over hurdles and
   holes, and duck under birds. The road splits: your side picks the coin road, the turbo road or the
   cave, and a jump at the right spot leads to the road in the sky. There are flights over gorges,
   loops, springs, pots, and animals to free. The first act of a ground level collects coins, the
@@ -34,6 +35,11 @@ Everything runs on the phone. Video is never saved or uploaded.
   Snowline Express and Copper Run use raised rails that follow the road through banked turns
   and switches. The rooftop path has its own metal panels. Snow, cinders and suspended ore
   buckets move on the round clock and freeze when the round pauses.
+  Tap **Islands** below Jet Flight for **10-1 Windward Bluffs**. Leap across the inlet,
+  then take a high road over the cliffs. **10-2 Regatta Pier** opens with a three-way fork
+  among sailboats. **10-3 Storm Beacon** ends in a battle with a mechanical crab.
+  Jump the full-width pontoons and duck under the low sails. Island progress unlocks
+  the next island act without skipping ahead in the original campaign.
   On World 9 flight stages, every player's
   chosen character sprints down the runway, leaps into their colour-matched fighter jet and blasts
   off into a different route. Lean or step to steer, spread both arms to boost and lower them

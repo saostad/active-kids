@@ -41,7 +41,12 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
     private fun crossing(scene: Scene, section: TrailSection, s: Float, ahead: Float, t: Float, chosen: TrailRoad?, z: Int) {
         if (s < 1f || s > TrailWorld.LAST) return
         val grown = TrailWorld.grown(s)
-        scene.put(if (z == 5 || z == 7) "z${z}c" else "gantry", 0f, 0f, s, grown)
+        val gantry = when (z) {
+            5, 7 -> "z${z}c"
+            9 -> "tide_flags"
+            else -> "gantry"
+        }
+        scene.put(gantry, 0f, 0f, s, grown)
         val folded = TrailSection.smooth((FOLD_METRES - ahead) / 9f)
         if (folded >= 1f) return
         val shown = if (section.kind == TrailSpecial.HIGH_ROAD) section.roads.filterKeys { it == section.sky } else section.roads
@@ -105,9 +110,9 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
         if (p <= 0f || p >= 1f) return
         val way = if (chance(section.start.toInt(), 61) < 0.5f) -1f else 1f
         when (z) {
-            1, 4 -> {
+            1, 4, 9 -> {
                 leap(scene, "whale", way * 15f, middle + 14f - 22f * p - base, (p - 0.12f) / 0.8f, 23f, 1.15f)
-                val small = if (z == 1) "dolphin" else "penguin"
+                val small = if (z == 4) "penguin" else "dolphin"
                 for (i in 0..3) leap(scene, small, -way * (9.5f + i * 2.4f), middle + 20f - 9f * i - base, (p - 0.25f - i * 0.06f) / 0.5f, 15f, 1.5f)
             }
             2, 6 -> {
@@ -178,6 +183,7 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
                 5 -> friends("penguin", 2, .8f)
                 6 -> if (r < 0.6f) over("koi", 4, 1.2f) else friends("chick", 3, 0.9f)
                 7 -> Unit
+                9 -> flutter("tide_tern", 3, 1.2f, 3.7f, .39f)
                 else -> if (r < 0.5f) flutter("duck8", 2, 0.7f, 3f, 0f) else friends("chick", 3, 0.9f)
             }
         }
@@ -193,8 +199,8 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
         private const val EVERY = 58f
         private val ISLAND = listOf(
             listOf("z1a", "z1b", "z1c"), listOf("z2a", "z2b"), listOf("z3b", "z3e", "z3d"), listOf("z4a", "z4d", "z4e"),
-            listOf("z5f"), listOf("z6e"), listOf("z7e", "z7f"), listOf("z8f"),
+            listOf("z5f"), listOf("z6e"), listOf("z7e", "z7f"), listOf("z8f"), listOf("z9f"),
         )
-        private val LAMPS = longArrayOf(0xFFC04A, 0x7FD8FF, 0x3CFFC0, 0x8FE8FF, 0xFFA23C, 0xFF8A3C, 0x55E4FF, 0xFF62C8)
+        private val LAMPS = longArrayOf(0xFFC04A, 0x7FD8FF, 0x3CFFC0, 0x8FE8FF, 0xFFA23C, 0xFF8A3C, 0x55E4FF, 0xFF62C8, 0x51EBD7)
     }
 }

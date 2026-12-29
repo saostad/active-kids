@@ -79,7 +79,7 @@ class PlayabilitySimulationTest {
     fun trailDashStaysPlayableAtItsFastest() {
         val fast = settings.copy(runnerSpeedGainPercent = 100)
         for (zone in TrailZone.running) {
-            val plan = TrailPlan(7, 0.03f, 270f, 210f, 270f)
+            val plan = TrailPlan(7, 0.03f, 270f, 210f, 270f, zone)
             val trail = TrailDashLogic(
                 ms(fast.runnerApproachSeconds), ms(fast.runnerSpacingSeconds), fast.runnerStepPercent / 100f,
                 fast.runnerJumpPercent / 100f, ms(fast.runnerJumpSeconds), Random(7), enableAdvancedFeatures = true,
@@ -104,14 +104,21 @@ class PlayabilitySimulationTest {
                     val special = plan.at(row * plan.metresPerMs)
                     assertTrue("$zone: an obstacle stands in a stunt", special == null || special.splits)
                 }
-                if (next != null && time >= decideAt) {
+                var height = 0f
+                if (next != null && time >= decideAt && next.fullWidth) {
+                    // A lane change cannot clear a pontoon or a low sail. The same
+                    // reaction delay applies to these deliberate vertical moves.
+                    val until = (row - trail.courseMs) / trail.courseRate
+                    val progress = (1f - until / 300f).coerceIn(0f, 1f)
+                    height = (if (next.kind == TrailObstacleKind.LOG) -.42f else .36f) * progress
+                } else if (next != null && time >= decideAt) {
                     val blocked = trail.obstacles.filter { it.arrivesAtMs == row }.map { it.lane }
                     val free = TrailLane.entries - blocked.toSet()
                     goal = free.map { it.ordinal - 1f }.minByOrNull { kotlin.math.abs(it - x) } ?: x
                 }
                 x += (goal - x).coerceIn(-16f / 400f, 16f / 400f)
-                trail.advance(16L, center.copy(x = center.x + x * 240f))
-                // This player only steps aside. Holes have to be jumped.
+                trail.advance(16L, center.copy(x = center.x + x * 240f, y = center.y + height * 240f))
+                // Only holes are handled separately by the sky-road tests.
                 hits += trail.events.count { it.type == TrailEventType.HIT && it.obstacle != TrailObstacleKind.GAP }
             }
             assertTrue("$zone: only $rows rows", rows >= 8)

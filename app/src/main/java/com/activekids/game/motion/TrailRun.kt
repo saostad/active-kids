@@ -87,7 +87,7 @@ internal class TrailRun(
             first = (round.startMs + settings.runnerApproachSeconds * 1000f) * metresPerMs + every * 0.8f,
             // Behind the checkpoint of the last act only the boss is left.
             every = if (checkpointBefore && stage?.mission == TrailMission.BOSS) 0f else every,
-            branch = settings.runnerBranchSeconds * 1000f * metresPerMs, zone = stage?.zone,
+            branch = settings.runnerBranchSeconds * 1000f * metresPerMs, zone = stage?.zone, act = stage?.act ?: 1,
         )
     }
     val trail = TrailDashLogic(
@@ -416,8 +416,11 @@ internal class TrailRun(
                 val away = if (o.lane == TrailLane.CENTER) (if (Random.nextBoolean()) 1f else -1f) else o.lane.side / TrailWorld.LANE
                 sparks.burst(if (blasted) 34 else 22, o.lane.side, 1f, item.at, if (blasted) 0xFFF36B else 0xFFA03A, 7f, 0.24f, 620f, along = speed * 0.7f)
                 // A heavy train never tumbles through the sky like a loose hurdle.
-                if (item.railVehicle) continue
+                if (item.railVehicle || o.fullWidth) continue
                 Passed(item, away * 7f, 8f, speed * 1.15f)
+            } else if (o.fullWidth && o.kind == TrailObstacleKind.VINE) {
+                // A lowered sail would fill the entire camera after the duck.
+                continue
             } else if (item.railVehicle) {
                 Passed(item, vs = -speed * ROLLS, fate = Fate.MISSED)
             } else Passed(item)
@@ -541,7 +544,16 @@ internal class TrailRun(
         val own = (o.arrivesAtMs % 997L) / 997f * 6.28f + o.lane.ordinal
         val near = ((42f - ahead) / 28f).coerceIn(0f, 1f)
         val side = o.lane.side
-        val shown = if (z == 5 || z == 7) {
+        val shown = if (z == 9) {
+            val sail = o.kind == TrailObstacleKind.VINE
+            val mesh = when (o.kind) {
+                TrailObstacleKind.VINE -> if (o.fullWidth) "tide_sail" else "duck9"
+                TrailObstacleKind.BOULDER -> "block9"
+                else -> if (o.fullWidth) "tide_boom" else "jump9"
+            }
+            TrailWorld.Item(mesh, side, if (sail) 1.52f else 0f, there, road = o.road,
+                sway = if (sail) .12f * sin(t * 5f + own) else 0f)
+        } else if (z == 5 || z == 7) {
             val mesh = when (o.kind) {
                 TrailObstacleKind.BOULDER -> "block$z"
                 TrailObstacleKind.VINE -> "duck$z"
@@ -962,7 +974,7 @@ internal class TrailRun(
     private fun drawLabels(canvas: Canvas, now: TrailFrame) {
         for (o in trail.obstacles) {
             val label = trail.obstacleCue(o) ?: continue
-            if (!hints.show("trail-obstacle-${o.kind}", o)) continue
+            if (!hints.show("trail-obstacle-${o.kind}-${o.fullWidth}", o)) continue
             if (!trail.onPath(o.road, o.arrivesAtMs)) continue
             val shown = show(o)
             val at = now.project(shown?.side ?: 0f, 2.75f, (shown?.at ?: metres(o.arrivesAtMs)) - distance + runnerNode, o.road) ?: continue
@@ -1020,11 +1032,13 @@ internal class TrailRun(
             paint.color = color
             canvas.drawRoundRect(p[0] - size * p[2], p[1] - size * p[2], p[0] + size * p[2], p[1] + size * p[2], size * p[2] * 0.4f, size * p[2] * 0.4f, paint)
         }
-        for (o in trail.obstacles.reversed()) if (trail.onPath(o.road, o.arrivesAtMs)) when (o.kind) {
-            TrailObstacleKind.LOG -> mark(o.lane.side, 0.45f, metres(o.arrivesAtMs), 0.45f, 0xFFF43F5E.toInt())
-            TrailObstacleKind.BOULDER -> mark(o.lane.side, 1f, metres(o.arrivesAtMs), 1f, 0xFFF97316.toInt())
-            TrailObstacleKind.VINE -> mark(o.lane.side, 2f, metres(o.arrivesAtMs), 0.6f, 0xFFE879F9.toInt())
-            TrailObstacleKind.GAP -> for (lane in TrailLane.entries) mark(lane.side, 0f, metres(o.arrivesAtMs), 1.1f, 0xFF05070F.toInt())
+        for (o in trail.obstacles.reversed()) if (trail.onPath(o.road, o.arrivesAtMs)) {
+            for (lane in TrailLane.entries) if (o.blocks(lane)) when (o.kind) {
+                TrailObstacleKind.LOG -> mark(lane.side, 0.45f, metres(o.arrivesAtMs), 0.45f, 0xFFF43F5E.toInt())
+                TrailObstacleKind.BOULDER -> mark(lane.side, 1f, metres(o.arrivesAtMs), 1f, 0xFFF97316.toInt())
+                TrailObstacleKind.VINE -> mark(lane.side, 2f, metres(o.arrivesAtMs), 0.6f, 0xFFE879F9.toInt())
+                TrailObstacleKind.GAP -> mark(lane.side, 0f, metres(o.arrivesAtMs), 1.1f, 0xFF05070F.toInt())
+            }
         }
         for (c in trail.coins) if (trail.onPath(c.road, c.arrivesAtMs)) mark(c.lane.side, c.height, metres(c.arrivesAtMs), 0.3f, 0xFFFACC15.toInt())
         for (i in trail.trackItems) if (trail.onPath(i.road, i.arrivesAtMs)) mark(i.lane.side, 0.8f, metres(i.arrivesAtMs), 0.55f, if (i.kind == TrailTrackItemKind.HEART) 0xFFFB7185.toInt() else 0xFF38BDF8.toInt())
@@ -1225,6 +1239,7 @@ internal class TrailRun(
         private val BOSSES = listOf(
             BossLook("jump1", 3.0f, false), BossLook("duck2", 3.4f, true), BossLook("duck3", 3.6f, true), BossLook("penguin", 2.9f, false),
             BossLook("duck5", 3.6f, true), BossLook("dragon", 2.1f, true), BossLook("duck7", 3.6f, true), BossLook("duck8", 3.0f, true),
+            BossLook("tide_crab", 1.65f, false),
         )
 
         /** How much smaller than on the whole screen the instruments are on a part of it. A quarter has them as big as a half, so a child can read them from the play spot. */

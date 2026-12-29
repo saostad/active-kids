@@ -37,6 +37,21 @@ void main() {
             vec2 q = fract(vec2(cell.x * 0.5 + mod(row, 2.0) * 0.5, s / 3.0));
             float gap = min(min(q.x, 1.0 - q.x) * 2.3, min(q.y, 1.0 - q.y) * 3.0);
             check = smoothstep(0.02, 0.11, gap) * (0.62 + 0.38 * texture(uNoise, vec2(floor(cell.x * 0.5 + mod(row, 2.0) * 0.5) * 0.17, row * 0.23)).r);
+        } else if (pattern > 4.5) {
+            vec3 grain = texture(uNoise,vec2(x*.21,s*.09)).rgb;
+            if (pattern < 5.5) {
+                check = .34+.46*grain.r+.19*sin(s*1.570796);
+            } else if (pattern < 6.5) {
+                float plank = fract(s*1.5);
+                float seam = smoothstep(.01,.062,min(plank,1.-plank));
+                check = (.18+.68*grain.g+.13*sin(x*14.+grain.b*5.))*seam;
+                gloss = .26;
+            } else {
+                vec2 brick = fract(vec2(x*.8+.5*floor(s),s));
+                vec2 cut = min(brick,1.-brick);
+                check = smoothstep(.01,.068,min(cut.x,cut.y))*(.5+.56*grain.b);
+                gloss = .86;
+            }
         } else if (pattern > 2.5) {
             // Gauge and sleeper spacing are shared with the three runner lanes.
             side = abs(x - 2.3*floor(x/2.3+.5));
@@ -56,7 +71,23 @@ void main() {
         check = mix(check, 0.5, blur);
         base = mix(l.roadB.rgb, l.roadA.rgb, check);
         base *= 0.86 + 0.28 * texture(uNoise, vec2(x, s) * 0.071).g;
-        if (pattern > 2.5) {
+        if (pattern > 4.5) {
+            float edge = smoothstep(2.9,3.52,abs(x));
+            if (pattern < 5.5) {
+                float worn = 1.-smoothstep(.53,.96,abs(x-2.3*floor(x/2.3+.5)));
+                float turf = texture(uNoise,vec2(x*.74,s*.41)).b;
+                base = base*(.76+.37*turf)+worn*vec3(.096,.053,.014);
+                base *= 1.-.25*edge;
+            } else if (pattern < 6.5) {
+                float end = abs(fract(s*1.5)-.5);
+                base *= 1.-.42*smoothstep(.395,.49,end)*(1.-blur);
+                base = mix(base,vec3(.18,.097,.035),line(abs(x),3.07,.046));
+                base += .26*line(abs(x),3.22,.032);
+            } else {
+                float pulse = cos(.24*s-uEye.w*1.5);
+                glow += edge*(.46+.28*pulse);
+            }
+        } else if (pattern > 2.5) {
             bool snow = pattern < 3.5;
             // Raised polished rail heads, web and flange above the sleeper plates.
             float d = abs(side-.61);
@@ -110,7 +141,10 @@ void main() {
     float edge = pow(1.0 - max(dot(n, view), 0.0), 4.0);
     lit += mix(zone.skyLow.rgb, zone.skyHigh.rgb, clamp(mirror.y, 0.0, 1.0)) * gloss * edge * 0.75;
     lit += zone.sun.rgb * gloss * pow(max(dot(mirror, zone.sunWay.xyz), 0.0), 60.0) * 0.5;
-    if (l.roadB.a > 2.5) {
+    if (l.roadB.a == 5.) {
+        float speckle = texture(uNoise, vPosition.xz*.037).r;
+        lit *= mix(vec3(.42,.59,.75),vec3(.96,1.,.98),smoothstep(.21,.53,speckle));
+    } else if (l.roadB.a > 2.5 && l.roadB.a < 4.5) {
         // Pools of light on the track are locked to the 12 m support spacing.
         float span = abs(mod(s+6.,12.)-6.);
         float edgeShade = smoothstep(1.85,4.18,abs(x));

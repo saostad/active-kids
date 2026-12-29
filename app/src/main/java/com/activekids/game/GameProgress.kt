@@ -60,9 +60,16 @@ class GameProgressRepository(private val prefs: SharedPreferences? = null) {
     )
         private set
 
-    fun isTrailUnlocked(stage: TrailStage): Boolean =
-        if (stage.isFlight) stage.index <= maxOf(trailFlightReached.index, trailReached.index)
-        else stage.index <= trailReached.index
+    // Bonus chapters can be tried directly without marking earlier acts complete.
+    private var islandAct = (prefs?.getInt("trail_island_act", 1) ?: 1).coerceIn(1, TrailStage.ACTS)
+    val islandStage get() = TrailStage(TrailStage.FIRST_ISLAND.zone, islandAct)
+
+    fun isTrailUnlocked(stage: TrailStage): Boolean = when {
+        stage.index <= trailReached.index -> true
+        stage.isFlight -> stage.index <= trailFlightReached.index
+        stage.zone == TrailStage.FIRST_ISLAND.zone -> stage.act <= islandAct
+        else -> false
+    }
 
     val unlockedTrailStages: List<TrailStage>
         get() = List(TrailStage.COUNT, TrailStage::at).filter(::isTrailUnlocked)
@@ -96,8 +103,11 @@ class GameProgressRepository(private val prefs: SharedPreferences? = null) {
     fun finishTrailStage(stage: TrailStage, stars: Int) {
         trailStars[stage.index] = maxOf(trailStars[stage.index], stars)
         stage.next?.let { next ->
-            if (stage.isFlight) {
-                if (next.index > trailFlightReached.index) trailFlightReached = next
+            if (stage.zone == TrailStage.FIRST_ISLAND.zone) {
+                islandAct = maxOf(islandAct, next.act)
+                if (trailReached == stage) trailReached = next
+            } else if (stage.isFlight) {
+                if (next.isFlight && next.index > trailFlightReached.index) trailFlightReached = next
                 if (trailReached.index >= TrailStage.FIRST_FLIGHT.index - 1 && next.index > trailReached.index) trailReached = next
             } else {
                 if (next.index > trailReached.index) trailReached = next
@@ -107,6 +117,7 @@ class GameProgressRepository(private val prefs: SharedPreferences? = null) {
             ?.putInt("trail_stars_${stage.index}", trailStars[stage.index])
             ?.putInt("trail_reached", trailReached.index)
             ?.putInt("trail_flight_reached", trailFlightReached.index)
+            ?.putInt("trail_island_act", islandAct)
             ?.apply()
         saveTrailStart(TrailStart(stage.next ?: TrailStage.FIRST))
     }

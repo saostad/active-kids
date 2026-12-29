@@ -753,6 +753,13 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         ArcadeArt.drawGlassPill(canvas, TRAIL_CHAPTER_CTRL.left, TRAIL_CHAPTER_CTRL.top, TRAIL_CHAPTER_CTRL.right, TRAIL_CHAPTER_CTRL.bottom,
             16f, 0xFF15243D.toInt(), switchBorder, 2.5f)
         ArcadeArt.drawOutlinedText(canvas, switchLabel, TRAIL_CHAPTER_CTRL.centerX(), 105f, 32f, switchBorder, outlineWidth = 3f)
+        val island = engine.progress.islandStage
+        val coastLabel = if (start.stage.zone == island.zone) tr("Main trail ›", "مسیر اصلی ›")
+            else tr("Islands ${island.label} ›", "جزایر ${island.label} ›")
+        val coast = TRAIL_ISLAND_CTRL
+        ArcadeArt.drawGlassPill(canvas, coast.left, coast.top, coast.right, coast.bottom,
+            16f, 0xFF15243D.toInt(), island.zone.accent.toInt(), 2.5f)
+        ArcadeArt.drawOutlinedText(canvas, coastLabel, coast.centerX(), 185f, 32f, island.zone.accent.toInt(), outlineWidth = 3f)
 
         characterCard(canvas, previous, PREV_CARD, false)
         characterCard(canvas, selected, characterCard, true)
@@ -1248,6 +1255,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         val BACK_CTRL = RectF(48f, 48f, 216f, 126f)
         val RESTART_CTRL = RectF(1588f, 48f, 1872f, 126f)
         val TRAIL_CHAPTER_CTRL = RectF(1524f, 48f, 1872f, 126f)
+        val TRAIL_ISLAND_CTRL = RectF(1524f, 136f, 1872f, 202f)
         val GAME_CARD = RectF(368f, 152f, 1552f, 746f)
         val START_CTRL = RectF(678f, 855f, 1242f, 1002f)
         val NEXT_CTRL = RectF(1296f, 855f, 1860f, 1002f)

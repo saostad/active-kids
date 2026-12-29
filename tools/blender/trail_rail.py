@@ -347,6 +347,7 @@ if __name__ == '__main__':
     import tempfile
     from pathlib import Path
     from trail_world import Mesh, rgb, write
+    import trail_islands
 
     def read(data):
         count, = struct.unpack_from('<I',data,4)
@@ -368,11 +369,12 @@ if __name__ == '__main__':
     rows, poses = read(original)
     with tempfile.TemporaryDirectory() as tmp:
         output = Path(tmp)/'rail.bin'
-        write(output,build(Mesh,rgb),[])
+        islands = trail_islands.build(Mesh, rgb)
+        write(output, {**build(Mesh,rgb), **islands}, [])
         updates,_ = read(output.read_bytes())
         # The incremental baker can also start with an older world. Keep newly
         # introduced meshes in the same order regardless of the input revision.
-        added = ('snow_pine', 'metro_wire', 'lift_span', 'ore_bucket')
+        added = ('snow_pine', 'metro_wire', 'lift_span', 'ore_bucket', *islands)
         assert updates.keys() - rows.keys() <= set(added)
         for name in added:
             rows.pop(name, None)

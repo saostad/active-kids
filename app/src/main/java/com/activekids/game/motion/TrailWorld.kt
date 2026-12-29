@@ -143,6 +143,9 @@ internal class TrailLook(
         // The renderer uses these two surface ids to choose the extruded rail profile.
         const val SNOW_TRACK = 3f
         const val MINE_TRACK = 4f
+        const val HEADLAND = 5f
+        const val PIER = 6f
+        const val BREAKWATER = 7f
         private const val WATER = 0f
         private const val CLOUDS = 1f
         private const val SOLID = 2f
@@ -187,7 +190,22 @@ internal class TrailLook(
             ),
         )
 
-        fun of(zone: TrailZone) = looks.getValue(zone)
+        private val islands = listOf(
+            TrailLook(
+                0x0867DF, 0xADE9FC, 0xFFF3CF, 0x9DC9EB, 0x437A98, -.51f, .84f, .0017f, 0f, .68f, 0f, .16f, 1f, 1.11f,
+                land(0x77AF3A, 0x39783F, HEADLAND, 0f, 0xD2AA63, 0x638E42, 0f, 0x79BD49, 0x91644B, 0x089BAF, 0xFFDC6A, 0f, 12f, 0f, WATER),
+            ),
+            TrailLook(
+                0x285598, 0xFFC580, 0xFFF8CC, 0xBCA8C9, 0x6E6399, .18f, .41f, .005f, 0f, .44f, 0f, .07f, .6f, 1.35f,
+                land(0xDE9961, 0xAD5B38, PIER, 0f, 0xFDDFAC, 0x147477, 0f, 0xCC925A, 0x653B4B, 0x128EAA, 0xFFD648, 0f, 0f, 0f, WATER),
+            ),
+            TrailLook(
+                0x07143E, 0x26527E, 0xAAF1FF, 0x769AC9, 0x152452, .71f, .48f, .0017f, 1f, .76f, .12f, .25f, 1f, 1.16f,
+                land(0x52627B, 0x21314F, BREAKWATER, .2f, 0xFFBD4B, 0x176879, .58f, 0x173958, 0x384662, 0x034C78, 0x65EDFF, 0f, 0f, 0f, WATER),
+            ),
+        )
+
+        fun of(zone: TrailZone, act: Int = 1) = if (zone == TrailZone.TIDAL_ISLES) islands[act - 1] else looks.getValue(zone)
     }
 }
 
@@ -508,11 +526,13 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         val counts = IntArray(meshes.size) { i -> byMesh.getValue(meshes[i]).also { things.append(it.toArray()) }.size / THING_FLOATS }
         val shadowCount = shadows.size / 8
         val after = next ?: here
-        val sky = TrailLook.of(here.zone).sky(here.light)
-        val nextSky = TrailLook.of(after.zone).sky(after.light)
+        val currentLook = TrailLook.of(here.zone, plan.act)
+        val nextLook = TrailLook.of(after.zone, plan.act)
+        val sky = currentLook.sky(here.light)
+        val nextSky = nextLook.sky(after.light)
         val mix = if (next == null) 0f else smooth((distance - borderAt + 75f) / 90f)
         return TrailFrame(
-            view, FloatArray(sky.size) { sky[it] * (1f - mix) + nextSky[it] * mix }, TrailLook.of(here.zone).land + TrailLook.of(after.zone).land,
+            view, FloatArray(sky.size) { sky[it] * (1f - mix) + nextSky[it] * mix }, currentLook.land + nextLook.land,
             path, base.mod(96f), meshes, counts, things.toArray(), bodies, shadows.toArray() + glows.toArray(), shadowCount, streaks.toArray(), road, lane, wide, high,
         )
     }
@@ -589,6 +609,44 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                 block(slot, at, ((LAST - (at - base)) / 16f).coerceIn(0f, 1f))
             }
         }
+        if (here.zone == TrailZone.TIDAL_ISLES || next?.zone == TrailZone.TIDAL_ISLES) {
+            val t = timeMs / 1000f
+            slots(12f) { slot, at, grown ->
+                if (zoneAt(at) != TrailZone.TIDAL_ISLES) return@slots
+                val s = at - base
+                val spread = plan.at(at)?.spread(at) ?: 0f
+                val side = if (slot % 2 == 0) -1f else 1f
+                val wide = spread + 6f
+                val r = chance(slot, 91)
+                when (plan.act) {
+                    1 -> {
+                        put("shore_tree", side * (wide+2f), -.95f, s, grown * (.89f + r*.43f), -side*.48f)
+                        put("shore_stack", -side*(wide+14f), -2f, s, grown*(.65f+r*.8f), side*.42f, Scene.SEA)
+                        put("shore_bloom", -side*(wide+.55f), -.91f, s+2f, grown, side*.62f)
+                    }
+                    2 -> {
+                        put("tide_piles", 0f, 0f, s, grown)
+                        if (slot.mod(3) == 0 && plan.near(at, 10f, 10f) == null) put("tide_flags", 0f, 0f, s, grown)
+                        put("tide_skiff", side*(wide+5f+r*8f), .3f*sin(t*1.67f+slot), s, grown,
+                            side*.72f, Scene.SEA, spin = .045f*sin(t*1.2f+slot))
+                    }
+                    else -> {
+                        put("tide_wall", side*(wide+1f), -1f, s, grown)
+                        put("tide_piles", 0f, 0f, s, grown)
+                        if (slot.mod(3) == 0) {
+                            val x = -side*(wide + 4f)
+                            put("tide_beacon", x, -1f, s, grown)
+                            val angle = t*1.14f + slot
+                            put("tide_lens", x, 8.9f, s, grown, angle)
+                            halo(x, 8.9f, s, 4.3f*grown, 0xFFD171, .48f+.32f*cos(angle))
+                        }
+                    }
+                }
+                if (slot.mod(4) == 0) {
+                    put("tide_islet", side * (wide+32f+r*21f), -1.1f, s, grown*(.78f+r*.42f), side*r, Scene.SEA)
+                }
+            }
+        }
         // Rails stay clear at switches, even when a sky track runs alongside.
         slots(12f) { slot, at, grown ->
             val z = zoneAt(at).sceneryNumber
@@ -654,7 +712,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                 5 -> if (slot.mod(3) == 0) put("z5e", side * (5.56f + spread), 0f, at - base, grown)
                     else put("snow_pine", side * (6.18f + spread), -.15f, at - base, size * .78f)
                 6 -> if (r < 0.6f) put("z6b", side * far * 0.75f, 0.2f, at - base, size * 1.25f, face, 2f, 0f, 0f) else put("z6c", side * far * 0.8f, 0f, at - base, size * 1.6f, yaw, 2f, 0f, 0f)
-                7 -> Unit
+                7, 9 -> Unit
                 else -> put(if (r < 0.4f) "z8a" else if (r < 0.7f) "z8e" else "z8c", side * far * 0.9f, -5f, at - base, size * 1.35f, yaw, 2f, 0f, 0f)
             }
         }
@@ -684,6 +742,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                         halo(side * (4.45f + spread), 3.4f, s, 1.9f * grown, 0xFF7A2E, 0.36f)
                     } else put("z6e", x * 1.2f, -0.8f, s, size, yaw, 1f, 0f, 0f)
                     7 -> Unit
+                    9 -> if (plan.act == 1) put("shore_grass", side*(5.48f+spread), -.87f, s, size, -side*.81f)
                     else -> if (r < 0.2f && side > 0) {
                         if (runway) continue
                         // Small beacons in the skyline, well clear of every running lane.
@@ -698,7 +757,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         if (LAST > distance - base) slots(2.6f) { slot, at, grown ->
             if (at - base > 85f) return@slots
             val z = zoneAt(at).sceneryNumber
-            if (z == 8) return@slots
+            if (z == 8 || z == 9) return@slots
             val spread = plan.at(at)?.spread(at) ?: 0f
             for (side in listOf(-1f, 1f)) {
                 val key = slot * 2 + if (side > 0) 1 else 0

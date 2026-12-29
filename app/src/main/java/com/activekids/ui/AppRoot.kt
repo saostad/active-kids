@@ -1122,7 +1122,7 @@ private fun NoticeList(notices: List<Notice>, onDismiss: (String) -> Unit) {
     }
 }
 
-/** Every act that has been reached (plus the unlocked Jet Flight chapter) can be played. */
+/** Includes independent progress in Jet Flight and Tidal Isles. */
 @Composable
 private fun TrailStageRow(engine: EngineStatus, onSelect: (TrailStage) -> Unit) = SettingDropdownRow(
     label = tr("Stage", "مرحله"),

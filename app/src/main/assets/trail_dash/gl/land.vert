@@ -25,7 +25,8 @@ void main() {
     float tilt = textureLod(uNoise, vec2(0.37, dot(p.xz, vec2(0.00017, 0.00023))), 0.0).a - 0.5;
     float height = (hills - 0.42 + tilt * sign(aSpot.x) * 0.7) * shape.x * (0.55 + 0.9 * smoothstep(20.0, 130.0, abs(side)));
     float bank = shape.y;
-    vNear = 1.0 - smoothstep(bank * 0.45 + spread, bank + spread, abs(side));
+    vNear = bank == 0. ? 0. : 1.0 - smoothstep(bank * 0.45 + spread, bank + spread, abs(side));
+    if (shape.x == 0.) height = shape.z-4.;
     p.y = mix(height - gorge * 0.6, at.y - 0.75 - gorge, vNear);
     vHeight = p.y - shape.z;
     p.y = max(p.y, shape.z);

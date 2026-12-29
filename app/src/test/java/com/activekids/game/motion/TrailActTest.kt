@@ -34,7 +34,7 @@ class TrailActTest {
         private val mpm = tuned.runnerSpeedKmh / 3_600f
         private val every = tuned.runnerSpecialSeconds * 1000f * mpm
         private val startMs = if (checkpoint) actMs / 2 else 0L
-        val plan = TrailPlan(seed, mpm, (startMs + 3_000f) * mpm + every * 0.8f, every, tuned.runnerBranchSeconds * 1000f * mpm, stage.zone)
+        val plan = TrailPlan(seed, mpm, (startMs + 3_000f) * mpm + every * 0.8f, every, tuned.runnerBranchSeconds * 1000f * mpm, stage.zone, stage.act)
         val trail = TrailDashLogic(
             approachMs = (tuned.runnerApproachSeconds * 1000f).toLong(), spacingMs = (tuned.runnerSpacingSeconds * 1000f).toLong(),
             stepFraction = tuned.runnerStepPercent / 100f, jumpFraction = tuned.runnerJumpPercent / 100f, jumpMs = (tuned.runnerJumpSeconds * 1000f).toLong(),
@@ -118,14 +118,14 @@ class TrailActTest {
     @Test
     fun everyRoundGoesOnAfterItsForks() {
         for (seed in 1..150) {
-            val act = Act(TrailStage(TrailZone.entries[seed % 8], 1 + seed % 2), seed = seed, skill = -1f, step = 50L).apply { play() }
+            val act = Act(TrailStage(TrailZone.running[seed % TrailZone.running.size], 1 + seed % 2), seed = seed, skill = -1f, step = 50L).apply { play() }
             assertTrue(act.summary, act.trail.finishAt != null)
         }
     }
 
     @Test
     fun everyKindOfActCanBeWonAndIsNotWonByStandingStill() {
-        for (zone in listOf(TrailZone.EMERALD_COAST, TrailZone.GLACIER_PASS, TrailZone.SNOW_METRO, TrailZone.COPPER_MINE, TrailZone.STARLIGHT_CIRCUIT)) for (act in 1..3) for (level in GameDifficulty.entries) {
+        for (zone in TrailZone.running) for (act in 1..3) for (level in GameDifficulty.entries) {
             val played = Act(TrailStage(zone, act), level = level).apply { play { it.stage.mission == TrailMission.BOSS && it.trail.missionDone >= it.goal } }
             assertTrue(played.summary, played.won)
         }
@@ -143,6 +143,33 @@ class TrailActTest {
         for (act in 1..3) {
             val idle = Act(TrailStage(TrailZone.EMERALD_COAST, act), skill = -1f).apply { play() }
             assertTrue(idle.summary, idle.trail.missionDone < idle.goal)
+        }
+    }
+
+    @Test
+    fun islandRoutesRequireBothMovesAndKeepTheirOwnProgress() {
+        val progress = GameProgressRepository()
+        val coast = TrailStage.FIRST_ISLAND
+        assertEquals(27, coast.index)
+        assertEquals(24, TrailStage.FIRST_FLIGHT.index)
+        assertTrue(progress.isTrailUnlocked(coast))
+        assertFalse(progress.isTrailUnlocked(checkNotNull(coast.next)))
+        progress.finishTrailStage(coast, 2)
+        assertEquals(coast.next, progress.trailStart.stage)
+        assertEquals(TrailStage.FIRST, progress.trailReached)
+        assertFalse(progress.isTrailUnlocked(TrailStage.at(1)))
+        assertFalse(progress.isTrailUnlocked(TrailStage.at(25)))
+        for (n in 1..3) {
+            val act = Act(TrailStage(TrailZone.TIDAL_ISLES, n), skill = 0f)
+            val moves = mutableSetOf<TrailObstacleKind>()
+            act.play { play ->
+                for (o in play.trail.obstacles) if (o.fullWidth) {
+                    assertTrue(TrailLane.entries.all(o::blocks))
+                    moves += o.kind
+                }
+                moves.size == 2
+            }
+            assertEquals(setOf(TrailObstacleKind.LOG, TrailObstacleKind.VINE), moves)
         }
     }
 

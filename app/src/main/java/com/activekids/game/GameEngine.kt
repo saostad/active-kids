@@ -73,7 +73,7 @@ data class EngineStatus(
     val nextTrailStart: TrailStart? = null,
     val trailStart: TrailStart = TrailStart(TrailStage.FIRST),
     val trailReached: TrailStage = TrailStage.FIRST,
-    val unlockedTrailStages: List<TrailStage> = listOf(TrailStage.FIRST, TrailStage.FIRST_FLIGHT),
+    val unlockedTrailStages: List<TrailStage> = listOf(TrailStage.FIRST, TrailStage.FIRST_FLIGHT, TrailStage.FIRST_ISLAND),
     val retryZombieBuilding: Boolean = false,
     val menuPage: ArcadePage = ArcadePage.GAMES,
     val canGoBackInMenu: Boolean = false,
@@ -283,6 +283,15 @@ class GameEngine(
         progress.saveTrailStart(TrailStart(stage))
         touchInteraction()
         publishStatus(_status.value.trackingFps)
+    }
+
+    internal fun toggleTrailIslands() {
+        val current = progress.trailStart.stage
+        val target = if (current.zone == progress.islandStage.zone) {
+            progress.trailReached.takeIf { it.index < TrailStage.FIRST_FLIGHT.index } ?: TrailStage.FIRST
+        } else progress.islandStage
+        selectTrailStage(target)
+        sound.play(SoundFx.Sfx.SELECT)
     }
 
     /** Switches between the ground running chapter and the unlocked Jet Flight chapter (World 9). */

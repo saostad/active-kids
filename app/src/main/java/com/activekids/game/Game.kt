@@ -107,7 +107,7 @@ enum class GameKind(
     TRAIL_DASH(
         "Trail Dash", "مسیر دویدن",
         "Run through ${TrailZone.running.size} worlds and blast off into supersonic jet flight! Alone or with up to three friends, pick roads at forks, free animals, beat bosses and leap into your fighter jet.",
-        "تنها یا با دوستانت در ۸ دنیا بدو و در مراحل پروازی سوار جت شو! هر کس تصویر خودش را دارد؛ سر دوراهی‌ها مسیرت را انتخاب کن، حیوان‌ها را آزاد کن، غول‌ها را شکست بده و در دره‌ها پرواز کن.",
+        "تنها یا با دوستانت در ۹ دنیا بدو و در مراحل پروازی سوار جت شو! هر کس تصویر خودش را دارد. سر دوراهی‌ها مسیرت را انتخاب کن، حیوان‌ها را آزاد کن، غول‌ها را شکست بده و در دره‌ها پرواز کن.",
         "RUNNER", "دوندگی و پرواز", 4, 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(),
     ),
     HORSE_JUMP(

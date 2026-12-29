@@ -47,6 +47,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
             glUniform1i(at("uPath"), 1)
             glUniform1i(at("uPanorama"), 2)
             glUniform1i(at("uStone"), 3)
+            glUniform1i(at("uCoast"), 4)
         }
 
         fun at(name: String) = names.getOrPut(name) { glGetUniformLocation(id, name) }
@@ -60,6 +61,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
     private fun text(name: String) = assets.open("trail_dash/gl/$name").bufferedReader().use { it.readText() }
 
     private val thing = Program("thing.vert", "thing.frag")
+    private val coast by lazy { Program("thing.vert", "coast.frag") }
     private val road = Program("road.vert", "road.frag")
     private val land = Program("land.vert", "land.frag")
     private val sky = Program("sky.vert", "sky.frag", road = false)
@@ -407,9 +409,19 @@ internal class TrailRenderer(private val assets: AssetManager) {
         if (frame.things.isNotEmpty()) {
             instances(frame.things)
             var first = 0
+            var program = thing
             for ((i, name) in frame.meshes.withIndex()) {
                 val mesh = meshes.getValue(name)
-                drawThings(mesh, first, frame.counts[i])
+                val material = if (name.startsWith("shore_")) coast else thing
+                if (material !== program) {
+                    material.use(frame)
+                    if (material !== thing) {
+                        glActiveTexture(GL_TEXTURE4)
+                        glBindTexture(GL_TEXTURE_2D, texture("headland"))
+                    }
+                    program = material
+                }
+                drawThings(mesh, first, frame.counts[i], material)
                 first += frame.counts[i]
             }
         }
@@ -467,11 +479,11 @@ internal class TrailRenderer(private val assets: AssetManager) {
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, count)
     }
 
-    private fun drawThings(mesh: Mesh, first: Int, count: Int) {
+    private fun drawThings(mesh: Mesh, first: Int, count: Int, program: Program = thing) {
         glBindVertexArray(mesh.vao)
         val offset = first * TrailWorld.THING_FLOATS * 4
         for (i in 0..2) glVertexAttribPointer(3 + i, 4, GL_FLOAT, false, TrailWorld.THING_FLOATS * 4, offset + i * 16)
-        glUniform1f(thing.at("uScale"), mesh.scale)
+        glUniform1f(program.at("uScale"), mesh.scale)
         glDrawElementsInstanced(GL_TRIANGLES, mesh.indices, GL_UNSIGNED_SHORT, 0, count)
     }
 
