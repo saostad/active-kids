@@ -307,7 +307,7 @@ internal class TrailFlightParty(
                 target.reward(tr("DODGED!", "جاخالی!"))
                 if (target.computer == null || source.computer == null) cue(shot.kind.impactSound(TrailAttack.Result.EVADED))
             } else if (shot.protectedLaunch || target.moves.protectedMs > 0L) {
-                shot.trace?.result = TrailAttack.Result.SHIELD
+                shot.resolve(TrailAttack.Result.SHIELD)
                 cue(shot.kind.impactSound(TrailAttack.Result.SHIELD))
             } else {
                 if (shot.kind == TrailThrow.BOMB) {
@@ -1015,8 +1015,13 @@ internal class TrailFlightRun(
             boxes = boxRow()?.let { FlightBoxes(it * SCALE) },
             shots = if (racing) pilots.mapNotNull { target ->
                 val shot = target.moves.incoming ?: return@mapNotNull null
-                if (shot.by != slot && target !== this) return@mapNotNull null
-                FlightProjectile(shot.kind, shot.progress, target === this, shot.aim, visible.firstOrNull { it.slot == target.slot })
+                val to = visible.firstOrNull { it.slot == target.slot }
+                val from = if (shot.by != slot && target !== this) {
+                    // An observed weapon must start at the actual rival, never at our nose.
+                    if (to == null) return@mapNotNull null
+                    visible.firstOrNull { it.slot == shot.by } ?: return@mapNotNull null
+                } else null
+                FlightProjectile(shot.kind, shot.progress, target === this, shot.aim, to, from)
             } else emptyList(),
         ).also { view = it }
     }
@@ -1093,12 +1098,9 @@ internal class TrailFlightRun(
                 else AppLocale.playerTag(slot)
             ArcadeArt.drawDisplayText(canvas, tag, textX, 62f, 36f, accent.toInt(), headerAlign, outlineWidth = 5f)
             hearts?.let { left ->
-                val heartStr = if (warmUpSeconds > 0) tr("Safe ${AppLocale.num(warmUpSeconds)}s", "تمرین ${AppLocale.num(warmUpSeconds)}ث")
-                else "${AppLocale.num(left)} / ${AppLocale.num(heartLimit)} ♥"
-                ArcadeArt.drawDisplayText(canvas, heartStr, textX, 102f, 28f, 0xFFFF6B9D.toInt(), headerAlign, outlineWidth = 4f)
+                TrailHearts.draw(canvas, textX, 104f, mirrorHeader, left, heartLimit, warmUpSeconds.toLong(), scale = .73f)
             }
         }
-
 
         // Obstacle lane radar (warns even around canyon bends).
         val radarHalf = (width * 0.14f).coerceIn(130f, 238f)

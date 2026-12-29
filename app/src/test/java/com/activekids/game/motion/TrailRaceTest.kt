@@ -276,6 +276,25 @@ class TrailRaceTest {
     }
 
     @Test
+    fun aProtectedRivalCannotRedirectTheOpeningShotAtTheChild() {
+        val pack = ground(rules.copy(runnerRaceSize = 12, hazardPracticeSeconds = 0))
+        pack.tick()
+        val child = pack.runs.getValue(0)
+        val shooter = pack.race.computers.getValue(1)
+        val rival = pack.race.computers.getValue(2)
+        assertNull(pack.race.target(shooter, listOf(child)))
+        assertSame(rival, pack.race.target(shooter, listOf(child, rival)))
+        val runner = shooter.runner
+        val weapon = checkNotNull(runner.heldThrow)
+        val reserve = runner.reserve
+        runner.spendThrow()
+        runner.returnThrow(weapon)
+        assertEquals(weapon, runner.heldThrow)
+        assertEquals(reserve, runner.reserve)
+        assertEquals(0, runner.throwsMade)
+    }
+
+    @Test
     fun computerThrowsGoToOtherComputersEvenWithOneChildRacing() {
         val failures = mutableListOf<String>()
         for (difficulty in GameDifficulty.entries) {
@@ -285,6 +304,12 @@ class TrailRaceTest {
             val flightTargets = IntArray(field.runnerRaceSize)
             val groundHits = IntArray(field.runnerRaceSize)
             val flightHits = IntArray(field.runnerRaceSize)
+            val runningWeapons = IntArray(TrailThrow.entries.size)
+            val flyingWeapons = IntArray(TrailThrow.entries.size)
+            val runningAttackers = mutableSetOf<Int>()
+            val flyingAttackers = mutableSetOf<Int>()
+            var seenOnRoad = false
+            var seenInFlight = false
             for (seed in listOf(7,19,53)) {
                 val ground = ground(field, seed = seed)
                 val air = air(field, seed = seed)
@@ -294,21 +319,46 @@ class TrailRaceTest {
                     ground.tick(dt = 50)
                     air.tick(dt = 50)
                     for (runner in ground.race.places) {
-                        for (shot in runner.trail.incoming) if (throws.add(shot)) groundTargets[runner.slot]++
-                        if (runner.running && runner.trail.events.any { it.type == TrailEventType.KNOCKED }) groundHits[runner.slot]++
+                        for (shot in runner.trail.incoming) if (throws.add(shot)) {
+                            assertNotEquals(runner.slot, shot.by)
+                            groundTargets[runner.slot]++
+                            if (runner.computer != null) runningAttackers += shot.by
+                        }
+                        if (runner.computer != null && !seenOnRoad && runner.thrown(ground.runs.getValue(0)).isNotEmpty()) {
+                            seenOnRoad = true
+                        }
+                        if (runner.running) for (e in runner.trail.events) if (e.type == TrailEventType.KNOCKED) {
+                            groundHits[runner.slot]++
+                            if (runner.computer != null) {
+                                assertTrue(runner.runner.knockedMs > 0)
+                                runningWeapons[checkNotNull(e.throwable).ordinal]++
+                            }
+                        }
                     }
                     for (pilot in air.field.places) {
                         val shot = pilot.moves.incoming
                         if (shot != null && shot !in recipients) {
+                            assertNotEquals(pilot.slot, shot.by)
+                            if (pilot.computer != null) flyingAttackers += shot.by
                             recipients[shot] = pilot.slot
                             flightTargets[pilot.slot]++
                         }
                     }
+                    if (!seenInFlight && air.picture?.tiles?.single()?.flight?.shots?.any { it.source != null && it.target != null } == true) {
+                        seenInFlight = true
+                    }
                 }
-                for (r in air.field.places) {
-                    // Each shot object remains live for the whole approach, regardless of frame rate.
-                    flightHits[r.slot] += recipients.keys.count { it.leftMs == 0L && !it.evaded && !it.protectedLaunch && recipients[it] == r.slot }
+                for ((shot, slot) in recipients) if (shot.result == TrailAttack.Result.HIT) {
+                    flightHits[slot]++
+                    if (slot != 0) flyingWeapons[shot.kind.ordinal]++
                 }
+            }
+            println("Duels $difficulty: ground ${runningWeapons.toList()} flight ${flyingWeapons.toList()}")
+            assertTrue("Other racers' shots were hidden", seenOnRoad && seenInFlight)
+            assertEquals((1 until field.runnerRaceSize).toSet(), runningAttackers)
+            assertEquals((1 until field.runnerRaceSize).toSet(), flyingAttackers)
+            for (hits in listOf(runningWeapons, flyingWeapons)) {
+                assertTrue("Every weapon should hit other bots on $difficulty: ${hits.toList()}", hits.all { it > 0 })
             }
             for ((mode,targets,hits) in listOf(Triple("road",groundTargets,groundHits),Triple("flight",flightTargets,flightHits))) {
                 println("audit $difficulty $mode total=${targets.sum()} player=${targets[0]} hits=${hits.sum()} humanHits=${hits[0]} perSeat=${targets.toList()}")

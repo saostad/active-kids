@@ -273,6 +273,14 @@ internal class TrailRunner(val slot: Int, jumpMs: Long, kickFraction: Float, pri
         reload()
     }
 
+    /** Nobody could receive this kick. Restore the original inventory even
+     * if another box was picked up on the tick that requested the throw. */
+    fun returnThrow(kind: TrailThrow) {
+        check(throwsMade > 0)
+        throwsMade--
+        collect(kind)
+    }
+
     private fun reload() {
         if (reserve == 0) return
         reserve--

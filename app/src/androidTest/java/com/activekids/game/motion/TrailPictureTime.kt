@@ -34,6 +34,7 @@ class TrailPictureTime : Instrumentation() {
     private var bridgeLayers = false
     private var bridgeFrame = 86
     private var bridgeClip = false
+    private var duels = false
     private var bridgeTiming = false
     private var flightOnly = false
 
@@ -44,7 +45,8 @@ class TrailPictureTime : Instrumentation() {
         bombProof = arguments?.getString("bombProof") == "true"
         bridgeLayers = arguments?.getString("bridgeLayers") == "true"
         bridgeFrame = arguments?.getString("bridgeFrame")?.toInt() ?: bridgeFrame
-        bridgeClip = arguments?.getString("bridgeClip") == "true"
+        duels = arguments?.getString("duels") == "true"
+        bridgeClip = duels || arguments?.getString("bridgeClip") == "true"
         bridgeTiming = arguments?.getString("bridgeTiming") == "true"
         flightOnly = arguments?.getString("flightOnly") == "true"
         views = arguments?.getString("views")?.toInt() ?: 1
@@ -172,7 +174,8 @@ class TrailPictureTime : Instrumentation() {
     }
 
     /** -e bridgeLayers true draws the same tick at every cumulative material and lighting level.
-     * -e bridgeClip true saves a motion pass. -e bridgeTiming true measures real GL completion. */
+     * -e bridgeClip true saves a motion pass. -e bridgeTiming true measures real GL completion.
+     * -e duels true leaves P1 still with practice off. Only computer opponents fire. */
     private fun bridge(renderer: TrailRenderer, report: StringBuilder) {
         val folder = checkNotNull(targetContext.getExternalFilesDir(if (bridgeClip) "bridge-clip" else "bridge"))
         val w = if (bridgeClip) 1280 else WIDTH
@@ -186,19 +189,38 @@ class TrailPictureTime : Instrumentation() {
             // The reference replay predates five lanes. A motion pass uses the current
             // defaults so it can also catch regressions in the shipped race layout.
             val defaults = com.activekids.settings.GameMechanics()
-            val settings = com.activekids.settings.AppSettings(runnerZoneMinutes = 6,
+            val defaultsForRace = com.activekids.settings.AppSettings()
+            val settings = defaultsForRace.copy(runnerZoneMinutes = 6,
+                hazardPracticeSeconds = if (duels) 0 else defaultsForRace.hazardPracticeSeconds,
                 mechanics = if (bridgeClip) defaults else defaults.copy(runnerBridgeDetail = level, runnerLanes = 3, runnerBridgeLines = h))
             val duration = TrailStage.actSeconds(settings) * 1000L
-            val round = TrailRound(settings, TrailStage(TrailZone.WORLD_TOUR, 1), duration, 0, 17, TrailDashAssets.load(null)) {}
+            val assets = TrailDashAssets.load(if (duels) targetContext else null)
+            val round = TrailRound(settings, TrailStage(TrailZone.WORLD_TOUR, 1), duration, 0, 17, assets) {}
+            val map = if (duels) TrailMap(assets, TrailMapRoute.ground(round)) else null
+            val hearts = com.activekids.game.HeartPool(settings.mistakeLimit)
+            var hits = 0
             val party = TrailParty(round, TrailCharacter.ORBIT)
             val control = TrailComputer(0, settings, 17, duration, character = TrailCharacter.ORBIT)
             val pose = mapOf(0 to control.pose())
             val times = ArrayList<Float>()
-            val last = if (bridgeClip) 359 else if (bridgeTiming) 210 else bridgeFrame
+            val last = if (duels) 719 else if (bridgeClip) 359 else if (bridgeTiming) 210 else bridgeFrame
             for (i in 0..last) {
                 val dt = (i + 1) * 1000L / 60 - i * 1000L / 60
                 check(party.gather(pose, dt))
                 party.advance(dt, pose)
+                val me = party.runs.getValue(0)
+                val time = (i + 1) * 1000L / 60
+                if (duels) {
+                    if (hearts.advance(me.runner.collisions, time, settings.heartRecoveryMs, true)) {
+                        report.appendLine("Heart at $time ms, left ${hearts.remaining}")
+                    }
+                    for (bot in party.race.computers.values) for (e in bot.trail.events) {
+                        if (e.type == TrailEventType.KNOCKED && e.friend in party.race.computers) {
+                            hits++
+                            report.appendLine("$time ms: ${e.friend} hit ${bot.slot} with ${e.throwable}")
+                        }
+                    }
+                }
                 if (!bridgeClip && !bridgeTiming && i != last) continue
                 val shot = checkNotNull(party.picture)
                 val frame = checkNotNull(shot.tiles.single().frame)
@@ -220,11 +242,22 @@ class TrailPictureTime : Instrumentation() {
                 bytes.rewind()
                 source.copyPixelsFromBuffer(bytes)
                 val image = Bitmap.createBitmap(source, 0, 0, w, h, flip, false)
+                if (duels) {
+                    val canvas = Canvas(image)
+                    canvas.scale(w / 1920f, h / 1080f)
+                    me.draw(canvas, TrailScore(true, hearts.remaining, settings.mistakeLimit, 0, party.rank(me), false))
+                    checkNotNull(map).draw(canvas, party.race.places, false)
+                    TrailHearts.draw(canvas, 1882f, 51f, true, hearts.remaining, settings.mistakeLimit, 0,
+                        ((hearts.protectedUntilMs - time).coerceAtLeast(0L) + 999L) / 1000L)
+                }
                 val file = if (bridgeClip) "frame-$i.jpg" else "layer-$level.png"
                 File(folder, file).outputStream().use {
                     check(image.compress(if (bridgeClip) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, 96, it))
                 }
                 image.recycle()
+            }
+            if (duels) {
+                check(hits > 0 && hearts.remaining < settings.mistakeLimit) { "The replay missed a duel or heart change" }
             }
             if (bridgeTiming) {
                 times.sort()

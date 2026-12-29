@@ -146,6 +146,7 @@ internal class TrailDashGame(
 
     /** Several players share the screen, and each view shows its player's hearts. */
     val split get() = screens.shown.size > 1
+    val soloSlot get() = screens.shown.singleOrNull()
 
     /** Where to go on after a round that was not won: the checkpoint if it was reached, or the start of the act. */
     val again: TrailStart?

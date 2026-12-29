@@ -78,6 +78,7 @@ internal class TrailRace<R : TrailRacer>(
         for (slot in computers.keys - wanted.toSet()) {
             computers.remove(slot)
             targetedUntil[slot] = 0L
+            aimedAt[slot] = 0
             lastOpponent.remove(slot)
             lastOpponent.values.removeAll { it == slot }
             if (lastVictim == slot) lastVictim = null
@@ -92,6 +93,8 @@ internal class TrailRace<R : TrailRacer>(
     // switches rivals. Never send two consecutive computer shots at the same person in a pack.
     private val lastOpponent = mutableMapOf<Int, Int>()
     private var lastVictim: Int? = null
+    private var launches = 0
+    private val aimedAt = IntArray(TrailCharacter.entries.size)
     private val targetedUntil = LongArray(TrailCharacter.entries.size)
     // A human has one shared cooldown across all opponents, even after a successful dodge.
     private val targetRest = maxOf((rules.runnerThrowSeconds + rules.runnerKnockSafeSeconds) * 1000f,
@@ -167,11 +170,27 @@ internal class TrailRace<R : TrailRacer>(
         val candidates = if (from.computer == null) open else {
             val previous = lastOpponent[from.slot]
             val pack = computers.values.any { it !== from && it.racing }
-            val available = open.filterNot {
-                it.computer == null && (timeMs < targetedUntil[it.slot] || pack && it.slot == lastVictim)
+            val field = places.count { it.racing }
+            // Keep distant exchanges between rivals. Only challenge a human in
+            // the same group, within the distance covered during a dodge.
+            val close = cruising * TrailIncoming.LOCK_MS / 3600f
+            // An opening duel must actually launch at a rival, even if all bots are
+            // currently protected. A failed lookup cannot funnel a volley at a child.
+            val available = open.filter { other ->
+                other !== from && other.racing && (other.computer != null ||
+                    timeMs >= targetedUntil[other.slot] && (!pack || previous != null && !inPractice() &&
+                        other.slot != lastVictim && abs(other.distance - from.distance) <= close &&
+                        aimedAt[other.slot] * field < launches))
             }
-            available.filter { if (previous == null) it.computer != null else it.slot != previous }
-                .ifEmpty { available }
+            val varied = available.filter { it.slot != previous }.ifEmpty { available }
+            // Prefer a duel on this branch when opponents take different roads.
+            varied.filter { other ->
+                when {
+                    from is TrailRun && other is TrailRun -> from.trail.road == other.trail.road && from.piloting == other.piloting
+                    from is TrailFlightRun && other is TrailFlightRun -> from.race.road == other.race.road
+                    else -> false
+                }
+            }.ifEmpty { varied }
         }
         return candidates.filter { it.distance >= from.distance }.minByOrNull { it.distance }
             ?: candidates.maxByOrNull { it.distance }
@@ -181,9 +200,14 @@ internal class TrailRace<R : TrailRacer>(
         from.momentum.spend()
         val controller = from.computer ?: return
         controller.launched()
+        launches++
+        aimedAt[to.slot]++
         lastOpponent[from.slot] = to.slot
         lastVictim = to.slot
-        targetedUntil[to.slot] = timeMs + targetRest.toLong()
+        // The eleven opponents share one rest period per human. Increasing the
+        // pack's fire rate never shortens the window between attacks on a person.
+        val pressure = computers.values.count { it.racing }.coerceAtLeast(1)
+        targetedUntil[to.slot] = timeMs + (targetRest * kotlin.math.sqrt(pressure.toFloat())).toLong()
     }
 
     // An intercepted bomb still detonates in practice. It cannot penalize the child.
@@ -239,7 +263,9 @@ internal class TrailComputer(
     private fun affinity(tactic: TrailCharacter.Tactic) = if (character.tactic == tactic) style else 0f
     private val stride = rules.runnerStrideSeconds * 1000f / difficulty.goalMultiplier /
         (1f + style * (character.cadence - 1f))
-    private val reload = (rules.runnerThrowEverySeconds * 1000L / effort).toLong()
+    private val duel = rules.runnerRaceSize > 2
+    private val interval = if (duel) rules.mechanics.runnerDuelSeconds else rules.runnerThrowEverySeconds.toFloat()
+    private val reload = (interval * 1000L / effort).toLong()
     private var chasePickup = false
     private val boostChance = effort * effort * rules.jetBoostPercent / 100f
     private var boost = false
@@ -280,14 +306,17 @@ internal class TrailComputer(
 
     // A mistimed kick during a jump did not spend the weapon.
     fun launched() {
-        nextKick = clock + reload + (stride * slot * (1f - affinity(TrailCharacter.Tactic.DUEL))).toLong()
+        // Spread shots within one stride. A high grid slot must not wait
+        // several extra seconds every time it uses one weapon from its pack.
+        val stagger = if (duel) slot.toFloat() / rules.runnerRaceSize else slot.toFloat()
+        nextKick = clock + reload + (stride * stagger * (1f - affinity(TrailCharacter.Tactic.DUEL))).toLong()
     }
 
     // React once per projectile. Re-rolling every frame would make a miss almost impossible.
     private fun notices(shot: Any): Boolean {
         if (shot !== threat) {
             threat = shot
-            spotted = defense.nextInt(100) < accuracy
+            spotted = defense.nextInt(100) < accuracy * rules.mechanics.runnerDodgePercent / 100f
         }
         return spotted
     }

@@ -14,6 +14,7 @@ import com.activekids.game.motion.MagicPianoLibrary
 import com.activekids.game.motion.MagicPianoGame
 import com.activekids.game.motion.BalloonVolleyGame
 import com.activekids.game.motion.TrailDashGame
+import com.activekids.game.motion.TrailHearts
 import com.activekids.game.motion.TrailStart
 import com.activekids.game.motion.PenguinParadeLogic
 import com.activekids.i18n.AppLocale
@@ -442,8 +443,15 @@ internal class ObjectiveGame(
                 // Every player's view shows their own hearts.
             } else if (firstPersonRideActive) {
                 // Hide hearts during the boarding intro.
-                if (trail?.isBoarding != true) {
-                    val status = listOfNotNull(progressLabel.takeIf { trail == null }, livesSummaryText).joinToString("    ·    ")
+                if (trail != null) {
+                    val slot = trail.soloSlot
+                    val left = slot?.let { objective.playerRemainingMistakes[it] } ?: objective.remainingMistakes
+                    if (!trail.isBoarding && left != null) {
+                        TrailHearts.draw(canvas, GameSpace.WIDTH - 38f, 51f, true, left,
+                            checkNotNull(goal.mistakeLimit), objective.practiceSecondsLeft, objective.recoverySecondsLeft(slot))
+                    }
+                } else {
+                    val status = listOfNotNull(progressLabel, livesSummaryText).joinToString("    ·    ")
                     ArcadeArt.drawOutlinedText(canvas, status, GameSpace.WIDTH - 44f, 64f, 30f, Color.WHITE, Paint.Align.RIGHT)
                 }
             } else if (kind == GameKind.BALLOON_VOLLEY) {

@@ -61,7 +61,10 @@ internal class FlightBoxes(val ahead: Float) {
     }
 }
 
-internal data class FlightProjectile(val kind: TrailThrow, val progress: Float, val incoming: Boolean, val aim: Float, val target: FlightRival? = null)
+internal data class FlightProjectile(
+    val kind: TrailThrow, val progress: Float, val incoming: Boolean, val aim: Float,
+    val target: FlightRival? = null, val source: FlightRival? = null,
+)
 
 private val DEFAULT_JET_SCALE = AppSettings().jetSizePercent / 100f
 
@@ -425,16 +428,21 @@ internal class JetstreamCourse(
             for (shot in frame.shots) {
                 val t = shot.progress
                 val target = shot.target
-                val z = if (shot.incoming) 14f + 42f * (1f - t) else 13f + ((target?.z ?: 93f) - 13f) * t
+                val source = shot.source
+                // Rivals share the canyon depth range, including occlusion by the player's jet.
+                if (source != null) glDepthRangef(.5f, 1f) else glDepthRangef(0f, .5f)
+                val fromZ = source?.z ?: 13f
+                val z = if (shot.incoming) 14f + 42f * (1f - t) else fromZ + ((target?.z ?: 93f) - fromZ) * t
                 val x = if (shot.incoming) 12f * shot.aim - 9.55f * frame.cameraPosition
-                    else frame.jetX * (1f - t) + (target?.x ?: 0f) * t
-                val y = if (!shot.incoming) frame.jetY * (1f - t) + (target?.y ?: frame.jetY) * t else when (shot.kind) {
+                    else (source?.x ?: frame.jetX) * (1f - t) + (target?.x ?: 0f) * t
+                val y = if (!shot.incoming) (source?.y ?: frame.jetY) * (1f - t) + (target?.y ?: frame.jetY) * t else when (shot.kind) {
                     TrailThrow.BALL -> -4f
                     TrailThrow.ROCKET -> -2.7f
                     TrailThrow.BOMB -> -5.3f
                 }
                 val lift = TrailMotion.flightLift(shot.kind, if (shot.incoming) t else 1f - t)
-                glUniform4f(cargo.craft, x, y + lift, z, if (shot.incoming) -1f else 1f)
+                val backward = shot.incoming || (source != null && target != null && source.z > target.z)
+                glUniform4f(cargo.craft, x, y + lift, z, if (backward) -1f else 1f)
                 glUniform1f(cargo.lift, if (shot.kind == TrailThrow.ROCKET) 0f else t * 12f)
                 drawCargo(shot.kind.mesh, cargo.scale)
             }

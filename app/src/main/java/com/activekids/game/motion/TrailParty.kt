@@ -173,7 +173,11 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
             val kind = ev.throwable ?: continue
             when (ev.type) {
                 TrailEventType.THROWN -> {
-                    val to = target(run, moving) ?: continue
+                    val to = target(run, moving)
+                    if (to == null) {
+                        run.runner.returnThrow(kind)
+                        continue
+                    }
                     val shot = to.trail.receive(kind, run.slot, run.trail.course, run.runner.visualLaneOffset)
                     shot.trace = run.attacks?.fire(kind, to)
                     shot.protectedLaunch = race.inPractice() && run.computer != null && to.computer == null
@@ -196,7 +200,12 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
                         }
                         round.cue(kind.impactSound(outcome))
                     }
-                    if (ev.type == TrailEventType.KNOCKED && !ev.secondary) source?.hasHit(run, kind)
+                    if (ev.type == TrailEventType.KNOCKED && !ev.secondary) {
+                        source?.hasHit(run, kind)
+                        if (run.computer != null && source?.computer != null && kind != TrailThrow.BOMB) {
+                            for (eye in runs.values) if (eye.running) eye.seeHit(run, kind)
+                        }
+                    }
                 }
                 else -> Unit
             }

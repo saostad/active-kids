@@ -20,6 +20,13 @@ internal class FlightShot(val by: Int, val kind: TrailThrow, durationMs: Long, v
     var progress = 0f
         private set
     var protectedLaunch = false
+    var result: TrailAttack.Result? = null
+        private set
+    fun resolve(outcome: TrailAttack.Result) {
+        result = outcome
+        trace?.result = outcome
+    }
+
     var evaded = false
         private set
 
@@ -49,11 +56,11 @@ internal class FlightShot(val by: Int, val kind: TrailThrow, durationMs: Long, v
             evaded = evaded || cleared
         }
         trace?.progress = progress
-        if (leftMs == 0L) trace?.result = when {
+        if (leftMs == 0L) resolve(when {
             evaded -> TrailAttack.Result.EVADED
             protectedLaunch -> TrailAttack.Result.SHIELD
             else -> TrailAttack.Result.HIT
-        }
+        })
         return leftMs == 0L
     }
 }

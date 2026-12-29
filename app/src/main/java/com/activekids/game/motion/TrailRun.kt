@@ -575,8 +575,18 @@ internal class TrailRun(
     fun thrown(eye: TrailRun): List<TrailWorld.Item> = when {
         !running -> emptyList()
         eye === this -> trail.incoming.filterNot { it.shared && it.landingRoad != null }.map(::show)
-        // A duel between other racers is visible on the map. Never fly their ordnance through this camera.
-        distance > eye.distance -> trail.incoming.filter { it.by == eye.slot && it.landingRoad == null }.map(::show)
+        distance > eye.distance -> trail.incoming.mapNotNull { shot ->
+            if (shot.landingRoad != null) return@mapNotNull null // drawn once by the shared course
+            if (shot.by == eye.slot) return@mapNotNull show(shot)
+            // Follow the actual exchange out in the pack. Keep it away from
+            // the observer's feet, where only their own hazards should appear.
+            val item = show(shot)
+            val gap = item.at - eye.distance
+            if (gap !in TrailWorld.LANE..SEEN_AHEAD) return@mapNotNull null
+            // Perspective makes a rival's ball enormous as the camera passes it.
+            // Taper only observed weapons. The player's own threats keep full size.
+            if (gap < TrailWorld.VIEW_BEHIND) item.moved(size = item.size * gap / TrailWorld.VIEW_BEHIND) else item
+        }
         else -> trail.incoming.filter { it.by == eye.slot && it.flown < BACK_FLIGHT }.map {
             val f = it.flown / BACK_FLIGHT
             TrailWorld.Item(
@@ -627,7 +637,10 @@ internal class TrailRun(
     /** Points for hitting [friend], shown where they were hit. */
     fun hasHit(friend: TrailRun, kind: TrailThrow) {
         gained += trail.hasHit(friend.slot, kind, slot)
-        if (computer != null) return
+        if (computer == null) seeHit(friend, kind)
+    }
+
+    fun seeHit(friend: TrailRun, kind: TrailThrow) {
         val ahead = friend.distance - distance
         if (ahead in 0f..SEEN_AHEAD && friend.trail.road == trail.road && kind != TrailThrow.BOMB) {
             effects.emit(if (kind == TrailThrow.ROCKET) TrailEffects.Kind.BLAST else TrailEffects.Kind.CONTACT,
@@ -1171,14 +1184,9 @@ internal class TrailRun(
         val inward = if (score.onRight) -1f else 1f
         val align = if (score.onRight) Paint.Align.RIGHT else Paint.Align.LEFT
         ArcadeArt.drawDisplayText(canvas, AppLocale.playerTag(slot), edge, 76f, 58f, accent.toInt(), align, outlineWidth = 7f)
-        val hearts = score.hearts
-        if (score.warmUpSeconds > 0) {
-            ArcadeArt.drawOutlinedText(canvas, tr("Practice: ${score.warmUpSeconds}s", "تمرین: ${AppLocale.num(score.warmUpSeconds)} ث"), edge, 138f, 36f, 0xFFBAE6FD.toInt(), align, outlineWidth = 5f)
-        } else if (hearts != null && score.heartLimit <= MOST_HEARTS) {
-            for (i in 0 until score.heartLimit) ArcadeArt.drawHeart(
-                canvas, edge + inward * (22f + i * 48f), 124f, 21f, if (i < hearts) 0xFFFF5C8A.toInt() else 0x66303A50, if (i < hearts) 0xFFFFD6E3.toInt() else 0x88788498.toInt(),
-            )
-        } else if (hearts != null) ArcadeArt.drawDisplayText(canvas, "$hearts♥", edge, 142f, 44f, 0xFFFF5C8A.toInt(), align, outlineWidth = 6f)
+        score.hearts?.let {
+            TrailHearts.draw(canvas, edge, 124f, score.onRight, it, score.heartLimit, score.warmUpSeconds.toLong(), scale = .83f)
+        }
         assets.propCoin?.let {
             val x = edge + inward * 24f
             rect.set(x - 24f, 162f, x + 24f, 210f)
@@ -1290,8 +1298,6 @@ internal class TrailRun(
         private const val SEEN_AHEAD = 120f
         private const val SEEN_BEHIND = 2.4f
         private const val RUNNER_WIDTH = 1.15f
-        /** More hearts than this are written as a number. */
-        private const val MOST_HEARTS = 8
         /** Coins, turbo, cave, sky. */
         private val ROAD_COLORS = longArrayOf(0xFFD84A, 0x5CEBFF, 0xC9A5FF, 0xFFFFFF)
 
