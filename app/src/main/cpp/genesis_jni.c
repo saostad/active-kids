@@ -410,6 +410,7 @@ Java_com_activekids_game_motion_GenesisCore_nativeReset(JNIEnv *env, jclass claz
     pthread_mutex_lock(&g_mutex);
     if (g_rom_loaded) {
         retro_reset();
+        g_audio_count = 0;
     }
     pthread_mutex_unlock(&g_mutex);
 }
@@ -455,6 +456,7 @@ Java_com_activekids_game_motion_GenesisCore_nativeUnserialize(
     jbyte *bytes = (*env)->GetByteArrayElements(env, jdata, NULL);
     pthread_mutex_lock(&g_mutex);
     bool ok = g_rom_loaded && retro_unserialize(bytes, (size_t)len);
+    if (ok) g_audio_count = 0;
     pthread_mutex_unlock(&g_mutex);
     (*env)->ReleaseByteArrayElements(env, jdata, bytes, JNI_ABORT);
     return ok ? JNI_TRUE : JNI_FALSE;

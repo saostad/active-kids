@@ -26,7 +26,6 @@ import com.activekids.BuildConfig
 import com.activekids.app
 import com.activekids.audio.YouTubeSongImporter
 import com.activekids.core.Notice
-import com.activekids.core.NoticeLevel
 import com.activekids.debug.VirtualPoseDriver
 import com.activekids.display.PhoneRest
 import com.activekids.display.TvDisplayController
@@ -216,7 +215,7 @@ class MainActivity : ComponentActivity() {
             val library = GenesisRomLibrary(this@MainActivity)
             var lastImported: GenesisRomInfo? = null
             var importedCount = 0
-            var lastError: String? = null
+            app.notices.clear("sega-import")
             withContext(Dispatchers.IO) {
                 for (uri in uris) {
                     library.importFromUri(this@MainActivity, uri)
@@ -225,7 +224,12 @@ class MainActivity : ComponentActivity() {
                             importedCount++
                         }
                         .onFailure { err ->
-                            lastError = err.message ?: tr("Could not import ROM", "وارد کردن فایل رام ممکن نشد")
+                            app.notices.error(
+                                "sega-import",
+                                tr("Some files couldn’t be added. Choose Sega games or ZIP files up to 32 MB.",
+                                    "بعضی فایل‌ها اضافه نشدند. بازی سگا یا فایل ZIP تا ۳۲ مگابایت انتخاب کن."),
+                                "sega", "Shared game import failed (${err.javaClass.simpleName})",
+                            )
                         }
                 }
             }
@@ -236,14 +240,6 @@ class MainActivity : ComponentActivity() {
                     else tr("Added $importedCount Sega games!", "${AppLocale.num(importedCount)} بازی سگا اضافه شد!"),
                 )
                 app.engine.openSegaRomPicker(lastImported)
-            } else if (lastError != null) {
-                app.notices.post(
-                    Notice(
-                        "sega-rom-import",
-                        NoticeLevel.WARNING,
-                        tr("Could not import Sega ROM: $lastError", "وارد کردن بازی سگا ممکن نشد: $lastError"),
-                    ),
-                )
             }
         }
     }

@@ -196,8 +196,8 @@ enum class GameKind(
     ),
     RETRO_SONIC(
         "Sega Genesis", "سگا جنسیس",
-        "Play real Sega Genesis ROMs (Sonic & more) with your body! Share or import .md/.bin/.zip games, pick one, and run, jump & Spin Dash!",
-        "بازی‌های واقعی سگا جنسیس (سونیک و دیگر بازی‌ها) را با حرکت بدنت بازی کن! فایل بازی را وارد کن و بدو، بپر و چرخش سریع بزن!",
+        "Collect five crystals in Sky Relay, or bring your own Sega game. Step, jump and duck.",
+        "در Sky Relay پنج بلور جمع کن یا بازی سگای خودت را بیاور. قدم بردار، بپر و خم شو.",
         "RETRO SEGA", "سگا کلاسیک", 1, 0xFF2563EB.toInt(), 0xFFFACC15.toInt(),
     );
 
@@ -275,7 +275,7 @@ enum class GameKind(
         val limitedRound = round.copy(maxPlayers = playerLimit(round.maxPlayers))
         val tuned = limitedRound.effectiveFor(this)
         if (this == TAEKWONDO_DOJO) return TaekwondoDojoGame(tuned, sound, progress, context)
-        if (this == RETRO_SONIC) return RetroSonicGame(context, sound.output, initialRom = segaRom)
+        if (this == RETRO_SONIC) return RetroSonicGame(context, sound.output, initialRom = segaRom, hintRepeats = tuned.helperHintRepeats)
         val game = when (this) {
             BUBBLE_POP -> BubblePopGame(tuned, sound, context)
             TRAIL_DASH -> TrailDashGame(tuned, sound, context, trailCharacter, trailAct, playableMs)

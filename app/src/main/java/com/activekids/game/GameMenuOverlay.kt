@@ -190,18 +190,11 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
 
         ArcadeArt.drawOutlinedText(canvas, tr("SEGA GENESIS", "سگا جنسیس"), 960f, 94f, 56f, 0xFF60A5FA.toInt(), outlineWidth = 6f)
-        val subtitle = if (roms.isEmpty()) {
-            tr(
-                "Share any .md / .bin / .zip ROM to Active Kids, or tap Import on phone",
-                "فایل رام .md / .bin / .zip را به اکتیو کیدز بفرستید یا از گوشی وارد کنید",
-            )
-        } else {
-            tr(
-                "Game ${selectedIdx + 1} of ${roms.size} · Left/Right arm to browse · Raise hand to play",
-                "بازی ${AppLocale.num(selectedIdx + 1)} از ${AppLocale.num(roms.size)} · دست چپ/راست: مرور · دست بالا: شروع",
-            )
+        if (roms.size > 1) {
+            val subtitle = tr("Game ${selectedIdx + 1} of ${roms.size}",
+                "بازی ${AppLocale.num(selectedIdx + 1)} از ${AppLocale.num(roms.size)}")
+            ArcadeArt.drawOutlinedText(canvas, subtitle, 960f, 139f, 27f, 0xFFE2E8F0.toInt(), outlineWidth = 3.5f)
         }
-        ArcadeArt.drawOutlinedText(canvas, subtitle, 960f, 146f, 28f, 0xFFE2E8F0.toInt(), outlineWidth = 3.5f)
 
         if (selected == null) {
             ArcadeArt.drawGlassPill(canvas, GAME_CARD.left, GAME_CARD.top, GAME_CARD.right, GAME_CARD.bottom, 36f, 0xE60B1733.toInt(), 0xFF3B82F6.toInt(), 5f)
@@ -219,21 +212,21 @@ internal class GameMenuOverlay(private val context: Context? = null) {
 
             ArcadeArt.drawGlassPill(canvas, GAME_CARD.left, GAME_CARD.top, GAME_CARD.right, GAME_CARD.bottom, 36f, 0xEA0C1B3D.toInt(), 0xFFFACC15.toInt(), 5f)
             val coverBmp = context?.let { SegaCoverArt.getOrLoad(it, selected) }
-            // Official Sega box art on the left side of the card, game title & controls on the right.
+            // The selected cover, title and motion controls share a single card.
             imageDst.set(
                 GAME_CARD.left + 44f,
-                GAME_CARD.top + 40f,
+                GAME_CARD.top + 84f,
                 GAME_CARD.left + 408f,
                 GAME_CARD.bottom - 40f,
             )
             drawSegaCoverArt(canvas, coverBmp, imageDst, corner = 22f, borderColor = 0xFFFACC15.toInt(), borderWidth = 4f)
 
-            val infoCenterX = (imageDst.right + GAME_CARD.right) * 0.5f
+            val infoCenterX = if (selected.isPractice) 1260f else (imageDst.right + GAME_CARD.right) * 0.5f
             ArcadeArt.drawOutlinedText(
                 canvas,
                 SegaCoverArt.consoleLabel(selected),
                 infoCenterX,
-                GAME_CARD.top + 92f,
+                GAME_CARD.top + 128f,
                 26f,
                 0xFF60A5FA.toInt(),
                 outlineWidth = 3f,
@@ -250,10 +243,17 @@ internal class GameMenuOverlay(private val context: Context? = null) {
             } else {
                 "${AppLocale.num(sizeKb)} ${tr("KB", "کیلوبایت")}"
             }
-            val meta = if (selected.hasSaveState) tr("$sizeText  ·  ★ Saved State Ready", "$sizeText  ·  ★ ذخیره آماده است") else sizeText
+            val meta = when {
+                selected.isPractice -> tr("Collect five crystals", "پنج بلور جمع کن")
+                selected.hasSaveState -> tr("$sizeText  ·  ★ Saved State Ready", "$sizeText  ·  ★ ذخیره آماده است")
+                else -> sizeText
+            }
             ArcadeArt.drawOutlinedText(canvas, meta, infoCenterX, GAME_CARD.bottom - 118f, 28f, 0xFFFACC15.toInt(), outlineWidth = 3.5f)
-            ArcadeArt.drawOutlinedText(canvas, tr("Step to run  ·  Lean in the air to aim", "برای دویدن گام بردار  ·  در هوا خم شو تا جهت بگیری"), infoCenterX, GAME_CARD.bottom - 72f, 24f, 0xFFCBD5E1.toInt(), outlineWidth = 3f)
-            val controls = tr("Sit for Down  ·  Hold hand up to start", "برای پایین بنشین  ·  دست بالا برای شروع")
+            val jump = if (selected.isPractice) tr("Jump onto the islands", "روی جزیره‌ها بپر")
+            else tr("Step to run  ·  Lean in the air to aim", "برای دویدن گام بردار  ·  در هوا خم شو تا جهت بگیری")
+            ArcadeArt.drawOutlinedText(canvas, jump, infoCenterX, GAME_CARD.bottom - 72f, 24f, 0xFFCBD5E1.toInt(), outlineWidth = 3f)
+            val controls = if (selected.isPractice) tr("Duck under the drone", "زیر پهپاد خم شو")
+            else tr("Sit for Down  ·  Hold hand up to start", "برای پایین بنشین  ·  دست بالا برای شروع")
             ArcadeArt.drawOutlinedText(canvas, controls, infoCenterX, GAME_CARD.bottom - 38f, 22f, 0xFF94A3B8.toInt(), outlineWidth = 3f)
         }
 

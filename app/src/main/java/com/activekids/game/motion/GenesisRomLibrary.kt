@@ -6,7 +6,9 @@ import android.provider.OpenableColumns
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
@@ -17,15 +19,16 @@ data class GenesisRomInfo(
     val filePath: String,
     val sizeBytes: Long,
     val hasSaveState: Boolean,
+    val isPractice: Boolean = false,
 )
 
 /**
  * Stores user-imported Sega Genesis / Mega Drive ROMs (`.md`, `.bin`, `.gen`, `.smd`, or `.zip`)
  * in app-private storage along with optional quick save-states.
  */
-class GenesisRomLibrary(private val rootDir: File) {
+class GenesisRomLibrary(private val rootDir: File, private val includePractice: Boolean = false) {
 
-    constructor(context: Context) : this(File(context.filesDir, "genesis_roms"))
+    constructor(context: Context) : this(File(context.filesDir, "genesis_roms"), includePractice = true)
 
     private val romsDir: File get() = rootDir.apply { mkdirs() }
     private val selectedFile: File get() = File(romsDir, "selected_rom.txt")
@@ -34,7 +37,7 @@ class GenesisRomLibrary(private val rootDir: File) {
         val files = romsDir.listFiles { f ->
             f.isFile && isSupportedRomExtension(f.name)
         }?.sortedByDescending { it.lastModified() }.orEmpty()
-        return files.map { file ->
+        val imported = files.map { file ->
             val id = file.nameWithoutExtension
             val header = readHeaderTitle(file)
             val displayName = header ?: prettifyFileName(file.name)
@@ -47,6 +50,10 @@ class GenesisRomLibrary(private val rootDir: File) {
                 hasSaveState = stateFileFor(id).exists(),
             )
         }
+        if (!includePractice) return imported
+        val starter = GenesisRomInfo(PRACTICE_ID, "Sky Relay", PRACTICE_FILE, "", 128L * 1024,
+            stateFileFor(PRACTICE_ID).exists(), isPractice = true)
+        return imported + starter
     }
 
     fun selectedRom(): GenesisRomInfo? {
@@ -56,11 +63,24 @@ class GenesisRomLibrary(private val rootDir: File) {
         return all.firstOrNull { it.id == savedId } ?: all.first()
     }
 
+    // The core requests need_fullpath. Keep the included cartridge out of the import list.
+    internal fun stagePractice(source: InputStream): Pair<File, ByteArray> {
+        val file = File(romsDir, "included/$PRACTICE_FILE")
+        val bytes = readLimited(source)
+        require(bytes.isNotEmpty())
+        check(file.parentFile!!.let { it.isDirectory || it.mkdirs() })
+        if (!file.isFile || file.length() != bytes.size.toLong() || !bytes.contentEquals(file.readBytes())) {
+            replaceFile(file, bytes)
+        }
+        return file to bytes
+    }
+
     fun selectRom(id: String) {
-        selectedFile.writeText(id)
+        replaceFile(selectedFile, id.toByteArray())
     }
 
     fun deleteRom(id: String) {
+        if (id == PRACTICE_ID) return
         romsDir.listFiles { f -> f.isFile && f.nameWithoutExtension == id }?.forEach { it.delete() }
         stateFileFor(id).delete()
         if (selectedFile.exists() && selectedFile.readText().trim() == id) {
@@ -69,7 +89,19 @@ class GenesisRomLibrary(private val rootDir: File) {
     }
 
     fun saveState(romId: String, data: ByteArray) {
-        stateFileFor(romId).writeBytes(data)
+        require(data.isNotEmpty())
+        replaceFile(stateFileFor(romId), data)
+    }
+
+    // On the same filesystem rename replaces the old file only after the write completes.
+    private fun replaceFile(destination: File, data: ByteArray) {
+        val pending = File.createTempFile("cartridge-", ".tmp", romsDir)
+        try {
+            pending.writeBytes(data)
+            check(pending.renameTo(destination))
+        } finally {
+            if (pending.exists()) check(pending.delete())
+        }
     }
 
     fun loadState(romId: String): ByteArray? =
@@ -80,14 +112,17 @@ class GenesisRomLibrary(private val rootDir: File) {
     }
 
     fun importFromUri(context: Context, uri: Uri): Result<GenesisRomInfo> = runCatching {
-        val rawName = queryDisplayName(context, uri) ?: "genesis_rom.md"
-        val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        val rawName = requireNotNull(queryDisplayName(context, uri))
+        val rawBytes = context.contentResolver.openInputStream(uri)?.use { readLimited(it) }
             ?: error(tr("Could not read selected file", "خواندن فایل انتخاب‌شده ممکن نشد"))
         importBytes(rawName, rawBytes).getOrThrow()
     }
 
     fun importBytes(fileName: String, rawBytes: ByteArray): Result<GenesisRomInfo> = runCatching {
         require(rawBytes.isNotEmpty()) { tr("Selected file is empty", "فایل انتخاب‌شده خالی است") }
+        require(isSupportedRomExtension(fileName) || fileName.endsWith(".zip", true)) {
+            tr("Choose a supported Sega game or a ZIP archive.", "یک بازی سگا یا فایل ZIP سازگار انتخاب کن.")
+        }
         val (resolvedName, romBytes) = if (fileName.lowercase().endsWith(".zip")) {
             extractRomFromZip(rawBytes) ?: error(
                 tr(
@@ -104,8 +139,7 @@ class GenesisRomLibrary(private val rootDir: File) {
                 "حجم فایل (${AppLocale.num(romBytes.size / 1024)} کیلوبایت) شبیه رام سگا جنسیس نیست",
             )
         }
-        val ext = resolvedName.substringAfterLast('.', "md").lowercase()
-            .takeIf { it in SUPPORTED_EXTENSIONS } ?: "md"
+        val ext = resolvedName.substringAfterLast('.').lowercase()
         val hash = sha1Hex(romBytes).take(12)
         val slug = (parseHeaderTitle(romBytes) ?: resolvedName.substringBeforeLast('.'))
             .lowercase()
@@ -115,7 +149,7 @@ class GenesisRomLibrary(private val rootDir: File) {
             .ifEmpty { "rom" }
         val id = "${slug}_$hash"
         val dest = File(romsDir, "$id.$ext")
-        dest.writeBytes(romBytes)
+        replaceFile(dest, romBytes)
         selectRom(id)
         GenesisRomInfo(
             id = id,
@@ -129,13 +163,14 @@ class GenesisRomLibrary(private val rootDir: File) {
 
     private fun stateFileFor(id: String): File = File(romsDir, "$id.state")
 
-    private fun queryDisplayName(context: Context, uri: Uri): String? = runCatching {
+    private fun queryDisplayName(context: Context, uri: Uri): String? =
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         }
-    }.getOrNull()
 
     companion object {
+        internal const val PRACTICE_ID = "activekids_sky_relay_v1"
+        internal const val PRACTICE_FILE = "sky_relay.bin"
         private const val MIN_ROM_BYTES = 16 * 1024
         private const val MAX_ROM_BYTES = 32 * 1024 * 1024
         val SUPPORTED_EXTENSIONS = setOf("md", "bin", "gen", "smd", "sg", "sms", "gg")
@@ -145,13 +180,28 @@ class GenesisRomLibrary(private val rootDir: File) {
             return ext in SUPPORTED_EXTENSIONS
         }
 
+        // Apply the cartridge size limit while reading, including to decompressed entries.
+        internal fun readLimited(stream: InputStream): ByteArray {
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            val bytes = ByteArrayOutputStream()
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                require(count <= MAX_ROM_BYTES - bytes.size()) {
+                    tr("Choose a game up to 32 MB.", "یک بازی تا ۳۲ مگابایت انتخاب کن.")
+                }
+                bytes.write(buffer, 0, count)
+            }
+            return bytes.toByteArray()
+        }
+
         internal fun extractRomFromZip(zipBytes: ByteArray): Pair<String, ByteArray>? {
             ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
                 while (true) {
                     val entry = zis.nextEntry ?: break
                     if (!entry.isDirectory && isSupportedRomExtension(entry.name)) {
                         val name = entry.name.substringAfterLast('/')
-                        return name to zis.readBytes()
+                        return name to readLimited(zis)
                     }
                 }
             }

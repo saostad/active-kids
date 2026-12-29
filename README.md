@@ -162,6 +162,11 @@ You can also tap a card or swipe the grid on the phone. On the game page, lower 
 raise one hand to start. At the end of a round, raise a hand to replay or reach left to see all games.
 The same menu works on the phone screen when mirroring. Settings and touch controls are on the phone.
 
+Sega Genesis includes [Sky Relay](tools/sky_relay/README.md), a practice game for one player.
+Collect five crystals and chase the moving set on the next pass. Sit to drop through an island or
+dodge a drone. Imported games keep their own saves and appear first in the list. Hold a hand up
+to press START once. Lower it before sending another press.
+
 In Sega games, stand comfortably as you lower your starting hand. The green area of the stance
 meter shows where to stand still. Step just outside it to walk, or farther to run. Jump upright
 to go straight up. To land on something nearby, start in the middle and lean toward it in the air.

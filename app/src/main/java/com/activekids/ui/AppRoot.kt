@@ -52,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -98,6 +99,9 @@ import com.activekids.settings.PianoTrack
 import com.activekids.settings.TaekwondoBelt
 import com.activekids.settings.YouTubeImportState
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Composable
@@ -925,6 +929,7 @@ private fun SegaRomCard(
 ) {
     val context = LocalContext.current
     val library = remember(context) { GenesisRomLibrary(context) }
+    val imports = rememberCoroutineScope()
     var refreshTick by remember { mutableStateOf(0) }
     val roms = remember(romCountSignal, selectedRomId, refreshTick) { library.listRoms() }
     val activeSelectedId = selectedRomId ?: library.selectedRom()?.id
@@ -933,17 +938,23 @@ private fun SegaRomCard(
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        library.importFromUri(context, uri)
-            .onSuccess { imported ->
+        imports.launch {
+            val result = withContext(Dispatchers.IO) { library.importFromUri(context, uri) }
+            result.onSuccess { imported ->
+                (context.applicationContext as com.activekids.ActiveKidsApp).notices.clear("sega-import")
                 refreshTick++
-                statusMsg = tr("Imported: ${imported.title}", "وارد شد: ${imported.title}")
+                statusMsg = tr("Added ${imported.title}", "بازی ${imported.title} اضافه شد")
                 statusError = false
                 onImportSuccess(imported)
-            }
-            .onFailure { err ->
-                statusMsg = err.message ?: tr("Could not import ROM", "وارد کردن فایل رام ممکن نشد")
+            }.onFailure { error ->
+                val message = tr("Choose a supported Sega game or ZIP up to 32 MB.",
+                    "بازی سگا یا فایل ZIP سازگار تا ۳۲ مگابایت انتخاب کن.")
+                statusMsg = message
                 statusError = true
+                (context.applicationContext as com.activekids.ActiveKidsApp).notices.error(
+                    "sega-import", message, "sega", "Cartridge import failed (${error.javaClass.simpleName})")
             }
+        }
     }
 
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
@@ -984,7 +995,7 @@ private fun SegaRomCard(
                     OutlinedButton(
                         onClick = {
                             val ok = onLoadState()
-                            statusMsg = if (ok) tr("Loaded state!", "بازی بارگذاری شد!") else tr("No saved state yet", "هنوز ذخیره‌ای وجود ندارد")
+                            statusMsg = if (ok) tr("Loaded state!", "بازی بارگذاری شد!") else tr("No usable save", "ذخیرهٔ قابل بارگذاری پیدا نشد")
                             statusError = !ok
                         },
                         modifier = Modifier.weight(1f),
@@ -1078,7 +1089,7 @@ private fun SegaRomCard(
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     )
                                     Text(
-                                        SegaCoverArt.consoleLabel(rom),
+                                        if (rom.isPractice) tr("Included training game", "بازی تمرینی همراه برنامه") else SegaCoverArt.consoleLabel(rom),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -1086,7 +1097,7 @@ private fun SegaRomCard(
                                 }
                             }
                         }
-                        TextButton(
+                        if (!rom.isPractice) TextButton(
                             onClick = {
                                 onDeleteRom(rom.id)
                                 refreshTick++

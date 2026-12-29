@@ -22,6 +22,7 @@ import com.activekids.game.Game
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.GameSummary
+import com.activekids.game.HintBudget
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
@@ -42,6 +43,7 @@ internal class RetroSonicGame(
     private val output: GameAudioOutput,
     private val romLibrary: GenesisRomLibrary? = context?.let(::GenesisRomLibrary),
     initialRom: GenesisRomInfo? = null,
+    hintRepeats: Int = AppSettings().helperHintRepeats,
 ) : Game {
 
     private val resolvedInitialRom: GenesisRomInfo? = initialRom ?: romLibrary?.selectedRom()
@@ -67,7 +69,10 @@ internal class RetroSonicGame(
     private var romLoaded = false
     private var loadError: String? = null
     private var coreFps = 60.0
-    private var frameAccumulatorMs = 0.0
+    private val frameClock = GenesisFrameClock()
+    private val hints = HintBudget(hintRepeats)
+    private var gestureId = 0L
+    internal val practiceTimeMs: Long? get() = elapsedMs.takeIf { activeRom?.isPractice == true && romLoaded }
     private var jumpOnLastFrame = false
     private var elapsedMs = 0L
     private var cachedTorsoHeight: Float? = null
@@ -80,8 +85,9 @@ internal class RetroSonicGame(
     private var frameH = 224
 
     private var audioTrack: AudioTrack? = null
-    private val audioScratch = ShortArray(4096 * 2)
+    private val audioQueue = GenesisAudioQueue()
     private var lastVolume = -1f
+    private var audioSuspended = false
 
     // Reusable drawing primitives (no per-frame allocations)
     private val bgPaint = Paint()
@@ -109,56 +115,78 @@ internal class RetroSonicGame(
         resolvedInitialRom?.let { loadRom(it) }
     }
 
-    fun loadRom(rom: GenesisRomInfo): Boolean {
-        stopAudio()
-        activeRom = rom
-        supportsSpinDash = RetroSonicControls.supportsSpinDash(rom)
-        loadError = null
-        romLoaded = false
-        frameAccumulatorMs = 0.0
+    private fun resetPlayback() {
+        frameClock.reset()
+        audioQueue.reset()
+        audioTrack?.let {
+            it.pause()
+            it.flush()
+            if (!audioSuspended) it.play()
+        }
+        reclaimControls()
+    }
+
+    // A returning player can have a new tracking ID and be standing in a different spot.
+    fun reclaimControls() {
         jumpOnLastFrame = false
         cachedTorsoHeight = null
         controls.reset()
+    }
 
+    private fun cartridgeError(message: String, detail: String): Boolean {
+        loadError = message
+        output.notices.error("sega-load", message, "sega", detail)
+        return false
+    }
+
+    fun loadRom(rom: GenesisRomInfo): Boolean {
+        release()
+        activeRom = rom
+        statusToast = null
+        supportsSpinDash = RetroSonicControls.supportsSpinDash(rom)
+        loadError = null
+        elapsedMs = 0L
+        resetPlayback()
         if (!GenesisCore.isAvailable) {
-            loadError = tr(
-                "Native Genesis core is unavailable on this device.",
-                "هسته شبیه‌ساز سگا روی این دستگاه در دسترس نیست.",
-            )
-            return false
+            return cartridgeError(tr("Genesis is unavailable. Reinstall the app.",
+                "شبیه‌ساز سگا در دسترس نیست. برنامه را دوباره نصب کن."), "Core unavailable")
         }
-        val file = File(rom.filePath)
-        if (!file.exists()) {
-            loadError = tr("ROM file not found: ${rom.fileName}", "فایل بازی پیدا نشد: ${rom.fileName}")
-            return false
+        val (file, bytes) = runCatching {
+            if (rom.isPractice) {
+                checkNotNull(context).assets.open(GenesisRomLibrary.PRACTICE_FILE).use {
+                    checkNotNull(romLibrary).stagePractice(it)
+                }
+            } else {
+                val file = File(rom.filePath)
+                file to file.inputStream().use { GenesisRomLibrary.readLimited(it) }.also { require(it.isNotEmpty()) }
+            }
+        }.getOrElse {
+            return cartridgeError(tr("Can’t read this game. Choose another cartridge.",
+                "خواندن بازی ممکن نشد. بازی دیگری انتخاب کن."), "Cartridge read failed (${it.javaClass.simpleName})")
         }
-        val bytes = runCatching { file.readBytes() }.getOrNull()
-        if (bytes == null || bytes.isEmpty()) {
-            loadError = tr("Could not read ROM file.", "خواندن فایل بازی ممکن نشد.")
-            return false
+        if (!GenesisCore.nativeLoadRom(file.absolutePath, bytes)) {
+            return cartridgeError(tr("Can’t run this game. Check the file and try again.",
+                "اجرای بازی ممکن نشد. فایل را بررسی کن و دوباره امتحان کن."), "Core rejected cartridge")
         }
-        val ok = GenesisCore.nativeLoadRom(file.absolutePath, bytes)
-        if (!ok) {
-            loadError = tr("Genesis core could not load ${rom.title}.", "شبیه‌ساز نتوانست ${rom.title} را اجرا کند.")
-            return false
-        }
+        output.notices.clear("sega-load")
         romLoaded = true
         coreFps = GenesisCore.nativeGetFps().coerceIn(45.0, 65.0)
         val sampleRate = GenesisCore.nativeGetSampleRate().coerceIn(22050, 96000)
         startAudio(sampleRate)
-        showToast(tr("Loaded ${rom.title}", "${rom.title} بارگذاری شد"))
+        if (!rom.isPractice) showToast(tr("Loaded ${rom.title}", "${rom.title} بارگذاری شد"))
         return true
     }
 
     fun pressStart() {
-        controls.pulseStart(220L)
+        controls.pulseStart()
         showToast(tr("START", "شروع"))
     }
 
     fun resetConsole() {
         if (!romLoaded) return
         GenesisCore.nativeReset()
-        frameAccumulatorMs = 0.0
+        elapsedMs = 0L
+        resetPlayback()
         showToast(tr("Console Reset", "راه‌اندازی مجدد کنسول"))
     }
 
@@ -166,8 +194,15 @@ internal class RetroSonicGame(
         val rom = activeRom ?: return false
         val lib = romLibrary ?: return false
         if (!romLoaded) return false
-        val data = GenesisCore.nativeSerialize() ?: return false
-        lib.saveState(rom.id, data)
+        runCatching {
+            lib.saveState(rom.id, checkNotNull(GenesisCore.nativeSerialize()))
+        }.getOrElse {
+            val message = tr("Couldn’t save. Check free space and retry.", "ذخیره نشد. فضای خالی را بررسی کن و دوباره امتحان کن.")
+            output.notices.error("sega-save", message, "sega", "Save failed (${it.javaClass.simpleName})")
+            showToast(message)
+            return false
+        }
+        output.notices.clear("sega-save")
         showToast(tr("State Saved!", "بازی ذخیره شد!"))
         return true
     }
@@ -176,13 +211,22 @@ internal class RetroSonicGame(
         val rom = activeRom ?: return false
         val lib = romLibrary ?: return false
         if (!romLoaded) return false
-        val data = lib.loadState(rom.id) ?: run {
-            showToast(tr("No saved state yet", "هنوز ذخیره‌ای ثبت نشده"))
+        runCatching {
+            val data = lib.loadState(rom.id) ?: run {
+                showToast(tr("No saved state yet", "هنوز ذخیره‌ای ثبت نشده"))
+                return false
+            }
+            check(GenesisCore.nativeUnserialize(data))
+        }.getOrElse {
+            val message = tr("Can’t restore this save. Restart the game.", "ذخیره باز نشد. بازی را از نو اجرا کن.")
+            output.notices.error("sega-restore", message, "sega", "Restore failed (${it.javaClass.simpleName})")
+            showToast(message)
             return false
         }
-        val ok = GenesisCore.nativeUnserialize(data)
-        showToast(if (ok) tr("State Loaded!", "بازی بارگذاری شد!") else tr("Could not load state", "بارگذاری ذخیره ممکن نشد"))
-        return ok
+        output.notices.clear("sega-restore")
+        resetPlayback()
+        showToast(tr("State Loaded!", "بازی بارگذاری شد!"))
+        return true
     }
 
     private fun showToast(msg: String) {
@@ -191,7 +235,7 @@ internal class RetroSonicGame(
     }
 
     override fun update(dtMs: Long, players: List<TrackedPlayer>, transform: FrameTransform?, settings: AppSettings) {
-        val clampedDt = dtMs.coerceIn(0L, 50L)
+        val clampedDt = dtMs.coerceAtLeast(0L)
         elapsedMs += clampedDt
         if (statusToastMs > 0L) {
             statusToastMs = (statusToastMs - clampedDt).coerceAtLeast(0L)
@@ -209,6 +253,7 @@ internal class RetroSonicGame(
             null
         }
 
+        val previous = lastInput
         lastInput = controls.update(
             dtMs = clampedDt,
             pose = pose,
@@ -218,25 +263,24 @@ internal class RetroSonicGame(
         )
         if (!romLoaded) return
 
-        // Update audio volume from app settings
-        val vol = (maxOf(settings.musicVolumePercent, settings.effectsVolumePercent) / 100f).coerceIn(0f, 1f)
+        if ((lastInput.movingLeft && !previous.movingLeft) || (lastInput.movingRight && !previous.movingRight)) {
+            hints.show("step", gestureId++)
+        }
+        if (lastInput.jumping && !previous.jumping) hints.show("jump", gestureId++)
+        if (lastInput.crouching && !previous.crouching) hints.show("duck", gestureId++)
+        if (lastInput.startPulsing && !previous.startPulsing) hints.show("start", gestureId++)
+
+        val vol = settings.genesisGain
         if (vol != lastVolume) {
             audioTrack?.setVolume(vol)
             lastVolume = vol
         }
 
-        val frameMs = 1000.0 / coreFps
-        frameAccumulatorMs += clampedDt.toDouble()
-        var stepped = 0
-        while (frameAccumulatorMs >= frameMs && stepped < 2) {
+        val stepped = frameClock.advance(clampedDt, coreFps)
+        repeat(stepped) {
             GenesisCore.nativeSetInput(0, controls.buttonsForFrame(lastInput))
             GenesisCore.nativeRunFrame()
             drainAudioToTrack()
-            frameAccumulatorMs -= frameMs
-            stepped++
-        }
-        if (frameAccumulatorMs > frameMs * 2.0) {
-            frameAccumulatorMs = 0.0
         }
 
         if (stepped > 0) {
@@ -292,7 +336,7 @@ internal class RetroSonicGame(
                 .build()
             audioTrack = track
             output.attach(track)
-            track.play()
+            if (!audioSuspended) track.play()
             output.notices.clear("sega-audio")
             lastVolume = -1f
         } catch (e: RuntimeException) {
@@ -302,15 +346,33 @@ internal class RetroSonicGame(
         }
     }
 
-    private fun drainAudioToTrack() {
+    fun suspendAudio(suspended: Boolean) {
+        if (audioSuspended == suspended) return
+        audioSuspended = suspended
         val track = audioTrack ?: return
-        val count = GenesisCore.nativeDrainAudio(audioScratch)
-        if (count > 0) {
-            track.write(audioScratch, 0, count, AudioTrack.WRITE_NON_BLOCKING)
+        try {
+            if (suspended) track.pause() else track.play()
+        } catch (e: IllegalStateException) {
+            stopAudio()
+            output.notices.error("sega-audio", tr("Sega sound stopped. Reopen the game to retry.",
+                "صدای سگا قطع شد. بازی را دوباره باز کن."), "audio", "Sega pause or resume failed", e)
+        }
+    }
+
+    private fun drainAudioToTrack() {
+        val track = audioTrack
+        val written = audioQueue.pump(GenesisCore::nativeDrainAudio) { samples, offset, count ->
+            track?.write(samples, offset, count, AudioTrack.WRITE_NON_BLOCKING) ?: count
+        }
+        if (written < 0) {
+            stopAudio()
+            output.notices.error("sega-audio", tr("Sega sound stopped. Reopen the game to retry.",
+                "صدای سگا قطع شد. بازی را دوباره باز کن."), "audio", "Sega write failed ($written)")
         }
     }
 
     private fun stopAudio() {
+        audioQueue.reset()
         audioTrack?.let(output::release)
         audioTrack = null
     }
@@ -410,8 +472,8 @@ internal class RetroSonicGame(
         drawCenteredText(
             canvas,
             tr(
-                "Hold one hand up 1.5s (or tap START on phone) to start or pause",
-                "یک دست را ۱.۵ ثانیه بالا نگه دار (یا دکمه شروع گوشی را بزن) برای شروع یا توقف",
+                "Hold one hand up or tap START on your phone",
+                "یک دست را بالا نگه دار یا دکمهٔ شروع گوشی را بزن",
             ),
             cx, 748f, 26f, 0xFF94A3B8.toInt(), maxWidth = maxCardTextW,
         )
@@ -427,28 +489,62 @@ internal class RetroSonicGame(
         tempRect.set(16f, 140f, SCREEN_LEFT - 16f, 206f)
         cardPaint.color = 0xB3111D3A.toInt()
         canvas.drawRoundRect(tempRect, 16f, 16f, cardPaint)
-        drawCenteredText(canvas, romTitle, cx, 180f, 18f, Color.WHITE, maxWidth = maxBezelW)
+        drawCenteredText(canvas, romTitle, cx, 180f, 25f, Color.WHITE, maxWidth = maxBezelW)
 
         val downCue = when {
-            supportsSpinDash -> tr("Sit = Spin", "نشستن = چرخش")
-            activeRom?.title?.contains("sonic", ignoreCase = true) == true ||
-                activeRom?.fileName?.contains("sonic", ignoreCase = true) == true -> tr("Sit = Roll", "نشستن = غلت")
-            else -> tr("Sit = Duck", "نشستن = خم شدن")
+            supportsSpinDash -> tr("Sit to spin", "بنشین و بچرخ")
+            activeRom?.isPractice == true -> tr("Duck or drop", "خم شو یا پایین بیا")
+            else -> tr("Sit for Down", "بنشین")
         }
-        val cues = listOf(
-            "◀ ▶" to tr("Step to move", "با گام حرکت کن"),
-            "⬆" to tr("Lean in air", "در هوا خم شو"),
-            "⬇" to downCue,
-            "✋" to tr("Hold Hand=Start", "دست بالا = شروع"),
-        )
-        var y = 270f
-        for ((icon, label) in cues) {
-            tempRect.set(16f, y, SCREEN_LEFT - 16f, y + 116f)
-            cardPaint.color = 0x99111D3A.toInt()
-            canvas.drawRoundRect(tempRect, 18f, 18f, cardPaint)
-            drawCenteredText(canvas, icon, cx, y + 48f, 32f, 0xFFFACC15.toInt())
-            drawCenteredText(canvas, label, cx, y + 90f, 20f, 0xFFE2E8F0.toInt(), maxWidth = maxBezelW)
-            y += 136f
+        drawGesture(canvas, 0, "step", tr("Step sideways", "قدم به طرفین"), lastInput.movingLeft || lastInput.movingRight)
+        drawGesture(canvas, 1, "jump", tr("Jump", "بپر"), lastInput.jumping)
+        drawGesture(canvas, 2, "duck", downCue, lastInput.crouching)
+        drawGesture(canvas, 3, "start", tr("Hold a hand up", "دست را بالا نگه دار"),
+            lastInput.startHoldProgress > 0f)
+    }
+
+    // Use the side rail to demonstrate each pose. The cartridge always keeps its full 4:3 viewport.
+    private fun drawGesture(canvas: Canvas, index: Int, key: String, label: String, active: Boolean) {
+        val cx = SCREEN_LEFT * .5f
+        val y = 300f + 177f * index
+        val tint = when (index) {
+            0 -> 0xFF38BDF8.toInt()
+            1 -> 0xFF4ADE80.toInt()
+            2 -> 0xFFFACC15.toInt()
+            else -> 0xFFF472B6.toInt()
+        }
+        cardPaint.color = if (active) tint else 0xFF1B2D52.toInt()
+        canvas.drawCircle(cx, y, 54f, cardPaint)
+        val ink = if (active) 0xFF091229.toInt() else tint
+        val duck = index == 2
+        val hop = index == 1
+        val stride = index == 0
+        val hip = if (duck) y + 19f else if (hop) y - 2f else y + 7f
+        val shoulder = hip - 20f
+        val x = cx + if (stride && active) lastInput.stance * 9f else if (duck) -9f else 0f
+        cardPaint.color = ink
+        canvas.drawCircle(x, shoulder - 13f, 8f, cardPaint)
+        strokePaint.color = ink
+        strokePaint.strokeWidth = 7f
+        strokePaint.strokeCap = Paint.Cap.ROUND
+        canvas.drawLine(x, shoulder, x, hip, strokePaint)
+        for (side in -1..1 step 2) {
+            val wristY = when {
+                hop || (index == 3 && side == 1) -> shoulder - 17f
+                stride || duck -> shoulder
+                else -> shoulder + 17f
+            }
+            val kneeX = if (duck) x + 16f + side * 6f else x + side * 12f
+            val kneeY = if (duck || hop) hip - 2f else hip + 12f
+            val footY = if (hop) y + 14f else y + 34f
+            canvas.drawLine(x, shoulder, x + side * 23f, wristY, strokePaint)
+            canvas.drawLine(x, hip, kneeX, kneeY, strokePaint)
+            canvas.drawLine(kneeX, kneeY, if (stride) x + side * 24f else kneeX, footY, strokePaint)
+        }
+        if (hop) canvas.drawLine(cx - 13f, y + 36f, cx + 13f, y + 36f, strokePaint)
+        strokePaint.strokeCap = Paint.Cap.BUTT
+        if (!hints.exhausted(key)) {
+            drawCenteredText(canvas, label, cx, y + 90f, 24f, Color.WHITE, maxWidth = SCREEN_LEFT - 30f)
         }
     }
 
@@ -555,7 +651,7 @@ internal class RetroSonicGame(
         statusBadge = when {
             lastInput.spinDashCharging -> tr("SPIN DASH!", "چرخش سریع!")
             lastInput.jumping -> tr("JUMP", "پرش")
-            lastInput.crouching -> tr("ROLL", "غلت")
+            lastInput.crouching -> tr("DOWN", "پایین")
             else -> null
         },
     )

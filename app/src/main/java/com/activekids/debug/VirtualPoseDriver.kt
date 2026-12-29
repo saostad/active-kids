@@ -185,8 +185,8 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         if (enrolled >= 2 && rosterSecondJoinMs == null) rosterSecondJoinMs = now
         val firstHandUp = rosterFirstJoinMs == null
         val secondHandUp = rosterFirstJoinMs?.let { now - it >= 1_400L } == true && rosterSecondJoinMs == null
-        val zombieRecovery = engine.game?.kind == GameKind.ZOMBIE_STREET
-        val scenarioStart = if (zombieRecovery) rosterFirstJoinMs else rosterSecondJoinMs
+        val soloRecovery = engine.game?.kind == GameKind.ZOMBIE_STREET || engine.game?.kind == GameKind.RETRO_SONIC
+        val scenarioStart = if (soloRecovery) rosterFirstJoinMs else rosterSecondJoinMs
         val elapsed = scenarioStart?.let { (now - it) / 1000f } ?: 0f
         val bitmap = rosterBackdrops[rosterBackdropIndex]
         rosterBackdropIndex = (rosterBackdropIndex + 1) % rosterBackdrops.size
@@ -215,7 +215,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
             canvas.drawRoundRect(center - 51f, 263f, center + 51f, 423f, 15f, 15f, paint)
             canvas.drawCircle(center, 209f, 31f, paint)
         }
-        if (zombieRecovery) {
+        if (soloRecovery) {
             // Keep the player hidden past the old timeout, with a bystander at the old location.
             when {
                 elapsed < 2.8f -> person(0.31f, 0xFFEF4454.toInt(), raised = firstHandUp)
@@ -312,6 +312,21 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 buildStandingPose(baseCx + bump, baseHipY - jump, torso, leftHand, rightHand, mirror,
                     leftFootTarget = Point(baseCx - torso * 0.28f - 18f, footY - kickLift - jump),
                     rightFootTarget = Point(baseCx + torso * 0.28f + 18f, footY - jump))
+            }
+            is com.activekids.game.motion.RetroSonicGame -> {
+                // The bundled course is played by poses only. Imported games get a neutral stance.
+                val time = game.practiceTimeMs?.let { (it % 16_000L) / 1000f } ?: 0f
+                fun hold(from: Float, to: Float) = (minOf(time - from, to - time) / .14f).coerceIn(0f, 1f)
+                fun hop(at: Float) = sin(((time - at) / .5f).coerceIn(0f, 1f) * Math.PI).toFloat()
+                val walk = -hold(.6f, 1.85f) + hold(2.23f, 2.63f) + hold(3.39f, 4.13f) +
+                    hold(4.71f, 6.22f) - hold(7.55f, 8.1f) - hold(8.8f, 9.64f) -
+                    hold(10.25f, 11.1f) - hold(11.65f, 12.17f) + hold(13.5f, 14.75f)
+                val cx = baseCx + walk * torso * .76f
+                val lift = torso * .48f * (hop(2.17f) + hop(3.34f) + hop(7.52f) + hop(8.8f) + hop(9.97f) + hop(13.5f))
+                val hip = baseHipY - lift + torso * .89f * (hold(6.36f, 7.1f) + hold(12.35f, 13.16f))
+                val foot = baseHipY + torso * 1.28f + 12f - lift
+                buildStandingPose(cx, hip, torso, Point(cx - 124f, hip - 80f), Point(cx + 124f, hip - 80f), mirror,
+                    leftFootTarget = Point(cx - 81f, foot), rightFootTarget = Point(cx + 81f, foot))
             }
             is TaekwondoDojoGame -> {
                 val lane = GameSpace.WIDTH / totalPlayers

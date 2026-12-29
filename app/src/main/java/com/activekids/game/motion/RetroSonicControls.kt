@@ -48,6 +48,7 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
     private var crouchDurationMs = 0L
     private var spinDashCycleMs = 0L
 
+    private var waitForLoweredHand = true
     private var handUpMs = 0L
     private var startPulseMs = 0L
     private var startCooldownMs = 0L
@@ -69,6 +70,7 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
         ducking = false
         crouchDurationMs = 0L
         spinDashCycleMs = 0L
+        waitForLoweredHand = true
         handUpMs = 0L
         startPulseMs = 0L
         startCooldownMs = 0L
@@ -102,6 +104,7 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
             ducking = false
             crouchDurationMs = 0L
             spinDashCycleMs = 0L
+            waitForLoweredHand = true
             handUpMs = 0L
             motion.clearMotion()
             jump.reset()
@@ -222,9 +225,12 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
         val handThreshold = pose.shoulderCenter.y - pose.torsoHeight * 0.32f
         val anyHandUp = (pose.left.hand != null && pose.left.hand.y < handThreshold) ||
             (pose.right.hand != null && pose.right.hand.y < handThreshold)
-        if (anyHandUp && !ducking && !airborneAfterTrigger && startCooldownMs <= 0L) {
+        // A hand still raised after joining or resuming must not immediately pause the console.
+        if (!anyHandUp && (pose.left.hand != null || pose.right.hand != null)) waitForLoweredHand = false
+        if (anyHandUp && !waitForLoweredHand && !ducking && !airborneAfterTrigger && startCooldownMs <= 0L) {
             handUpMs += dt
             if (handUpMs >= requiredHoldMs) {
+                waitForLoweredHand = true
                 startPulseMs = START_PULSE_MS
                 startCooldownMs = START_COOLDOWN_MS
                 handUpMs = 0L

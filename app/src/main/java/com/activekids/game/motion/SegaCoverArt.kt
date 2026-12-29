@@ -40,6 +40,7 @@ object SegaCoverArt {
      * or returns `null` if it's a title not bundled offline.
      */
     internal fun bundledAssetKey(title: String, fileName: String): String? {
+        if (fileName == GenesisRomLibrary.PRACTICE_FILE && title == "Sky Relay") return "sky_relay"
         val norm = normalize("$title $fileName")
         val ext = fileName.substringAfterLast('.', "").lowercase()
         val isGameGear = ext == "gg" || norm.contains("game gear") || norm.endsWith(" gg") || norm.contains(" gg ")

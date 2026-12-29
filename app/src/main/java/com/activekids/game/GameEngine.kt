@@ -542,6 +542,7 @@ class GameEngine(
         segaRoms = lib.listRoms()
         if (segaRomSelection?.id == romId) {
             segaRomSelection = lib.selectedRom()
+            segaRomSelection?.let { (game as? RetroSonicGame)?.loadRom(it) }
         }
         touchInteraction()
         publishStatus(_status.value.trackingFps)
@@ -935,6 +936,7 @@ class GameEngine(
                 rosterToastMs = 2_000L
             }
             for (slot in rosterUpdate.resumedSlots) {
+                if (currentGame is RetroSonicGame) currentGame.reclaimControls()
                 if (s.soundOn) sound.play(SoundFx.Sfx.GO)
                 rosterToastText = tr(
                     "★ PLAYER ${slot + 1} RESUMED! ★",
@@ -971,7 +973,9 @@ class GameEngine(
         val holdingForMissingPlayers = usesLiveRoster && !menuVisible && s.pauseWhenPlayerLeaves &&
             !roster.waitingForFirstPlayer && !roster.hasActivePlayers
         val pausedByAbsence = playerPaused || holdingForMissingPlayers
-        if (g != null && !prox.isGamePaused && !waitingForFirstJoin && !pausedByAbsence && !menuSuspended) {
+        val suspended = prox.isGamePaused || waitingForFirstJoin || pausedByAbsence || menuSuspended
+        if (g is RetroSonicGame) g.suspendAudio(suspended)
+        if (g != null && !suspended) {
             try {
                 if (finishedBeforeUpdate) g.animateResults(dtMs)
                 else {

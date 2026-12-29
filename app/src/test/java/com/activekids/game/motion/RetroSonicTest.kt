@@ -823,6 +823,41 @@ class RetroSonicTest {
     }
 
     @Test
+    fun `one long raised hand produces only one START until lowered`() {
+        val controls = RetroSonicControls()
+        controls.update(16L, makePose())
+        val high = makePose(leftHandY = 220f, rightHandY = 540f)
+        var starts = 0
+        var last = false
+        repeat(360) {
+            val next = controls.update(25, high).startPulsing
+            if (next && !last) starts++
+            last = next
+        }
+        assertEquals(1, starts)
+        controls.update(25L, makePose())
+        assertTrue(List(70) { controls.update(25L, high).startPulsing }.any { it })
+    }
+
+    @Test
+    fun `holding the enrolling hand up does not immediately pause the cartridge`() {
+        val controls = RetroSonicControls()
+        repeat(100) {
+            assertFalse(controls.update(25, makePose(leftHandY = 220f, rightHandY = 540f)).startPulsing)
+        }
+    }
+
+    @Test
+    fun `selecting unrelated files leaves the current game and quick save alone`() {
+        val lib = GenesisRomLibrary(tempFolder.newFolder("keep"))
+        val entry = lib.importBytes("game.bin", makeFakeSegaRom("TEST GAME")).getOrThrow()
+        lib.saveState(entry.id, byteArrayOf(42))
+        assertTrue(lib.importBytes("notes.txt", ByteArray(20000)).isFailure)
+        assertEquals(entry.id, lib.selectedRom()?.id)
+        assertArrayEquals(byteArrayOf(42), lib.loadState(entry.id))
+    }
+
+    @Test
     fun `GenesisRomLibrary imports md and zip ROMs, parses title, and persists save states`() {
         val lib = GenesisRomLibrary(tempFolder.newFolder("roms"))
         val romBytes = makeFakeSegaRom("SONIC THE HEDGEHOG 2")
@@ -1001,5 +1036,99 @@ class RetroSonicTest {
         assertEquals("aladdin", SegaCoverArt.bundledAssetKey("ALADDIN", "aladdin.md"))
         assertEquals("castle_of_illusion", SegaCoverArt.bundledAssetKey("CASTLE OF ILLUSION", "castle.bin"))
         assertEquals("sonic_knuckles", SegaCoverArt.bundledAssetKey("SONIC & KNUCKLES", "s_k.md"))
+    }
+
+    @Test
+    fun `reclaimed seat starts at its new centre even with a hand still raised`() {
+        val controls = RetroSonicControls()
+        controls.update(16, makePose(hipX = 500f))
+        assertTrue(controls.update(16, makePose(hipX = 720f)).movingRight)
+        controls.reset()
+        repeat(120) {
+            assertEquals(0, controls.update(25, makePose(hipX = 1400f, rightHandY = 180f)).buttonMask)
+        }
+        assertEquals(0, controls.update(16, makePose(hipX = 1340f)).buttonMask)
+        assertTrue(controls.update(16, makePose(hipX = 1120f)).movingLeft)
+    }
+
+    @Test
+    fun `bundled cartridge works offline and its state is independent of the import with the same title`() {
+        val directory = tempFolder.newFolder("practice")
+        val lib = GenesisRomLibrary(directory, includePractice = true)
+        val builtIn = requireNotNull(lib.selectedRom())
+        assertTrue(builtIn.isPractice)
+        val rom = java.io.File("src/main/assets", builtIn.fileName).readBytes()
+        assertEquals(builtIn.sizeBytes, rom.size.toLong())
+        val (staged, contents) = lib.stagePractice(rom.inputStream())
+        assertArrayEquals(rom, contents)
+        assertTrue(staged.isFile)
+        assertEquals(builtIn.fileName, staged.name)
+        assertArrayEquals(rom, staged.readBytes())
+        assertEquals(listOf(builtIn), lib.listRoms())
+        assertEquals("SKY RELAY", GenesisRomLibrary.parseHeaderTitle(rom))
+        assertEquals("sky_relay", SegaCoverArt.bundledAssetKey(builtIn.title, builtIn.fileName))
+        lib.saveState(builtIn.id, byteArrayOf(7, 4))
+        val imported = lib.importBytes("copy.bin", rom).getOrThrow()
+        assertFalse(imported.isPractice)
+        assertEquals(imported.id, GenesisRomLibrary(directory, includePractice = true).selectedRom()?.id)
+        assertEquals(listOf(imported.id, builtIn.id), lib.listRoms().map { it.id })
+        lib.saveState(imported.id, byteArrayOf(6))
+        lib.deleteRom(builtIn.id)
+        assertArrayEquals(byteArrayOf(6), lib.loadState(imported.id))
+        lib.deleteRom(imported.id)
+        assertEquals(builtIn.id, lib.selectedRom()?.id)
+        assertTrue(runCatching { lib.saveState(builtIn.id, byteArrayOf()) }.isFailure)
+        assertArrayEquals(byteArrayOf(7, 4), lib.loadState(builtIn.id))
+        assertFalse(directory.listFiles().orEmpty().any { it.extension == "tmp" })
+    }
+
+    @Test
+    fun `display steps retain every console frame and pause adds no time`() {
+        for (fps in listOf(50.0, 59.92, 60.0)) {
+            for (dt in listOf(8L, 16L, 50L, 100L)) {
+                val clock = GenesisFrameClock()
+                var run = 0
+                repeat((10_000 / dt).toInt()) {
+                    run += clock.advance(dt, fps)
+                    assertEquals(0, clock.advance(0, fps))
+                }
+                assertEquals((fps * 10).toInt(), run)
+                clock.advance(15, fps)
+                clock.reset()
+                assertEquals(0, clock.advance(8, fps))
+            }
+        }
+    }
+
+    @Test
+    fun `nonblocking writes preserve the unwritten tail in order until reset`() {
+        val queue = GenesisAudioQueue()
+        val heard = mutableListOf<Short>()
+        var next = 0
+        fun write(limit: Int) = queue.pump({ samples ->
+            repeat(6) { samples[it] = (next++).toShort() }
+            6
+        }) { data, offset, size ->
+            val written = minOf(size, limit)
+            repeat(written) { heard.add(data[offset + it]) }
+            written
+        }
+        assertEquals(2, write(2))
+        assertEquals(0, write(0))
+        assertEquals(4, write(20))
+        assertEquals(2, write(2))
+        assertEquals((0..7).map { it.toShort() }, heard)
+        queue.reset()
+        assertEquals(2, write(2))
+        assertEquals(13.toShort(), heard.last())
+    }
+
+    @Test
+    fun `cartridge stereo mix respects muted and disabled outputs`() {
+        val settings = AppSettings(musicVolumePercent = 25f, effectsVolumePercent = 70f)
+        assertEquals(.7f, settings.genesisGain)
+        assertEquals(.25f, settings.copy(soundOn = false).genesisGain)
+        assertEquals(0f, settings.copy(musicOn = false, soundOn = false).genesisGain)
+        assertEquals(0f, settings.copy(musicOn = false, effectsVolumePercent = 0f).genesisGain)
     }
 }
