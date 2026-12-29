@@ -6,17 +6,7 @@ import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
 import kotlin.math.roundToInt
 
-/** What an act asks for. The goal counts coins, freed animals, hits on the boss, or canyon passes in flight. */
-enum class TrailMission(private val enTitle: String, private val faTitle: String) {
-    COINS("Collect coins", "سکه جمع کن"),
-    FRIENDS("Free the animals", "حیوان‌ها را آزاد کن"),
-    BOSS("Beat the boss", "غول آخر را شکست بده"),
-    FLIGHT("Clear obstacles", "از موانع رد شو");
-
-    val title: String get() = tr(enTitle, faTitle)
-}
-
-/** One act of a level: every level has three, each with a checkpoint in the middle and a goal of its own. */
+/** Each act is a separate race with its own course and music. */
 data class TrailStage(val zone: TrailZone, val act: Int) {
     init {
         require(act in 1..ACTS)
@@ -25,7 +15,6 @@ data class TrailStage(val zone: TrailZone, val act: Int) {
     val index get() = zone.ordinal * ACTS + act - 1
     val nextInWorld: TrailStage? get() = if (act < ACTS) TrailStage(zone, act + 1) else null
     val isFlight get() = zone.flight
-    val mission get() = if (isFlight) TrailMission.FLIGHT else TrailMission.entries[act - 1]
     val next: TrailStage? get() = (index + 1).takeIf { it < COUNT }?.let(::at)
     val label: String get() = "${AppLocale.num(zone.ordinal + 1)}-${AppLocale.num(act)}"
     val title: String get() {
@@ -62,17 +51,6 @@ data class TrailStage(val zone: TrailZone, val act: Int) {
     /** How crowded the road is, 1..3. The first level stays easy; from the third on it is full. */
     internal val intensity get() = 1 + (index / ACTS + (act - 1) / 2).coerceAtMost(2)
 
-    /** What to do, in a few words. */
-    internal fun missionText(goal: Int) = if (mission == TrailMission.BOSS) mission.title else "${mission.title}: ${AppLocale.num(goal)}"
-
-    /** What [mission] asks for in an act of [actSeconds]. */
-    internal fun goal(settings: AppSettings, difficulty: GameDifficulty, actSeconds: Int): Int = when (mission) {
-        TrailMission.COINS -> (actSeconds / 60f * settings.runnerCoinGoal * difficulty.goalMultiplier).roundToInt()
-        TrailMission.FRIENDS -> (actSeconds / settings.runnerFriendSeconds.toFloat() * FRIEND_SHARE * difficulty.goalMultiplier).roundToInt()
-        TrailMission.BOSS -> settings.runnerBossHits
-        TrailMission.FLIGHT -> JetstreamRace.cruisePasses(flightSettings(settings, difficulty), actSeconds * 1000L)
-    }.coerceAtLeast(1)
-
     /** Scales jet speed, lean sensitivity and hazard width for the act and difficulty. */
     internal fun flightSettings(settings: AppSettings, difficulty: GameDifficulty): AppSettings {
         val speedScale = when (difficulty) {
@@ -104,8 +82,6 @@ data class TrailStage(val zone: TrailZone, val act: Int) {
     companion object {
         const val ACTS = 3
         val COUNT = TrailZone.entries.size * ACTS
-        /** Share of the animals on the road that have to be freed. */
-        private const val FRIEND_SHARE = 0.45f
         fun actSeconds(settings: AppSettings) = settings.runnerZoneMinutes * 60 / ACTS
 
         val FIRST = TrailStage(TrailZone.entries.first(), 1)

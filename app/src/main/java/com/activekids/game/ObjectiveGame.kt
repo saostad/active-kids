@@ -14,7 +14,6 @@ import com.activekids.game.motion.MagicPianoLibrary
 import com.activekids.game.motion.MagicPianoGame
 import com.activekids.game.motion.BalloonVolleyGame
 import com.activekids.game.motion.TrailDashGame
-import com.activekids.game.motion.TrailMission
 import com.activekids.game.motion.TrailStart
 import com.activekids.game.motion.PenguinParadeLogic
 import com.activekids.i18n.AppLocale
@@ -34,6 +33,7 @@ internal enum class RoundResult(
     private val faReason: String,
 ) {
     WON("Goal reached!", "به هدف رسیدی!", "You won this round!", "این دور را بردی!"),
+    PLACED("Race finished", "پایان مسابقه", "You crossed the finish line!", "از خط پایان گذشتی!"),
     TIME_OUT("Time's up!", "وقت تمام شد!", "Almost there — try again to reach the goal!", "خیلی نزدیک بودی — دوباره تلاش کن تا به هدف برسی!"),
     TOO_MANY_MISTAKES("Out of hearts!", "قلب‌ها تمام شد!", "You reached the mistake limit.", "همه قلب‌ها از دست رفت."),
     PLAYER_LEFT("Round paused out", "دور متوقف شد", "A player stayed out of view too long.", "بازیکن بیش از حد از کادر دوربین خارج بود.");
@@ -46,6 +46,7 @@ internal data class RoundGoal(
     val target: Int, val shared: Boolean, val mistakeLimit: Int?, val returnMs: Long?,
     val earliestWinMs: Long, val practiceMs: Long, val heartRecoveryMs: Long,
     val playFullRound: Boolean = true,
+    val race: Boolean = false,
 )
 
 internal class HeartPool(private val limit: Int) {
@@ -85,7 +86,7 @@ internal class ObjectiveLogic(private val goal: RoundGoal) {
     private var playedMs = 0L
     val winSecondsLeft: Long get() = if (goal.playFullRound) 0L else seconds(goal.earliestWinMs - playedMs)
     val practiceSecondsLeft: Long get() = if (goal.mistakeLimit == null) 0 else seconds(goal.practiceMs - playedMs)
-    val goalMet get() = points >= goal.target
+    val goalMet get() = !goal.race && points >= goal.target
     val returnSecondsLeft: Long? get() = goal.returnMs?.takeIf { waitingMs > 0L }?.let { seconds(it - waitingMs) }
 
     /**
@@ -108,7 +109,7 @@ internal class ObjectiveLogic(private val goal: RoundGoal) {
     }
 
     /** Returns whether the update cost a heart in any pool. */
-    fun advance(summary: GameSummary, dtMs: Long): Boolean {
+    fun advance(summary: GameSummary, dtMs: Long, finishPlace: Int? = null): Boolean {
         if (result != null) return false
         val playing = summary.phase == "Playing" || summary.phase == "Finished"
         if (playing) {
@@ -138,6 +139,11 @@ internal class ObjectiveLogic(private val goal: RoundGoal) {
             remainingMistakes == 0 -> RoundResult.TOO_MANY_MISTAKES
             goalMet && (canWinEarly || summary.secondsLeft == 0) -> RoundResult.WON
             returnLimit != null && waitingMs >= returnLimit -> RoundResult.PLAYER_LEFT
+            goal.race -> when (finishPlace) {
+                null -> null
+                1 -> RoundResult.WON
+                else -> RoundResult.PLACED
+            }
             summary.secondsLeft == 0 -> RoundResult.TIME_OUT
             else -> null
         }
@@ -246,13 +252,10 @@ internal class ObjectiveGame(
     playableMs: Long = settings.roundSeconds * 1000L,
 ) : Game {
     override val kind get() = innerGame.kind
-    /** An act of Trail Dash has a mission of its own instead of a score to reach. */
     private val trail = (innerGame as? TrailDashGame)?.takeIf { it.stage != null }
-    private val mission get() = trail?.stage?.mission
     private val goal = kind.roundGoal(settings, playableMs).let {
-        // A fallen boss ends the act at once; the other missions run to the finish.
         when {
-            trail != null -> it.copy(target = trail.missionGoal, playFullRound = mission != TrailMission.BOSS, earliestWinMs = 0L)
+            trail != null -> it.copy(race = true)
             innerGame is MagicPianoGame -> it.copy(target = innerGame.noteTarget(it.target))
             else -> it
         }
@@ -266,7 +269,7 @@ internal class ObjectiveGame(
     val nextTrailStart: TrailStart?
         get() = when {
             trail == null || !roundFinished -> null
-            won -> trail.stage?.nextInWorld?.let { TrailStart(it) }
+            won || objective.result == RoundResult.PLACED -> trail.stage?.nextInWorld?.let { TrailStart(it) }
             else -> trail.again
         }
     private var checkpointSaved = false
@@ -311,7 +314,7 @@ internal class ObjectiveGame(
         innerGame.update(dtMs, players, transform, settings)
         current = innerGame.summary()
         maxStreak = maxOf(maxStreak, current.streak)
-        val heartLost = objective.advance(current, dtMs)
+        val heartLost = objective.advance(current, dtMs, trail?.finishPlace)
         (innerGame as? EliminationAwareGame)?.setEliminatedPlayers(objective.eliminatedSlots)
         (innerGame as? TrailDashGame)?.showHearts(objective.playerRemainingMistakes, goal.mistakeLimit, objective.practiceSecondsLeft)
         val newlyEliminated = objective.eliminatedSlots - prevEliminated
@@ -327,7 +330,7 @@ internal class ObjectiveGame(
                 else -> progressRepo?.recordRound(kind, objective.points, goal.target, won, maxStreak)
             }
             trail?.stage?.let { stage ->
-                if (won) progressRepo?.finishTrailStage(stage, trailStars) else trail.again?.let { progressRepo?.saveTrailStart(it) }
+                if (won || result == RoundResult.PLACED) progressRepo?.finishTrailStage(stage, trailStars) else trail.again?.let { progressRepo?.saveTrailStart(it) }
             }
             if (won) {
                 celebrationFx.confettiShower(GameSpace.WIDTH, 55)
@@ -339,6 +342,8 @@ internal class ObjectiveGame(
                     })
                 }
                 if (trail?.winner?.computer == null) sound.speak(VoiceCue.VICTORY, interrupt = true)
+            } else if (result == RoundResult.PLACED) {
+                if (settings.soundOn) sound.play(SoundFx.Sfx.FINISH)
             } else {
                 if (settings.soundOn) sound.play(if (trail?.isFlight == true) SoundFx.Sfx.JET_LOSS else SoundFx.Sfx.LOSS)
                 if (result == RoundResult.TIME_OUT) sound.speak(VoiceCue.TIMES_UP, interrupt = true)
@@ -368,19 +373,19 @@ internal class ObjectiveGame(
         }
     }
 
-    /** Trail Dash gives its stars for the hearts that are left. */
-    private val trailStars: Int
-        get() {
-            val limit = goal.mistakeLimit ?: return if (won) 3 else 0
-            val left = objective.remainingMistakes ?: limit
-            return if (!won) 0 else if (left >= limit) 3 else if (left * 2 >= limit) 2 else 1
-        }
+    /** A completed race always opens the next act. Only first place counts as a win. */
+    private val trailStars get() = when (trail?.finishPlace) {
+        null -> 0
+        1 -> 3
+        2 -> 2
+        else -> 1
+    }
 
     private val threeStarTarget = maxOf(goal.target + 2, ceil(goal.target * 1.85).toInt())
 
     private val progressLabel: String
         get() = when {
-            mission != null -> "${mission?.title}: ${AppLocale.num(objective.points)} / ${AppLocale.num(goal.target)}"
+            trail != null -> trail.raceStatus
             innerGame is MagicPianoGame && !objective.goalMet -> tr("Notes  ${objective.points} / ${goal.target}",
                 "نت  ${AppLocale.num(objective.points)} / ${AppLocale.num(goal.target)}")
             objective.goalMet && objective.result == null && !goal.playFullRound && objective.winSecondsLeft > 0 ->
@@ -418,7 +423,7 @@ internal class ObjectiveGame(
     }
 
     override fun summary() = current.copy(
-        phase = objective.result?.title ?: current.phase,
+        phase = if (trail != null && roundFinished) trail.raceHeadline ?: objective.result!!.title else objective.result?.title ?: current.phase,
         secondsLeft = if (objective.result == null) current.secondsLeft else 0,
         goal = listOfNotNull(progressLabel, livesSummaryText, returnPrompt).joinToString("  •  "),
     )
@@ -432,7 +437,7 @@ internal class ObjectiveGame(
             if (firstPersonRideActive && split) {
                 // Every player's view shows their own hearts.
             } else if (firstPersonRideActive) {
-                // Trail Dash shows its mission in large on the other side; hide hearts during the boarding intro.
+                // Hide hearts during the boarding intro.
                 if (trail?.isBoarding != true) {
                     val status = listOfNotNull(progressLabel.takeIf { trail == null }, livesSummaryText).joinToString("    ·    ")
                     ArcadeArt.drawOutlinedText(canvas, status, GameSpace.WIDTH - 44f, 64f, 30f, Color.WHITE, Paint.Align.RIGHT)
@@ -672,21 +677,18 @@ internal class ObjectiveGame(
         ArcadeArt.drawOutlinedText(canvas, kind.title.uppercase(), center, 117f, 36f, Color.WHITE, outlineWidth = 4f)
 
         // Big celebratory banner
-        val race = (innerGame as? TrailDashGame)?.takeIf { it.standings.size > 1 }
+        val race = trail
         val headline = race?.raceHeadline ?: if (won) tr("VICTORY!", "پیروزی!") else result.title.uppercase()
         val headlineColor = if (race?.winner?.computer != null) 0xFFFFD166.toInt() else if (won) 0xFF7BF1A8.toInt() else 0xFFFFCA80.toInt()
         val headlineSize = if (headline.length > 12) 92f else 110f
         ArcadeArt.drawOutlinedText(canvas, headline, center, 245f, headlineSize, headlineColor, outlineWidth = 9f)
         val next = nextTrailStart
         val reason = when {
-            race != null && result == RoundResult.TIME_OUT -> tr("Mission incomplete · Try again", "مأموریت کامل نشد · دوباره تلاش کن")
-            race != null && !won -> result.title
-            race != null && race.stage == null -> tr("Mission complete", "مأموریت کامل شد")
-            race != null && next != null -> tr("Mission complete · Next ${next.stage.title}", "مأموریت کامل شد · بعدی ${next.stage.title}")
-            won && next != null -> tr("Next: ${next.stage.title} · ${next.stage.mission.title}", "بعدی: ${next.stage.title} · ${next.stage.mission.title}")
-            won && trail != null -> tr("World complete! Choose another world.", "این دنیا تمام شد! دنیای بعدی را انتخاب کن.")
-            next?.checkpoint == true -> tr("Go on from the checkpoint with full hearts", "از نقطه ذخیره با قلب‌های کامل ادامه بده")
-            next != null -> next.stage.mission.title
+            race != null && race.finishPlace != null -> listOfNotNull(
+                race.raceStatus, next?.let { tr("Next · ${it.stage.title}", "بعدی · ${it.stage.title}") }
+            ).joinToString("  ·  ")
+            race != null && next?.checkpoint == true -> tr("Retry from the checkpoint", "دوباره از ایستگاه میانی شروع کن")
+            race != null -> race.stage?.title.orEmpty()
             result == RoundResult.PLAYER_LEFT || won -> result.reason
             innerGame is com.activekids.game.motion.TimedMotionGame -> innerGame.countdownCaption
             kind == GameKind.BUBBLE_POP -> tr("Pop a rainbow bubble to double your points.", "حباب رنگین‌کمانی را بترکان تا امتیازت دو برابر شود.")
@@ -694,8 +696,13 @@ internal class ObjectiveGame(
         }
         ArcadeArt.drawOutlinedText(canvas, reason, center, 308f, 38f, 0xFFDCE8FA.toInt(), outlineWidth = 4f)
 
+        if (race != null) {
+            if (race.standings.isNotEmpty()) race.drawFinish(canvas)
+            return
+        }
+
         // 3 Star Medals
-        val starsEarned = outcomeRecord?.starsEarned ?: if (trail != null) trailStars else StarRating.compute(objective.points, goal.target, won)
+        val starsEarned = outcomeRecord?.starsEarned ?: StarRating.compute(objective.points, goal.target, won)
         for (i in 0 until 3) {
             val sx = center + (i - 1) * 140f
             val sy = if (i == 1) 412f else 428f
@@ -724,7 +731,7 @@ internal class ObjectiveGame(
             val earned = AppLocale.num(objective.points)
             val needed = AppLocale.num(goal.target)
             tr("Goal  $earned / $needed   ·   $returns returns", "هدف  $earned / $needed   ·   $returns برگشت")
-        } else if (trail != null) "${trail.stage?.title}   •   $progressLabel" else tr(
+        } else tr(
             "${if (goal.shared) "Team Score" else "Best Score"}: ${objective.points}   •   Goal: ${goal.target}",
             "${if (goal.shared) "امتیاز تیم" else "بهترین امتیاز"}: ${AppLocale.num(objective.points)}   •   هدف: ${AppLocale.num(goal.target)}",
         )
@@ -737,10 +744,6 @@ internal class ObjectiveGame(
             ArcadeArt.drawOutlinedText(canvas, tr("Best Streak: ×$maxStreak", "بهترین پیاپی: ×${AppLocale.num(maxStreak)}"), center, 595f, 34f, 0xFF93C5FD.toInt(), outlineWidth = 4f)
         }
 
-        if (race != null) {
-            race.drawFinish(canvas)
-            return
-        }
 
         // Player podium chips
         val scores = current.scores

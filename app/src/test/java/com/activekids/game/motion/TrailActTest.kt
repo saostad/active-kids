@@ -23,22 +23,21 @@ class TrailActTest {
     private val center = Point(950f, 690f)
 
     private inner class Act(
-        val stage: TrailStage, checkpoint: Boolean = false, done: Int = 0, seed: Int = 5, val skill: Float = 0.85f, level: GameDifficulty = GameDifficulty.MEDIUM,
+        val stage: TrailStage, checkpoint: Boolean = false, seed: Int = 5, val skill: Float = 0.85f, level: GameDifficulty = GameDifficulty.MEDIUM,
         val step: Long = 16L, base: AppSettings = settings,
     ) {
         val tuned = base.withDifficulty(GameKind.TRAIL_DASH, level).effectiveFor(GameKind.TRAIL_DASH)
         val seconds = TrailStage.actSeconds(base)
-        val goal = stage.goal(tuned, level, seconds)
         val actMs = seconds * 1000L
         private val random = Random(seed)
         private val mpm = tuned.runnerSpeedKmh / 3_600f
         private val every = tuned.runnerSpecialSeconds * 1000f * mpm
         private val startMs = if (checkpoint) actMs / 2 else 0L
-        val plan = TrailPlan(seed, mpm, (startMs + 3_000f) * mpm + every * 0.8f, every, tuned.runnerBranchSeconds * 1000f * mpm, stage.zone, stage.act)
+        val plan = TrailPlan(seed, mpm, (startMs + 3_000f) * mpm + every * 0.8f, every, tuned.runnerBranchSeconds * 1000f * mpm, stage.zone, stage.act, finish = actMs * mpm)
         val trail = TrailDashLogic(
             approachMs = (tuned.runnerApproachSeconds * 1000f).toLong(), spacingMs = (tuned.runnerSpacingSeconds * 1000f).toLong(),
             stepFraction = tuned.runnerStepPercent / 100f, jumpFraction = tuned.runnerJumpPercent / 100f, jumpMs = (tuned.runnerJumpSeconds * 1000f).toLong(),
-            random = Random(seed), enableAdvancedFeatures = true, stage = stage, actMs = actMs, startMs = startMs, doneBefore = done,
+            random = Random(seed), enableAdvancedFeatures = true, stage = stage, actMs = actMs, startMs = startMs,
             speedGain = tuned.runnerSpeedGainPercent / 100f, plan = plan, nearMissMs = tuned.runnerNearMissMs.toLong(),
             heartIntervalMs = tuned.runnerHeartIntervalSeconds * 1000L, heartProtectionMs = tuned.heartRecoveryMs,
             crossTrackExtraMs = (tuned.runnerCrossTrackExtraSeconds * 1000f).toLong(),
@@ -46,9 +45,9 @@ class TrailActTest {
         val events = ArrayList<Pair<Long, TrailEvent>>()
         val roads = HashSet<TrailRoadKind>()
         /** The hearts, counted by the same rules as in a real round. */
-        private val round = ObjectiveLogic(GameKind.TRAIL_DASH.roundGoal(base.withDifficulty(GameKind.TRAIL_DASH, level), actMs).copy(target = goal))
+        private val round = ObjectiveLogic(GameKind.TRAIL_DASH.roundGoal(base.withDifficulty(GameKind.TRAIL_DASH, level), actMs).copy(race = true))
         val hearts get() = checkNotNull(round.remainingMistakes)
-        val won get() = trail.missionDone >= goal && hearts > 0
+        val won get() = trail.course >= actMs && hearts > 0
         private var x = 0f
         private var goalX = 0f
         private var decideAt = 0L
@@ -58,7 +57,7 @@ class TrailActTest {
         private var slip = false
 
         fun play(until: (Act) -> Boolean = { false }) {
-            while (trail.elapsedMs < actMs && !until(this)) tick()
+            while (trail.course < actMs && !until(this)) tick()
         }
 
         private fun tick() {
@@ -68,11 +67,10 @@ class TrailActTest {
             val row = trail.obstacles.firstOrNull { it.arrivesAtMs > course && trail.onPath(it.road, it.arrivesAtMs) }
             val blocked = if (row == null) emptyList() else trail.obstacles.filter { it.arrivesAtMs == row.arrivesAtMs && it.road == row.road }
             // Whoever has to free animals goes for the animal, not for the coins beside it.
-            val friend = trail.trackItems.firstOrNull { it.kind == TrailTrackItemKind.FRIEND && ahead(it.arrivesAtMs) in 200L..1_500L && trail.onPath(it.road, it.arrivesAtMs) }
-            val wanted = friend?.let { Triple(it.lane, it.arrivesAtMs, it.road) } ?: (trail.trackItems.filter { it.kind != TrailTrackItemKind.DASH_PAD }.map { Triple(it.lane, it.arrivesAtMs, it.road) } +
+            val wanted = (trail.trackItems.filter { it.kind != TrailTrackItemKind.DASH_PAD }.map { Triple(it.lane, it.arrivesAtMs, it.road) } +
                 trail.coins.map { Triple(it.lane, it.arrivesAtMs, it.road) })
                 .filter { ahead(it.second) in 200L..1_500L && trail.onPath(it.third, it.second) }.minByOrNull { it.second }
-            val rowSoon = row != null && ahead(row.arrivesAtMs) < 1_300L && (friend == null || friend.arrivesAtMs > row.arrivesAtMs - 500L)
+            val rowSoon = row != null && ahead(row.arrivesAtMs) < 1_300L
             val target: Any? = if (rowSoon) row?.arrivesAtMs else wanted?.first
             if (target != seen) {
                 seen = target
@@ -99,7 +97,7 @@ class TrailActTest {
             if (skill > 0f && fork?.kind == TrailSpecial.HIGH_ROAD && fork.start - course * plan.metresPerMs in 0f..9f && now - jumpAt > 700L) jumpAt = now
             val up = ((now - jumpAt) / 400f).let { if (it < 0f || it > 1f) 0f else kotlin.math.sin(it * Math.PI.toFloat()) * 0.45f }
             val down = if (now < duckUntil) 0.3f else 0f
-            if (trail.heldPowerUp != null && now % 2_000L < step) trail.triggerPowerUp()
+            if (skill > 0f && trail.heldPowerUp != null && now % 2_000L < step) trail.triggerPowerUp()
             trail.runnersMissingHearts = round.heartRecoveryEligible(listOf(0))
             trail.advance(step, Point(center.x + x * torso, center.y - (up - down) * torso))
             for (e in trail.events) {
@@ -111,7 +109,7 @@ class TrailActTest {
         }
 
         fun count(type: TrailEventType) = events.count { it.second.type == type }
-        val summary get() = "${stage.label} seed: ${trail.missionDone}/$goal, ${count(TrailEventType.HIT)} hits, $hearts hearts left, roads $roads, " + TrailEventType.entries.filter { count(it) > 0 }.joinToString { "$it ${count(it)}" }
+        val summary get() = "${stage.label} seed: ${trail.courseMs}/$actMs, ${count(TrailEventType.HIT)} hits, $hearts hearts left, roads $roads, " + TrailEventType.entries.filter { count(it) > 0 }.joinToString { "$it ${count(it)}" }
     }
 
     /** Rounding once put the next row back into the fork it had just left, and the round filled that fork until the memory was full. */
@@ -126,23 +124,23 @@ class TrailActTest {
     @Test
     fun everyKindOfActCanBeWonAndIsNotWonByStandingStill() {
         for (zone in TrailZone.running) for (act in 1..3) for (level in GameDifficulty.entries) {
-            val played = Act(TrailStage(zone, act), level = level).apply { play { it.stage.mission == TrailMission.BOSS && it.trail.missionDone >= it.goal } }
+            val played = Act(TrailStage(zone, act), level = level).apply { play() }
             assertTrue(played.summary, played.won)
         }
         // And with the fewest hearts a family has set.
         for (act in 1..3) for (level in GameDifficulty.entries) {
             val few = Act(TrailStage(TrailZone.COPPER_MINE, act), level = level, base = settings.copy(mistakeLimit = 5, hazardPracticeSeconds = 10))
-                .apply { play { it.stage.mission == TrailMission.BOSS && it.trail.missionDone >= it.goal } }
+                .apply { play() }
             assertTrue(few.summary, few.won)
         }
         // Someone who does the wrong thing every other time still gets through on the middle setting.
         for (act in 1..3) {
-            val slow = Act(TrailStage(TrailZone.SKY_SANCTUARY, act), skill = 0.5f).apply { play { it.stage.mission == TrailMission.BOSS && it.trail.missionDone >= it.goal } }
+            val slow = Act(TrailStage(TrailZone.SKY_SANCTUARY, act), skill = 0.5f).apply { play() }
             assertTrue(slow.summary, slow.won)
         }
         for (act in 1..3) {
             val idle = Act(TrailStage(TrailZone.EMERALD_COAST, act), skill = -1f).apply { play() }
-            assertTrue(idle.summary, idle.trail.missionDone < idle.goal)
+            assertTrue(idle.summary, !idle.won)
         }
     }
 
@@ -152,8 +150,7 @@ class TrailActTest {
         val round = Act(TrailStage(TrailZone.TIDAL_ISLES, 3), checkpoint = true, skill = 1f, base = shortest)
         round.play()
         assertTrue(round.summary, round.won)
-        assertEquals(shortest.runnerBossHits, round.count(TrailEventType.BOSS_HURT))
-        assertEquals(1, round.count(TrailEventType.BOSS_DOWN))
+        assertEquals(round.actMs, round.trail.finishAt)
     }
 
     @Test
@@ -184,7 +181,15 @@ class TrailActTest {
     @Test
     fun anActIsFullOfForksFlightsAndThingsThatHappen() {
         val act = Act(TrailStage(TrailZone.SKY_SANCTUARY, 1), step = 8L).apply { play() }
-        assertEquals(TrailRoadKind.entries.toSet(), act.roads)
+        // A run follows just one branch per fork. Check the roads actually offered by the course.
+        val available = mutableSetOf<TrailRoadKind>()
+        var at = 0f
+        while (at < act.actMs * act.plan.metresPerMs) {
+            val section = act.plan.after(at) ?: break
+            available.addAll(section.roads.values)
+            at = section.end
+        }
+        assertEquals(TrailRoadKind.entries.toSet(), available)
         assertTrue(act.summary, act.count(TrailEventType.ROAD_TAKEN) >= 6)
         for (type in listOf(TrailEventType.LAUNCH, TrailEventType.SPRING, TrailEventType.POT, TrailEventType.TURBO_READY)) assertTrue("$type: ${act.summary}", act.count(type) > 0)
         assertEquals(1, act.count(TrailEventType.CHECKPOINT))
@@ -207,59 +212,27 @@ class TrailActTest {
                 }
                 false
             }
-            val passed = act.events.single { it.second.type == TrailEventType.CHECKPOINT }.first
-            assertTrue("$passed", abs(passed - act.actMs / 2) < 14_000L)
+            assertEquals(1, act.count(TrailEventType.CHECKPOINT))
+            assertEquals(act.actMs / 2, stood)
             assertTrue("The arch pops up $sightAhead m ahead", sightAhead > TrailWorld.VIEW_AHEAD)
             assertEquals(null, act.plan.at(checkNotNull(stood) * act.plan.metresPerMs))
             val finish = checkNotNull(act.trail.finishAt)
             assertEquals(null, act.plan.at(finish * act.plan.metresPerMs))
-            assertTrue("${finish - act.trail.courseMs}", abs(finish - act.trail.courseMs) < 9_000L)
+            assertEquals(act.actMs, finish)
+            assertTrue(act.trail.courseMs - finish in 0..(act.step * 2))
         }
     }
 
     @Test
-    fun aRoundFromTheCheckpointKeepsWhatWasDone() {
-        val act = Act(TrailStage(TrailZone.EMERALD_COAST, 1), checkpoint = true, done = 70)
-        assertEquals(70, act.trail.missionDone)
-        assertEquals(act.actMs / 2, act.trail.elapsedMs)
-        act.play { it.trail.elapsedMs > it.actMs / 2 + 20_000L }
-        assertTrue(act.trail.missionDone > 70)
-        assertTrue(act.trail.checkpointPassed)
-        assertEquals(70, act.trail.doneAtCheckpoint)
-        assertEquals(0, act.count(TrailEventType.CHECKPOINT))
-    }
-
-    @Test
-    fun theBossComesAfterTheCheckpointAndLeavesOneLaneOpen() {
-        val act = Act(TrailStage(TrailZone.LANTERN_HARBOR, 3))
-        act.play {
-            if (it.trail.boss != null) it.trail.obstacles.groupBy { o -> o.arrivesAtMs }.values.forEach { row -> assertTrue(row.size <= 2) }
-            it.trail.missionDone >= it.goal
+    fun aRoundFromTheCheckpointUsesTheSameLineAndDoesNotRepeatTheCheckpoint() {
+        for (actNumber in 1..3) {
+            val act = Act(TrailStage(TrailZone.EMERALD_COAST, actNumber), checkpoint = true)
+            assertEquals(act.actMs / 2, act.trail.courseMs)
+            act.play()
+            assertTrue(act.trail.checkpointPassed)
+            assertEquals(act.actMs, act.trail.finishAt)
+            assertEquals(0, act.count(TrailEventType.CHECKPOINT))
         }
-        val order = act.events.map { it.second.type }.filter { it in setOf(TrailEventType.CHECKPOINT, TrailEventType.BOSS_APPEARS, TrailEventType.BOSS_DOWN) }
-        assertEquals(listOf(TrailEventType.CHECKPOINT, TrailEventType.BOSS_APPEARS, TrailEventType.BOSS_DOWN), order)
-        assertEquals(settings.runnerBossHits, act.count(TrailEventType.BOSS_HURT))
-    }
-
-    @Test
-    fun twoRunnersInOneLaneHitTheBossOnceWithOneOrb() {
-        val trail = TrailDashLogic(
-            3000, 1800, 0.55f, 0.25f, 600, Random(3), enableAdvancedFeatures = true, stage = TrailStage(TrailZone.EMERALD_COAST, 3), actMs = 240_000L, startMs = 120_000L,
-            plan = TrailPlan(2, 0.03f, 5_000f, 0f, 270f),
-        )
-        var lane = 1
-        var hits = 0
-        while (hits < 3 && trail.elapsedMs < 240_000L) {
-            trail.trackItems.firstOrNull { it.kind == TrailTrackItemKind.ORB }?.let { lane = it.lane.ordinal }
-            val at = Point(center.x + (lane - 1) * torso * 0.8f, center.y)
-            fun arm(side: Float) = Arm(Point(at.x + side * 90f, at.y - torso), Point(at.x + side * 130f, at.y))
-            val pose = MotionPose(arm(-1f), arm(1f), at, torso)
-            trail.advancePlayers(16L, mapOf(0 to pose, 1 to pose))
-            val now = trail.events.count { it.type == TrailEventType.BOSS_HURT }
-            assertTrue("$now hits at once", now <= 1)
-            hits += now
-        }
-        assertEquals(3, hits)
     }
 
     @Test

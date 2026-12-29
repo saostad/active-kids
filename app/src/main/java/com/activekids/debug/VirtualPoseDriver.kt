@@ -156,6 +156,11 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         simulateExitGesture = enabled
     }
 
+    // Debug camera distances for emulator checks. Scale around the pelvis so a
+    // player's lateral position and arm gestures survive a change of distance.
+    var bodyScale = .68f
+    var cropFeet = false
+
     private fun emitFrame() {
         val now = SystemClock.uptimeMillis()
         val elapsedSec = (now - startMs) / 1000f
@@ -898,9 +903,13 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         la: Point, ra: Point,
         mirror: Boolean,
     ): List<Landmark> {
+        val midX = (lh.x + rh.x) / 2
+        val midY = (lh.y + rh.y) / 2
         fun lm(p: Point): Landmark {
-            val px = if (mirror) GameSpace.WIDTH - p.x else p.x
-            return Landmark((px / GameSpace.WIDTH).coerceIn(0.01f, 0.99f), (p.y / GameSpace.HEIGHT).coerceIn(0.01f, 0.99f), 0.99f)
+            val x = midX + (p.x - midX) * bodyScale
+            val y = midY + (p.y - midY) * bodyScale
+            val px = if (mirror) GameSpace.WIDTH - x else x
+            return Landmark((px / GameSpace.WIDTH).coerceIn(0.01f, 0.99f), (y / GameSpace.HEIGHT).coerceIn(0.01f, 0.99f), 0.99f)
         }
         return MutableList(33) { Landmark(0.5f, 0.5f, 0f) }.apply {
             set(PoseLandmarks.NOSE, lm(nose))
@@ -916,6 +925,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
             set(PoseLandmarks.RIGHT_HIP, lm(rh))
             set(PoseLandmarks.LEFT_KNEE, lm(lk))
             set(PoseLandmarks.RIGHT_KNEE, lm(rk))
+            if (cropFeet) return@apply
             set(PoseLandmarks.LEFT_ANKLE, lm(la))
             set(PoseLandmarks.RIGHT_ANKLE, lm(ra))
             set(PoseLandmarks.LEFT_FOOT_INDEX, lm(Point(la.x - 18f, la.y + 12f)))

@@ -32,12 +32,12 @@ class TrailPartyTest {
         )
     }
 
-    private inner class Match(stage: TrailStage? = TrailStage.FIRST, seed: Int = 5, checkpoint: Boolean = false, goal: Int = 100, tuned: AppSettings = settings) {
+    private inner class Match(stage: TrailStage? = TrailStage.FIRST, seed: Int = 5, checkpoint: Boolean = false, tuned: AppSettings = settings) {
         val actMs = TrailStage.actSeconds(settings) * 1000L
         /** Sounds that started since a test last cleared them. */
         val heard = mutableListOf<SoundFx.Sfx>()
         val party = TrailParty(
-            TrailRound(tuned, stage, actMs, if (checkpoint) actMs / 2 else 0L, seed, TrailDashAssets.load(null), goal, Random(seed)) { heard += it }, TrailCharacter.DASH,
+            TrailRound(tuned, stage, actMs, if (checkpoint) actMs / 2 else 0L, seed, TrailDashAssets.load(null), Random(seed)) { heard += it }, TrailCharacter.DASH,
         )
 
         fun step(poses: Map<Int, MotionPose>, dtMs: Long = 16L): Boolean = party.gather(poses, dtMs) && party.advance(dtMs, poses)
@@ -109,14 +109,14 @@ class TrailPartyTest {
         val stopped = match.run(1).distance
         val coins = match.run(1).runner.coinsCollected
         val other = match.run(0).distance
-        val done = match.party.missionDone
+        val line = match.party.race.course.finish
         match.play(3_000L, 0 to 0f)
         assertEquals(stopped, match.run(1).distance, 0f)
         assertTrue(match.run(0).distance > other + 20f)
         assertEquals("Still has a view", 2, match.tiles.size)
         match.play(settings.runnerViewSeconds * 1000L, 0 to 0f)
         assertEquals("The others get the whole screen", 1, match.tiles.size)
-        assertTrue("What was collected still counts", match.party.missionDone >= done)
+        assertEquals(line, match.party.race.course.finish, 0f)
 
         match.play(1_000L, 0 to 0f, 1 to 0f)
         assertFalse(match.run(1).away)
@@ -152,28 +152,6 @@ class TrailPartyTest {
         assertEquals(2, match.party.rank(match.run(0)))
     }
 
-    @Test
-    fun aHitWeakensTheBossForEverybody() {
-        val match = Match(TrailStage(TrailZone.EMERALD_COAST, 3), checkpoint = true, goal = settings.runnerBossHits)
-        for (i in 0 until 8_000) {
-            match.play(16L, 0 to 0f, 1 to 0f)
-            if (match.party.runs.values.all { it.trail.boss != null }) break
-        }
-        val (a, b) = listOf(0, 1).map { checkNotNull(match.run(it).trail.boss) }
-        val before = b.left
-        assertNotNull(a)
-        match.run(1).trail.hitElsewhere(0)
-        assertEquals(before - 1, b.left)
-        repeat(b.left) { match.run(1).trail.hitElsewhere(0) }
-        assertEquals(0, b.left)
-        // One more hit on a fallen boss does nothing.
-        match.run(1).trail.hitElsewhere(0)
-        assertEquals(0, b.left)
-        match.play(3_000L, 0 to 0f, 1 to 0f)
-        assertEquals("It has fallen for the whole team", settings.runnerBossHits, match.party.shareDone)
-    }
-
-    /** What the leader kicks back at a friend must not look as if it came at the leader. */
     @Test
     fun whatFliesToAFriendBehindIsNeverSeenAsADangerInFront() {
         val match = Match()
@@ -247,89 +225,19 @@ class TrailPartyTest {
 
     /** The rocket needs a moment to get to the boss, so the bang must not come with the kick. */
     @Test
-    fun aShotAtTheBossGoesOffWhenItGetsThere() {
-        val match = Match(TrailStage(TrailZone.EMERALD_COAST, 3), checkpoint = true, goal = settings.runnerBossHits)
-        for (i in 0 until 8_000) {
-            match.play(16L, 0 to 0f)
-            if (match.run(0).trail.boss != null) break
-        }
-        match.play(1_500L, 0 to 0f)
-        match.run(0).runner.heldThrow = TrailThrow.ROCKET
-        var kicked = false
-        for (i in 0 until 60) {
-            match.heard.clear()
-            match.step(mapOf(0 to pose(0, 0f, foot = 0.7f)))
-            kicked = match.run(0).trail.events.any { it.type == TrailEventType.BOSS_HURT }
-            if (kicked) break
-        }
-        assertTrue(kicked)
-        assertTrue(SoundFx.Sfx.KICK in match.heard && SoundFx.Sfx.ROCKET_FLY in match.heard)
-        match.play(300L, 0 to 0f)
-        assertFalse(SoundFx.Sfx.ROCKET_HIT in match.heard)
-        match.play(200L, 0 to 0f)
-        assertTrue(SoundFx.Sfx.ROCKET_HIT in match.heard)
-    }
-
-    /** One player goes for what the boss drops, the other one doesn't. */
-    @Test
-    fun theHitOfOnePlayerCountsInEveryView() {
-        val match = Match(TrailStage(TrailZone.EMERALD_COAST, 3), checkpoint = true, goal = settings.runnerBossHits)
-        match.play(100L, 0 to 0f, 1 to 0f)
-        var hits = 0
-        for (i in 0 until 6_000) {
-            val trail = match.run(0).trail
-            val aim = trail.trackItems.filter { it.kind == TrailTrackItemKind.ORB && it.arrivesAtMs > trail.courseMs }.minByOrNull { it.arrivesAtMs }
-            match.step(mapOf(0 to pose(0, (aim?.lane?.ordinal ?: 1) - 1f), 1 to pose(1, 0f)))
-            hits += match.run(0).trail.events.count { it.type == TrailEventType.BOSS_HURT }
-            val bosses = listOf(0, 1).mapNotNull { match.run(it).trail.boss }
-            if (bosses.size == 2) assertEquals(bosses[0].left, bosses[1].left)
-            if (hits >= 3) break
-        }
-        assertEquals("The first player never hit it", 3, hits)
-        assertTrue(match.party.missionDone >= 3)
-    }
-
-    @Test
-    fun theBossIsStrongerForTwoAndHasTheSameStrengthForSomebodyWhoComesLate() {
-        val match = Match(TrailStage(TrailZone.EMERALD_COAST, 3), checkpoint = true, goal = 6)
-        for (i in 0 until 8_000) {
-            match.step(mapOf(0 to pose(0, 0f), 1 to pose(1, 0f)))
-            if (match.party.runs.values.all { it.trail.boss != null }) break
-        }
-        match.play(100L, 0 to 0f, 1 to 0f)
-        assertEquals(9, checkNotNull(match.run(0).trail.boss).left)
-        repeat(3) { for (slot in 0..1) match.run(slot).trail.hitElsewhere(2) }
-        for (i in 0 until 2_000) {
-            match.step((0..2).associateWith { pose(it, 0f) })
-            if (match.run(2).trail.boss != null) break
-        }
-        match.play(100L, 0 to 0f, 1 to 0f, 2 to 0f)
-        assertEquals(12, match.party.missionGoal)
-        for (slot in 0..2) assertEquals(9, checkNotNull(match.run(slot).trail.boss).left)
-        assertEquals("Only the boss that has fallen fulfils the mission", true, match.party.shareDone < 6)
-    }
-
-    @Test
-    fun moreFriendsHaveMoreToCollectAndNobodyHasToDoTheShareOfSomeoneWhoLeft() {
-        val match = Match(goal = 1_000)
+    fun extraRacersDoNotMoveTheFinishOnTheThirdAct() {
+        val match = Match(TrailStage(TrailZone.EMERALD_COAST, 3), checkpoint = true)
         match.play(1_000L, 0 to 0f)
-        assertEquals(1_000, match.party.missionGoal)
-        match.play(500L, 0 to 0f, 1 to 0f)
-        val both = match.party.missionGoal
-        assertTrue("$both", both in 1_480..1_500)
-        match.play(3_000L, 0 to 0f, 1 to 0f)
-        assertEquals("It stays while the same players run", both.toFloat(), match.party.missionGoal.toFloat(), 1f)
-        match.play(2_000L, 0 to 0f)
-        assertEquals("A short absence changes nothing", both.toFloat(), match.party.missionGoal.toFloat(), 1f)
-        match.play(settings.runnerViewSeconds * 1000L, 0 to 0f)
-        assertTrue("${match.party.missionGoal}", match.party.missionGoal in 1_001..1_050)
-        assertEquals(match.party.missionDone.toFloat(), match.party.shareDone.toFloat(), 2f)
+        val line = match.party.race.course.finish
+        match.play(1_000L, 0 to 0f, 1 to 0f)
+        assertEquals(line, match.party.race.course.finish, 0f)
+        assertEquals(match.run(0).trail.finishAt, match.run(1).trail.finishAt)
+        assertTrue(match.run(1).trail.hasTarget)
     }
 
-    /** Messages come at any moment, also in a view that has just begun to open. */
     @Test
     fun aMessageFitsIntoAViewThatIsOpening() {
-        val run = TrailRun(0, TrailCharacter.DASH, TrailRound(settings, TrailStage.FIRST, 100_000L, 0L, 5, TrailDashAssets.load(null), 10, Random(5)) {})
+        val run = TrailRun(0, TrailCharacter.DASH, TrailRound(settings, TrailStage.FIRST, 100_000L, 0L, 5, TrailDashAssets.load(null), Random(5)) {})
         run.trail.calibrate(0, pose(0, 0f))
         run.begin()
         for (share in listOf(TrailParty.SMALLEST, 0.1f, 0.3f)) {

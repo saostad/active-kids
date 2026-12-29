@@ -184,6 +184,7 @@ internal class TrailPlan(
     seed: Int, val metresPerMs: Float, first: Float, private val every: Float, private val branch: Float,
     private val zone: TrailZone? = null,
     val act: Int = 1,
+    private val finish: Float? = null,
 ) {
     private val random = Random(seed)
     private val sections = ArrayList<TrailSection>()
@@ -197,6 +198,17 @@ internal class TrailPlan(
     private fun grow(s: Float) {
         while (every > 0f && !stopped && next <= s) {
             val made = section(order.removeFirstOrNull() ?: refill(), next)
+            if (finish != null) {
+                val room = TrailDashLogic.ARCH_ROOM
+                if (made.end >= finish - room) {
+                    stopped = true
+                    break
+                }
+                if (made.start < finish / 2 + room && made.end >= finish / 2 - room) {
+                    next = finish / 2 + room
+                    continue
+                }
+            }
             sections += made
             next = made.end + every * (0.85f + 0.3f * random.nextFloat())
         }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Camera
 import android.graphics.Canvas
+import kotlin.math.roundToInt
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Matrix
@@ -930,8 +931,12 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         }
         val goal = kind.roundGoal(baseSettings.withDifficulty(kind, level))
         val goalLine = buildList {
-            val target = stage?.goal(baseSettings, level, TrailStage.actSeconds(baseSettings)) ?: goal.target
-            if (target > 0) add(tr("Goal $target", "هدف ${AppLocale.num(target)}"))
+            if (kind == GameKind.TRAIL_DASH) {
+                val speed = if (stage?.isFlight == true) stage.flightSettings(baseSettings, level).jetSpeedKmh
+                    else baseSettings.runnerSpeedKmh.toFloat()
+                val metres = (speed * (TrailStage.actSeconds(baseSettings) / 3.6f)).roundToInt()
+                add(AppLocale.num(metres) + tr(" m", " متر"))
+            } else if (goal.target > 0) add(tr("Goal ${goal.target}", "هدف ${AppLocale.num(goal.target)}"))
             goal.mistakeLimit?.let { add(tr("$it Hearts", "${AppLocale.num(it)} قلب")) }
         }.joinToString("  ·  ").ifEmpty {
             when (level) {

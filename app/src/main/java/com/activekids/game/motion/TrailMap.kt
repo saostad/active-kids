@@ -13,15 +13,15 @@ import kotlin.math.abs
 import kotlin.random.Random
 
 /**
- * Fixed strip map of a timed act. Along-track distance runs bottom to top, with lateral
+ * Fixed strip map of a race. Along-track distance runs bottom to top, with lateral
  * bends exaggerated for legibility. Never regenerate the route from a moving camera.
  */
 internal class TrailMapRoute private constructor(
-    private val actMs: Long, private val metresPerMs: Float, private val resumedMetres: Float,
+    val course: RaceCourse,
 ) {
     val path = FloatArray(SAMPLES)
     val forks = FloatArray(SAMPLES)
-    private val length = metresPerMs * actMs
+    private val length = course.length
     val xs = FloatArray(TrailCharacter.entries.size)
     val ys = FloatArray(xs.size)
     val anchorsX = FloatArray(xs.size)
@@ -44,17 +44,11 @@ internal class TrailMapRoute private constructor(
         return path[i] + (path[i+1] - path[i]) * t + branch * (forks[i] + (forks[i+1] - forks[i]) * t)
     }
 
-    // The finish is a time, not a fixed mileage. Everyone uses the same projected
-    // finish distance. At the buzzer the actual leader reaches the flag.
-    fun progress(distance: Float, leader: Float, elapsedMs: Long): Float {
-        val finish = resumedMetres + leader + metresPerMs * (actMs - elapsedMs).coerceAtLeast(0L)
-        return if (finish > 0f) ((distance + resumedMetres) / finish).coerceIn(0f,1f) else 0f
-    }
+    fun progress(distance: Float) = course.progress(distance)
 
     // Reserve the true position for the camera player. Pack neighbours in slot order, never
     // standings order, so an overtake cannot make a whole group switch sides.
-    fun placeMarkers(racers: List<TrailRacer>, focus: TrailRacer, elapsedMs: Long) {
-        val leader = racers.maxOf { if (it.running) it.distance else 0f }
+    fun placeMarkers(racers: List<TrailRacer>, focus: TrailRacer) {
         radius.fill(0f)
         bySlot.fill(null)
         for (racer in racers) if (racer.running) bySlot[racer.slot] = racer
@@ -62,7 +56,7 @@ internal class TrailMapRoute private constructor(
         for (i in bySlot.indices) {
             val slot = (focus.slot + i) % bySlot.size
             val racer = bySlot[slot] ?: continue
-            val share = progress(racer.distance, leader, elapsedMs)
+            val share = progress(racer.distance)
             val branch = when (racer) {
                 is TrailRun -> racer.trail.road.ordinal - TrailRoad.MAIN.ordinal
                 is TrailFlightRun -> racer.race.road.ordinal - TrailRoad.MAIN.ordinal
@@ -121,7 +115,7 @@ internal class TrailMapRoute private constructor(
         private const val SAMPLES = 193
 
         fun ground(round: TrailRound): TrailMapRoute {
-            val map = TrailMapRoute(round.actMs, round.metresPerMs, 0f)
+            val map = TrailMapRoute(round.course)
             val plan = round.plan(false)
             val north = FloatArray(SAMPLES)
             TrailCourse(Random(round.seed), plan).outline(map.length, map.path, north)
@@ -140,9 +134,8 @@ internal class TrailMapRoute private constructor(
 
         fun flight(stage: TrailStage, settings: AppSettings, actMs: Long, startMs: Long): TrailMapRoute {
             val rules = stage.flightSettings(settings, settings.difficultyFor(GameKind.TRAIL_DASH.name))
-            val rate = rules.jetSpeedKmh / 3600f
-            val map = TrailMapRoute(actMs, rate, startMs * rate)
-            val plan = FlightPlan(rules)
+            val map = TrailMapRoute(RaceCourse.flight(actMs, startMs, rules))
+            val plan = FlightPlan(rules, map.course.finish)
             val first = stage.flightSector(false)
             val second = stage.flightSector(true)
             // Each sector contributes one broad profile. Preserve the actual split and
@@ -152,7 +145,7 @@ internal class TrailMapRoute private constructor(
                 val share = i.toFloat() / map.path.lastIndex
                 map.path[i] = if (share <= .5f) first.bend(share * 2f * span)
                     else first.bend(span) + second.bend((share * 2f - 1f) * span)
-                val row = share * map.length / rules.jetSpacingMeters
+                val row = (share * map.length - map.course.offset) / rules.jetSpacingMeters
                 for (n in row.toInt()-1..row.toInt()+1) {
                     val fork = plan.entry(n) ?: continue
                     map.forks[i] = fork.section.spread((row - n) * fork.span)
@@ -189,7 +182,7 @@ internal class TrailMap(private val assets: TrailDashAssets, private val route: 
     private val xs get() = route.xs
     private val ys get() = route.ys
 
-    fun draw(canvas: Canvas, racers: List<TrailRacer>, split: Boolean, elapsedMs: Long) {
+    fun draw(canvas: Canvas, racers: List<TrailRacer>, split: Boolean) {
         val focus = TrailMapRoute.focus(racers) ?: return
         val width = TrailMapRoute.BOX_X
         val height = TrailMapRoute.BOX_Y
@@ -220,7 +213,7 @@ internal class TrailMap(private val assets: TrailDashAssets, private val route: 
                 paint.color = if ((i+j)%2 == 0) Color.WHITE else Color.BLACK
                 drawRect(endX + i*8f, endY - 36f + j*8f, endX + (i+1)*8f, endY - 28f + j*8f, paint)
             }
-            route.placeMarkers(racers, focus, elapsedMs)
+            route.placeMarkers(racers, focus)
             for (racer in racers) if (racer.running) {
                 val slot = racer.slot
                 paint.color = racer.character.accent.toInt()

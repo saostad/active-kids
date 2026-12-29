@@ -175,8 +175,8 @@ class TrailPictureTime : Instrumentation() {
                 )
                 TrailPicture.Tile(null, place, frame)
             } else {
-                val start = if (stage.mission == TrailMission.BOSS) actMs / 2 else 0L
-                val round = TrailRound(rules, stage, actMs, start, 4, TrailDashAssets.load(null), 90) {}
+                val start = if (stage.act == TrailStage.ACTS) actMs / 2 else 0L
+                val round = TrailRound(rules, stage, actMs, start, 4, TrailDashAssets.load(null)) {}
                 val run = TrailRun(0, TrailCharacter.VOLT, round)
                 val pose = player.pose()
                 run.trail.calibrate(0, pose)

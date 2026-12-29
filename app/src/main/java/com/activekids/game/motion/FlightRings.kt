@@ -28,6 +28,7 @@ internal data class FlightRings(val lane: Float, val both: Boolean, val bonusMov
         fun at(index: Int) = FIRST + STEP * index
 
         fun on(race: JetstreamRace): FlightRings? {
+            if (race.lastStraight) return null
             if (race.trick != null) return null
             // Leave the three-way decision free of secondary movement cues.
             if (race.triple) return FlightRings(0f, false)

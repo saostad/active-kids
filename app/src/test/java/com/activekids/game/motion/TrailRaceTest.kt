@@ -1,6 +1,11 @@
 package com.activekids.game.motion
 
 import com.activekids.game.GameKind
+import com.activekids.game.GameSummary
+import com.activekids.game.HeartPool
+import com.activekids.game.ObjectiveLogic
+import com.activekids.game.RoundResult
+import com.activekids.game.roundGoal
 import com.activekids.game.effectiveFor
 import com.activekids.game.HintBudget
 import com.activekids.settings.AppSettings
@@ -22,10 +27,10 @@ class TrailRaceTest {
     private val duo = solo + (1 to pose.copy(hipCenter = Point(1400f, 645f)))
     private val actMs = TrailStage.actSeconds(rules) * 1000L
     private fun ground(s: AppSettings, stage: TrailStage = TrailStage.FIRST, seed: Int = 7, start: Long = 0L) =
-        TrailParty(TrailRound(s, stage, actMs, start, seed, assets, 90) {}, TrailCharacter.NOVA)
+        TrailParty(TrailRound(s, stage, actMs, start, seed, assets) {}, TrailCharacter.NOVA)
 
     private fun air(s: AppSettings, stage: TrailStage = TrailStage.FIRST_FLIGHT, seed: Int = 7, start: Long = 0L) =
-        TrailFlightParty(s, s.difficultyFor(GameKind.TRAIL_DASH.name), stage, actMs, start, 0, 90, TrailCharacter.NOVA,
+        TrailFlightParty(s, s.difficultyFor(GameKind.TRAIL_DASH.name), stage, actMs, start, TrailCharacter.NOVA,
             assets, HintBudget(0), {}, seed = seed)
 
     private fun TrailParty.tick(poses: Map<Int, MotionPose> = solo, dt: Long = 20L) {
@@ -104,7 +109,7 @@ class TrailRaceTest {
     }
 
     @Test
-    fun noPeopleFreezesBothRacesAndComputerResultsNeverPayForTheMission() {
+    fun noPeopleFreezesBothRacesAndComputerProgressCannotFinishForAPerson() {
         val ground = ground(rules)
         val air = air(rules)
         repeat(1200) { ground.tick(); air.tick() }
@@ -112,10 +117,8 @@ class TrailRaceTest {
         val jets = air.field.places.map { it.distance }
         assertTrue(ground.race.computers.values.all { it.points > 0 })
         assertTrue(air.field.computers.values.all { it.points > 0 })
-        assertEquals(ground.runs.getValue(0).trail.missionDone, ground.missionDone)
-        assertEquals(air.runs.getValue(0).race.score, air.missionDone)
-        assertEquals(90, ground.missionGoal)
-        assertEquals(90, air.missionGoal)
+        assertNull(ground.race.humanFinish)
+        assertNull(air.field.humanFinish)
         repeat(300) { ground.tick(emptyMap()); air.tick(emptyMap()) }
         assertEquals(runners, ground.race.places.map { it.distance })
         assertEquals(jets, air.field.places.map { it.distance })
@@ -216,20 +219,20 @@ class TrailRaceTest {
             assertTrue(map.path.all { it.isFinite() && kotlin.math.abs(it) < TrailMapRoute.BOX_X })
             assertTrue(map.forks.any { it > 0 })
             assertTrue(map.y(0f) > map.y(.5f) && map.y(.5f) > map.y(1f))
-            assertEquals(0f, map.progress(0f, 0f, 0L), 0f)
-            assertEquals(1f, map.progress(4200f, 4200f, actMs), .001f)
-            assertTrue(map.progress(2400f, 4200f, actMs) < 1f)
+            assertEquals(0f, map.progress(0f), 0f)
+            assertEquals(1f, map.progress(map.course.finish), .001f)
+            assertTrue(map.progress(map.course.finish / 2) == .5f)
         }
         val resumed = TrailMapRoute.flight(TrailStage.FIRST_FLIGHT, rules, actMs, actMs/2)
-        assertEquals(.5f, resumed.progress(0f, 0f, actMs/2), .001f)
+        assertEquals(.5f, resumed.progress(0f), .001f)
         val party = ground(rules.copy(runnerRaceSize = 4, runnerComputerPacePercent = 100))
         val route = TrailMapRoute.ground(party.round)
         party.tick()
         val racers = party.race.places
         val focus = checkNotNull(TrailMapRoute.focus(racers))
-        route.placeMarkers(racers, focus, 20L)
+        route.placeMarkers(racers, focus)
         val original = route.xs.copyOf()
-        route.placeMarkers(racers.reversed(), focus, 20L)
+        route.placeMarkers(racers.reversed(), focus)
         assertArrayEquals(original, route.xs, .001f)
         assertEquals(route.anchorsX[focus.slot], route.xs[focus.slot], .001f)
         assertEquals(route.anchorsY[focus.slot], route.ys[focus.slot], .001f)
@@ -249,7 +252,7 @@ class TrailRaceTest {
             for (field in listOf(ground.race, air.field)) {
                 val focus = checkNotNull(TrailMapRoute.focus(field.places))
                 val map = if (focus is TrailRun) groundMap else airMap
-                map.placeMarkers(field.places, focus, 50L * tick)
+                map.placeMarkers(field.places, focus)
                 val active = field.places.filter { it.running }
                 for (r in active) {
                     assertTrue(map.radius[r.slot] > 0)
@@ -328,7 +331,10 @@ class TrailRaceTest {
             var kicks = 0
             var boosts = 0
             val dt = 50L
-            repeat((actMs/dt).toInt()) {
+            val idleHearts = HeartPool(rules.mistakeLimit)
+            repeat((actMs/dt).toInt()) { tick ->
+                val previousHits = ground?.runs?.get(0)?.runner?.collisions ?: air?.runs?.get(0)?.race?.hits ?: 0
+                idleHearts.advance(previousHits, tick * dt, rules.heartRecoveryMs, tick * dt >= rules.hazardPracticeSeconds * 1000L)
                 if (air != null) {
                     air.tick(dt = dt)
                     for (r in air.field.computers.values) {
@@ -349,9 +355,118 @@ class TrailRaceTest {
             }
             val grid = air?.field ?: checkNotNull(ground).race
             assertTrue("No movement in ${stage.label}", jumps > 0 && ducks > 0 && kicks > 0 && boosts > 0)
-            assertTrue("Computers dropped out of ${stage.label}", grid.computers.values.all { it.running })
-            assertNotNull("Standing still won ${stage.label}", grid.places.first().computer)
+            for (bot in grid.computers.values) {
+                assertEquals(bot.computer!!.hearts == 0, bot.out)
+                if (bot.out) assertNull(bot.finishTimeMs)
+            }
+            // Party simulations do not have ObjectiveGame to retire the stationary human.
+            // Require a real win against that player only if they survived the course.
+            if (idleHearts.remaining > 0 && grid.computers.values.any { it.running }) {
+                assertNotNull("Standing still won ${stage.label}", grid.places.first().computer)
+            }
             assertTrue(grid.computers.values.all { it.distance > 0f && it.points > 0 })
+        }
+    }
+
+    @Test
+    fun aRaceCanRunPastCruiseTimeAndOnlyTheFirstPlaceWins() {
+        val spec = GameKind.TRAIL_DASH.roundGoal(rules).copy(race = true, playFullRound = false)
+        for (place in 1..3) {
+            val logic = ObjectiveLogic(spec)
+            val snapshot = GameSummary("Playing", 0, listOf(99999), objective = 99999)
+            logic.advance(snapshot, actMs * 2)
+            assertNull(logic.result)
+            assertFalse(logic.goalMet)
+            logic.advance(snapshot.copy(scores = listOf(0), objective = 0), 16L, place)
+            assertEquals(if (place == 1) RoundResult.WON else RoundResult.PLACED, logic.result)
+        }
+    }
+
+    @Test
+    fun firstAcrossWinsEvenIfAnotherRacerOvershootsFartherOrHasMorePoints() {
+        class Entry(override val slot: Int, override var distance: Float, override val points: Int) : TrailRacer {
+            override val character = TrailCharacter.NOVA
+            override val computer: TrailComputer? = null
+            override var finishTimeMs: Double? = null
+            override val out = false
+            override val away = false
+        }
+        val field = TrailRace<Entry>(rules, 7, 1000L, RaceCourse(100f))
+        val first = Entry(0,99f,0)
+        val other = Entry(1,90f,100)
+        field.humans[1] = other
+        field.humans[0] = first
+        field.advance(20)
+        first.distance = 101f
+        other.distance = 105f
+        field.crossLine(20)
+        assertSame(first, field.humanFinish)
+        assertEquals(10.0, first.finishTimeMs!!, 0.0001)
+        assertEquals(2, field.rank(other))
+        other.finishTimeMs = first.finishTimeMs
+        assertEquals(1, field.rank(other))
+    }
+
+    @Test
+    fun bothModesEndAtTheHumanCrossingAndFreezeTheField() {
+        val s = rules.copy(runnerRaceSize = 12, mistakeLimit = 10)
+        val road = ground(s, start = actMs / 2)
+        val flight = air(s, start = actMs / 2)
+        for (i in 1..6000) {
+            road.tick(dt = 50)
+            flight.tick(dt = 50)
+            if (road.race.humanFinish != null && flight.field.humanFinish != null) break
+        }
+        for (race in listOf(road.race, flight.field)) {
+            val human = checkNotNull(race.humanFinish)
+            assertTrue(human.distance >= race.course.finish)
+            assertEquals(1f, race.course.progress(human.distance), 0f)
+            assertEquals(0, human.slot)
+            assertNotNull(race.places.first().finishTimeMs)
+            val final = race.places.map { it.distance }
+            road.tick(dt = 50)
+            flight.tick(dt = 50)
+            assertEquals(final, race.places.map { it.distance })
+        }
+    }
+
+    @Test
+    fun oneHeartKnockoutsCloseBotSeatsForTheRestOfTheRace() {
+        val s = rules.copy(hazardPracticeSeconds = 0, mistakeLimit = 1, runnerRaceSize = 12,
+            runnerComputerSkill = 1, runnerThrowEverySeconds = 0)
+        val ground = ground(s)
+        val air = air(s)
+        repeat(600) { ground.tick(); air.tick() }
+        for (grid in listOf(ground.race, air.field)) {
+            val out = grid.computers.values.filter { it.out }
+            assertTrue("No computer lost its last heart", out.isNotEmpty())
+            val frozen = out.map { it.distance }
+            repeat(300) { ground.tick(); air.tick() }
+            for ((idx, racer) in out.withIndex()) {
+                assertEquals(0, racer.computer!!.hearts)
+                assertFalse(racer.racing)
+                assertNull(racer.finishTimeMs)
+                assertEquals(frozen[idx], racer.distance, 0f)
+                assertTrue(racer !== grid.places.first())
+            }
+        }
+    }
+
+    @Test
+    fun defaultPackTakesRealDamageAndRetiresOnBothCourses() {
+        val s = rules.copy(runnerRaceSize = 12)
+        val road = ground(s)
+        val flight = air(s)
+        repeat((actMs / 50).toInt()) {
+            road.tick(dt = 50)
+            flight.tick(dt = 50)
+        }
+        for ((name, field) in listOf("running" to road.race, "flying" to flight.field)) {
+            val bots = field.computers.values
+            println("$name hearts " + bots.map { it.computer!!.hearts })
+            assertTrue(name, bots.any { it.computer!!.hearts < s.mistakeLimit })
+            assertTrue(name, bots.any { it.out })
+            assertTrue(name, bots.any { !it.out })
         }
     }
 }

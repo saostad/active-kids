@@ -52,7 +52,7 @@ internal class FlightFork(val span: Float, val triple: Boolean) {
     }
 }
 
-internal class FlightPlan(settings: AppSettings) {
+internal class FlightPlan(settings: AppSettings, private val finish: Float = Float.POSITIVE_INFINITY) {
     private val span = settings.jetSpacingMeters * SCALE
     private val fork = FlightFork(span, false)
     private val triple = FlightFork(span, true)
@@ -62,6 +62,7 @@ internal class FlightPlan(settings: AppSettings) {
         (7.2f * settings.jetSpacingMeters)).toInt() + 1
 
     fun entry(number: Int): FlightFork? {
+        if ((number + 1.5f) * span >= finish * SCALE) return null
         if (number <= 1 || (number - 1) % (2 * pairs) != 0) return null
         return if ((number - 1) / (2 * pairs) % 2 == 1) fork else triple
     }

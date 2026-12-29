@@ -309,12 +309,12 @@ fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, flo
                             checked = s.pauseWhenTooClose,
                             help = if (s.closestDepthPercent > 0) {
                                 tr(
-                                    "Pauses the game with a step-back warning whenever a kid gets too close to the TV/camera, then resumes automatically once they step back.",
-                                    "هرگاه کودک بیش از حد به تلویزیون یا دوربین نزدیک شود، بازی با هشدار عقب رفتن متوقف می‌شود و پس از عقب رفتن به‌طور خودکار ادامه می‌یابد.",
+                                    "Play pauses if a player comes too close or the camera loses sight of their head or feet.",
+                                    "اگر بازیکن خیلی نزدیک شود یا سر یا پاهایش از تصویر بیرون بروند، بازی متوقف می‌شود.",
                                 )
                             } else {
                                 tr(
-                                    "Pauses the game with a step-back warning whenever a kid gets too close to the TV/camera, then resumes automatically once they step back. (Currently inactive while Closest distance limit is Off.)",
+                                    "Play pauses if a player comes too close or the camera loses sight of their head or feet. (Currently inactive while Closest distance limit is Off.)",
                                     "هرگاه کودک بیش از حد به تلویزیون یا دوربین نزدیک شود، بازی با هشدار عقب رفتن متوقف می‌شود. (تا زمانی که حداقل فاصله روی خاموش است، غیرفعال است.)",
                                 )
                             },

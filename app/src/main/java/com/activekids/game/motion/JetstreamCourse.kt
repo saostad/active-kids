@@ -61,6 +61,8 @@ internal data class RallyFrame(
     val sincePass: Float, val passedObstacle: Float,
     val accentR: Float = 0.22f, val accentG: Float = 0.74f, val accentB: Float = 0.97f,
     val gateNumber: Int = 1,
+    val finishAhead: Float = Float.POSITIVE_INFINITY,
+    val lastStraight: Boolean = false,
     val cameraPosition: Float = position,
     val lift: Float = 0f,
     val cameraLift: Float = 0f,
@@ -181,6 +183,7 @@ internal class JetstreamCourse(
     private val terrain = Program("terrain", "terrain")
     private val hazard = Program("hazard", "hazard")
     private val gate = Program("gate", "gate")
+    private val finish = Program("finish", "finish")
     private val bridge = Program("bridge", "bridge")
     private val debris = Program("debris", "debris")
     private val ship = Program("racer", "racer")
@@ -428,11 +431,16 @@ internal class JetstreamCourse(
                 val at = split.fork.span
                 drawBarrier(frame, split.fork.action(road), split.fork.x(road, at), split.fork.y(road, at), FlightFork.HALF)
             }
-        } else if (split?.tripleEntry != true) {
+        } else if (!frame.lastStraight && split?.tripleEntry != true) {
             drawObstacle(frame, frame.gateNumber, frame.remaining, frame.trafficX)
             val low = if (frame.obstacle > 0f) -12f else frame.obstacle + frame.radius
             val high = if (frame.obstacle < 0f) 12f else frame.obstacle - frame.radius
             drawBarrier(frame, frame.trick, (low + high) / 2f, 0f, (high - low) / 2f)
+        }
+        if (frame.finishAhead <= frame.span * 2f) {
+            finish.use(frame, aspect)
+            glUniform1f(finish.offset, frame.finishAhead)
+            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 4)
         }
         frame.rings?.let { layout ->
             rings.use(frame, aspect)

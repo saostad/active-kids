@@ -16,6 +16,7 @@ internal data class ProximitySnapshot(
     val state: ProximityState = ProximityState.CLEAR,
     val tooCloseSlots: List<Int> = emptyList(),
     val bystanderTooClose: Boolean = false,
+    val cropped: Boolean = false,
     val closestRatio: Float = 0f,
     val progress: Float = 0f,
     val resumeSecondsLeft: Int = 0,
@@ -56,6 +57,9 @@ internal class ProximityGuard {
         aspectRatio: Float,
         floorLine: Float = 0f,
         warningMs: Long = WARNING_TO_PAUSE_MS,
+        maxBodyHeight: Float = DEFAULT_BODY_HEIGHT,
+        visibility: Float = VISIBILITY_THRESHOLD,
+        freshFrame: Boolean = true,
     ): ProximitySnapshot {
         if (!enabled || !maxTorsoHeight.isFinite() || maxTorsoHeight <= 0f) {
             reset()
@@ -68,21 +72,30 @@ internal class ProximityGuard {
         val tooCloseSlots = linkedSetOf<Int>()
         var maxRatio = 0f
         var measured = false
+        var cropped = false
         var bystanderTooClose = false
 
-        fun check(pose: List<Landmark>, slot: Int?) {
+        fun check(pose: List<Landmark>, slot: Int?, raw: Boolean) {
             val torso = PlayerTracker.apparentTorsoHeight(pose, aspectRatio)
-            val foot = if (floorLine > 0f) FloorBoundary.ankles(pose, VISIBILITY_THRESHOLD) else null
-            val feetRatio = if (foot == null) 0f else 1f + (foot - floorLine) / maxTorsoHeight
-            val ratio = maxOf(torso / maxTorsoHeight, feetRatio)
+            val height = FloorBoundary.observedHeight(pose, visibility)
+            val foot = FloorBoundary.ankles(pose, visibility)
+            val boundaryRatio = when {
+                floorLine > 0f && foot != null -> 1f + (foot - floorLine) / maxTorsoHeight
+                floorLine == 0f && height != null -> height / maxBodyHeight
+                else -> 0f
+            }
+            val ratio = maxOf(torso / maxTorsoHeight, boundaryRatio)
             if (ratio > maxRatio) maxRatio = ratio
-            // A cropped, coasting or missing body cannot prove a safe return.
-            if (torso > 0f && (floorLine == 0f || foot != null)) measured = true
-            if (ratio > playerThreshold) {
+            // A busy tracker may still have an old, full-length pose. Only a raw
+            // observation can prove a safe return, even with another player in view.
+            val incomplete = raw && height == null
+            if (incomplete) cropped = true
+            if (raw && height != null && torso > 0f) measured = true
+            if (incomplete || ratio > playerThreshold) {
                 if (slot == null) bystanderTooClose = true else tooCloseSlots += slot
             }
         }
-        for (p in players) if (!p.isCoasting) check(p.landmarks, p.slot)
+        for (p in players) if (!p.isCoasting) check(p.landmarks, p.slot, raw = false)
         for (pose in rawPoses) {
             if (pose.count { it.visibility > VISIBILITY_THRESHOLD && it.x.isFinite() && it.y.isFinite() } < MIN_USABLE_LANDMARKS) continue
             val centre = PlayerTracker.poseCentre(pose)
@@ -91,10 +104,10 @@ internal class ProximityGuard {
                 hypot(centre.first - tc.first, centre.second - tc.second) <= MATCH_TRACKED_DIST
             }
             // A close raw detection can be dropped by the tracker or lag behind its smoothed pose.
-            if (tracked != null || centre.first in BYSTANDER_MIN_X..BYSTANDER_MAX_X) check(pose, tracked?.slot)
+            if (tracked != null || centre.first in BYSTANDER_MIN_X..BYSTANDER_MAX_X) check(pose, tracked?.slot, raw = true)
         }
         val anyTooClose = tooCloseSlots.isNotEmpty() || bystanderTooClose
-        val anyPersonVisible = measured && rawPoses.isNotEmpty()
+        val anyPersonVisible = measured && !cropped
         if (!inActiveGame) {
             warnElapsedMs = 0L
             safeElapsedMs = 0L
@@ -103,7 +116,7 @@ internal class ProximityGuard {
             snapshot = ProximitySnapshot(
                 state = if (anyTooClose) ProximityState.WARNING else ProximityState.CLEAR,
                 tooCloseSlots = tooCloseSlots.toList(),
-                bystanderTooClose = bystanderTooClose,
+                bystanderTooClose = bystanderTooClose, cropped = cropped,
                 closestRatio = maxRatio,
             )
             return snapshot
@@ -133,7 +146,8 @@ internal class ProximityGuard {
                 }
             }
             ProximityState.WARNING -> {
-                if (anyTooClose) {
+                // Never cancel a close approach just because the child moved out of view.
+                if (anyTooClose || !anyPersonVisible) {
                     warnElapsedMs += stepMs
                     if (warnElapsedMs >= warningMs) {
                         nextState = ProximityState.PAUSED
@@ -160,7 +174,7 @@ internal class ProximityGuard {
                     safeElapsedMs = 0L
                 } else {
                     safeElapsedMs += stepMs
-                    if (safeElapsedMs >= SAFE_CONFIRM_MS) {
+                    if (freshFrame && safeElapsedMs >= SAFE_CONFIRM_MS) {
                         nextState = ProximityState.RESUMING
                         resumeElapsedMs = 0L
                         progress = 0f
@@ -181,7 +195,7 @@ internal class ProximityGuard {
                     safeElapsedMs = 0L
                 } else {
                     resumeElapsedMs += stepMs
-                    if (resumeElapsedMs >= RESUME_COUNTDOWN_MS) {
+                    if (freshFrame && resumeElapsedMs >= RESUME_COUNTDOWN_MS) {
                         reset()
                         snapshot = ProximitySnapshot(
                             state = ProximityState.CLEAR,
@@ -199,7 +213,7 @@ internal class ProximityGuard {
         snapshot = ProximitySnapshot(
             state = nextState,
             tooCloseSlots = tooCloseSlots.toList(),
-            bystanderTooClose = bystanderTooClose,
+            bystanderTooClose = bystanderTooClose, cropped = cropped,
             closestRatio = maxRatio,
             progress = progress,
             resumeSecondsLeft = resumeSecondsLeft,
@@ -210,6 +224,7 @@ internal class ProximityGuard {
     }
 
     internal companion object {
+        private val DEFAULT_BODY_HEIGHT = com.activekids.settings.AppSettings().maxBodyHeightPercent / 100f
         const val WARNING_TO_PAUSE_MS = 550L
         const val SAFE_CONFIRM_MS = 350L
         const val RESUME_COUNTDOWN_MS = 1_500L

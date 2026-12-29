@@ -779,6 +779,12 @@ class GameView(
             }
         }
 
+        if (prox.cropped) {
+            ArcadeArt.drawOutlinedText(canvas, tr("STEP BACK", "عقب برو"), cx, 356f, 64f, Color.WHITE, outlineWidth = 8f)
+            ArcadeArt.drawOutlinedText(canvas, tr("Keep your head and feet in view", "سر و پاهایت توی تصویر باشند"),
+                cx, 415f, 38f, 0xFFFFE4E6.toInt(), outlineWidth = 4f)
+            return
+        }
         if (prox.closestRatio <= 0f) {
             ArcadeArt.drawOutlinedText(canvas, tr("STEP BACK INTO VIEW", "عقب برو تا دوربین تو را ببیند"),
                 cx, 368f, 52f, Color.WHITE, outlineWidth = 6f)

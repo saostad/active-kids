@@ -105,8 +105,8 @@ enum class GameKind(
     ),
     TRAIL_DASH(
         "Trail Dash", "مسیر دویدن",
-        "Pick a world and race friends or computer rivals. Dodge trains, free animals and fly a jet. Cover the most distance to win!",
-        "دنیایت را انتخاب کن و با دوستانت یا ربات‌ها مسابقه بده. از قطارها جاخالی بده، حیوان‌ها را نجات بده و با جت پرواز کن. هرکس بیشتر جلو برود برنده است!",
+        "Race friends and computer rivals. Dodge trains, fly a jet and cross the finish line first!",
+        "با دوستانت و ربات‌ها مسابقه بده. از قطارها جاخالی بده، با جت پرواز کن و زودتر از همه از خط پایان رد شو!",
         "RUNNER", "دوندگی و پرواز", 4, 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(),
     ),
     HORSE_JUMP(

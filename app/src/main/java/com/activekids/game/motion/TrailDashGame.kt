@@ -19,7 +19,7 @@ import kotlin.random.Random
 
 /**
  * A round of Trail Dash for one to four players. Everybody runs a [TrailRun] (or flies a [TrailFlightRun] on
- * World 9 flight stages) on their own part of the screen. The mission, the boss and the clock belong to all of them.
+ * World 9 flight stages) on their own part of the screen. The finish line belongs to the course.
  * [TrailSurface] draws the [picture] in 3D behind the window; this class draws what lies on top of it.
  */
 internal class TrailDashGame(
@@ -44,32 +44,21 @@ internal class TrailDashGame(
     override val countdownSound: SoundFx.Sfx get() = if (isFlight) SoundFx.Sfx.JET_START else SoundFx.Sfx.TICK
     override val scoreSound: SoundFx.Sfx? get() = if (isFlight) null else SoundFx.Sfx.CLEAR
     override val countdownCaption
-        get() = when {
-            stage == null -> tr(
-                "Step to steer. Jump low barriers and duck high ones.",
-                "برای تغییر مسیر قدم بردار. از روی موانع کوتاه بپر و زیر موانع بلند خم شو.",
-            )
-            isFlight -> "${stage.title}  ·  " + tr(
-                "Jump ↑   Duck ↓   Kick ◎   Spread arms to boost",
-                "↑ بپر   ↓ بشین   ◎ لگد بزن   دست‌ها باز برای توربو",
-            )
-            else -> "${stage.title}  ·  ${stage.missionText(missionGoal)}"
-        }
+        get() = listOfNotNull(stage?.title, tr("Cross the finish line first!", "اولین نفر از خط پایان رد شو!")).joinToString("  ·  ")
+    override val timedRound get() = stage == null
     override val showPlayerScorePills = false
     override val firstPersonRideActive: Boolean
         get() = flightParty?.let { it.started && it.anyoneSeen } ?: (party?.let { it.started && it.anyoneSeen } == true)
 
     private val assets = TrailDashAssets.load(context)
-    /** Coins, animals, hits or flight passes this act asks of one player. More players get more to do; [objective] says how far they are in these numbers. */
-    val missionGoal = stage?.goal(settings, settings.difficultyFor(GameKind.TRAIL_DASH.name), TrailStage.actSeconds(settings)) ?: 0
     private val actMs = TrailStage.actSeconds(settings) * 1000L
     private val startMs = if (start?.checkpoint == true) actMs / 2 else 0L
     private val cued = HashSet<SoundFx.Sfx>()
     private val cueOnce: (SoundFx.Sfx) -> Unit = { if (cued.add(it)) cue(it) }
 
     private val party: TrailParty? = if (isFlight) null else {
-        val round = TrailRound(settings, stage, actMs, startMs, Random.nextInt(), assets, missionGoal, cue = cueOnce)
-        TrailParty(round, leadCharacter, start?.done ?: 0)
+        val round = TrailRound(settings, stage, actMs, startMs, Random.nextInt(), assets, cue = cueOnce)
+        TrailParty(round, leadCharacter)
     }
     private val flightParty: TrailFlightParty? = if (!isFlight) null else {
         TrailFlightParty(
@@ -78,8 +67,6 @@ internal class TrailDashGame(
             stage = checkNotNull(stage),
             actMs = actMs,
             startMs = startMs,
-            doneBefore = start?.done ?: 0,
-            baseMissionGoal = missionGoal,
             leadCharacter = leadCharacter,
             assets = assets,
             hints = hints,
@@ -99,7 +86,18 @@ internal class TrailDashGame(
     private fun name(racer: TrailRacer) =
         if (racer.computer == null && standings.count { it.computer == null } == 1) tr("YOU", "تو") else racer.tag
 
-    val winner get() = standings.firstOrNull()?.takeIf { it.running && standings.size > 1 }
+    val course get() = flightParty?.field?.course ?: checkNotNull(party).race.course
+    private val finisher: TrailRacer? get() = flightParty?.field?.humanFinish ?: party?.race?.humanFinish
+    val finishPlace get() = finisher?.let { TrailRace.rankOf(standings, it) }
+    val winner get() = standings.firstOrNull()?.takeIf { it.running && it.finishTimeMs != null }
+    private val front get() = standings.firstOrNull { it.computer == null && it.running }
+    private val remaining get() = course.remaining(front?.distance ?: 0f)
+    // Estimate for the phone panel. There is no deadline on the course.
+    override val secondsLeft get() = if (timedRound) super.secondsLeft else
+        kotlin.math.ceil(remaining / course.length * actMs / 1000f).toInt()
+    val raceStatus get() = finishPlace?.let { TrailRun.placeName(it) } ?: metresLeft()
+    private fun metresLeft() = AppLocale.num(kotlin.math.ceil(remaining).toInt()) + tr(" m", " متر")
+
     val raceHeadline: String?
         get() {
             val first = winner ?: return null
@@ -129,11 +127,8 @@ internal class TrailDashGame(
     /** Where to go on after a round that was not won: the checkpoint if it was reached, or the start of the act. */
     val again: TrailStart?
         get() = stage?.let { s ->
-            val checkpointDone = flightParty?.doneAtCheckpoint ?: party?.doneAtCheckpoint
-            checkpointDone?.let { done -> TrailStart(s, checkpoint = true, done = done) } ?: TrailStart(s)
+            TrailStart(s, checkpoint = flightParty?.checkpointPassed ?: (party?.checkpointPassed == true))
         }
-
-    override val objective get() = (flightParty?.shareDone ?: party?.shareDone)?.takeIf { stage != null }
 
     override fun updateHeartEligibility(eligible: Set<Int>) {
         for ((slot, run) in runs) run.trail.runnersMissingHearts = eligible.intersect(setOf(slot))
@@ -271,7 +266,7 @@ internal class TrailDashGame(
                     if (screens.count == 3) drawBoard(canvas) else drawShared(canvas)
                 }
             }
-            if (!flight.isBoarding) map.getNow(null)?.draw(canvas, standings, split, flight.flightElapsedMs)
+            if (!flight.isBoarding) map.getNow(null)?.draw(canvas, standings, split)
             return
         }
         val ground = checkNotNull(party)
@@ -279,8 +274,8 @@ internal class TrailDashGame(
             run.draw(
                 this,
                 TrailScore(
-                    alone, ground.missionDone, ground.missionGoal, scores.getOrElse(run.slot) { 0 }, hearts[run.slot], heartLimit, warmUpSeconds, ground.rank(run),
-                    lastSeconds = secondsLeft in 1..15, onRight = at[0] + at[2] / 2f > 0.5f,
+                    alone, hearts[run.slot], heartLimit, warmUpSeconds, ground.race.rank(run),
+                    onRight = at[0] + at[2] / 2f > 0.5f,
                 ),
             )
         }
@@ -290,13 +285,14 @@ internal class TrailDashGame(
             drawFrames(canvas)
             if (screens.count == 3) drawBoard(canvas) else drawShared(canvas)
         }
-        map.getNow(null)?.draw(canvas, standings, split, ground.first?.trail?.elapsedMs ?: startMs)
+        map.getNow(null)?.draw(canvas, standings, split)
     }
 
     private fun distanceLabel(racer: TrailRacer): String = when {
         racer.out -> tr("OUT", "حذف")
         racer.away -> tr("AWAY", "غایب")
-        else -> AppLocale.num(racer.distance.roundToInt()) + tr(" m", " متر")
+        racer.finishTimeMs != null -> tr("Finished", "تمام شد")
+        else -> AppLocale.num(course.remaining(racer.distance).roundToInt()) + tr(" m left", " متر مانده")
     }
 
     private fun portrait(canvas: Canvas, racer: TrailRacer, x: Float, y: Float, half: Float) {
@@ -308,14 +304,14 @@ internal class TrailDashGame(
 
     fun drawFinish(canvas: Canvas) {
         if (standings.size > GameKind.TRAIL_DASH.supportedPlayers) {
-            drawField(canvas, 410f, 596f, 1100f, 158f)
+            drawField(canvas, 410f, 385f, 1100f, 345f)
             return
         }
         val width = 1100f / standings.size
         standings.forEachIndexed { index, racer ->
             val mid = GameSpace.WIDTH / 2f - 550f + (index + .5f) * width
             val rank = TrailRace.rankOf(standings, racer)
-            val gold = rank == 1 && racer.running
+            val gold = rank == 1 && racer.finishTimeMs != null && racer.running
             val color = if (racer.running) racer.character.accent.toInt() else 0xFF94A3B8.toInt()
             val rim = if (gold) 0xFFFFD166.toInt() else color
             val half = minOf(width * .5f - 8f, 182f)
@@ -326,8 +322,7 @@ internal class TrailDashGame(
             ArcadeArt.drawDisplayText(canvas, name(racer), mid + 41f, 657f, 34f, color, outlineWidth = 4f)
             val place = if (racer.running) TrailRun.placeName(rank) else distanceLabel(racer)
             ArcadeArt.drawDisplayText(canvas, place, mid + 41f, 698f, 33f, rim, outlineWidth = 4f)
-            val points = AppLocale.num(racer.points)
-            val line = if (racer.running) "${distanceLabel(racer)}  ·  ★ $points" else "★ $points"
+            val line = if (racer.running) distanceLabel(racer) else ""
             ArcadeArt.drawOutlinedText(canvas, line, mid, 735f, 27f, Color.WHITE, outlineWidth = 3f)
         }
     }
@@ -342,16 +337,17 @@ internal class TrailDashGame(
             val y = top + i / columns * h
             val rank = TrailRace.rankOf(standings, racer)
             val color = if (racer.running) racer.character.accent.toInt() else 0xFF94A3B8.toInt()
-            val gold = rank == 1 && racer.running
+            val gold = rank == 1 && racer.finishTimeMs != null && racer.running
             val fill = if (gold) 0xFF4B340B.toInt() else if (racer.computer == null) 0xFF124877.toInt() else 0xFF0C1A32.toInt()
             ArcadeArt.drawGlassPill(canvas, x + 4f, y + 5f, x + w - 4f, y + h - 2f, 13f, fill,
                 if (gold) 0xFFFFD166.toInt() else color, if (racer.computer == null) 3f else 1.5f)
             val cy = y + h / 2f + 2f
             if (gold) ArcadeArt.drawCrown(canvas, x + 34f, cy, 16f, 0xFFFFD166.toInt())
-            else ArcadeArt.drawDisplayText(canvas, if (racer.running) AppLocale.num(rank) else "–", x + 34f, cy + 10f, 29f, Color.WHITE, outlineWidth = 3f)
+            else ArcadeArt.drawDisplayText(canvas, if (racer.running) AppLocale.num(rank) else "×", x + 34f, cy + 10f, 29f, Color.WHITE, outlineWidth = 3f)
             portrait(canvas, racer, x + 77f, cy, 22f)
             val label = if (racer.computer == null) name(racer) else racer.character.title
-            ArcadeArt.drawDisplayText(canvas, label, x + w * .67f, cy + 10f, 28f, color, outlineWidth = 3f)
+            ArcadeArt.drawDisplayText(canvas, label, x + w * .67f, cy - 4f, 28f, color, outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, distanceLabel(racer), x + w * .67f, cy + 28f, 22f, Color.WHITE, outlineWidth = 2f)
         }
     }
 
@@ -379,22 +375,12 @@ internal class TrailDashGame(
         val middle = GameSpace.WIDTH / 2f
         val top = if (screens.count > 2) GameSpace.HEIGHT / 2f - 78f else 0f
         ArcadeArt.drawGlassPill(canvas, middle - 172f, top + 6f, middle + 172f, top + 156f, 34f, 0xE60A1222.toInt(), 0x997AB8FF.toInt(), 3f)
-        drawClock(canvas, middle, top + 70f, 62f)
+        drawDistance(canvas, middle, top + 70f, 62f)
         if (stage == null) return
-        if (stage.mission != TrailMission.BOSS) drawMission(canvas, middle, top + 114f, 36f)
-        drawAct(canvas, middle, top + if (stage.mission == TrailMission.BOSS) 112f else 136f, 138f)
+        drawAct(canvas, middle, top + 108f, 138f)
     }
 
-    private fun drawMission(canvas: Canvas, middle: Float, low: Float, size: Float) {
-        val done = flightParty?.missionDone ?: party?.missionDone ?: 0
-        val goal = flightParty?.missionGoal ?: party?.missionGoal ?: 1
-        TrailRun.drawMissionIcon(canvas, assets, stage?.mission, middle - size * 2.1f, low - size * 0.36f, size * 0.56f, paint, bitmapPaint, rect)
-        ArcadeArt.drawDisplayText(
-            canvas, "${AppLocale.num(done)}/${AppLocale.num(goal)}", middle + size * 0.5f, low, size, if (done >= goal) 0xFF7CF5A0.toInt() else 0xFFFFD84A.toInt(), outlineWidth = 5f,
-        )
-    }
-
-    /** The fourth quarter, while there are three players: the clock, the mission and who runs where. */
+    /** The fourth quarter, while there are three players: distance to the flag and race order. */
     private fun drawBoard(canvas: Canvas) {
         val left = GameSpace.WIDTH / 2f
         val top = GameSpace.HEIGHT * (1f - 0.5f * screens.settled)
@@ -403,10 +389,9 @@ internal class TrailDashGame(
             translate(0f, top)
             paint.color = 0xFF0B1428.toInt()
             drawRect(left, 0f, GameSpace.WIDTH, GameSpace.HEIGHT / 2f, paint)
-            drawClock(this, middle, 92f, 78f)
+            drawDistance(this, middle, 92f, 78f)
             if (stage != null) {
-                if (stage.mission != TrailMission.BOSS) drawMission(this, middle, 160f, 50f)
-                drawAct(this, middle, 192f, 260f)
+                drawAct(this, middle, 140f, 230f)
             }
             if (standings.size > GameKind.TRAIL_DASH.supportedPlayers) {
                 drawField(this, left + 18f, 222f, left - 36f, 292f)
@@ -422,7 +407,6 @@ internal class TrailDashGame(
                 portrait(this, racer, left + 225f, low, 35f)
                 ArcadeArt.drawDisplayText(this, racer.tag, left + 365f, low + 13f, 38f, color, outlineWidth = 4f)
                 ArcadeArt.drawOutlinedText(this, distanceLabel(racer), left + 545f, low + 13f, 34f, Color.WHITE, outlineWidth = 4f)
-                ArcadeArt.drawDisplayText(this, "★ ${AppLocale.num(racer.points)}", left + 715f, low + 13f, 35f, color, outlineWidth = 4f)
                 (racer.computer?.hearts ?: hearts[racer.slot])?.let {
                     ArcadeArt.drawDisplayText(this, "${AppLocale.num(it)} ♥", left + 860f, low + 13f, 35f, 0xFFFF5C8A.toInt(), outlineWidth = 4f)
                 }
@@ -430,29 +414,10 @@ internal class TrailDashGame(
         }
     }
 
-    /** The way through the act, with the checkpoint in the middle and the finish at the end. The boss shows its strength instead. */
     private fun drawAct(canvas: Canvas, middle: Float, y: Float, half: Float) {
-        val left = middle - half
-        val right = middle + half
-        val flight = flightParty
-        if (flight != null) {
-            val share = (flight.flightElapsedMs.toFloat() / actMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
-            val dotColor = flight.playing.firstOrNull()?.accent?.toInt() ?: TrailZone.JETSTREAM.accent.toInt()
-            drawActBar(canvas, left, right, middle, y, share, flight.checkpointPassed, dotColor)
-            return
-        }
-        val run = party?.first ?: return
-        val boss = runs.values.firstNotNullOfOrNull { it.trail.boss }
-        if (boss != null) {
-            val each = (right - left) / boss.hits
-            for (i in 0 until boss.hits) {
-                paint.color = if (i < boss.left) (if (boss.hurtMs > 0L) Color.WHITE else 0xFFFF5A4A.toInt()) else if (split) 0x55AFC6FF else 0x66081020
-                canvas.drawRoundRect(left + i * each + 3f, y - 9f, left + (i + 1) * each - 3f, y + 9f, 6f, 6f, paint)
-            }
-            return
-        }
-        val share = (run.trail.elapsedMs.toFloat() / actMs).coerceIn(0f, 1f)
-        drawActBar(canvas, left, right, middle, y, share, run.trail.checkpointPassed, run.accent.toInt())
+        val person = front ?: return
+        val share = course.progress(person.distance)
+        drawActBar(canvas, middle - half, middle + half, middle, y, share, share >= .5f, person.character.accent.toInt())
     }
 
     private fun drawActBar(canvas: Canvas, left: Float, right: Float, middle: Float, y: Float, share: Float, checkpointPassed: Boolean, dotColor: Int) {
@@ -469,12 +434,11 @@ internal class TrailDashGame(
         ArcadeArt.drawGlowDot(canvas, left + (right - left) * share, y, 13f, dotColor)
     }
 
-    private fun drawClock(canvas: Canvas, middle: Float, low: Float, size: Float) {
-        val time = "%d:%02d".format(secondsLeft / 60, secondsLeft % 60)
-        ArcadeArt.drawDisplayText(canvas, AppLocale.digits(time), middle, low, size, if (secondsLeft in 1..10) 0xFFFF8FA3.toInt() else Color.WHITE, outlineWidth = 8f)
+    private fun drawDistance(canvas: Canvas, middle: Float, low: Float, size: Float) {
+        ArcadeArt.drawDisplayText(canvas, metresLeft(), middle, low, size, Color.WHITE, outlineWidth = 7f)
     }
 
     override fun drawTopHud(canvas: Canvas) {
-        if (!split && !isBoarding) drawClock(canvas, GameSpace.WIDTH / 2f, 88f, 68f)
+        if (!split && !isBoarding) drawDistance(canvas, GameSpace.WIDTH / 2f, 88f, 68f)
     }
 }

@@ -53,7 +53,7 @@ class TrailDashLogicTest {
     }
 
     @Test
-    fun aCenterHeartRepairsExactlyOneChargedHit() {
+    fun aHeartOnAnOpenSideLaneRepairsExactlyOneChargedHit() {
         val trail = TrailDashLogic(3000, 1800, 0.55f, 0.25f, 600,
             random = Random(8), enableAdvancedFeatures = true, heartIntervalMs = 6000)
         val objective = ObjectiveLogic(GameKind.TRAIL_DASH.roundGoal(AppSettings(hazardPracticeSeconds = 0)))
@@ -73,10 +73,12 @@ class TrailDashLogicTest {
                 val blocked = trail.obstacles.filter { it.arrivesAtMs == obstacleTime }.map { it.lane }
                 val heart = trail.trackItems.firstOrNull { it.kind == TrailTrackItemKind.HEART }
                 if (heart != null) {
-                    assertEquals(TrailLane.CENTER, heart.lane)
-                    assertTrue(trail.obstacles.none { it.arrivesAtMs == heart.arrivesAtMs && it.lane == TrailLane.CENTER })
+                    assertTrue(heart.lane != TrailLane.CENTER)
+                    assertTrue(trail.obstacles.none { it.arrivesAtMs == heart.arrivesAtMs && it.blocks(heart.lane) })
                 }
                 val position = when {
+                    heart != null && (obstacleTime == null || heart.arrivesAtMs <= obstacleTime) ->
+                        if (heart.lane == TrailLane.LEFT) left else right
                     TrailLane.CENTER !in blocked -> center
                     TrailLane.LEFT !in blocked -> left
                     else -> right

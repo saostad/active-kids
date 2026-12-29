@@ -20,6 +20,8 @@ class ProximityGuardTest {
             set(PoseLandmarks.NOSE, Landmark(x, 0.5f - halfH * 1.3f, 1f))
             set(PoseLandmarks.LEFT_SHOULDER, Landmark(x - halfW, 0.5f - halfH, 1f))
             set(PoseLandmarks.RIGHT_SHOULDER, Landmark(x + halfW, 0.5f - halfH, 1f))
+            set(PoseLandmarks.LEFT_ANKLE, Landmark(x - halfW, .71f, 1f))
+            set(PoseLandmarks.RIGHT_ANKLE, Landmark(x + halfW, .71f, 1f))
             set(PoseLandmarks.LEFT_HIP, Landmark(x - halfW, 0.5f + halfH, 1f))
             set(PoseLandmarks.RIGHT_HIP, Landmark(x + halfW, 0.5f + halfH, 1f))
         }
@@ -218,5 +220,32 @@ class ProximityGuardTest {
             settings.maxPlayerTorsoHeight,aspectRatio, warningMs = settings.proximityDelayMs.toLong())
         assertTrue(paused.bystanderTooClose && paused.isGamePaused)
         assertTrue(eval(guard,5000,rawPoses=emptyList()).isGamePaused)
+    }
+
+    @Test
+    fun shortChildWithoutCalibrationAndCroppedFeetBothStopPlay() {
+        val guard = ProximityGuard()
+        val settings = com.activekids.settings.AppSettings()
+        fun body(ankle: Float, visibility: Float = 1f) = poseWithTorso(.5f, .17f).toMutableList().apply {
+            this[PoseLandmarks.LEFT_ANKLE] = Landmark(.44f, ankle, visibility)
+            this[PoseLandmarks.RIGHT_ANKLE] = Landmark(.56f, ankle, visibility)
+        }
+        val safe = body(.77f)
+        val stale = listOf(TrackedPlayer(0, safe))
+        fun sample(raw: List<List<Landmark>>, dt: Long, line: Float = 0f, fresh: Boolean = true) =
+            guard.evaluate(dt,true,true,stale,raw,settings.maxPlayerTorsoHeight,aspectRatio,
+                line,settings.proximityDelayMs.toLong(),visibility = settings.landmarkVisibility, freshFrame = fresh)
+        assertEquals(ProximityState.CLEAR, sample(listOf(safe), 500).state)
+        assertEquals(ProximityState.WARNING, sample(listOf(body(.91f)), 80).state)
+        assertTrue(sample(emptyList(), 300).isGamePaused)
+        assertTrue(sample(listOf(safe), 2000, fresh = false).isGamePaused)
+        assertEquals(ProximityState.RESUMING, sample(listOf(safe), 500).state)
+        assertTrue(sample(listOf(safe,body(.75f, .2f)), 2000).isGamePaused)
+        guard.reset()
+        val cropped = sample(listOf(body(1.2f)), 300, .84f)
+        assertTrue(cropped.cropped && cropped.isGamePaused)
+        assertTrue(sample(listOf(body(.72f, 0f)), 5000,.84f).isGamePaused)
+        assertEquals(ProximityState.RESUMING, sample(listOf(safe), 500, .84f).state)
+        assertEquals(ProximityState.CLEAR, sample(listOf(safe), 1600, .84f).state)
     }
 }

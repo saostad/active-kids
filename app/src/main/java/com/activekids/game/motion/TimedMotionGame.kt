@@ -54,8 +54,9 @@ internal abstract class TimedMotionGame(
     }
     private val scrim = Paint().apply { color = 0xBB000000.toInt() }
     private val countdown get() = elapsedMs < countdownMs
-    private val finished get() = elapsedMs >= endMs
-    protected val secondsLeft get() = seconds(endMs - maxOf(countdownMs, elapsedMs))
+    protected open val timedRound get() = true
+    private val finished get() = timedRound && elapsedMs >= endMs
+    protected open val secondsLeft get() = seconds(endMs - maxOf(countdownMs, elapsedMs))
     protected val roundProgress: Float
         get() {
             val dur = (endMs - countdownMs).coerceAtLeast(1L)
@@ -84,7 +85,7 @@ internal abstract class TimedMotionGame(
         if (waiting) return
 
         val previousPlayMs = (elapsedMs - countdownMs).coerceAtLeast(0)
-        elapsedMs = (elapsedMs + dtMs).coerceAtMost(endMs)
+        elapsedMs = if (timedRound) (elapsedMs + dtMs).coerceAtMost(endMs) else elapsedMs + dtMs
         if (countdown) {
             val tick = seconds(countdownMs - elapsedMs)
             if (tick != lastTick) {

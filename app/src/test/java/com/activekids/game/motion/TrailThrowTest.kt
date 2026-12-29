@@ -29,9 +29,9 @@ class TrailThrowTest {
         )
     }
 
-    private inner class Match(stage: TrailStage = TrailStage.FIRST, val settings: AppSettings = base, checkpoint: Boolean = false, seed: Int = 5, goal: Int = 1_000) {
+    private inner class Match(stage: TrailStage = TrailStage.FIRST, val settings: AppSettings = base, checkpoint: Boolean = false, seed: Int = 5) {
         val actMs = TrailStage.actSeconds(settings) * 1000L
-        val party = TrailParty(TrailRound(settings, stage, actMs, if (checkpoint) actMs / 2 else 0L, seed, TrailDashAssets.load(null), goal, Random(seed)) {}, TrailCharacter.DASH)
+        val party = TrailParty(TrailRound(settings, stage, actMs, if (checkpoint) actMs / 2 else 0L, seed, TrailDashAssets.load(null), Random(seed)) {}, TrailCharacter.DASH)
         val events = ArrayList<TrailEvent>()
 
         fun step(vararg poses: MotionPose) {
@@ -266,18 +266,11 @@ class TrailThrowTest {
     }
 
     @Test
-    fun againstTheBossEverybodyKicksTogether() {
-        val match = Match(TrailStage(TrailZone.EMERALD_COAST, 3), checkpoint = true, goal = base.runnerBossHits)
-        for (i in 0 until 8_000) {
-            match.play(16L)
-            if (match.party.runs.values.all { it.trail.boss != null }) break
-        }
+    fun thirdActThrowsAreStillRacerAgainstRacer() {
+        val match = Match(TrailStage(TrailZone.EMERALD_COAST, 3), checkpoint = true)
         match.play(500L)
-        val left = checkNotNull(match.run(1).trail.boss).left
         match.kick(0, TrailThrow.ROCKET)
-        assertEquals(left - 1, checkNotNull(match.run(1).trail.boss).left)
-        assertEquals(left - 1, checkNotNull(match.run(0).trail.boss).left)
-        assertEquals(emptyList<TrailIncoming>(), match.run(1).trail.incoming)
+        assertTrue(match.run(1).trail.incoming.any { it.by == 0 && it.kind == TrailThrow.ROCKET })
     }
 
     /** What a friend kicks never asks for a jump and a duck at the same moment. */

@@ -716,7 +716,7 @@ def scenery():
     grass, earth, soil = rgb("4fc43c"), rgb("d9853b"), rgb("94501f")
     return {
         "ring": ring(), "pad": pad(), "heart": heart(),
-        "arch": arch(rgb("e9eef8"), GOLD), "goal": arch(rgb("e8322e"), rgb("fff3b0")),
+        "arch": arch(rgb("e9eef8"), GOLD),
         **trail_creatures.build(Mesh, rgb, mix, add, sub, mul, unit, GOLD, WHITE, INK),
         "z1a": palm(3, 7.5), "z1b": palm(8, 5.6), "z1c": sunflower(), "z1d": totem(), "z1e": cliff(grass, earth, soil, 2), "z1f": tuft(rgb("2fae3a"), rgb("c5f05e")),
         "z2a": column(), "z2b": column(3.6, True), "z2c": temple(), "z2d": cloud(), "z2e": cliff(rgb("7ad069"), rgb("d8cdbb"), rgb("a39788"), 5, (8, 6, 8)), "z2f": tuft(rgb("58b85a"), rgb("ffd4ee")),

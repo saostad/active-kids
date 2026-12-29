@@ -584,7 +584,7 @@ private fun GameCard(
             Column(Modifier.padding(12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(running.title, style = MaterialTheme.typography.titleLarge)
                 if (summary != null) {
-                    val timeLabel = if (summary.secondsLeft > 0) AppLocale.timerText(summary.secondsLeft) else null
+                    val timeLabel = if (running != GameKind.TRAIL_DASH && summary.secondsLeft > 0) AppLocale.timerText(summary.secondsLeft) else null
                     val phaseText = AppLocale.phaseLabel(summary.phase)
                     Text(if (timeLabel != null) "$phaseText · $timeLabel" else phaseText)
                     if (engine.proximityPaused) {
@@ -604,7 +604,7 @@ private fun GameCard(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    Text(summary.scores.mapIndexed { i, s -> "${AppLocale.playerTag(i)}: ${AppLocale.num(s)}" }.joinToString("   "))
+                    if (running != GameKind.TRAIL_DASH) Text(summary.scores.mapIndexed { i, s -> "${AppLocale.playerTag(i)}: ${AppLocale.num(s)}" }.joinToString("   "))
                     summary.goal?.let { Text(AppLocale.digits(it), style = MaterialTheme.typography.bodyMedium) }
                 }
                 val nextTrail = engine.nextTrailStart

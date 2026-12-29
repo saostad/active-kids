@@ -1011,6 +1011,9 @@ class GameEngine(
             aspectRatio = aspectRatio,
             floorLine = s.closestFeetPercent / 100f,
             warningMs = s.proximityDelayMs.toLong(),
+            maxBodyHeight = s.maxBodyHeightPercent / 100f,
+            visibility = s.landmarkVisibility,
+            freshFrame = freshFrame,
         )
         if (s.soundOn) {
             if (prox.playWarningCue) sound.play(SoundFx.Sfx.WARNING)

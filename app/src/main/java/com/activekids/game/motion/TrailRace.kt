@@ -9,7 +9,21 @@ import com.activekids.settings.AppSettings
 import kotlin.math.abs
 import kotlin.random.Random
 
-/** Race standings are independent of the team's mission, saved progress and camera seats. */
+/** Start, checkpoint and finish share a single distance scale. A resumed jet starts at local zero. */
+internal class RaceCourse(val length: Float, val offset: Float = 0f) {
+    val finish = length - offset
+    fun progress(distance: Float) = ((distance + offset) / length).coerceIn(0f, 1f)
+    fun remaining(distance: Float) = (finish - distance).coerceAtLeast(0f)
+    companion object {
+        fun ground(actMs: Long, rate: Float) = RaceCourse(actMs * rate)
+        fun flight(actMs: Long, startMs: Long, rules: AppSettings): RaceCourse {
+            val rate = rules.jetSpeedKmh / 3600f
+            return RaceCourse(actMs * rate, startMs * rate)
+        }
+    }
+}
+
+
 internal interface TrailRacer {
     val slot: Int
     val character: TrailCharacter
@@ -18,12 +32,14 @@ internal interface TrailRacer {
     val points: Int
     val out: Boolean
     val away: Boolean
+    var finishTimeMs: Double?
     val running get() = !out && !away
+    val racing get() = running && finishTimeMs == null
     val tag get() = if (computer == null) AppLocale.playerTag(slot) else tr("CPU", "ربات") + AppLocale.num(slot)
 }
 
 internal class TrailRace<R : TrailRacer>(
-    private val rules: AppSettings, private val seed: Int, private val durationMs: Long,
+    private val rules: AppSettings, private val seed: Int, private val durationMs: Long, val course: RaceCourse,
     private val boardingMs: Long = 0L,
     private val difficulty: GameDifficulty = rules.difficultyFor(GameKind.TRAIL_DASH.name),
     private val leadCharacter: TrailCharacter = TrailCharacter.DASH,
@@ -64,12 +80,33 @@ internal class TrailRace<R : TrailRacer>(
     private val practiceMs = minOf(rules.hazardPracticeSeconds * 1000L, durationMs / 2)
     private var timeMs = 0L
 
-    fun advance(dtMs: Long) { timeMs += dtMs }
+    private val before = FloatArray(TrailCharacter.entries.size)
+    val humanFinish get() = places.firstOrNull { it.computer == null && it.running && it.finishTimeMs != null }
+
+    /** Snapshot after joining, before moving. Compare actual crossing times even within a single tick. */
+    fun advance(dtMs: Long) {
+        for (racer in humans.values) before[racer.slot] = racer.distance
+        for (racer in computers.values) before[racer.slot] = racer.distance
+        timeMs += dtMs
+    }
+
+    fun crossLine(dtMs: Long) {
+        fun check(racer: R) {
+            if (!racer.racing || racer.distance < course.finish) return
+            val start = before[racer.slot]
+            if (racer.distance <= start) return
+            val fraction = ((course.finish - start).toDouble() / (racer.distance - start)).coerceIn(0.0, 1.0)
+            racer.finishTimeMs = timeMs - dtMs + fraction * dtMs
+        }
+        humans.values.forEach(::check)
+        computers.values.forEach(::check)
+        standings()
+    }
 
     fun target(from: R, open: List<R>): R? {
         val candidates = if (from.computer == null) open else {
             val previous = lastOpponent[from.slot]
-            val pack = computers.values.any { it !== from && it.running }
+            val pack = computers.values.any { it !== from && it.racing }
             val available = open.filterNot {
                 it.computer == null && (timeMs < practiceMs || timeMs < targetedUntil[it.slot] || pack && it.slot == lastVictim)
             }
@@ -98,8 +135,9 @@ internal class TrailRace<R : TrailRacer>(
     fun rank(racer: R): Int = if (!racer.running || places.size <= 1) 0 else rankOf(places, racer)
 
     companion object {
-        // Compare distance first. Break a dead heat by points. Identical performances share a place.
-        private val order = compareBy<TrailRacer>({ !it.running }, { it.out }, { -it.distance }, { -it.points })
+        // Points, pickups and excess distance in the last frame never break a tie.
+        private val order = compareBy<TrailRacer>({ !it.running }, { it.out },
+            { it.finishTimeMs ?: Double.POSITIVE_INFINITY }, { if (it.finishTimeMs == null) -it.distance else 0f })
         fun rankOf(places: List<TrailRacer>, racer: TrailRacer) = 1 + places.count { order.compare(it, racer) < 0 }
     }
 }
@@ -167,11 +205,12 @@ internal class TrailComputer(
     }
 
     // A roll belongs to an encounter, not a frame, so a faster screen offers no extra attempts.
-    private fun readRow(id: Long) {
+    private fun readRow(id: Long, flying: Boolean = false) {
         if (id == lastRow) return
         lastRow = id
-        correct = decisions.nextInt(100) < accuracy
-        lateCorrection = !correct && decisions.nextInt(100) < rules.runnerComputerSkill
+        val succeeds = decisions.nextInt(100) < accuracy
+        lateCorrection = if (flying) !succeeds && decisions.nextInt(100) < accuracy else succeeds && decisions.nextFloat() > effort
+        correct = succeeds && !lateCorrection
         chasePickup = decisions.nextFloat() < effort + (1f - effort) * affinity(TrailCharacter.Tactic.COLLECT)
         boost = correct && decisions.nextFloat() < boostChance * (1f + affinity(TrailCharacter.Tactic.SPRINT))
     }
@@ -212,7 +251,7 @@ internal class TrailComputer(
             nextDecision = clock + (stride * .5f).toLong()
             val item = trail.trackItems.firstOrNull { until(it.arrivesAtMs) in 0f..near && trail.onPath(it.road, it.arrivesAtMs) }
             val coin = trail.coins.firstOrNull { until(it.arrivesAtMs) in 0f..near && trail.onPath(it.road, it.arrivesAtMs) }
-            val pick = if (chasePickup) item?.lane ?: coin?.lane else null
+            val pick = if (chasePickup && correct) item?.lane ?: coin?.lane else null
             target = when {
                 toFork != null && toFork in 0f..near && fork.kind != TrailSpecial.HIGH_ROAD ->
                     when {
@@ -253,12 +292,11 @@ internal class TrailComputer(
     fun fly(run: TrailFlightRun): MotionPose {
         val race = run.race
         val gate = race.checkpoint
-        readRow(gate.toLong())
+        readRow(gate.toLong(), flying = true)
         val shot = run.moves.incoming?.takeIf { it.leftMs <= TrailIncoming.LOCK_MS && notices(it) }
         // A pilot who misread the approach can still recover inside the action window.
         // The late turn consumes time at normal steering speed and can miss the pickup line.
-        // A pilot down to their final heart concentrates on clearing the next gate.
-        if (race.actionTime && (lateCorrection || hearts == 1 && rules.runnerComputerSkill > 0)) correct = true
+        if (race.actionTime && lateCorrection) correct = true
         val steering = when {
             shot?.kind == TrailThrow.BOMB -> if (shot.aim > 0f) -1f else 1f
             !correct -> race.position

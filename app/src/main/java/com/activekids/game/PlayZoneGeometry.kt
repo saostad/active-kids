@@ -182,8 +182,10 @@ internal object PlayZoneGeometry {
         val floorY = ankle?.let { transform.mapY(it) } ?: (layout.farLineY + rawProgress.coerceIn(-0.12f, 1.15f) * (layout.nearLineY - layout.farLineY))
             .coerceIn(layout.farLineY - 26f, GameSpace.HEIGHT - 16f)
 
+        val height = FloorBoundary.observedHeight(player.landmarks, settings.landmarkVisibility)
+        val oversized = settings.closestFeetPercent == 0f && height != null && height * 100f > settings.maxBodyHeightPercent
         val status = when {
-            layout.nearLimitEnabled && (torso > settings.maxPlayerTorsoHeight || ankle != null && ankle * 100f > settings.closestFeetPercent) -> PlayerDepthStatus.TOO_CLOSE
+            layout.nearLimitEnabled && (oversized || torso > settings.maxPlayerTorsoHeight || ankle != null && ankle * 100f > settings.closestFeetPercent) -> PlayerDepthStatus.TOO_CLOSE
             abs(centre.first - 0.5f) > PlayerTracker.CENTER_ZONE_HALF_WIDTH -> PlayerDepthStatus.OUTSIDE_SIDE_ZONE
             layout.farLimitEnabled && torso < minT * NEAR_BACK_WARN_RATIO -> PlayerDepthStatus.NEAR_BACK_EDGE
             else -> PlayerDepthStatus.GOOD

@@ -1,15 +1,13 @@
 package com.activekids.game.motion
 
 import com.activekids.game.GameSpace
-import kotlin.math.ceil
-import kotlin.math.roundToInt
 
 /**
  * Everybody in a round of Trail Dash: who is running, who has stepped out, who is in front, and which part of the
- * screen shows whom. Each has a [TrailRun] of their own. The mission and the boss belong to all of them.
+ * screen shows whom. Each has a [TrailRun] of their own.
  */
-internal class TrailParty(val round: TrailRound, private val leadCharacter: TrailCharacter, private val doneBefore: Int = 0) {
-    val race = TrailRace<TrailRun>(round.settings, round.seed, round.actMs - round.startMs, leadCharacter = leadCharacter)
+internal class TrailParty(val round: TrailRound, private val leadCharacter: TrailCharacter) {
+    val race = TrailRace<TrailRun>(round.settings, round.seed, round.actMs - round.startMs, round.course, leadCharacter = leadCharacter)
     val runs = race.humans
     private val racers get() = runs.values + race.computers.values
     private class Bomb(val aimedAt: TrailRun, val shot: TrailIncoming, var remainingMs: Long)
@@ -27,25 +25,13 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
     private var eliminated: Set<Int> = emptySet()
 
     val playing: List<TrailRun> get() = runs.values.filter { it.running }
-    /** The run that stands for all where they agree: the clock of the act and the strength of the boss. */
+    /** The leading human provides the starting position for late joins. */
     val first: TrailRun? get() = playing.maxByOrNull { it.trail.course } ?: runs.values.firstOrNull()
 
     /** The newest picture of the world, for every display to draw. Null until the round starts. */
     var picture: TrailPicture? = null
         private set
-    val missionDone: Int
-        get() = if (round.stage?.mission == TrailMission.BOSS) runs.values.maxOfOrNull { it.trail.missionDone } ?: 0
-        else doneBefore + runs.values.sumOf { it.trail.missionDone }
-    /** What the act asks of everybody together: more with every friend, for as long as they run along. */
-    var missionGoal = round.missionGoal
-        private set
-    /** [missionDone] as if one player had to do it alone, so it can be saved and carried on by any number of players. */
-    val shareDone get() = (missionDone.toLong() * round.missionGoal / missionGoal.coerceAtLeast(1)).toInt()
-    private val teamShare = round.settings.runnerTeamGoalPercent / 100.0
-    /** Running time of everybody but one. */
-    private var friendsMs = 0L
-    /** What had been done at the checkpoint, once somebody has passed it. */
-    var doneAtCheckpoint: Int? = doneBefore.takeIf { round.startMs > 0L }
+    var checkpointPassed = round.startMs > 0L
         private set
 
     /** Somebody runs and has been seen lately. */
@@ -67,10 +53,6 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
         else TrailRun(slot, leadCharacter.forRunner(slot), round, ahead.trail.elapsedMs, ahead.trail.courseMs, ahead.trail.checkpointPassed)
         run.trail.calibrate(slot, pose)
         run.trail.runner(slot)?.eliminated = slot in eliminated
-        ahead?.trail?.let { friend ->
-            run.trail.bossHits = friend.bossHits
-            repeat(friend.bossHitsTaken) { run.trail.hitElsewhere(friend.runners.first().slot) }
-        }
         runs[slot] = run
         if (!late) return
         run.begin()
@@ -130,6 +112,7 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
 
     /** Moves everybody along. True when something happened that is worth the score sound. */
     fun advance(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
+        if (race.humanFinish != null) return false
         if (!started) {
             started = true
             for (run in runs.values) place(run.slot, checkNotNull(lastPoses[run.slot]))
@@ -140,10 +123,9 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
             runs.values.forEach { it.rest() }
             return false
         }
-        race.advance(dtMs)
         race.fill({ slot, controller ->
             val own = TrailRound(round.settings, round.stage, round.actMs, round.startMs, round.seed,
-                round.assets, round.missionGoal) {}
+                round.assets) {}
             val spacingMs = minOf(round.settings.runnerApproachSeconds / 4f, round.settings.runnerStrideSeconds / 2f) * 1000
             TrailRun(slot, leadCharacter.forRunner(slot), own,
                 joinCourseMs = round.startMs + (controller.row * spacingMs).toLong(), computer = controller).also {
@@ -154,7 +136,8 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
             bombs.removeAll { it.shot.by == slot || it.aimedAt.slot == slot }
             if (leader == slot) leader = null
         })
-        val opponents = race.computers.values.filter { it.running }
+        race.advance(dtMs)
+        val opponents = race.computers.values.filter { it.racing }
         val active = moving + opponents
         for (run in moving) run.attacks?.advance(dtMs, active)
 
@@ -162,13 +145,9 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
         for (run in active) run.trail.rivals = active.size > 1
         for (run in opponents) run.advance(dtMs, checkNotNull(run.computer).run(run, dtMs))
         for (run in moving) run.advance(dtMs, poses[run.slot] ?: lastPoses.getValue(run.slot))
-        // Everybody fights the same boss.
-        val hits = moving.associateWith { run -> run.trail.events.count { it.type == TrailEventType.BOSS_HURT } }
-        for ((run, count) in hits) for (other in runs.values) if (other !== run) repeat(count) { other.trail.hitElsewhere(run.slot) }
         settleBombs(active, dtMs)
         passOnThrows(active)
-        shareMission(dtMs)
-        if (doneAtCheckpoint == null && moving.any { it.trail.checkpointPassed }) doneAtCheckpoint = shareDone
+        if (moving.any { it.trail.checkpointPassed }) checkpointPassed = true
         var scored = false
         for (run in runs.values) {
             if (run in moving) {
@@ -180,7 +159,7 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
             }
         }
         opponents.forEach { it.settle(dtMs) }
-        race.standings()
+        race.crossLine(dtMs)
         followRace()
         show(dtMs)
         return scored
@@ -191,7 +170,7 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
         for (run in moving) for (ev in run.trail.events.toList()) {
             val kind = ev.throwable ?: continue
             when (ev.type) {
-                TrailEventType.THROWN -> if (ev.friend != TrailDashLogic.BOSS) {
+                TrailEventType.THROWN -> {
                     val to = target(run, moving) ?: continue
                     val shot = to.trail.receive(kind, run.slot, run.trail.course, run.runner.visualLaneOffset)
                     shot.trace = run.attacks?.fire(kind, to)
@@ -268,26 +247,9 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
         return race.target(from, if (from.computer == null) open.ifEmpty { others } else open.filter { it.trail.incoming.isEmpty() })
     }
 
-    /** Fits the mission to how many run. A goal that was reached stays, and a boss that has come only gets stronger. */
-    private fun shareMission(dtMs: Long) {
-        // Whoever steps out for a moment still takes part.
-        val friends = (runs.values.count { !it.out && isShown(it) } - 1).coerceAtLeast(0)
-        friendsMs += friends * dtMs
-        if (round.stage?.mission == TrailMission.BOSS) {
-            val bosses = runs.values.mapNotNull { it.trail.boss }
-            if (bosses.any { it.left == 0 }) return
-            val strength = ceil(round.missionGoal * (1.0 + teamShare * friends)).toInt()
-            missionGoal = if (bosses.isEmpty()) strength else maxOf(missionGoal, strength)
-            for (run in runs.values) run.trail.bossHits = missionGoal
-        } else if (missionDone < missionGoal) {
-            val left = (round.actMs - (first?.trail?.elapsedMs ?: 0L)).coerceAtLeast(0L)
-            missionGoal = (round.missionGoal * (1.0 + teamShare * (friendsMs + friends * left) / round.actMs)).roundToInt()
-        }
-    }
-
     /** Places in the race. Only a clear lead counts, or it would change hands with every step. */
     private fun followRace() {
-        val running = race.places.filter { it.running }
+        val running = race.places.filter { it.racing }
         val ahead = running.maxByOrNull { it.trail.course }
         val before = running.firstOrNull { it.slot == leader }
         if (running.size < 2 || ahead == null) {
@@ -313,7 +275,7 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
         val stay = order.filter { isShown(runs.getValue(it)) }
         screens.divide(stay.ifEmpty { order.take(1) }.take(com.activekids.game.GameKind.TRAIL_DASH.supportedPlayers))
         screens.advance(dtMs)
-        val running = race.places.filter { it.running }
+        val running = race.places.filter { it.racing }
         val tiles = screens.shown.mapNotNull { slot ->
             val at = screens.place(slot)
             if (at[2] < SMALLEST || at[3] < SMALLEST) return@mapNotNull null

@@ -24,6 +24,7 @@ internal class JetstreamRace(
     val route: FlightRoute = FlightRoute.CANYON,
     private val paceScale: Float = 1f,
     gridRow: Int = 0,
+    val finishMetres: Float = Float.POSITIVE_INFINITY,
 ) {
     // The same checkpoint must be on the same bank for every pilot, even a late join.
     private val courseSeed = random.nextInt()
@@ -72,7 +73,9 @@ internal class JetstreamRace(
     }
     var checkpoint = 1
         private set
-    private val plan = FlightPlan(rules)
+    private val plan = FlightPlan(rules, finishMetres)
+    // Leave a clear run-in. No steering cues, barriers or pickups beyond the flag.
+    val lastStraight get() = (checkpoint + .5f) * rules.jetSpacingMeters >= finishMetres
     private val contact = FlightContact(rules.jetSizePercent / 100f)
     var sector = when (route) {
         FlightRoute.CANYON -> RallySector.MESA
@@ -90,7 +93,7 @@ internal class JetstreamRace(
     val branch get() = plan.entry(checkpoint - 1)
     var road = TrailRoad.MAIN
         private set
-    val trick get() = branch?.action(road) ?: route.at(checkpoint)
+    val trick get() = if (lastStraight) null else branch?.action(road) ?: route.at(checkpoint)
     val triple get() = entry?.triple == true
     val bridge get(): FlightBridge? {
         entry?.let { return FlightBridge(it, -remaining * FlightPlan.SCALE, null) }
@@ -198,7 +201,7 @@ internal class JetstreamRace(
         var left = dtMs.toDouble()
         while (left > 0) {
             val crossing = checkpoint * spacing
-            val toObstacle = (crossing - traveled) / speed
+            val toObstacle = if (lastStraight) Double.POSITIVE_INFINITY else (crossing - traveled) / speed
             val toTarget = abs(target - lateral) * 1000.0 / rules.jetSteerSpeed
             val change = when {
                 slowed -> dragMs
@@ -218,7 +221,7 @@ internal class JetstreamRace(
             dragMs = (dragMs - step).coerceAtLeast(0.0)
             if (rings != null) collect(from, previous, target, velocity)
             val after = remaining * FlightPlan.SCALE
-            if (!struck && before > after && after <= obstacleRadius * 12f + 3.85f * rules.jetSizePercent / 100f) {
+            if (!lastStraight && !struck && before > after && after <= obstacleRadius * 12f + 3.85f * rules.jetSizePercent / 100f) {
                 contact.sweep(this, previous, before, after, lift, bank, velocity)?.let(::strike)
             }
             left -= step

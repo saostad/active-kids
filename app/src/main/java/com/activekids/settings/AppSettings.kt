@@ -115,6 +115,7 @@ data class AppSettings(
     val detectionDepthPercent: Int = 65,
     val closestDepthPercent: Int = 40,
     val closestFeetPercent: Float = 0f,
+    val maxBodyHeightPercent: Int = 45,
     val proximityDelayMs: Int = 250,
     val playerJoinZonePercent: Int = 60,
     val pauseWhenTooClose: Boolean = true,
@@ -158,9 +159,6 @@ data class AppSettings(
     val runnerComputerSkill: Int = 90,
     val runnerComputerPacePercent: Int = 94,
     val runnerZoneMinutes: Int = 12,
-    val runnerCoinGoal: Int = 90,
-    val runnerFriendSeconds: Int = 8,
-    val runnerBossHits: Int = 6,
     val runnerStrideSeconds: Float = 0.40f,
     val runnerApproachSeconds: Float = 3f,
     val runnerSpacingSeconds: Float = 1.8f,
@@ -175,7 +173,6 @@ data class AppSettings(
     val runnerNearMissMs: Int = 550,
     val runnerTurboCharge: Int = 80,
     val runnerViewSeconds: Int = 10,
-    val runnerTeamGoalPercent: Int = 50,
     val runnerThrowEverySeconds: Int = 9,
     val runnerOpeningThrows: Int = 6,
     val runnerKickPercent: Float = 35f,
@@ -724,12 +721,19 @@ object SettingSpecs {
         faLabel = "خط ثبت‌شده روی زمین", faHelp = "جای مچ پا در تصویر دوربین در مرز جلوی محل بازی.",
         read = { it.closestFeetPercent }, write = { s, v -> s.copy(closestFeetPercent = v) },
     )
+    val maxBodyHeight = NumberSpec(
+        "maxBodyHeightPercent", "Player height before calibration",
+        "Maximum nose-to-ankle height in the camera view until a floor line is set. Lower values require more distance.",
+        30f, 75f, 5f, enUnit = " %", faLabel = "اندازهٔ بازیکن پیش از ثبت خط",
+        faHelp = "حداکثر قد از بینی تا مچ پا در تصویر، پیش از ثبت خط زمین. عدد کمتر یعنی فاصلهٔ بیشتر.",
+        read = { it.maxBodyHeightPercent.toFloat() }, write = { s, v -> s.copy(maxBodyHeightPercent = v.roundToInt()) },
+    )
     val proximityDelay = NumberSpec(
         "proximityDelayMs", "Step-back delay", "Time over the front line before play pauses.",
         0f, 550f, 50f, enUnit = " ms", faLabel = "تأخیر توقف", faHelp = "زمان بین رد شدن از خط جلو و توقف بازی.",
         read = { it.proximityDelayMs.toFloat() }, write = { s, v -> s.copy(proximityDelayMs = v.roundToInt()) },
     )
-    val playZone = listOf(detectionDepthPercent, closestDepthPercent, proximityDelay, playerJoinZonePercent)
+    val playZone = listOf(detectionDepthPercent, closestDepthPercent, maxBodyHeight, proximityDelay, playerJoinZonePercent)
     val playerLock = NumberSpec(
         "playerLockPercent",
         "Player lock strength",
@@ -831,39 +835,12 @@ object SettingSpecs {
     )
     val runnerZoneMinutes = NumberSpec(
         "runnerZoneMinutes",
-        "Length of a level",
-        "Playing time of one level. It has three acts, each with a checkpoint in the middle.",
+        "Course length at cruising speed",
+        "Sets the distance for three races at cruising speed. Boosts and crashes change your finish time.",
         3f, 24f, 3f, enUnit = " min",
-        faLabel = "مدت هر مرحله",
-        faHelp = "زمان بازی یک مرحله. هر مرحله سه پرده دارد و وسط هر پرده یک ایستگاه است.",
+        faLabel = "طول مسیر با سرعت عادی",
+        faHelp = "مسافت سه مسابقه بر اساس زمان حرکت با سرعت عادی. توربو و برخورد زمان رسیدن را تغییر می‌دهند.",
         read = { it.runnerZoneMinutes.toFloat() }, write = { s, v -> s.copy(runnerZoneMinutes = v.roundToInt()) },
-    )
-    val runnerCoinGoal = NumberSpec(
-        "runnerCoinGoal",
-        "Coins to collect",
-        "Coins per minute that the first act of a level asks for.",
-        20f, 200f, 10f, enUnit = " /min",
-        faLabel = "هدف سکه",
-        faHelp = "پردهٔ اول هر مرحله برای هر دقیقه چند سکه می‌خواهد.",
-        read = { it.runnerCoinGoal.toFloat() }, write = { s, v -> s.copy(runnerCoinGoal = v.roundToInt()) },
-    )
-    val runnerFriendSeconds = NumberSpec(
-        "runnerFriendSeconds",
-        "Time between animals",
-        "How often an animal to free appears in the second act.",
-        4f, 20f, 1f, enUnit = " s",
-        faLabel = "فاصله حیوان‌ها",
-        faHelp = "در پردهٔ دوم هر چند ثانیه یک حیوان برای آزاد کردن ظاهر شود.",
-        read = { it.runnerFriendSeconds.toFloat() }, write = { s, v -> s.copy(runnerFriendSeconds = v.roundToInt()) },
-    )
-    val runnerBossHits = NumberSpec(
-        "runnerBossHits",
-        "Hits to beat the boss",
-        "How often the boss of the third act has to be hit.",
-        2f, 12f, 1f,
-        faLabel = "تعداد ضربه به غول",
-        faHelp = "غول پردهٔ سوم با چند ضربه شکست بخورد.",
-        read = { it.runnerBossHits.toFloat() }, write = { s, v -> s.copy(runnerBossHits = v.roundToInt()) },
     )
     val runnerSteerLeadMs = NumberSpec(
         "runnerSteerLeadMs",
@@ -937,15 +914,6 @@ object SettingSpecs {
         faLabel = "نگه داشتن تصویر بازیکن غایب",
         faHelp = "وقتی کسی از کادر بیرون می‌رود، بخش او از صفحه چند ثانیه می‌ماند و بعد به بقیه می‌رسد.",
         read = { it.runnerViewSeconds.toFloat() }, write = { s, v -> s.copy(runnerViewSeconds = v.roundToInt()) },
-    )
-    val runnerTeamGoalPercent = NumberSpec(
-        "runnerTeamGoalPercent",
-        "Extra mission per friend",
-        "How much more coins, animals and boss hits a round asks for with every further player.",
-        0f, 100f, 10f, enUnit = " %",
-        faLabel = "مأموریت بیشتر برای هر دوست",
-        faHelp = "با هر بازیکن دیگر، سکه‌ها، حیوان‌ها و ضربه‌های لازم چند درصد بیشتر شود.",
-        read = { it.runnerTeamGoalPercent.toFloat() }, write = { s, v -> s.copy(runnerTeamGoalPercent = v.roundToInt()) },
     )
     val runnerOpeningThrows = NumberSpec(
         "runnerOpeningThrows", "Starting throws", "Ready at the start of a race. Kicking uses one. Set zero to start with normal pickups and reloads.",
@@ -1074,10 +1042,10 @@ object SettingSpecs {
     val runnerHeartIntervalSeconds = NumberSpec(
         "runnerHeartIntervalSeconds",
         "Heart pickup interval",
-        "How often a recovery heart appears in the middle lane.",
+        "How often a recovery heart appears in an open side lane.",
         10f, 60f, 1f, enUnit = " s",
         faLabel = "فاصله ظاهر شدن قلب",
-        faHelp = "هر چند ثانیه یک قلب بازیابی در لاین میانی ظاهر شود.",
+        faHelp = "هر چند ثانیه یک قلب بازیابی در مسیر باز کناری ظاهر شود.",
         read = { it.runnerHeartIntervalSeconds.toFloat() },
         write = { s, v -> s.copy(runnerHeartIntervalSeconds = v.roundToInt()) },
     )
@@ -1100,9 +1068,9 @@ object SettingSpecs {
         read = { it.runnerObstacleCueSeconds }, write = { s, v -> s.copy(runnerObstacleCueSeconds = v) },
     )
     val trailDash = listOf(
-        runnerRaceSize, runnerComputerSkill, runnerComputerPacePercent, runnerSizePercent, runnerStylePercent, runnerZoneMinutes, runnerCoinGoal, runnerFriendSeconds, runnerBossHits,
+        runnerRaceSize, runnerComputerSkill, runnerComputerPacePercent, runnerSizePercent, runnerStylePercent, runnerZoneMinutes,
         runnerSpeedKmh, runnerSpeedGainPercent, runnerSpecialSeconds, runnerBranchSeconds,
-        runnerNearMissMs, runnerTurboCharge, runnerViewSeconds, runnerTeamGoalPercent,
+        runnerNearMissMs, runnerTurboCharge, runnerViewSeconds,
         runnerOpeningThrows, runnerThrowEverySeconds, runnerKickPercent, runnerHandDelay, runnerHandHeight, runnerThrowSeconds, runnerKnockSeconds, runnerKnockSafeSeconds, runnerStumbleSeconds, runnerGravity,
         runnerShakePercent, runnerImpactVolumePercent, runnerHeartIntervalSeconds, runnerApproachSeconds,
         runnerSpacingSeconds, runnerCrossTrackExtraSeconds, runnerObstacleCueSeconds, runnerStepPercent,
@@ -1588,7 +1556,7 @@ object SettingSpecs {
             read = { it.playerReturnSeconds.toFloat() },
             write = { s, v -> s.copy(playerReturnSeconds = v.roundToInt()) },
         ),
-    ) + GoalSetting.entries.map { it.spec }
+    ) + GoalSetting.entries.filterNot { it == GoalSetting.TRAIL_DASH }.map { it.spec }
     val taekwondo = listOf(
         poseTolerancePercent,
         gameNumber("taekwondoHoldSeconds", "Stance hold", "Time in the correct stance to complete a hold.",

@@ -339,6 +339,28 @@ def build(Mesh, rgb):
         b(0,6.4,z,10.6,.92,.7,oak)
         b(0,5.94,z,2.1,.21,.58,iron)
         b(0,5.77,z,1.78,.15,.4,lamp,1)
+    # The timing stripe and overhead banner occupy the same z plane on every road.
+    model("goal")
+    ink = rgb("10152b")
+    for sign in (-1, 1):
+        x = sign * 4.95
+        b(x, 3.35, 0, .58, 6.7, .68, ink, cut=.08)
+        b(x, .42, 0, 1, .84, 1, gold, cut=.11)
+        b(x, 3.28, -.37, .24, 4.8, .07, teal, .85)
+        b(x, 6.34, 0, .86, 1.8, .85, gold, cut=.10)
+        for y in (5.88, 6.35, 6.82):
+            m.ball((x, y, -.44), .17, lamp, (8, 6), .2, 1)
+    b(0, 6.38, 0, 9.4, 1.72, .52, ink, cut=.08)
+    for y in (5.56, 7.19):
+        b(0, y, -.24, 9.3, .12, .16, gold, .75)
+    for i in range(18):
+        x = (i - 8.5) * .51
+        for j in range(3):
+            bright = (i + j) % 2 == 0
+            c = snow if bright else ink
+            glow = .62 if bright else .02
+            b(x, 5.88 + j * .5, -.3, .51, .50, .09, c, glow)
+            b(x, .038, (j - 1) * .51, .51, .06, .51, c, glow)
     return models
 
 

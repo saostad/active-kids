@@ -272,6 +272,8 @@ class MainActivity : ComponentActivity() {
     private fun applyDebugIntent(intent: Intent) {
         val sim = virtualPose ?: return
         val app = app
+        if (intent.hasExtra("sim_body_scale")) sim.bodyScale = intent.getFloatExtra("sim_body_scale", sim.bodyScale)
+        if (intent.hasExtra("sim_crop_feet")) sim.cropFeet = intent.getBooleanExtra("sim_crop_feet", false)
         if (intent.hasExtra("sim_players")) {
             val enable = intent.getBooleanExtra("sim_players", false)
             val count = intent.getIntExtra("sim_count", 1)

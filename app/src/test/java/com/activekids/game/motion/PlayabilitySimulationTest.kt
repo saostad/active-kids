@@ -233,12 +233,12 @@ class PlayabilitySimulationTest {
         for (course in listOf(settings, fast)) for (act in 1..TrailStage.ACTS) for (level in GameDifficulty.entries) {
             val stage = TrailStage(TrailZone.JETSTREAM, act)
             val tuned = stage.flightSettings(course, level)
-            val target = stage.goal(course, level, actSeconds)
+            val target = RaceCourse.flight(actSeconds * 1000L, 0, tuned).finish
             val race = JetstreamRace(tuned, Random(5), stage.route)
             var reactAt = 0L
             var lean = 0f
             var time = 0L
-            while (time < actSeconds * 1000L) {
+            while (race.distance < target && time < 2 * actSeconds * 1000L) {
                 time += 50L
                 val checkpoint = race.checkpoint
                 if (time - 50L >= reactAt) {
@@ -256,7 +256,7 @@ class PlayabilitySimulationTest {
                 race.advance(50L, lean, armsOut = checkpoint % 2 == 0)
                 if (race.checkpoint != checkpoint) reactAt = time + 450L
             }
-            assertTrue("Act $act ($level): score ${race.score} < target $target", race.score >= target)
+            assertTrue("Act $act ($level): distance ${race.distance} < target $target", race.distance >= target)
             assertTrue("Act $act ($level): too many hits (${race.hits})", race.hits <= course.mistakeLimit)
         }
     }

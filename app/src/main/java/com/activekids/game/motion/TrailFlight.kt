@@ -39,8 +39,6 @@ internal class TrailFlightParty(
     private val stage: TrailStage,
     private val actMs: Long,
     private val startMs: Long,
-    private val doneBefore: Int,
-    private val baseMissionGoal: Int,
     private val leadCharacter: TrailCharacter,
     private val assets: TrailDashAssets,
     private val hints: HintBudget,
@@ -60,10 +58,8 @@ internal class TrailFlightParty(
         private set
     var checkpointPassed: Boolean = startMs > 0L
         private set
-    var doneAtCheckpoint: Int? = doneBefore.takeIf { startMs > 0L }
-        private set
-
-    val field = TrailRace<TrailFlightRun>(flightRules, seed, actMs - startMs + boardingMs, boardingMs, difficulty, leadCharacter)
+    val field = TrailRace<TrailFlightRun>(flightRules, seed, actMs - startMs + boardingMs,
+        RaceCourse.flight(actMs, startMs, flightRules), boardingMs, difficulty, leadCharacter)
     val runs = field.humans
     private val order = ArrayList<Int>()
     private val stands = HashMap<Int, Float>()
@@ -77,7 +73,6 @@ internal class TrailFlightParty(
     private var boardingStartCued = false
     private var boardingLaunchCued = false
     private var checkpointBannerMs = 0L
-    private var friendsMs = 0L
     private var leader: Int? = null
 
     var picture: TrailPicture? = null
@@ -85,11 +80,6 @@ internal class TrailFlightParty(
 
     val playing: List<TrailFlightRun> get() = runs.values.filter { it.running }
     val anyoneSeen: Boolean get() = runs.values.any { it.running && it.missingMs < TRACKING_GRACE_MS }
-    val missionDone: Int get() = doneBefore + runs.values.sumOf { it.race.score }
-    var missionGoal: Int = baseMissionGoal
-        private set
-    val shareDone: Int get() = (missionDone.toLong() * baseMissionGoal / missionGoal.coerceAtLeast(1)).toInt()
-    private val teamShare = settings.runnerTeamGoalPercent / 100.0
     private val patience = settings.runnerViewSeconds * 1000L
 
     fun eliminate(slots: Set<Int>) {
@@ -110,6 +100,7 @@ internal class TrailFlightParty(
             shakeScale = settings.runnerShakePercent / 100f,
             assets = assets,
             computer = computer,
+            finishMetres = field.course.finish,
         )
 
     private fun meet(slot: Int, pose: MotionPose, late: Boolean) {
@@ -172,7 +163,7 @@ internal class TrailFlightParty(
     }
 
     fun advance(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
-        if (dtMs <= 0L) {
+        if (field.humanFinish != null || dtMs <= 0L) {
             for (run in runs.values) run.clearGain()
             return false
         }
@@ -186,7 +177,6 @@ internal class TrailFlightParty(
             return false
         }
 
-        field.advance(dtMs)
         field.fill({ slot, controller ->
             makeRun(slot, controller).also { it.calibrate(controller.pose()) }
         }, { slot ->
@@ -195,7 +185,8 @@ internal class TrailFlightParty(
             }
             if (leader == slot) leader = null
         })
-        val computers = field.computers.values.filter { it.running }
+        field.advance(dtMs)
+        val computers = field.computers.values.filter { it.racing }
         val pilots = people + computers
         for (run in people) run.attacks?.advance(dtMs, pilots)
         if (isBoarding) {
@@ -230,9 +221,8 @@ internal class TrailFlightParty(
         if (checkpointBannerMs > 0L) checkpointBannerMs = (checkpointBannerMs - dtMs).coerceAtLeast(0L)
 
         flightElapsedMs += dtMs
-        if (!checkpointPassed && flightElapsedMs >= actMs / 2L) {
+        if (!checkpointPassed && people.any { field.course.progress(it.distance) >= .5f }) {
             checkpointPassed = true
-            doneAtCheckpoint = shareDone
             checkpointBannerMs = 2_000L
             cue(SoundFx.Sfx.POWERUP)
         }
@@ -242,7 +232,7 @@ internal class TrailFlightParty(
         for (run in runs.values) {
             if (run in pilots) {
                 val pose = poses.getValue(run.slot)
-                run.race.sector = stage.flightSector(checkpointPassed)
+                run.race.sector = stage.flightSector(field.course.progress(run.distance) >= .5f)
                 val armed = run.race.activated
                 if (run.moves.update(dtMs, pose, pilots.size > 1, run.race)) fire += run
                 if (!armed && run.race.activated) {
@@ -283,7 +273,7 @@ internal class TrailFlightParty(
         }
         for (run in computers) {
             val controller = checkNotNull(run.computer)
-            run.race.sector = stage.flightSector(checkpointPassed)
+            run.race.sector = stage.flightSector(field.course.progress(run.distance) >= .5f)
             val pose = controller.fly(run)
             if (run.moves.update(dtMs, pose, pilots.size > 1, run.race)) fire += run
             run.advanceFlight(dtMs, pose)
@@ -292,9 +282,8 @@ internal class TrailFlightParty(
         }
         val racing = pilots.filter { it.running }
         resolveRace(racing, fire, dtMs)
-        field.standings()
+        field.crossLine(dtMs)
         leadAudio?.let(onFlightAudio)
-        shareMission(dtMs)
         show(dtMs, racing)
         return scored
     }
@@ -359,15 +348,6 @@ internal class TrailFlightParty(
         onPrepareFlight()
     }
 
-    private fun shareMission(dtMs: Long) {
-        val friends = (runs.values.count { !it.out && isShown(it) } - 1).coerceAtLeast(0)
-        friendsMs += friends * dtMs
-        if (missionDone < missionGoal) {
-            val left = (actMs - flightElapsedMs).coerceAtLeast(0L)
-            missionGoal = (baseMissionGoal * (1.0 + teamShare * (friendsMs + friends * left) / actMs.coerceAtLeast(1L))).roundToInt()
-        }
-    }
-
     private fun isShown(run: TrailFlightRun) = run.running || run.idleMs < if (run.out) OUT_SHOWN_MS else patience
 
     private fun show(dtMs: Long, pilots: List<TrailFlightRun>) {
@@ -384,7 +364,7 @@ internal class TrailFlightParty(
                 val frame = run.boardingFrame(boardingProgress, width, height)
                 TrailPicture.Tile(frame = frame, place = at)
             } else {
-                val flight = run.flightFrame(stage.flightSector(checkpointPassed), flightElapsedMs, (takeoffFlashMs.toFloat() / TAKEOFF_FLASH_MS).coerceIn(0f, 1f), pilots)
+                val flight = run.flightFrame(run.race.sector, flightElapsedMs, (takeoffFlashMs.toFloat() / TAKEOFF_FLASH_MS).coerceIn(0f, 1f), pilots)
                 TrailPicture.Tile(frame = null, place = at, flight = flight)
             }
         }
@@ -434,8 +414,8 @@ internal class TrailFlightParty(
             } else {
                 run.drawFlightHud(
                     this, virtualW, virtualH, alone, onRight, onTop,
-                    sector = stage.flightSector(checkpointPassed),
-                    missionDone = missionDone, missionGoal = missionGoal,
+                    sector = run.race.sector,
+                    place = field.rank(run),
                     hearts = hearts, heartLimit = heartLimit, warmUpSeconds = warmUpSeconds,
                     checkpointBannerMs = checkpointBannerMs, hints = hints,
                 )
@@ -483,12 +463,14 @@ internal class TrailFlightRun(
     private val shakeScale: Float,
     private val assets: TrailDashAssets,
     override val computer: TrailComputer? = null,
+    finishMetres: Float = Float.POSITIVE_INFINITY,
 ) : TrailRacer {
+    override var finishTimeMs: Double? = null
     override val distance get() = race.distance
     private var opponents: List<TrailFlightRun> = emptyList()
     private fun racerTag(id: Int) = opponents.firstOrNull { it.slot == id }?.tag ?: AppLocale.playerTag(id)
     val accent: Long get() = character.accent
-    val race = JetstreamRace(rules, Random(seed), route, computer?.pace ?: 1f, computer?.row ?: 0)
+    val race = JetstreamRace(rules, Random(seed), route, computer?.pace ?: 1f, computer?.row ?: 0, finishMetres)
     val moves = FlightMoves(rules, slot)
     val attacks = if (computer == null) TrailAttacks(rules) else null
     private var view: RallyFrame? = null
@@ -898,6 +880,8 @@ internal class TrailFlightRun(
             bank = bank + race.spin - (collision?.wing ?: 0f) * kick,
             thrust = thrust,
             remaining = race.remaining * SCALE,
+            finishAhead = (race.finishMetres - race.distance) * SCALE,
+            lastStraight = race.lastStraight,
             obstacle = race.obstacle * 12f,
             radius = race.obstacleRadius * 12f,
             sincePass = if (race.checkpoint > 1) race.sincePass * SCALE else Float.POSITIVE_INFINITY,
@@ -958,8 +942,7 @@ internal class TrailFlightRun(
         onRight: Boolean,
         onTop: Boolean,
         sector: RallySector,
-        missionDone: Int,
-        missionGoal: Int,
+        place: Int,
         hearts: Int?,
         heartLimit: Int,
         warmUpSeconds: Int,
@@ -992,16 +975,11 @@ internal class TrailFlightRun(
         val textX = if (mirrorHeader) width - pad - sz - 14f else pad + sz + 14f
         val headerAlign = if (mirrorHeader) Paint.Align.RIGHT else Paint.Align.LEFT
         if (alone) {
-            ArcadeArt.drawDisplayText(
-                canvas,
-                "${AppLocale.num(missionDone)} / ${AppLocale.num(missionGoal)}",
-                textX, 72f, 44f,
-                if (missionDone >= missionGoal) 0xFF7CF5A0.toInt() else 0xFFFFD84A.toInt(),
-                headerAlign, outlineWidth = 5f,
-            )
+            if (place > 0) ArcadeArt.drawDisplayText(canvas, TrailRun.placeName(place), textX, 72f, 48f,
+                if (place == 1) 0xFFFFD84A.toInt() else Color.WHITE, headerAlign, outlineWidth = 5f)
             if (!crowded) ArcadeArt.drawDisplayText(canvas, sector.title, textX, 114f, 28f, 0xFFBAE6FD.toInt(), headerAlign, outlineWidth = 4f)
         } else {
-            val tag = if (rank > 0) "${AppLocale.playerTag(slot)}  ·  ${TrailRun.placeName(rank)}  ★ ${AppLocale.num(points)}"
+            val tag = if (place > 0) "${AppLocale.playerTag(slot)}  ·  ${TrailRun.placeName(place)}"
                 else AppLocale.playerTag(slot)
             ArcadeArt.drawDisplayText(canvas, tag, textX, 62f, 36f, accent.toInt(), headerAlign, outlineWidth = 5f)
             hearts?.let { left ->
@@ -1016,7 +994,7 @@ internal class TrailFlightRun(
         val radarY = if (alone && race.entry != null) 218f else if (alone) 158f else 136f
         val obsX = mid + race.obstacle * radarHalf
         val obsW = radarHalf * race.obstacleRadius
-        val free = race.triple || race.branch != null
+        val free = race.lastStraight || race.triple || race.branch != null
         val risk = !free && abs(race.position - race.obstacle) <= race.obstacleRadius + 2.96f * size / 12f
         line(canvas, mid - radarHalf, radarY, mid + radarHalf, radarY, 6f, 0x91FFFFFF.toInt())
         if (!free) line(canvas, (obsX - obsW).coerceAtLeast(mid - radarHalf), radarY, (obsX + obsW).coerceAtMost(mid + radarHalf), radarY, 12f, CORAL)

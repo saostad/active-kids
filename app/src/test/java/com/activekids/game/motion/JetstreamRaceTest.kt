@@ -230,10 +230,10 @@ class JetstreamRaceTest {
     }
 
     @Test
-    fun shortestFlightActCapsTheGoalToReachablePasses() {
+    fun shortFlightEndsBetweenGatesAtTheConfiguredCruiseDistance() {
         val stage = TrailStage.FIRST_FLIGHT
         val slow = rules.copy(jetSpeedKmh = 480f, jetSpacingMeters = 800f)
-        assertEquals(2, stage.goal(slow, GameDifficulty.MEDIUM, 15))
+        assertEquals(2000f, RaceCourse.flight(15000L, 0L, stage.flightSettings(slow, GameDifficulty.MEDIUM)).finish, .001f)
     }
 
     @Test

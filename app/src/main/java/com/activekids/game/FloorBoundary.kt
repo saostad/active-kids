@@ -39,6 +39,15 @@ internal class FloorBoundary {
     fun readPercent(): Float? = if (ready) mean * 100f else null
 
     companion object {
+        /** A missing head or cropped feet cannot establish that a child has stepped back. */
+        fun observedHeight(pose: List<Landmark>, visibility: Float): Float? {
+            val head = pose.getOrNull(PoseLandmarks.NOSE)?.takeIf {
+                it.visibility >= visibility && it.x in 0f..1f && it.y in 0f..1f
+            } ?: return null
+            val foot = ankles(pose, visibility) ?: return null
+            return (foot - head.y).takeIf { it > 0f }
+        }
+
         fun ankles(pose: List<Landmark>, visibility: Float, both: Boolean = false): Float? {
             fun foot(id: Int) = pose.getOrNull(id)?.takeIf {
                 it.visibility >= visibility && it.x in 0f..1f && it.y in 0f..1f

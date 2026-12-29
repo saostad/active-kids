@@ -35,8 +35,7 @@ Trail Dash and the checklist for reviewing each game on the emulator and TV.
   On ground stages, lean or step sideways to change lanes, hop over hurdles and
   holes, and duck under birds. The road splits: your side picks the coin road, the turbo road or the
   cave, and a jump at the right spot leads to the road in the sky. There are flights over gorges,
-  loops, springs, pots, and animals to free. The first act of a ground level collects coins, the
-  second frees animals, and the third ends with a boss. In World 5 **Snowline Express**, dodge
+  loops, springs and pots. Each act is a race. In World 5 **Snowline Express**, dodge
   oncoming trains, duck under signals and jump onto the elevated route over the train roofs.
   In World 7 **Copper Run**, ride a mine cart, switch tracks and jump the broken rails.
   Run `python3 tools/blender/trail_rail.py` to rebuild the railway models in the existing world.
@@ -68,8 +67,7 @@ Trail Dash and the checklist for reviewing each game on the emulator and TV.
   Set it to zero to disable rolls. The camera stays upright throughout the trick.
   Pick a bridge at the fork. The choice sticks until the routes merge. Duck on the left,
   jump for two points on the right or take the high road at a three-way split and jump the gap.
-  The right bridge at a three-way split has a breakable shield. Only a clean crossing advances
-  the team mission. Extra stunt points belong to the pilot.
+  The right bridge at a three-way split has a breakable shield. A clean crossing earns a bonus.
   In multiplayer, nearby jets carry their pilot’s colour and number. Kick to launch a ball,
   rocket or bomb at the closest pilot ahead (the leader targets the closest behind). If your
   legs are out of view, raise one hand when prompted. Jump over balls, duck under rockets and
@@ -84,23 +82,26 @@ Trail Dash and the checklist for reviewing each game on the emulator and TV.
   into a small reflection buffer for each pilot before shading the water.
   Run `python3 tools/blender/jetstream_hazards.py`
   to bake the 24 side obstacles, 12 low and high barriers and their compound collision boxes together.
-  Every act has a checkpoint in the middle, and the game goes on from there next time. One level
-  takes 12 minutes; adjust **Length of a level**, the goals, **Running speed**, **Steering
+  **Course length at cruising speed** sets the distance of the three races in each world.
+  Boosts shorten the time it takes to reach the line. Hits cost speed and can cost a heart.
+  The checkpoint halfway along the course lets you retry the second half.
+  You can adjust **Running speed**, **Steering
   look-ahead** and **Trail Dash · Jet Flight** settings in Settings, and **3D picture detail** in
   **Camera & tracking**.
   Rebuild the world with `tools/blender/trail_world.py`; its first lines give the command.
   **Settings → Game rules → Trail Dash → Racers on the course** defaults to 12 racers.
   With one person, 11 computer opponents race against you and each other. Set it to one
   to switch them off or choose any field size up to 12. Friends can join up to **Players at once**,
-  taking priority over computer racers. Only people get a split-screen view and contribute to
-  the mission. **Runner size** scales everyone on foot, including the runway sequence.
+  taking priority over computer racers. Only human players get a view. **Runner size** scales everyone on foot, including the runway sequence.
   **Computer pace** sets cruising speed on Medium. Easy opponents react later, use less boost
   and attack less often. Hard opponents race at full speed. **Computer skill** adjusts accuracy.
   A white outline and gold chevron mark your character. The full-course diagram shows
-  the start, midpoint and finish. Since acts have a time limit, it projects the remaining
-  distance at cruising speed and updates all racers against the same finish distance.
-  The white arrow follows the first active player. Rivals have colored markers. At the finish, distance determines the winner, with points
-  breaking ties. A dead heat shares the place.
+  the start, midpoint and finish. The white arrow follows the first active player.
+  The first racer across the checkered stripe wins. A dead heat shares the place.
+  The race stops at the first human crossing, even if a computer finished earlier.
+  Everyone else is ordered by distance left. Every finisher opens the next act.
+  Computer racers have the same heart and recovery rules. A racer with zero hearts
+  drops out, stops attacking and appears as out of the race in the results.
   **Starting throws** gives you six throws at the start of a race. Kick once per throw.
   The target portrait shows a check for a hit, an arrow for a dodge and a shield for a block.
   Jump over balls, duck under rockets and avoid bombs. The first runner to touch a landed
@@ -111,12 +112,11 @@ Trail Dash and the checklist for reviewing each game on the emulator and TV.
   Each of the 30 acts loops its own instrumental track. See `tools/audio/trail_score.py`
   to render them with the Jetstream instruments.
   Up to four players can run or fly together. The screen splits into one view per player as they join,
-  and everybody takes their own roads or flight paths. The coins, the animals, the boss and the flight
-  obstacles are a team effort; the mission grows with every friend (**Extra mission per friend**).
+  and everybody takes their own roads or flight paths.
 - **Freeze Dance**: dance to a synthesized beat, then hold still when the music stops. Up to four players.
 - **Penguin Parade**: lean with both feet planted to collect fish and avoid snowbanks. Solo.
 - **Meteor Shield**: block meteors with your hands. Two players each defend a side of the moon base.
-- **Round goals**: every game has a visible score target, a timer, and win and loss screens.
+- **Round goals**: timed games show their score target, timer and outcome. Trail Dash uses a finish line.
   New installs have a two-minute time limit and an earliest win of 45 seconds. Trail Dash,
   Penguin Parade, and Meteor Shield have a 30-second practice period before mistakes count.
   After losing a heart, a player or team has 3 seconds to recover. The HUD shows the time left,
@@ -206,6 +206,8 @@ and keep **Closest distance limit** above zero. Put a mark where the front of th
 area should be, with clear space to jump and step sideways. Have one player stand still
 at the mark, facing the camera with both feet visible. Tap **Set floor line** and move
 behind the mark. Recalibrate after moving the camera. Only the ankle row is saved.
+Before calibration, the default limit is 45% of the frame from nose to ankle.
+The game pauses if it loses sight of the head or both ankles on a detected body.
 Body size and the calibrated line are visual estimates. The phone cannot measure the
 distance to the TV in metres. Check the pause with an adult before play.
 

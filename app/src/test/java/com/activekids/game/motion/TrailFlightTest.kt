@@ -49,8 +49,6 @@ class TrailFlightTest {
             stage = stage,
             actMs = actMs,
             startMs = if (checkpoint) actMs / 2 else 0L,
-            doneBefore = 0,
-            baseMissionGoal = stage.goal(custom, GameDifficulty.MEDIUM, TrailStage.actSeconds(custom)),
             leadCharacter = TrailCharacter.DASH,
             assets = TrailDashAssets.load(null),
             hints = HintBudget(3),
@@ -112,7 +110,7 @@ class TrailFlightTest {
         assertTrue(p.frame(0).rivals.isEmpty())
         assertNull(p.runs.getValue(0).moves.held)
         repeat(120) { p.tick(pilot(500f, lean = 80f)) }
-        assertEquals(1, p.missionDone)
+        assertEquals(1, p.runs.values.sumOf { it.race.score })
         p.tick(a, b, ms = 500)
         assertEquals(p.frame(0).distance, p.frame(1).distance, .001f)
         assertEquals(p.frame(0).obstacle, p.frame(1).obstacle, 0f)
@@ -160,7 +158,7 @@ class TrailFlightTest {
         assertTrue(target.moves.protectedMs > 0)
         assertEquals(0, target.race.hits)
         assertEquals(1, p.runs.getValue(0).points)
-        assertEquals(0, p.missionDone)
+        assertEquals(0, p.runs.values.sumOf { it.race.score })
     }
 
     @Test
@@ -221,7 +219,7 @@ class TrailFlightTest {
         val notes = listOf(SoundFx.Sfx.JET_RING_LOW, SoundFx.Sfx.JET_RING_MID, SoundFx.Sfx.JET_RING_HIGH)
         assertEquals(notes, cues.filter { it in notes })
         assertEquals(2, run.points)
-        assertEquals(1, p.missionDone)
+        assertEquals(1, p.runs.values.sumOf { it.race.score })
         repeat(150) {
             if (run.race.checkpoint == 2) {
                 val high = run.race.arrivalMs < 550f
@@ -239,7 +237,7 @@ class TrailFlightTest {
         repeat(35) { p.tick(pilot(960f)) }
         assertFalse(run.race.rolling)
         assertEquals(5, run.points)
-        assertEquals(2, p.missionDone)
+        assertEquals(2, p.runs.values.sumOf { it.race.score })
         assertEquals(1, cues.count { it == SoundFx.Sfx.PERFECT })
     }
 
@@ -271,8 +269,8 @@ class TrailFlightTest {
             }
             assertEquals(gate + 1, jet.race.checkpoint)
         }
-        println("Steering only: " + p.missionDone + "/6 gates, " + jet.race.hits + " collisions")
-        assertEquals(3, p.missionDone)
+        println("Steering only: " + p.runs.values.sumOf { it.race.score } + "/6 gates, " + jet.race.hits + " collisions")
+        assertEquals(3, p.runs.values.sumOf { it.race.score })
         assertEquals(3, jet.race.hits)
         assertEquals(jet.race.hits, impacts)
         assertFalse(SoundFx.Sfx.BOMB in cues || SoundFx.Sfx.CRASH in cues)
@@ -317,7 +315,7 @@ class TrailFlightTest {
                     boost = ms > 900f && ticks < 12, lean = if (trick == null) 80f else 0f))
             }
             assertEquals(gate + 1, run.race.checkpoint)
-            assertEquals(gate, p.missionDone)
+            assertEquals(gate, p.runs.values.sumOf { it.race.score })
             assertEquals("gate $gate", points + 2, run.points)
             assertEquals("pickup trail $gate", rings + if (trick == null) 3 else 0, run.race.totalRings)
             if (trick != null) assertEquals(1f, run.race.fuel, .001f)
@@ -584,7 +582,7 @@ class TrailFlightTest {
             assertEquals(raw.position, smooth.position, 0f)
             assertEquals(raw.remaining, smooth.remaining, 0f)
             assertTrue(abs(smooth.cameraPosition - smooth.position) <= .451f)
-            assertEquals(a.missionDone, b.missionDone)
+            assertEquals(a.runs.values.sumOf { it.race.score }, b.runs.values.sumOf { it.race.score })
             assertEquals(a.runs.getValue(0).race.hits, b.runs.getValue(0).race.hits)
         }
     }
@@ -664,7 +662,7 @@ class TrailFlightTest {
             repeat(230) {
                 relay.tick(if (pilot.race.checkpoint == 1) pose(960f, 82f) else neutral)
             }
-            assertEquals(2, relay.missionDone)
+            assertEquals(2, relay.runs.values.sumOf { it.race.score })
             assertEquals(0, pilot.race.hits)
             assertEquals(1f - cost / 100f, pilot.race.fuel, .001f)
         }
@@ -758,7 +756,7 @@ class TrailFlightTest {
     }
 
     @Test
-    fun multiplayerSplitScreenAndLateJoinShareGoalAndSwitchSectorAtCheckpoint() {
+    fun multiplayerSplitScreenAndLateJoinKeepTheFinishAndSwitchSectorAtCheckpoint() {
         val p = party(custom = settings.copy(jetBoardingSeconds = 0f, runnerZoneMinutes = 1))
         val p0 = pose(cx = 640f)
         val p1 = pose(cx = 1280f)
@@ -782,16 +780,15 @@ class TrailFlightTest {
             elapsed += 100L
         }
         assertTrue("Midpoint checkpoint should trigger", p.checkpointPassed)
-        assertNotNull(p.doneAtCheckpoint)
         assertEquals(RallySector.JUNGLE, p.picture?.tiles?.first()?.flight?.sector)
 
-        // Late-joining 3rd player slides in mid-flight and grows team goal.
-        val goalBefore = p.missionGoal
+        // Late-joining 3rd player slides in mid-flight without moving the finish.
+        val finish = p.field.course.finish
         val p2 = pose(cx = 960f)
         assertTrue(p.gather(mapOf(0 to p0, 1 to p1, 2 to p2), 16L))
         p.advance(50L, mapOf(0 to p0, 1 to p1, 2 to p2))
         assertEquals(3, p.runs.size)
-        assertTrue(p.missionGoal >= goalBefore)
+        assertEquals(finish, p.field.course.finish, 0f)
     }
 
     @Test
