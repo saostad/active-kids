@@ -43,7 +43,9 @@ Everything runs on the phone. Video is never saved or uploaded.
   On World 9 flight stages, every player's
   chosen character sprints down the runway, leaps into their colour-matched fighter jet and blasts
   off into a different route. Lean or step to steer, spread both arms to boost and lower them
-  near the edge to recharge. Rebuild the score and turbine sounds with `python3 tools/audio/jetstream.py`.
+  near the edge to recharge. **Settings → Game rules → Trail Dash → Impact volume** adjusts
+  crashes and hits independently of the engine, pickups and music. Zero mutes the impacts.
+  Rebuild the score and turbine sounds with `python3 tools/audio/jetstream.py` after the impact recordings.
   In **9-1**, steer past the sandstone towers, then follow a river through jungle ruins.
   In **9-2**, weave between icebergs, then skim the harvest road past windmills and combines.
   Duck to collect the low gold trails. In **9-3**, fly between satellites, then dive into a coral

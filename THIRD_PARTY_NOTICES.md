@@ -70,7 +70,7 @@ The following CC0 recordings were trimmed, level-adjusted, and converted to mono
 
 ## Trail Dash explosions, impacts and crashes
 
-The following recordings come from the Red Library of the USC School of Cinematic Arts and Sunset Editorial, published on the Internet Archive under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). `tools/audio/trail_dash.py` trims, mixes and levels them and converts them to mono 22.05 kHz PCM. Fruit Punch's bombs use the explosion too.
+The following recordings come from the Red Library of the USC School of Cinematic Arts and Sunset Editorial, published on the Internet Archive under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). `tools/audio/trail_dash.py` trims, mixes and levels them and converts them to mono 22.05 kHz PCM. The short Trail Dash impacts combine filtered recordings with a low pitched resonance. `tools/audio/jetstream.py` adds a rush of air to the padded crash for the jets. Fruit Punch uses the original long explosion.
 
 - [Explosions](https://archive.org/details/Red_Library_Explosions): `R09-48` Huge Explosion with Wood and Sand Debris, `R30-06` Big Crisp Explosions, and `R30-12` Large Gun Shells Fly By and Explode, for the bomb, the rocket's hit and its flight.
 - [Guns, Artillery](https://archive.org/details/Red_Library_Guns_Artillery): `R12-28` Cannon Shot and Whistling, for the falling bomb.

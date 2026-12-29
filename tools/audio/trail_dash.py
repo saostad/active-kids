@@ -77,13 +77,39 @@ def save(name, x):
     print(f"{name:11} {len(x) / RATE:.2f} s  peak {np.abs(x).max():.2f}  first 0.4 s rms {rms:.3f}")
 
 
-# The huge blast is all rumble for its first third of a second. The crisp one gives it the crack that small speakers can play.
-huge = level(hit("R09-48", 1.16, 2.4, 0.75), 0.8, 2.2)
-crack = level(dying(hit("R30-06", 9.8, 0.9), 0.3), 0.9, 1.6)
-save("explosion", level(dying(mix(huge, crack), 1.3), 0.95, 1.6))
-save("rocket_hit", level(dying(hit("R30-06", 9.8, 1.5, 0.75), 0.5), 0.85, 1.6))
-save("rocket_fly", level(stretch("R30-12", 2.05, 1.45, 0.15, 0.35), 0.5, 1.5))
-save("bomb_fall", level(stretch("R12-28", 3.0, 1.5, 0.2, 0.35), 0.32, 1.2))
-save("ball_hit", level(hit("R15-20", 4.95, 0.45), 0.85, 1.8))
-save("crash", level(mix(level(hit("R29-27", 2.36, 0.5), 0.8, 1.6), level(hit("R28-55", 2.7, 0.5), 0.7, 1.6)), 0.85, 1.4))
-save("smash", level(hit("R27-15", 2.64, 0.6, 0.5), 0.8, 1.6))
+def cushion(x, duration, cutoff, pitch, peak):
+    """Retain a short piece of the recording and let the low body ring out under it."""
+    t = np.arange(round(duration * RATE)) / RATE
+    # Filter before the attack envelope, with zero padding to keep the tail out of the onset.
+    n = 2 * len(t)
+    freq = np.fft.rfftfreq(n, 1 / RATE)
+    band = (1 - np.exp(-(freq / 85)**2)) * np.exp(-(freq / cutoff)**2)
+    sound = np.fft.irfft(np.fft.rfft(x[:len(t)], n) * band, n)[:len(t)]
+    # A little warmth in the phone speaker range, with a quick downward pitch bend.
+    phase = 2 * np.pi * pitch * (t + 0.018 * (1 - np.exp(-t * 48)))
+    body = np.sin(phase) + 0.24 * np.sin(phase * 2.03)
+    sound = level(sound, 0.85, 1.2) + body * 0.55
+    return level(ends(dying(sound, duration / 4), 0.009, duration / 2), peak, 1.1)
+
+
+def impacts(pad, wood, smash, rocket, blast):
+    """Short, distinct Trail Dash impacts. Fruit Punch keeps its original explosion."""
+    save("ball_hit", cushion(pad, 0.21, 1150, 195, 0.41))
+    save("crash", cushion(mix(pad, wood * 0.45), 0.26, 950, 153, 0.46))
+    save("smash", cushion(mix(smash, pad * 0.5), 0.30, 1450, 185, 0.44))
+    save("rocket_hit", cushion(mix(rocket, pad * 0.7), 0.32, 1200, 128, 0.46))
+    save("bomb_hit", cushion(mix(blast, wood * 0.55), 0.38, 900, 109, 0.49))
+
+
+if __name__ == "__main__":
+    huge = level(hit("R09-48", 1.16, 2.4, 0.75), 0.8, 2.2)
+    crack = level(dying(hit("R30-06", 9.8, 0.9), 0.3), 0.9, 1.6)
+    blast = level(dying(mix(huge, crack), 1.3), 0.95, 1.6)
+    save("explosion", blast)
+    save("rocket_fly", level(stretch("R30-12", 2.05, 1.45, 0.15, 0.35), 0.5, 1.5))
+    save("bomb_fall", level(stretch("R12-28", 3.0, 1.5, 0.2, 0.35), 0.32, 1.2))
+    pad = level(hit("R15-20", 4.95, 0.45), 0.85, 1.8)
+    wood = level(mix(level(hit("R29-27", 2.36, 0.5), 0.8, 1.6), level(hit("R28-55", 2.7, 0.5), 0.7, 1.6)), 0.85, 1.4)
+    smash = level(hit("R27-15", 2.64, 0.6, 0.5), 0.8, 1.6)
+    rocket = level(dying(hit("R30-06", 9.8, 1.5, 0.75), 0.5), 0.85, 1.6)
+    impacts(pad, wood, smash, rocket, blast)

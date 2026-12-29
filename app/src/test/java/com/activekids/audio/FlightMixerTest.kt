@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FlightMixerTest {
-    private val cruising = FlightAudio(870f, 0f, 0f, 0f, surge = false, impact = false, pass = null)
+    private val cruising = FlightAudio(870f, 0f, 0f, 0f, surge = false, impactPan = null, pass = null)
     private fun mixer(vararg audible: String) = FlightMixer { name ->
         if (name in audible) shortArrayOf(8000, 4000, -4000, -8000) else ShortArray(4)
     }
@@ -40,6 +40,28 @@ class FlightMixerTest {
         assertTrue(samples[1] > samples[0] && samples[0] > 0)
         assertTrue(samples.drop(8).all { it.toInt() == 0 })
         assertArrayEquals(ShortArray(16), mixer.render(cruising))
+    }
+
+    @Test
+    fun clusteredCrashesShareOnePannedThudAndTheNextCrashStillSounds() {
+        val state = cruising.copy(impactPan = 1f)
+        val single = mixer("impact").render(state, frames = 4)
+        assertTrue(single[1] > single[0] && single[0] > 0)
+        val together = mixer("impact")
+        together.update(state)
+        val start = together.render(state.copy(impactPan = -1f), frames = 2)
+        val end = together.render(state.copy(impactPan = 0f), frames = 2)
+        assertArrayEquals(single, start + end)
+        assertArrayEquals(single, together.render(state, frames = 4))
+    }
+
+    @Test
+    fun mutingImpactsLeavesTheEngineAndPassingSoundsAlone() {
+        val withImpact = cruising.copy(impactPan = 0f, pass = 1f)
+        val muted = FlightMixer(impactLevel = { 0f }) { shortArrayOf(8000, 4000, -4000, -8000) }
+        val baseline = mixer("engine", "wind", "pass").render(withImpact.copy(impactPan = null))
+        assertTrue(baseline.any { it != 0.toShort() })
+        assertArrayEquals(baseline, muted.render(withImpact))
     }
 
     @Test

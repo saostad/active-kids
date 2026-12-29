@@ -145,7 +145,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         JET_START, JET_LAUNCH, JET_WIN, JET_LOSS, JET_RING_LOW, JET_RING_MID, JET_RING_HIGH,
         TAEKWONDO_PADDLE, TAEKWONDO_BOARD_CRACK, TAEKWONDO_BLOCK, TAEKWONDO_DRUM,
         PIANO_TAP, PIANO_MISS,
-        ROCKET_HIT, ROCKET_FLY, BOMB_FALL, BALL_HIT, CRASH, SMASH,
+        ROCKET_HIT, ROCKET_FLY, BOMB_FALL, BALL_HIT, CRASH, SMASH, TRAIL_BOMB,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -193,7 +193,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         }
     }
 
-    private enum class Channel { EFFECT, MUSIC }
+    private enum class Channel { EFFECT, MUSIC, TRAIL_IMPACT }
     private data class Cue(val sound: Sfx, val channel: Channel)
 
     private val app = context.applicationContext
@@ -228,6 +228,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     private var focused = false
     private var audioDucked = false
     @Volatile private var effectsGain = 0f
+    @Volatile private var impactLevel = 0f
     @Volatile private var musicGain = 0f
     @Volatile private var voiceGain = 0f
     /** Counts spoken lines. A line that is no longer the latest must not start. */
@@ -256,9 +257,10 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     fun configure(settings: AppSettings) {
         output.configure(settings.preferHdmiAudio)
         val newEffectsGain = if (settings.soundOn) settings.effectsVolumePercent / 100f else 0f
+        val newImpactLevel = settings.runnerImpactVolumePercent / 100f
         val newMusicGain = if (settings.musicOn) settings.musicVolumePercent / 100f else 0f
         val newVoiceGain = if (settings.voiceCoachOn) settings.voiceVolumePercent / 100f else 0f
-        if (newEffectsGain == effectsGain && newMusicGain == musicGain && newVoiceGain == voiceGain) return
+        if (newEffectsGain == effectsGain && newImpactLevel == impactLevel && newMusicGain == musicGain && newVoiceGain == voiceGain) return
         if ((newEffectsGain > 0f && effectsGain == 0f) || (newMusicGain > 0f && musicGain == 0f)) {
             cueWork.post {
                 failedCues.clear()
@@ -269,6 +271,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         }
         if (newEffectsGain == 0f) flightAudio?.pause()
         effectsGain = newEffectsGain
+        impactLevel = newImpactLevel
         musicGain = newMusicGain
         voiceGain = newVoiceGain
         if (voiceGain <= 0f) {
@@ -322,7 +325,13 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         }
     }
 
-    fun play(sfx: Sfx) = playCue(Cue(sfx, Channel.EFFECT))
+    fun play(sfx: Sfx) {
+        val channel = when (sfx) {
+            Sfx.CRASH, Sfx.SMASH, Sfx.BALL_HIT, Sfx.ROCKET_HIT, Sfx.TRAIL_BOMB -> Channel.TRAIL_IMPACT
+            else -> Channel.EFFECT
+        }
+        playCue(Cue(sfx, channel))
+    }
     fun playMusicCue(sfx: Sfx) = playCue(Cue(sfx, Channel.MUSIC))
     fun stopMusicCues() = stopCues(Channel.MUSIC)
 
@@ -639,7 +648,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     internal fun prepareFlight() {
         if (effectsGain <= 0f || flightAudio != null || flightFailed) return
         try {
-            val mixer = FlightMixer { name -> readPcm("jetstream/$name.pcm") }
+            val mixer = FlightMixer(impactLevel = { impactLevel }) { name -> readPcm("jetstream/$name.pcm") }
             flightAudio = JetstreamAudio(output, effectsAttributes, mixer) { source, error ->
                 if (flightAudio === source) flightError(error)
             }
@@ -708,6 +717,9 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                 previous?.let { cues.remove(it)?.let(output::release) }
             }
             val track = cues.getOrPut(cue) { buildCue(cue) }
+            // Restarting a thud halfway through a wave clicks when runners collide a frame apart.
+            if (cue.channel == Channel.TRAIL_IMPACT && track.playState == AudioTrack.PLAYSTATE_PLAYING &&
+                track.playbackHeadPosition < track.bufferSizeInFrames) return
             stop(track)
             check(track.reloadStaticData() == AudioTrack.SUCCESS) { "Could not rewind cue" }
             check(track.setVolume(gain(cue.channel)) == AudioTrack.SUCCESS) { "Could not set cue volume" }
@@ -907,6 +919,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         Sfx.TAEKWONDO_BLOCK -> "taekwondo_dojo/sfx_block_parry.pcm"
         Sfx.TAEKWONDO_DRUM -> "taekwondo_dojo/sfx_buk_drum.pcm"
         Sfx.BOMB -> "trail_dash/sfx_explosion.pcm"
+        Sfx.TRAIL_BOMB -> "trail_dash/sfx_bomb_hit.pcm"
         Sfx.ROCKET_HIT -> "trail_dash/sfx_rocket_hit.pcm"
         Sfx.ROCKET_FLY -> "trail_dash/sfx_rocket_fly.pcm"
         Sfx.BOMB_FALL -> "trail_dash/sfx_bomb_fall.pcm"
@@ -933,7 +946,11 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         null
     }
 
-    private fun gain(channel: Channel) = if (channel == Channel.MUSIC) musicGain else effectsGain
+    private fun gain(channel: Channel) = when (channel) {
+        Channel.EFFECT -> effectsGain
+        Channel.MUSIC -> musicGain
+        Channel.TRAIL_IMPACT -> effectsGain * impactLevel
+    }
     private fun cueKey(cue: Cue) = "audio-${cue.channel.name}-${cue.sound.name}"
 
     private companion object {
@@ -994,12 +1011,13 @@ internal object SoundSamples {
         SoundFx.Sfx.POWERUP -> sequence(523.25 to 60, 659.25 to 60, 783.99 to 60, 1046.50 to 60, 1567.98 to 150)
         SoundFx.Sfx.FEVER -> sequence(659.25 to 65, 987.77 to 65, 1318.51 to 65, 1975.53 to 190)
         SoundFx.Sfx.BOMB -> lavaErupt(700)
-        SoundFx.Sfx.ROCKET_HIT -> lavaErupt(450)
+        SoundFx.Sfx.ROCKET_HIT -> kick(245)
+        SoundFx.Sfx.TRAIL_BOMB -> kick(300)
         SoundFx.Sfx.ROCKET_FLY -> whoosh(700)
         SoundFx.Sfx.BOMB_FALL -> chirp(1500.0, 700.0, 900)
         SoundFx.Sfx.BALL_HIT -> kick(200)
-        SoundFx.Sfx.CRASH -> streetImpact(hoofbeat(240), snare(215))
-        SoundFx.Sfx.SMASH -> stoneCrack(300)
+        SoundFx.Sfx.CRASH -> kick(175)
+        SoundFx.Sfx.SMASH -> kick(220)
         SoundFx.Sfx.PERFECT -> chord(220, 783.99, 987.77, 1174.66, 1567.98)
         SoundFx.Sfx.STAR_AWARD -> sequence(783.99 to 80, 1046.50 to 80, 1567.98 to 200)
         SoundFx.Sfx.CLAP -> chirp(1800.0, 680.0, 95)

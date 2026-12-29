@@ -14,18 +14,18 @@ import kotlin.math.roundToInt
 /** Inputs come only from simulation ticks. A positive offset means the right-hand bank. */
 internal data class FlightAudio(
     val speed: Float, val thrust: Float, val bank: Float, val skim: Float,
-    val surge: Boolean, val impact: Boolean, val pass: Float?,
+    val surge: Boolean, val impactPan: Float?, val pass: Float?,
 )
 
 /** One stereo stream keeps continuous engine pitch and edge noise independent of the frame rate. */
-internal class FlightMixer(load: (String) -> ShortArray) {
+internal class FlightMixer(private val impactLevel: () -> Float = { 1f }, load: (String) -> ShortArray) {
     private val engine = load("engine")
     private val wind = load("wind")
     private val scrape = load("skim")
     private val surge = load("surge")
     private val impact = load("impact")
     private val pass = load("pass")
-    private data class Hit(val data: ShortArray, val pan: Float, var index: Int = 0)
+    private data class Hit(val data: ShortArray, val pan: Float, val isImpact: Boolean = false, var index: Int = 0)
     private val incoming = ConcurrentLinkedQueue<Hit>()
     private val playing = ArrayList<Hit>()
     private var enginePhase = 0f
@@ -39,7 +39,7 @@ internal class FlightMixer(load: (String) -> ShortArray) {
 
     fun update(state: FlightAudio) {
         target = state
-        if (state.impact) incoming.add(Hit(impact, state.bank))
+        state.impactPan?.let { incoming.add(Hit(impact, it, isImpact = true)) }
         if (state.surge) incoming.add(Hit(surge, 0f))
         state.pass?.let { incoming.add(Hit(pass, it.coerceIn(-1f, 1f))) }
     }
@@ -53,7 +53,13 @@ internal class FlightMixer(load: (String) -> ShortArray) {
 
     fun mix(out: ShortArray) {
         val state = checkNotNull(target)
-        while (true) playing.add(incoming.poll() ?: break)
+        // A second pilot can hit the same wall a few samples later. Let the
+        // first thud decay naturally instead of stacking or restarting it.
+        while (true) {
+            val hit = incoming.poll() ?: break
+            if (!hit.isImpact || playing.none { it.isImpact }) playing.add(hit)
+        }
+        val level = impactLevel()
         val speed = state.speed / 1000f
         val nextPitch = .43f + speed * .64f + state.thrust * .21f
         val nextRush = .23f + speed * .43f + state.thrust * .25f
@@ -78,7 +84,7 @@ internal class FlightMixer(load: (String) -> ShortArray) {
             var right = motor + hiss * (1f + side * .32f) + wall * (1f + side * .73f)
             for (j in playing.lastIndex downTo 0) {
                 val hit = playing[j]
-                val value = hit.data[hit.index++]
+                val value = hit.data[hit.index++] * if (hit.isImpact) level else 1f
                 left += value * (1f - hit.pan * .6f)
                 right += value * (1f + hit.pan * .6f)
                 if (hit.index == hit.data.size) playing.removeAt(j)

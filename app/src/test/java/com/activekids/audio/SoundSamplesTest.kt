@@ -33,25 +33,42 @@ class SoundSamplesTest {
 
     /** The player takes raw 16-bit samples. A cut that starts or ends in the middle of a wave clicks. */
     @Test
-    fun trailDashRecordingsAreCleanAndLoudEnough() {
-        fun peak(name: String): Int {
-            val bytes = File("src/main/assets/trail_dash/sfx_$name.pcm").readBytes()
+    fun trailDashImpactsStartPromptlyAndFadeWithoutAClippedOrPiercingAttack() {
+        fun recording(name: String): ShortArray {
+            val bytes = File("src/main/assets/$name.pcm").readBytes()
             assertEquals(name, 0, bytes.size % Short.SIZE_BYTES)
             val samples = ShortArray(bytes.size / Short.SIZE_BYTES)
             ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples)
-            assertTrue(name, samples.size in SoundSamples.SAMPLE_RATE / 3..SoundSamples.SAMPLE_RATE * 3)
             assertEquals(name, 0, samples.first().toInt())
             assertEquals(name, 0, samples.last().toInt())
-            // A bang that starts late is heard after its picture.
-            val peak = samples.maxOf { abs(it.toInt()) }
-            if (name !in setOf("rocket_fly", "bomb_fall")) {
-                assertTrue(name, samples.indexOfFirst { abs(it.toInt()) > peak / 3 } < SoundSamples.SAMPLE_RATE / 50)
-            }
-            return peak
+            return samples
         }
-        val loud = listOf("explosion", "rocket_hit", "ball_hit", "crash", "smash").map(::peak)
-        assertTrue("$loud", loud.all { it > 24_000 } && loud.max() == loud.first())
-        // What only announces a hit stays well below it.
-        for (name in listOf("rocket_fly", "bomb_fall")) assertTrue(name, peak(name) in 8_000..18_000)
+        val rate = SoundSamples.SAMPLE_RATE
+        val impacts = listOf("ball_hit", "rocket_hit", "bomb_hit", "crash", "smash").map { "trail_dash/sfx_$it" } + "jetstream/impact"
+        for (name in impacts) {
+            val samples = recording(name)
+            val peak = samples.maxOf { abs(it.toInt()) }
+            assertTrue(name, samples.size in rate / 5..rate * 2 / 5)
+            assertTrue("$name peak $peak", peak in 10_000..16_384)
+            assertTrue(name, samples.indexOfFirst { abs(it.toInt()) > peak / 3 } in 0 until rate / 50)
+            // Large sample-to-sample jumps bring back the harsh crack even at lower volume.
+            val energy = samples.sumOf { it.toLong() * it }
+            val edges = (1 until samples.size).sumOf {
+                val jump = samples[it].toLong() - samples[it - 1]
+                jump * jump
+            }
+            assertTrue("$name sharp edges", edges < energy / 12)
+            assertTrue("$name lingering tail", samples.takeLast(rate / 20).all { abs(it.toInt()) < peak / 12 })
+        }
+        // The shared Fruit Punch explosion and the flight warnings keep their own mix.
+        for (name in listOf("explosion", "rocket_fly", "bomb_fall")) {
+            val samples = recording("trail_dash/sfx_$name")
+            assertTrue(name, samples.size in rate / 3..rate * 3)
+            val peak = samples.maxOf { abs(it.toInt()) }
+            if (name == "explosion") {
+                assertTrue(name, peak > 24_000)
+                assertTrue(name, samples.indexOfFirst { abs(it.toInt()) > peak / 3 } in 0 until rate / 50)
+            } else assertTrue(name, peak in 8_000..18_000)
+        }
     }
 }

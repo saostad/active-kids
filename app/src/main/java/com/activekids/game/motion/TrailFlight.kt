@@ -250,10 +250,13 @@ internal class TrailFlightParty(
                 if (outcome.trick) cue(if (run.race.rolling) SoundFx.Sfx.WHOOSH else SoundFx.Sfx.POWERUP)
                 if (rolling && !run.race.rolling && !outcome.hitRock && !outcome.hitWall) cue(SoundFx.Sfx.PERFECT)
                 if (outcome.scored) scored = true
-                if (outcome.hitRock) cue(SoundFx.Sfx.BOMB)
-                else if (outcome.hitWall) cue(SoundFx.Sfx.CRASH)
                 if (outcome.nearMiss) cue(SoundFx.Sfx.SPARKLE)
+                // The engine follows the first pilot, but any pilot can make
+                // the single spatial impact in this frame.
                 if (leadAudio == null) leadAudio = outcome.audio
+                else if (leadAudio.impactPan == null && outcome.audio.impactPan != null) {
+                    leadAudio = leadAudio.copy(impactPan = outcome.audio.impactPan)
+                }
             } else {
                 run.idleMs += dtMs
                 run.settleIdle(dtMs)
@@ -286,7 +289,7 @@ internal class TrailFlightParty(
                 cue(when (shot.kind) {
                     TrailThrow.BALL -> SoundFx.Sfx.BALL_HIT
                     TrailThrow.ROCKET -> SoundFx.Sfx.ROCKET_HIT
-                    TrailThrow.BOMB -> SoundFx.Sfx.BOMB
+                    TrailThrow.BOMB -> SoundFx.Sfx.TRAIL_BOMB
                 })
             }
         }
@@ -751,7 +754,7 @@ internal class TrailFlightRun(
             bank = race.position,
             skim = if (race.skimming) 1f else 0f,
             surge = !prevBoosting && race.boosting || !rolling && race.rolling,
-            impact = hit,
+            impactPan = if (hit) race.position else null,
             pass = if (race.checkpoint != prevCheckpoint && !hit) race.passedObstacle - race.position else null,
         )
         return FlightTickOutcome(scored, bonus, hitRock, hitWall, nearMiss, audio)

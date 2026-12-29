@@ -1,6 +1,6 @@
 """Render the original Jetstream Rally score and racing samples with NumPy and ffmpeg.
 
-Run python3 tools/audio/jetstream.py from the project root. No source recordings required.
+Run python3 tools/audio/jetstream.py from the project root after rebuilding Trail Dash's impacts.
 """
 from pathlib import Path
 import subprocess
@@ -174,8 +174,10 @@ def track(name, bpm, key, changes, melody, patch):
 def effects():
     global sr
     sr = 22050
-    def save(name, x, peak):
+    def save(name, x, peak, fade=False):
         x = x-np.mean(x)
+        if fade:
+            x *= env(time(len(x)/sr), .005, .04)
         (x*(32760*peak/np.abs(x).max())).astype("<i2").tofile(assets/f"{name}.pcm")
 
     t = time(4)
@@ -187,12 +189,13 @@ def effects():
     save("engine",np.tanh(engine*.95),.175)
     air = noise(t,130,810)*.75+noise(t,540,4700)*.36+noise(t,4800,9700)*.082
     save("wind",air*(.9+.1*sin(tau*3*t)),.236)
-    scrape = noise(t,200,1850)*.62 + noise(t,1800,7000)*.18
+    # Air buffeting beside the wall, with short swells instead of a metallic squeal.
+    scrape = noise(t,180,980)*.62 + noise(t,800,2100)*.11
     for start in rng.uniform(0,3.85,78):
         local = time(.12)
         i = round(sr*start)
-        scrape[i:i+len(local)] += 2*sin(tau*rng.uniform(1700,3900)*local)*exp(-local*72)
-    save("skim",scrape,.32)
+        scrape[i:i+len(local)] += .7*sin(tau*rng.uniform(160,440)*local)*exp(-local*42)*env(local)
+    save("skim",scrape,.13)
     t = time(1.43)
     blast = noise(t,39,260)*exp(-4*t)+noise(t,300,3600)*exp(-2.7*t)*.52
     blast += .75*sin(tau*(120*t+290*t*t))*exp(-3*t)
@@ -202,12 +205,15 @@ def effects():
     slip = noise(t,105,960)+noise(t,1200,6700)*.32
     slip += .46*sin(tau*(480*t-305*t*t))
     save("pass",slip*env(t)*exp(-np.abs(t-.092)*9.6),.39)
+    # Keep the original noise window so the seeded score and other cues stay identical.
     t = time(1.32)
-    impact = noise(t,35,170)*exp(-5*t)*1.6+noise(t,300,9200)*exp(-10*t)
-    impact += sin(tau*(48*t+4*(1-exp(-40*t))))*exp(-8*t)
+    air = noise(t,110,470) + noise(t,360,1550)*.35
     for i in range(16):
-        impact += sin(tau*rng.uniform(320,3900)*t)*exp(-rng.uniform(4,26)*t)*.18
-    save("impact",np.tanh(reverb(impact,[39,104,232],.26))*env(t,.0004),.53)
+        air += sin(tau*rng.uniform(145,390)*t)*exp(-rng.uniform(22,44)*t)*.09
+    tap = np.fromfile("app/src/main/assets/trail_dash/sfx_crash.pcm", dtype="<i2") / 32767
+    t = time(.31)
+    impact = np.pad(tap, (0, len(t)-len(tap))) + .09*air[:len(t)]*exp(-t*12)*env(t,.014,.12)
+    save("impact",impact,.46,fade=True)
     for name, f, duration in (("start",570,.19),("launch",1140,.56)):
         t = time(duration)
         save(name,(sin(tau*f*t)+.24*sin(tau*2*f*t))*exp(-4*t)*env(t),.22)

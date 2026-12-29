@@ -167,6 +167,7 @@ data class AppSettings(
     val runnerKnockSeconds: Float = 1.2f,
     val runnerKnockSafeSeconds: Float = 3f,
     val runnerShakePercent: Int = 100,
+    val runnerImpactVolumePercent: Int = 70,
     val trailDetailLines: Int = 1080,
     val maxPictureFps: Int = 120,
     val tvPreviewFps: Int = 15,
@@ -917,6 +918,15 @@ object SettingSpecs {
         faHelp = "تصویر هنگام انفجار و برخورد چقدر بلرزد. عدد صفر آن را خاموش می‌کند.",
         read = { it.runnerShakePercent.toFloat() }, write = { s, v -> s.copy(runnerShakePercent = v.roundToInt()) },
     )
+    val runnerImpactVolumePercent = NumberSpec(
+        "runnerImpactVolumePercent",
+        "Impact volume",
+        "Crashes and hits in running and flight, relative to Effects volume. Zero mutes them.",
+        0f, 100f, 5f, enUnit = " %",
+        faLabel = "صدای برخوردها",
+        faHelp = "بلندی صدای ضربه و تصادف در دویدن و پرواز نسبت به صدای افکت‌ها. صفر آن را قطع می‌کند.",
+        read = { it.runnerImpactVolumePercent.toFloat() }, write = { s, v -> s.copy(runnerImpactVolumePercent = v.roundToInt()) },
+    )
     val trailDetailLines = NumberSpec(
         "trailDetailLines",
         "3D picture detail",
@@ -985,7 +995,8 @@ object SettingSpecs {
         runnerZoneMinutes, runnerCoinGoal, runnerFriendSeconds, runnerBossHits,
         runnerSpeedKmh, runnerSpeedGainPercent, runnerSpecialSeconds, runnerBranchSeconds,
         runnerNearMissMs, runnerTurboCharge, runnerViewSeconds, runnerTeamGoalPercent,
-        runnerThrowEverySeconds, runnerKickPercent, runnerHandDelay, runnerHandHeight, runnerThrowSeconds, runnerKnockSeconds, runnerKnockSafeSeconds, runnerShakePercent, runnerHeartIntervalSeconds, runnerApproachSeconds,
+        runnerThrowEverySeconds, runnerKickPercent, runnerHandDelay, runnerHandHeight, runnerThrowSeconds, runnerKnockSeconds, runnerKnockSafeSeconds,
+        runnerShakePercent, runnerImpactVolumePercent, runnerHeartIntervalSeconds, runnerApproachSeconds,
         runnerSpacingSeconds, runnerCrossTrackExtraSeconds, runnerObstacleCueSeconds, runnerStepPercent,
         runnerSteerLeadMs, runnerJumpPercent, runnerJumpSeconds, runnerDuckPercent, runnerStrideSeconds,
     )

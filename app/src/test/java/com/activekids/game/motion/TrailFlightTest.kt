@@ -1,5 +1,6 @@
 package com.activekids.game.motion
 
+import com.activekids.audio.FlightAudio
 import com.activekids.audio.SoundFx
 import com.activekids.game.GameProgressRepository
 import com.activekids.game.HintBudget
@@ -39,6 +40,7 @@ class TrailFlightTest {
         checkpoint: Boolean = false,
         custom: AppSettings = settings,
         cued: MutableList<SoundFx.Sfx> = mutableListOf(),
+        audio: (FlightAudio) -> Unit = {},
     ): TrailFlightParty {
         val actMs = TrailStage.actSeconds(custom) * 1000L
         return TrailFlightParty(
@@ -53,6 +55,7 @@ class TrailFlightTest {
             assets = TrailDashAssets.load(null),
             hints = HintBudget(3),
             cue = { cued += it },
+            onFlightAudio = audio,
             seed = 7,
         )
     }
@@ -228,7 +231,10 @@ class TrailFlightTest {
 
     @Test
     fun steeringAloneCannotClearTheJumpDuckOrBreakGates() {
-        val p = party(custom = settings.copy(jetBoardingSeconds = 0f))
+        val cues = mutableListOf<SoundFx.Sfx>()
+        var impacts = 0
+        val p = party(custom = settings.copy(jetBoardingSeconds = 0f), cued = cues,
+            audio = { if (it.impactPan != null) impacts++ })
         p.tick(pilot(960f))
         val jet = p.runs.getValue(0)
         for (gate in 1..6) {
@@ -240,6 +246,23 @@ class TrailFlightTest {
         println("Steering only: " + p.missionDone + "/6 gates, " + jet.race.hits + " collisions")
         assertEquals(3, p.missionDone)
         assertEquals(3, jet.race.hits)
+        assertEquals(jet.race.hits, impacts)
+        assertFalse(SoundFx.Sfx.BOMB in cues || SoundFx.Sfx.CRASH in cues)
+    }
+
+    @Test
+    fun aSecondPilotsWallHitIsAudibleOnceEvenWhenHeldAgainstTheWall() {
+        val cues = mutableListOf<SoundFx.Sfx>()
+        var impacts = 0
+        val p = party(custom = settings.copy(jetBoardingSeconds = 0f, jetSpacingMeters = 800f), cued = cues,
+            audio = { if (it.impactPan != null) impacts++ })
+        val first = pilot(500f)
+        p.tick(first, pilot(1400f))
+        repeat(70) { p.tick(first, pilot(1400f, lean = 220f)) }
+        assertEquals(0, p.runs.getValue(0).race.hits)
+        assertEquals(1, p.runs.getValue(1).race.hits)
+        assertEquals(1, impacts)
+        assertFalse(SoundFx.Sfx.BOMB in cues || SoundFx.Sfx.CRASH in cues)
     }
 
     @Test

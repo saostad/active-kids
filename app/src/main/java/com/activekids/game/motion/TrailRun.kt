@@ -187,7 +187,7 @@ internal class TrailRun(
         when (kind) {
             TrailThrow.BALL -> SoundFx.Sfx.BALL_HIT
             TrailThrow.ROCKET -> SoundFx.Sfx.ROCKET_HIT
-            TrailThrow.BOMB -> SoundFx.Sfx.BOMB
+            TrailThrow.BOMB -> SoundFx.Sfx.TRAIL_BOMB
         },
     )
 

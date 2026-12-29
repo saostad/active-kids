@@ -204,7 +204,7 @@ class TrailPartyTest {
 
     @Test
     fun whateverHitsSomeoneIsHeardAndFeltAtThatMoment() {
-        val sounds = mapOf(TrailThrow.BALL to SoundFx.Sfx.BALL_HIT, TrailThrow.ROCKET to SoundFx.Sfx.ROCKET_HIT, TrailThrow.BOMB to SoundFx.Sfx.BOMB)
+        val sounds = mapOf(TrailThrow.BALL to SoundFx.Sfx.BALL_HIT, TrailThrow.ROCKET to SoundFx.Sfx.ROCKET_HIT, TrailThrow.BOMB to SoundFx.Sfx.TRAIL_BOMB)
         for ((kind, sound) in sounds) {
             val match = Match()
             match.takeHit(kind)
@@ -221,7 +221,7 @@ class TrailPartyTest {
     fun theShakeCanBeTurnedOff() {
         val match = Match(tuned = settings.copy(runnerShakePercent = 0))
         match.takeHit(TrailThrow.BOMB)
-        assertTrue(SoundFx.Sfx.BOMB in match.heard)
+        assertTrue(SoundFx.Sfx.TRAIL_BOMB in match.heard)
         assertFalse(match.shaken(0))
     }
 

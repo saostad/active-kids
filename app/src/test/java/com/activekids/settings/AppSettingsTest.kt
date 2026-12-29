@@ -21,6 +21,19 @@ class AppSettingsTest {
     }
 
     @Test
+    fun trailImpactVolumeCanBeMutedWithoutChangingOtherSounds() {
+        val settings = AppSettings()
+        val volume = SettingSpecs.runnerImpactVolumePercent
+        assertTrue(volume in SettingSpecs.trailDash)
+        assertTrue(volume.read(settings) in 1f..99f)
+        assertNull(volume.validate(0f))
+        assertNull(volume.validate(100f))
+        assertNotNull(volume.validate(-1f))
+        assertNotNull(volume.validate(101f))
+        assertEquals(settings.copy(runnerImpactVolumePercent = 0), volume.write(settings, 0f))
+    }
+
+    @Test
     fun defaultsSitInsideTheirRanges() {
         val d = AppSettings()
         SettingSpecs.all.forEach { spec ->
