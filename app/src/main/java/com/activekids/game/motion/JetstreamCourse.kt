@@ -27,7 +27,22 @@ internal enum class RallySector(
     val title get() = tr(en, fa)
     fun bend(at: Float) = a * sin(at / wa) + b * sin(at / wb)
     fun heading(at: Float) = a / wa * cos(at / wa) + b / wb * cos(at / wb)
-    fun rise(at: Float, ahead: Float) = (sin((at + ahead) / wc) - sin(at / wc) - ahead / wc * cos(at / wc)) * c
+    // High gates sit on crests. Keep the tangent flat under the pilot, so a
+    // descent reveals the floor ahead without pitching or rolling the display.
+    val grade get() = when (this) {
+        MESA -> .19f
+        FROST -> .24f
+        SALVAGE -> .16f
+        JUNGLE, CAVERN -> .115f
+        REACTOR -> .07f
+    }
+
+    fun rise(at: Float, ahead: Float, span: Float): Float {
+        val wave = (sin((at + ahead) / wc) - sin(at / wc) - ahead / wc * cos(at / wc)) * c
+        if (span <= 0f) return wave
+        val period = span / kotlin.math.PI.toFloat()
+        return wave + grade * (period * (cos((at + ahead) / period) - cos(at / period)) + ahead * sin(at / period))
+    }
 }
 
 /** A nearby jet in the observing pilot's chase camera. The HUD projects this same centre. */
@@ -49,6 +64,11 @@ internal data class RallyFrame(
     val gateNumber: Int = 1,
     val cameraPosition: Float = position,
     val lift: Float = 0f,
+    val cameraLift: Float = 0f,
+    val spinning: Boolean = false,
+    val rings: FlightRings? = null,
+    val pulse: Float = 0f,
+    val span: Float = 0f,
     val jetScale: Float = DEFAULT_JET_SCALE,
     val skimming: Boolean = false,
     val pitch: Float = 0f,
@@ -64,8 +84,25 @@ internal data class RallyFrame(
 ) {
     val roll = flightRoll(cameraPosition)
     val jetX = 2.45f * cameraPosition
-    val jetY = flightHeight(lift, time)
+    val jetY = flightHeight(lift - cameraLift, time)
     val heading = sector.heading(distance)
+
+    // Only mobile props enter from the side. The radar and the trail mark
+    // where they will meet the jet. Settle before the hull's swept volume.
+    val trafficX: Float = run {
+        val index = (gateNumber - 1).mod(4)
+        val moving = when (sector) {
+            RallySector.FROST, RallySector.CAVERN -> index == 2 // icebreaker or tracked rover
+            RallySector.SALVAGE -> index == 0 || index == 2 // sentry or satellite
+            else -> false
+        }
+        if (!moving || span <= 0f || bridge?.tripleEntry == true) obstacle else {
+            val side = if (obstacle < 0f || obstacle == 0f && index == 2) -1f else 1f
+            val start = side * (12f - radius)
+            val t = TrailSection.smooth((remaining - 2f * radius - 3.85f) / (span * (1f - FlightRings.FIRST)))
+            obstacle + (start - obstacle) * t
+        }
+    }
 }
 
 /** Owns a private ES context's resources. Destroying the context releases the buffers and programs together. */
@@ -127,11 +164,11 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
             glUniform4f(helm, frame.bank, frame.roll, frame.heading, frame.speed / 1000f)
             glUniform4f(viewCfg, aspect, frame.shakeX, frame.shakeY, frame.flash)
             glUniform1f(camera, frame.cameraPosition)
-            glUniform1f(deck, frame.bridge?.height ?: 0f)
+            glUniform1f(deck, (frame.bridge?.height ?: 0f) + frame.cameraLift)
             val s = frame.sector
             glUniform1i(zone, s.ordinal)
             glUniform4f(bend, s.a, s.wa, s.b, s.wb)
-            glUniform2f(rise, s.c, s.wc)
+            glUniform4f(rise, s.c, s.wc, frame.span / kotlin.math.PI.toFloat(), s.grade)
         }
     }
 
@@ -146,6 +183,9 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
     private val exhaust = Program("exhaust", "exhaust")
     private val trail = Program("wake", "wake")
     private val motes = Program("motes", "motes")
+    private val rings = Program("rings", "rings")
+    private val rush = Program("rush", "rush")
+    private val ramp = Program("ramp", "ramp")
 
     private inner class Mesh(name: String, racer: Boolean = false, sectioned: Boolean = false, hazards: Boolean = false) {
         private val starts = IntArray(if (hazards) HAZARDS + 2 + 1 else SECTIONS + VISIBLE_SECTIONS + 1)
@@ -282,7 +322,7 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
                 val lane = frame.bridge?.takeIf { it.crossing }?.let { it.fork.x(checkNotNull(it.road), it.fork.span) } ?: 0f
                 val x = frame.jetX + (lane - 12f * frame.cameraPosition) * t +
                     frame.sector.bend(frame.distance + ahead) - frame.sector.bend(frame.distance) - frame.heading * ahead
-                val y = frame.jetY * (1f - t) - 3.91f * t + frame.sector.rise(frame.distance, ahead)
+                val y = frame.jetY * (1f - t) - 3.91f * t + frame.sector.rise(frame.distance, ahead, frame.span)
                 glUniform4f(cargo.craft, x, y, 13f + ahead, 1f)
                 glUniform1f(cargo.lift, 0f)
                 drawCargo(TrailThrow.ROCKET, cargo.scale)
@@ -327,14 +367,29 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
                 drawBarrier(frame, split.fork.action(road), split.fork.x(road, at), split.fork.y(road, at), FlightFork.HALF)
             }
         } else if (split?.tripleEntry != true) {
-            drawObstacle(frame, frame.gateNumber, frame.remaining, frame.obstacle)
+            drawObstacle(frame, frame.gateNumber, frame.remaining, frame.trafficX)
             val low = if (frame.obstacle > 0f) -12f else frame.obstacle + frame.radius
             val high = if (frame.obstacle < 0f) 12f else frame.obstacle - frame.radius
             drawBarrier(frame, frame.trick, (low + high) / 2f, 0f, (high - low) / 2f)
         }
+        frame.rings?.let { layout ->
+            rings.use(frame, aspect)
+            glUniform4f(rings.path, layout.lane * 12f, frame.remaining - frame.span * (1f - FlightRings.FIRST),
+                frame.span * FlightRings.STEP, FlightRings.RADIUS)
+            glDrawArraysInstanced(GL_TRIANGLES, 0, 32 * 8 * 6, FlightRings.COUNT * if (layout.both) 2 else 1)
+        }
+        if (frame.trick == FlightTrick.CLIMB || frame.trick == FlightTrick.RELAY) {
+            val fork = split?.takeIf { it.crossing }?.fork
+            val road = split?.road ?: TrailRoad.MAIN
+            val x = if (fork != null) fork.x(road, fork.span) else 0f
+            val y = if (fork != null) fork.y(road, fork.span) else 0f
+            ramp.use(frame, aspect)
+            glUniform4f(ramp.path, x, y, frame.remaining, frame.span)
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 66)
+        }
         terrain.use(frame, aspect)
         glUniform4f(terrain.craft, frame.jetX, frame.jetY, 13f, frame.jetScale)
-        glUniform4f(terrain.obstacle, frame.remaining, frame.obstacle, frame.radius, 0f)
+        glUniform4f(terrain.obstacle, frame.remaining, frame.trafficX, frame.radius, 0f)
         glUniform1f(terrain.offset, start)
         mesh.drawRange(first, end)
 
@@ -369,10 +424,17 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
         }
         motes.use(frame, aspect)
         glUniform4f(motes.craft, frame.jetX, frame.jetY, 13f, frame.jetScale)
-        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, if (frame.skimming) 82 else 64)
+        val spray = frame.lift + frame.cameraLift < 0f && (frame.sector == RallySector.FROST || frame.sector == RallySector.JUNGLE)
+        glUniform4f(motes.path, if (frame.skimming) 1f else 0f, frame.lift + frame.cameraLift, 0f, 0f)
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, if (spray) 122 else if (frame.skimming) 82 else 64)
         glDepthRangef(0f, 1f)
         glDisable(GL_DEPTH_TEST)
         glBlendFunc(GL_ONE, GL_ONE)
+        if (frame.thrust > 0f || frame.pulse > 0f) {
+            rush.use(frame, aspect)
+            glUniform4f(rush.path, frame.pulse, if (frame.spinning) 1f else 0f, frame.jetX, frame.jetY)
+            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 52)
+        }
         if (frame.wake.size >= 8) {
             trail.use(frame, aspect)
             glUniform4f(trail.craft, frame.jetX, frame.jetY, 13f, frame.jetScale)
@@ -416,7 +478,8 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
         val hit = frame.hit?.takeIf { it.number == number && !it.barrier }
         val displacement = if (hit == null) 0f else frame.impactAge * 14f * hit.impulse / hit.material.mass
         glUniform4f(hazard.path, 0f, frame.radius / 5f, displacement, hit?.wing ?: 0f)
-        glUniform4f(hazard.obstacle, ahead, side, frame.radius, if (side < 0f) -1f else 1f)
+        val bank = if (ahead >= 0f) frame.obstacle else side
+        glUniform4f(hazard.obstacle, ahead, side, frame.radius, if (bank < 0f) -1f else 1f)
         obstacles.getValue(frame.sector).drawRange(index, index + 1)
     }
 

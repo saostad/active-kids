@@ -38,6 +38,11 @@ Everything runs on the phone. Video is never saved or uploaded.
   a rocket through a target shield. The coloured arrows show when to move. A check mark
   confirms the move will be held through the gate. **Jump and duck timing** adjusts the lead time.
   If a friend's shot needs a conflicting movement, that barrier opens without the stunt bonus.
+  Follow the gold rings on the steering rows. Collecting three and clearing that row refills
+  boost and adds a personal point. The radar shows the final lane of incoming ships and rovers.
+  Jump with both arms spread at a high gate to roll over the crest and get free acceleration.
+  **Roll boost** sets the duration, capped so the jet levels out before the next rings.
+  Set it to zero to disable rolls. The camera stays upright throughout the trick.
   Pick a bridge at the fork. The choice sticks until the routes merge. Duck on the left,
   jump for two points on the right or take the high road at a three-way split and jump the gap.
   The right bridge at a three-way split has a breakable shield. Only a clean crossing advances

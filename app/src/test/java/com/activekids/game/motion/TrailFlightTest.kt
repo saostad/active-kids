@@ -179,6 +179,54 @@ class TrailFlightTest {
     }
 
     @Test
+    fun pickupsPlayAnAscendingSequenceAndRollLeavesTheHorizonStable() {
+        val cues = mutableListOf<SoundFx.Sfx>()
+        val p = party(custom = settings.copy(jetBoardingSeconds = 0f), cued = cues)
+        p.tick(pilot(960f))
+        val run = p.runs.getValue(0)
+        repeat(160) {
+            if (run.race.checkpoint == 1) p.tick(pilot(960f, lean = 78f))
+        }
+        val notes = listOf(SoundFx.Sfx.JET_RING_LOW, SoundFx.Sfx.JET_RING_MID, SoundFx.Sfx.JET_RING_HIGH)
+        assertEquals(notes, cues.filter { it in notes })
+        assertEquals(2, run.points)
+        assertEquals(1, p.missionDone)
+        repeat(150) {
+            if (run.race.checkpoint == 2) {
+                val high = run.race.arrivalMs < 550f
+                p.tick(pilot(960f, rise = if (high) 108f else 0f, boost = high))
+            }
+        }
+        assertTrue(run.race.rolling)
+        repeat(22) { p.tick(pilot(960f)) }
+        val roll = p.frame(0)
+        assertTrue(abs(roll.bank) > 2f)
+        assertEquals(0f, roll.roll, .001f)
+        assertTrue(roll.cameraLift > 0f && roll.cameraLift < roll.lift)
+        p.tick(pilot(960f), ms = 0)
+        assertTrue(roll === p.frame(0))
+        repeat(35) { p.tick(pilot(960f)) }
+        assertFalse(run.race.rolling)
+        assertEquals(5, run.points)
+        assertEquals(2, p.missionDone)
+        assertEquals(1, cues.count { it == SoundFx.Sfx.PERFECT })
+    }
+
+    @Test
+    fun crossTrafficReachesItsMarkedLaneBeforeAnyPossibleContact() {
+        val p = party(custom = settings.copy(jetBoardingSeconds = 0f))
+        p.tick(pilot(960f))
+        val view = p.frame(0)
+        for (sector in listOf(RallySector.FROST, RallySector.CAVERN, RallySector.SALVAGE)) {
+            val approach = view.copy(sector = sector, gateNumber = 3, remaining = 75f, obstacle = -2.5f)
+            val close = approach.copy(remaining = 11f)
+            assertTrue(approach.trafficX < close.trafficX)
+            assertEquals(close.obstacle, close.trafficX, 0f)
+            assertEquals(approach.obstacle, approach.copy(sector = RallySector.MESA).trafficX, 0f)
+        }
+    }
+
+    @Test
     fun steeringAloneCannotClearTheJumpDuckOrBreakGates() {
         val p = party(custom = settings.copy(jetBoardingSeconds = 0f))
         p.tick(pilot(960f))
@@ -204,6 +252,7 @@ class TrailFlightTest {
             val trick = run.race.trick
             assertEquals(trick, p.frame(0).trick)
             val points = run.points
+            val rings = run.race.totalRings
             var ticks = 0
             while (run.race.checkpoint == gate && ++ticks < 240) {
                 val ms = run.race.remaining * 3600f / run.race.speed
@@ -218,7 +267,8 @@ class TrailFlightTest {
             }
             assertEquals(gate + 1, run.race.checkpoint)
             assertEquals(gate, p.missionDone)
-            assertEquals("gate $gate", points + if (trick != null) 2 else 1, run.points)
+            assertEquals("gate $gate", points + 2, run.points)
+            assertEquals("pickup trail $gate", rings + if (trick == null) 3 else 0, run.race.totalRings)
             if (trick != null) assertEquals(1f, run.race.fuel, .001f)
         }
     }

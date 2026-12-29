@@ -17,6 +17,7 @@ import kotlin.random.Random
 /**
  * Draws all ground levels and each flight sector of Trail Dash into memory on a real phone and reports how long a picture takes.
  * With -e views it draws the split screen of that many players.
+ * Use -e flightOnly true to measure just the six jet environments.
  * It checks the shaders on the phone's own driver and works while the phone is locked.
  *
  * ./gradlew installRelease installReleaseAndroidTest -PmeasureBuild=true
@@ -25,10 +26,12 @@ import kotlin.random.Random
 class TrailPictureTime : Instrumentation() {
     private var views = 1
     private var gallery = false
+    private var flightOnly = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         gallery = arguments?.getString("gallery") == "true"
+        flightOnly = arguments?.getString("flightOnly") == "true"
         views = arguments?.getString("views")?.toInt() ?: 1
         start()
     }
@@ -73,6 +76,7 @@ class TrailPictureTime : Instrumentation() {
         if (gallery) captureGates(renderer, report)
         for ((zone, sector) in scenes) {
             if (gallery) break
+            if (flightOnly && sector == null) continue
             val z = zone.ordinal
             val name = sector?.name ?: zone.name
             val times = FloatArray(PICTURES)
@@ -83,12 +87,15 @@ class TrailPictureTime : Instrumentation() {
                     val before = System.nanoTime()
                     // Sweep a full loop, alternating boost and cruise. Offset the views so
                     // split-screen doesn't measure four identical texture/cache lookups.
+                    val steering = i / 60 % 2 == 0
                     val flight = RallyFrame(
                         sector = sector, time = time / 1000f, distance = i * 2.1f, position = 0.25f, speed = 870f,
                         bank = -0.2f, thrust = if (i % 120 < 40) 1f else 0f,
                         gateNumber = i / 60 + 1, remaining = 200f - (i % 60) * 3f,
-                        obstacle = if (i / 60 % 2 == 0) 0f else 9.5f, radius = 5f,
-                        sincePass = (i % 60) * 3f, passedObstacle = if (i / 60 % 2 == 0) 9.5f else 0f,
+                        obstacle = if (steering) 0f else 9.5f, radius = 5f,
+                        sincePass = (i % 60) * 3f, passedObstacle = if (steering) 9.5f else 0f,
+                        span = 200f, rings = if (steering) FlightRings(.7f, true) else null,
+                        trick = if (steering) null else FlightTrick.CLIMB,
                     )
                     val picture = TrailPicture(places.mapIndexed { j, place ->
                         TrailPicture.Tile(null, place, flight.copy(distance = flight.distance + j * 47f))

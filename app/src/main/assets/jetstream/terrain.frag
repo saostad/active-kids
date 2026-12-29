@@ -57,7 +57,7 @@ void main() {
         }
         // Cast shadow and exhaust reflection follow the same pose as the hull.
         vec2 delta = world.xz-vec2(flight.z*12.,flight.x);
-        float lift = max(0.,craft.y+altitude);
+        float lift = max(0.,craft.y+altitude+deck);
         vec2 penumbra = delta/(craft.w*vec2(2.7,2.15)+lift*.24);
         c *= 1.-.76*exp2(-dot(penumbra,penumbra))*clamp(1.-lift*.11,0.,1.);
         c += vec3(.02,.27,.92)*exp2(-.76*length(delta+vec2(.0,2.)))*(.53+flight.w);

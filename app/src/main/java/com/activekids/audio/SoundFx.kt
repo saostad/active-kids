@@ -142,7 +142,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         SAFARI_DUCK("duck"), SAFARI_HORSE("horse"), SAFARI_COW("cow"),
         SAFARI_DOG("dog"), SAFARI_PARROT("parrot"), SAFARI_CHICKEN("chicken"),
         COASTER_THRILL, COASTER_DOUBLE, COASTER_MISS,
-        JET_START, JET_LAUNCH, JET_WIN, JET_LOSS,
+        JET_START, JET_LAUNCH, JET_WIN, JET_LOSS, JET_RING_LOW, JET_RING_MID, JET_RING_HIGH,
         TAEKWONDO_PADDLE, TAEKWONDO_BOARD_CRACK, TAEKWONDO_BLOCK, TAEKWONDO_DRUM,
         PIANO_TAP, PIANO_MISS,
         ROCKET_HIT, ROCKET_FLY, BOMB_FALL, BALL_HIT, CRASH, SMASH,
@@ -963,6 +963,9 @@ internal object SoundSamples {
         SoundFx.Sfx.STREET_PLAYER_IMPACT -> streetImpact(hoofbeat(240), snare(215))
         SoundFx.Sfx.BUBBLE_SHOT -> chirp(920.0, 82.0, 175)
         SoundFx.Sfx.POP -> chirp(1240.0, 310.0, 140)
+        SoundFx.Sfx.JET_RING_LOW -> chord(105, 659.25, 1318.51)
+        SoundFx.Sfx.JET_RING_MID -> chord(105, 830.61, 1661.22)
+        SoundFx.Sfx.JET_RING_HIGH -> chord(155, 987.77, 1975.53)
         SoundFx.Sfx.JET_START -> chirp(570.0, 550.0, 170)
         SoundFx.Sfx.JET_LAUNCH -> chirp(880.0, 1140.0, 350)
         SoundFx.Sfx.JET_WIN -> chirp(120.0, 480.0, 480)

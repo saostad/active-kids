@@ -19,6 +19,8 @@ internal class FlightChase(settings: AppSettings) {
         private set
     var pitch = 0f
         private set
+    var elevation = 0f
+        private set
     var thrust = 0f
         private set
 
@@ -52,6 +54,9 @@ internal class FlightChase(settings: AppSettings) {
         // before the apex, so a climb and a dive have different silhouettes.
         bank += ((-.48f * position - .58f * sweep).coerceIn(-1f, 1f) - bank) * blend
         pitch += ((rise * .018f).coerceIn(-.30f, .30f) - pitch) * blend
+        // Follow the vertical motion with a lag. The foreground drops away
+        // on takeoff while the horizon stays level through a barrel roll.
+        elevation += (lift * .54f - elevation) * blend
         thrust += ((if (boosting) 1f else 0f) - thrust) * (1f - exp(-dtMs / (response * 1.5f)))
     }
 }

@@ -348,7 +348,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                         val race = pilot.race
                         flightGates[slot] = race.checkpoint
                         android.util.Log.i("VirtualFlight", "slot=$slot gate=${race.checkpoint} sector=${race.sector} " +
-                            "road=${race.bridge?.road} action=${race.trick} clears=${race.score} hits=${race.hits} points=${pilot.points}")
+                            "rings=${race.totalRings} roll=${race.rolling} road=${race.bridge?.road} action=${race.trick} clears=${race.score} hits=${race.hits} points=${pilot.points}")
                     }
                     val shot = pilot?.moves?.incoming
                     val avoid = shot?.takeIf { it.leftMs < 420L }?.kind

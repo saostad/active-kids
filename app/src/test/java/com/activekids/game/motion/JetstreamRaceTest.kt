@@ -3,6 +3,7 @@ package com.activekids.game.motion
 import com.activekids.settings.GameDifficulty
 import com.activekids.settings.AppSettings
 import kotlin.random.Random
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,6 +12,67 @@ import org.junit.Test
 class JetstreamRaceTest {
     private val rules = AppSettings(jetSpeedKmh = 720f, jetSpacingMeters = 500f, jetBoostSeconds = 1f, jetBoostPercent = 40f)
     private fun race() = JetstreamRace(rules, Random(3))
+
+    @Test
+    fun pickupPlanesAreSweptOnceOnEitherSideAndJoiningDoesNotBackfillThem() {
+        for (side in listOf(-1f, 1f)) {
+            val pilot = race()
+            val late = race()
+            val target = pilot.fullLean * .75f * side
+            pilot.advance(1900, target, false)
+            assertEquals(2, pilot.totalRings)
+            late.joinAt(pilot)
+            pilot.advance(0, -target, false)
+            assertEquals(2, pilot.totalRings)
+            pilot.advance(600, target, false)
+            late.advance(600, target, false)
+            assertEquals(3, pilot.totalRings)
+            assertEquals(1, pilot.sets)
+            assertEquals(1, pilot.score)
+            assertEquals(1, late.totalRings)
+            assertEquals(0, late.sets)
+            val stalled = race()
+            stalled.advance(2500, target, false)
+            assertEquals(pilot.totalRings, stalled.totalRings)
+            val high = race()
+            high.advance(2500, target, false, height = FlightTrick.CLIMB.lift)
+            assertEquals(0, high.totalRings)
+        }
+    }
+
+    @Test
+    fun onlyAnArmedCleanJumpEarnsFreeBoostAndItStopsBeforeTheNextRings() {
+        for (enabled in listOf(true, false)) for (spread in listOf(true, false)) {
+            val jet = JetstreamRace(rules.copy(jetRollSeconds = if (enabled) 1f else 0f), Random(4))
+            jet.advance(2500, jet.fullLean * .8f, false)
+            jet.advance(1800, 0f, false)
+            jet.respond(jumping = true, ducking = false, kicked = false, targeted = false)
+            jet.advance(5, 0f, spread)
+            jet.advance(695, 0f, false)
+            assertEquals(2, jet.score)
+            assertEquals(enabled && spread, jet.rolling)
+            val fuel = jet.fuel
+            val start = jet.distance
+            jet.advance(500, 0f, false)
+            if (enabled && spread) {
+                assertTrue(jet.boosting)
+                assertTrue(jet.arcHeight > 3f)
+                assertTrue(abs(jet.spin) in 3f..3.3f)
+                val spin = jet.spin
+                jet.advance(0, jet.fullLean, true)
+                assertEquals(spin, jet.spin, 0f)
+                assertEquals(start + 140f, jet.distance, .01f)
+            } else {
+                assertFalse(jet.boosting)
+                assertEquals(0f, jet.spin, 0f)
+            }
+            assertEquals(fuel, jet.fuel, .001f)
+            jet.advance(500, 0f, false)
+            assertFalse(jet.rolling)
+            assertEquals(0f, jet.arcHeight, 0f)
+            assertTrue(jet.sincePass < FlightRings.FIRST * rules.jetSpacingMeters)
+        }
+    }
 
     @Test
     fun fasterHardPresetAppliesToOldCruiseSettingsWithoutRewritingThem() {

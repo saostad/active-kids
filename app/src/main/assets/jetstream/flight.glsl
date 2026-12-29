@@ -11,7 +11,7 @@ uniform vec4 helm;   // bank, camera roll, heading, normalized airspeed
 uniform vec4 viewCfg; // viewport aspect, shakeX, shakeY, takeoff flash
 uniform int zone;
 uniform vec4 pathBend;
-uniform vec2 pathRise;
+uniform vec4 pathRise; // local wave height and length, gate span / pi, maximum grade
 uniform vec4 obstacle; // forward distance, lateral offset, half width, drawing hazard
 #define aspect viewCfg.x
 const float chase = 13.;
@@ -33,6 +33,10 @@ vec4 coursePoint(vec3 p) {
     p.x += bend(p.z)-bend(flight.x)-helm.z*z - camera*9.55;
     float wave = pathRise.y;
     p.y += (sin(p.z/wave)-sin(flight.x/wave)-z/wave*cos(flight.x/wave))*pathRise.x-altitude-deck;
+    float period = pathRise.z;
+    if (period > 0.) {
+        p.y += pathRise.w * (period*(cos(p.z/period)-cos(flight.x/period))+z*sin(flight.x/period));
+    }
     p.z = z+chase;
     return project(p);
 }
@@ -48,7 +52,7 @@ vec3 mist(vec3 c, float z) {
 vec3 attitude(vec3 p, float bank, float nose) {
     p.xy = turn(bank)*p.xy;
     p.yz = turn(-nose)*p.yz;
-    p.xz = turn(.12*bank)*p.xz;
+    p.xz = turn(.12*sin(bank))*p.xz;
     return p;
 }
 vec3 pilot(vec3 p) {

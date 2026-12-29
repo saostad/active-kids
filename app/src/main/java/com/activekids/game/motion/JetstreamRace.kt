@@ -3,6 +3,8 @@ package com.activekids.game.motion
 import com.activekids.settings.AppSettings
 import com.activekids.game.motion.FlightTrick.*
 import kotlin.math.abs
+import kotlin.math.PI
+import kotlin.math.sin
 import kotlin.random.Random
 
 /** Alternate a steering choice with a bank-side obstacle and an action across
@@ -41,9 +43,26 @@ internal class JetstreamRace(
     val distance get() = (traveled / UNITS_PER_METER).toFloat()
     val position get() = lateral.toFloat()
     val fuel get() = (fuelMs / capacityMs).toFloat()
-    val boosting get() = !slowed && throttle && fuelMs > 0
+    // Keep the spin between rows. Even at maximum boost the aircraft must
+    // level out before the first collectible. The camera never spins with it.
+    private val rollDuration = minOf(rules.jetRollSeconds * 1000.0,
+        spacing * FlightRings.FIRST / (rules.jetSpeedKmh * (1.0 + rules.jetBoostPercent / 100.0)))
+    private var rollLeft = 0.0
+    private var rollSide = 1f
+    private var rollArmed = false
+    val rolling get() = rollLeft > 0.0
+    private val rollFraction get() = if (rolling) (1.0 - rollLeft / rollDuration).toFloat() else 1f
+    val spin get() = if (rolling) rollSide * 2f * PI.toFloat() * TrailSection.smooth(rollFraction) else 0f
+    val arcHeight: Float get() {
+        if (!rolling) return 0f
+        val t = rollFraction
+        // A short powered climb, then a smooth pull-out parallel to the course.
+        val arc = sin(PI.toFloat() * t)
+        return CLIMB.lift * (1f - TrailSection.smooth(t)) + 1.75f * arc * arc
+    }
+    val boosting get() = !slowed && (rolling || throttle && fuelMs > 0)
     val skimming get() = abs(position) >= skimStart && abs(position) < 1f
-    val charging get() = skimming && !throttle && fuelMs < capacityMs
+    val charging get() = skimming && !rolling && !throttle && fuelMs < capacityMs
     val speed get() = rules.jetSpeedKmh * when {
         slowed -> 1f - rules.jetBoostPercent / 100f
         boosting -> 1f + rules.jetBoostPercent / 100f
@@ -105,6 +124,15 @@ internal class JetstreamRace(
     var obstacle = obstacleAt(1)
         private set
     val remaining get() = ((checkpoint * spacing - traveled) / UNITS_PER_METER).toFloat()
+    var rings = FlightRings.on(this)
+        private set
+    var ringCount = 0
+        private set
+    var totalRings = 0
+        private set
+    var sets = 0
+        private set
+    private var nextRing = 0
     var score = 0
         private set
     var hits = 0
@@ -122,6 +150,9 @@ internal class JetstreamRace(
         passedObstacle = other.passedObstacle
         lateral = other.lateral
         road = other.road
+        rings = FlightRings.on(this)
+        nextRing = 0
+        while (nextRing < FlightRings.COUNT && sincePass >= rules.jetSpacingMeters * FlightRings.at(nextRing)) nextRing++
         // No time to react to a gate already in its final approach on joining.
         bypassed = trick != null && actionTime
         touchedWall = false
@@ -131,6 +162,8 @@ internal class JetstreamRace(
     fun refill() { fuelMs = capacityMs }
 
     fun tagged() {
+        rollLeft = 0.0
+        rollArmed = false
         dragMs = rules.runnerKnockSeconds * 1000.0
         fuelMs = 0.0
     }
@@ -149,6 +182,7 @@ internal class JetstreamRace(
         bank = roll
         impact = null
         throttle = armsOut
+        if (activated && armsOut && (trick == CLIMB || trick == RELAY)) rollArmed = true
         val target = (lean / fullLean).coerceIn(-1f, 1f).toDouble()
         var left = dtMs.toDouble()
         while (left > 0) {
@@ -157,6 +191,7 @@ internal class JetstreamRace(
             val toTarget = abs(target - lateral) * 1000.0 / rules.jetSteerSpeed
             val change = when {
                 slowed -> dragMs
+                rolling -> rollLeft
                 boosting -> fuelMs
                 else -> left
             }
@@ -164,10 +199,13 @@ internal class JetstreamRace(
                 if (abs(target) == 1.0 && lateral != target) toTarget else left)
             val previous = position
             val velocity = speed
+            val from = traveled
             val before = remaining * FlightPlan.SCALE
             traveled += step * velocity
             steer(step, target, step >= toTarget)
+            rollLeft = (rollLeft - step).coerceAtLeast(0.0)
             dragMs = (dragMs - step).coerceAtLeast(0.0)
+            if (rings != null) collect(from, previous, target, velocity)
             val after = remaining * FlightPlan.SCALE
             if (!struck && before > after && after <= obstacleRadius * 12f + 3.85f * rules.jetSizePercent / 100f) {
                 contact.sweep(this, previous, before, after, lift, bank, velocity)?.let(::strike)
@@ -180,15 +218,30 @@ internal class JetstreamRace(
         }
     }
 
+    private fun collect(from: Double, previous: Float, target: Double, velocity: Float) {
+        val trail = rings ?: return
+        while (nextRing < FlightRings.COUNT) {
+            val crossing = (checkpoint - 1 + FlightRings.at(nextRing).toDouble()) * spacing
+            if (crossing > traveled) return
+            nextRing++
+            val reach = (crossing - from).coerceAtLeast(0.0) / velocity * rules.jetSteerSpeed / 1000.0
+            val x = previous + (target - previous).coerceIn(-reach, reach)
+            if (trail.touches(x.toFloat(), lift, rules.jetSizePercent / 100f)) {
+                ringCount++
+                totalRings++
+            }
+        }
+    }
+
     private fun steer(ms: Double, target: Double, reached: Boolean) {
         val rate = rules.jetSteerSpeed / 1000.0
         val previous = lateral
         val travel = rate * ms
         lateral = if (reached) target
             else lateral + (target - lateral).coerceIn(-travel, travel)
-        if (throttle) {
+        if (!rolling && throttle) {
             fuelMs = (fuelMs - ms).coerceAtLeast(0.0)
-        } else {
+        } else if (!rolling) {
             // Only credit time actually spent in either wall band, including a partial crossing.
             fun band(x: Double) = (abs(x) - skimStart).coerceAtLeast(0.0)
             val moving = abs(lateral - previous) / rate
@@ -206,6 +259,8 @@ internal class JetstreamRace(
     }
 
     private fun crash() {
+        rollLeft = 0.0
+        rollArmed = false
         hits++
         streak = 0
         fuelMs = 0.0
@@ -228,6 +283,11 @@ internal class JetstreamRace(
         if (!struck && !touchedWall) {
             score++
             streak++
+            if (ringCount == FlightRings.COUNT) sets++
+            if (rollArmed && !slowed && rollDuration > 0) {
+                rollSide = if (obstacle > 0) 1f else -1f
+                rollLeft = rollDuration
+            }
             if (!triple && branch == null && clearance < WING_RADIUS) {
                 nearMisses++
                 fuelMs = capacityMs
@@ -238,9 +298,13 @@ internal class JetstreamRace(
         touchedWall = false
         passedObstacle = obstacle
         activated = false
+        rollArmed = false
         bypassed = false
+        nextRing = 0
+        ringCount = 0
         checkpoint++
         obstacle = obstacleAt(checkpoint)
+        rings = FlightRings.on(this)
     }
 
     /** The ice slalom alternates offset islands and bank markers. The long

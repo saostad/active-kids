@@ -5,7 +5,22 @@ void main() {
     float id = float(gl_InstanceID);
     vec3 seed = fract(sin((id+1.)*vec3(17.12,7.11,3.75))*vec3(915.7,211.6,715.1));
     local = vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
+    if (gl_InstanceID >= 82) {
+        // Two fans spring from the wake when the pilot skims the water.
+        float t = fract(flight.x/21.+seed.z);
+        float side = (gl_InstanceID&1)==0 ? -1. : 1.;
+        float h = 2.5+seed.y*3.8;
+        vec3 p = vec3(craft.x+side*(1.2+t*(2.2+seed.x*3.6)),
+                      -altitude-deck+h*t*(1.-t),chase-1.-t*7.);
+        vec4 a = project(p);
+        vec2 axis = normalize(vec2(side*3.,h*(1.-2.*t)));
+        a.xy += (axis*local.y*.26+vec2(-axis.y,axis.x)*local.x*.08)*vec2(1.,aspect);
+        tint = vec4(.71,.97,1.,(1.-t)*smoothstep(.35,1.5,-path.y));
+        gl_Position = a;
+        return;
+    }
     if (gl_InstanceID >= 64) {
+        if (path.x < .5) { gl_Position = vec4(2.,2.,0.,1.); tint = vec4(0.); return; }
         // Sparks leave the actual wing tip and fall away under the slipstream.
         float t = fract(flight.x/33.+seed.z);
         float side = sign(camera);

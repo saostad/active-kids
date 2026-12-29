@@ -3,6 +3,7 @@ uniform sampler2D sky, noiseMap;
 out vec4 color;
 void main() {
     vec2 d = turn(-helm.y)*vec2(uv.x*2.-1.-viewCfg.y, (uv.y*2.-1.-lens.y-viewCfg.z)/aspect);
+    if (pathRise.z > 0.) d.y -= pathRise.w*sin(flight.x/pathRise.z)*.55;
     vec3 ray = normalize(vec3(d, lens.x));
     if (zone == 3) {
         // A planet below the rails, stars at infinity and a sunlit atmospheric rim.
