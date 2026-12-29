@@ -27,7 +27,7 @@ class TrailActTest {
         val step: Long = 16L, base: AppSettings = settings,
     ) {
         val tuned = base.withDifficulty(GameKind.TRAIL_DASH, level).effectiveFor(GameKind.TRAIL_DASH)
-        val seconds = TrailStage.actSeconds(settings)
+        val seconds = TrailStage.actSeconds(base)
         val goal = stage.goal(tuned, level, seconds)
         val actMs = seconds * 1000L
         private val random = Random(seed)
@@ -144,6 +144,16 @@ class TrailActTest {
             val idle = Act(TrailStage(TrailZone.EMERALD_COAST, act), skill = -1f).apply { play() }
             assertTrue(idle.summary, idle.trail.missionDone < idle.goal)
         }
+    }
+
+    @Test
+    fun theShortestStormBeaconCanFinishFromTheCheckpoint() {
+        val shortest = settings.copy(runnerZoneMinutes = 3)
+        val round = Act(TrailStage(TrailZone.TIDAL_ISLES, 3), checkpoint = true, skill = 1f, base = shortest)
+        round.play()
+        assertTrue(round.summary, round.won)
+        assertEquals(shortest.runnerBossHits, round.count(TrailEventType.BOSS_HURT))
+        assertEquals(1, round.count(TrailEventType.BOSS_DOWN))
     }
 
     @Test

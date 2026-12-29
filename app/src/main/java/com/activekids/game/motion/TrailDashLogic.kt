@@ -701,7 +701,14 @@ internal class TrailDashLogic(
         // Tired bosses throw two at once. One lane always stays open.
         if (angry >= 0.5f) pending += TrailObstacle(free[0], kinds[random.nextInt(kinds.size)], arrives, thrownAtMs = courseMs)
         pendingCoins += (1..5).map { TrailCoin(free[1], arrives + it * 90L) }
-        if (now.attacks % 2 == 0) pendingItems += TrailTrackItem(free[1], TrailTrackItemKind.ORB, arrives + 620L)
+        // On a short act the usual alternating drops can leave the last orb
+        // beyond the finish. Reserve the pickup flight and the boss's fall.
+        val orbArrival = arrives + 620L
+        val timeForAttacks = actMs - elapsedMs - BOSS_FALL_MS - (orbArrival - courseMs) / courseRate
+        val needsEveryDrop = timeForAttacks < now.left * 2 * BOSS_REST_MS
+        if (now.attacks % 2 == 0 || needsEveryDrop) {
+            pendingItems += TrailTrackItem(free[1], TrailTrackItemKind.ORB, orbArrival)
+        }
         // It keeps an eye on the runner.
         now.lane = if (random.nextFloat() < 0.6f) leader.lane else TrailLane.entries[random.nextInt(3)]
     }
