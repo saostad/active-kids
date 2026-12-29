@@ -45,7 +45,7 @@ internal class TrailRound(
             first = (startMs + settings.runnerApproachSeconds * 1000f) * metresPerMs + every * 0.8f,
             every = every, finish = course.finish,
             branch = settings.runnerBranchSeconds * 1000f * metresPerMs, zone = stage?.zone, act = stage?.act ?: 1,
-            glass = settings.mechanics.runnerGlassPercent / 100f,
+            glass = settings.mechanics.runnerGlassPercent / 100f, bridgeDetail = settings.mechanics.runnerBridgeDetail,
         )
     }
 }
@@ -136,7 +136,7 @@ internal class TrailRun(
     )
     val runner get() = checkNotNull(trail.runner(slot)) { "Runner $slot was never calibrated" }
     private val world by lazy(LazyThreadSafetyMode.NONE) { TrailWorld(TrailCourse(Random(round.seed), plan), round.seed) }
-    private val sparks = TrailSparks(Random.Default)
+    private val sparks = TrailSparks(Random(round.seed xor slot))
     private val effects = TrailEffects(settings)
     private val hints = HintBudget(settings.helperHintRepeats)
     val fx = GameEffects()

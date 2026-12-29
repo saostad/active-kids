@@ -44,6 +44,7 @@ internal class TrailFrame(
     private val high: Float = GameSpace.HEIGHT,
     val actions: FloatArray = TrailEffects.EMPTY,
     val hasGlass: Boolean = false,
+    val storm: BridgeStorm? = null,
 ) {
     class Body(val mesh: String, val character: Int, val place: FloatArray, val pose: Float, val tint: FloatArray, val highlighted: Boolean = false)
 
@@ -481,6 +482,9 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             if (there?.paved(on, base + s) == false || plan.tour?.inAir(base + s) == true) return
             shadows.add(side + (there?.offset(on, base + s) ?: 0f), 0.04f + (there?.height(on, base + s) ?: 0f), s, size, 0f, 0f, 0f, strength)
         }
+        val storm = if (plan.bridgeDetail > 0) plan.tour?.let {
+            BridgeStorm.build(plan, it, base, distance, timeMs, path, scene)
+        } else null
         scenery(base, distance, timeMs, scene)
         sights.draw(scene, base, distance, timeMs, ::zoneAt, aim)
         if (finishAt != null && finishAt - base in 1f..LAST) {
@@ -616,9 +620,11 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         val sky = currentLook.sky(here.light)
         val nextSky = nextLook.sky(after.light)
         val mix = if (next == null) 0f else smooth((distance - borderAt + 75f) / 90f)
+        val light = FloatArray(sky.size) { sky[it] * (1f - mix) + nextSky[it] * mix }
+        storm?.light(light)
         return TrailFrame(
-            view, FloatArray(sky.size) { sky[it] * (1f - mix) + nextSky[it] * mix }, currentLook.land + nextLook.land,
-            path, base.mod(96f), meshes, counts, things.toArray(), bodies, shadows.toArray() + glows.toArray(), shadowCount, streaks.toArray(), road, lane, wide, high, actions, hasGlass,
+            view, light, currentLook.land + nextLook.land,
+            path, base.mod(96f), meshes, counts, things.toArray(), bodies, shadows.toArray() + glows.toArray(), shadowCount, streaks.toArray(), road, lane, wide, high, actions, hasGlass, storm,
         )
     }
 
@@ -774,7 +780,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         }
         // Rails stay clear at switches, even when a sky track runs alongside.
         slots(12f) { slot, at, grown ->
-            if (tour?.inAir(at) == true) return@slots
+            if (tour?.inAir(at) == true || (plan.bridgeDetail > 0 && tour?.zoneAt(at) == TrailZone.EMERALD_COAST)) return@slots
             val z = zoneAt(at).sceneryNumber
             if (z != 5 && z != 7) return@slots
             val s = at - base
@@ -819,7 +825,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         }
         // Tall landmarks far out, a row of props along the road, and small plants at its edge.
         slots(17f) { slot, at, grown ->
-            if (tour?.inAir(at) == true) return@slots
+            if (tour?.inAir(at) == true || (plan.bridgeDetail > 0 && tour?.zoneAt(at) == TrailZone.EMERALD_COAST)) return@slots
             val z = zoneAt(at).sceneryNumber
             val side = if (slot % 2 == 0) -1f else 1f
             val r = chance(slot, 1)
@@ -844,7 +850,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             }
         }
         slots(8.5f) { slot, at, grown ->
-            if (tour?.inAir(at) == true) return@slots
+            if (tour?.inAir(at) == true || (plan.bridgeDetail > 0 && tour?.zoneAt(at) == TrailZone.EMERALD_COAST)) return@slots
             val z = zoneAt(at).sceneryNumber
             if (plan.glassAt(at) > 0f) {
                 if (z == 1 && slot.mod(3) == 0) {
@@ -891,7 +897,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         }
         if (LAST > distance - base) slots(2.6f) { slot, at, grown ->
             if (at - base > 85f || plan.glassAt(at) > 0f) return@slots
-            if (tour?.inAir(at) == true) return@slots
+            if (tour?.inAir(at) == true || (plan.bridgeDetail > 0 && tour?.zoneAt(at) == TrailZone.EMERALD_COAST)) return@slots
             val z = zoneAt(at).sceneryNumber
             if (z == 8 || z == 9) return@slots
             val spread = plan.at(at)?.spread(at) ?: 0f

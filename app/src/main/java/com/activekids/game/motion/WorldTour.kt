@@ -22,6 +22,10 @@ internal class WorldTour(act: Int, finish: Float) {
     val landing = when (act) { 2 -> checkpoint; 3 -> finish; else -> leg * (air + 3) }
     private val descent = air != route.lastIndex
 
+    private val coastIndex = route.indexOf(EMERALD_COAST)
+    val coastEnd = boundaryAfter(coastIndex)
+    val coastStart = coastEnd - leg
+
     fun indexAt(s: Float): Int = when {
         s < takeoff -> (s / leg).toInt().coerceIn(0, air - 1)
         s < landing || !descent -> air

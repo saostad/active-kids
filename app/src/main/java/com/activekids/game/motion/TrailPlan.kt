@@ -186,6 +186,7 @@ internal class TrailPlan(
     val act: Int = 1,
     private val finish: Float? = null,
     val glass: Float = 0f,
+    val bridgeDetail: Int = 0,
 ) {
     val tour = if (zone == TrailZone.WORLD_TOUR) WorldTour(act, checkNotNull(finish)) else null
     /** Never turn missing road into a pane. Loops and jumps keep their solid approach and landing. */

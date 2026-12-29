@@ -154,6 +154,7 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
         for (slot in floor(base / EVERY).toInt() + 1..floor((base + TrailWorld.LAST) / EVERY).toInt()) {
             val at = slot * EVERY
             if (plan.near(at, 20f, 14f) != null) continue
+            if (plan.bridgeDetail > 0 && plan.tour?.zoneAt(at) == TrailZone.EMERALD_COAST) continue
             val s = at - base
             val ahead = at - distance
             val near = ((62f - ahead) / 30f).coerceIn(0f, 1f)

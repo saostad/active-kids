@@ -1,4 +1,5 @@
 in vec4 vColor;
+in vec3 vNormal;
 in vec3 vPosition;
 uniform sampler2D uCoast;
 out vec4 color;
@@ -12,5 +13,10 @@ void main() {
     vec3 base = leaf.rgb/leaf.a;
     vec3 light = .7*zone.sun.rgb + .54*zone.ambient.rgb;
     vec3 lit = base*base*light*(.61+.57*vColor.b);
+    if (weather(2.)) {
+        vec4 mat = material(vColor.rg*5.,7.);
+        vec3 n = relief(normalize(vNormal),mat.rg-.5);
+        lit += spill(vPosition,n,normalize(uEye.xyz-vPosition),base*base,mat.b);
+    }
     color = vec4(sqrt(fogged(lit, vPosition)),1.);
 }

@@ -31,6 +31,10 @@ class TrailPictureTime : Instrumentation() {
     private var levelCards = false
     private var gallery = false
     private var bombProof = false
+    private var bridgeLayers = false
+    private var bridgeFrame = 86
+    private var bridgeClip = false
+    private var bridgeTiming = false
     private var flightOnly = false
 
     override fun onCreate(arguments: Bundle?) {
@@ -38,6 +42,10 @@ class TrailPictureTime : Instrumentation() {
         levelCards = arguments?.getString("levelCards") == "true"
         gallery = arguments?.getString("gallery") == "true"
         bombProof = arguments?.getString("bombProof") == "true"
+        bridgeLayers = arguments?.getString("bridgeLayers") == "true"
+        bridgeFrame = arguments?.getString("bridgeFrame")?.toInt() ?: bridgeFrame
+        bridgeClip = arguments?.getString("bridgeClip") == "true"
+        bridgeTiming = arguments?.getString("bridgeTiming") == "true"
         flightOnly = arguments?.getString("flightOnly") == "true"
         views = arguments?.getString("views")?.toInt() ?: 1
         start()
@@ -61,9 +69,11 @@ class TrailPictureTime : Instrumentation() {
         check(eglInitialize(display, null, 0, null, 0)) { "eglInitialize ${eglGetError()}" }
         val found = arrayOfNulls<EGLConfig>(1)
         val count = IntArray(1)
+        // Use the same single-sample target for captures and their matching readback timings.
+        val capture = levelCards || bombProof || bridgeLayers || bridgeClip || bridgeTiming
         val wanted = intArrayOf(
             EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
-            EGL_DEPTH_SIZE, 24, EGL_SAMPLE_BUFFERS, if (levelCards || bombProof) 0 else 1, EGL_SAMPLES, if (levelCards || bombProof) 0 else 4, EGL_NONE,
+            EGL_DEPTH_SIZE, 24, EGL_SAMPLE_BUFFERS, if (capture) 0 else 1, EGL_SAMPLES, if (capture) 0 else 4, EGL_NONE,
         )
         check(eglChooseConfig(display, wanted, 0, found, 0, 1, count, 0) && count[0] > 0) { "no EGL config" }
         val context = eglCreateContext(display, found[0], EGL_NO_CONTEXT, intArrayOf(EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE), 0)
@@ -82,10 +92,11 @@ class TrailPictureTime : Instrumentation() {
                 else -> listOf(Triple(zone, null, 1))
             }
         }
-        if (bombProof) captureBomb(renderer, report)
+        if (bridgeLayers || bridgeClip || bridgeTiming) bridge(renderer, report)
+        else if (bombProof) captureBomb(renderer, report)
         else if (levelCards) captureLevels(renderer, report) else if (gallery) captureGates(renderer, report)
         for ((zone, sector, act) in scenes) {
-            if (gallery || levelCards || bombProof) break
+            if (gallery || levelCards || bombProof || bridgeLayers || bridgeClip || bridgeTiming) break
             if (flightOnly && sector == null) continue
             val z = zone.ordinal
             val name = sector?.name ?: if (zone == TrailZone.TIDAL_ISLES) "${zone.name}_$act" else zone.name
@@ -158,6 +169,66 @@ class TrailPictureTime : Instrumentation() {
         eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)
         eglDestroySurface(display, surface)
         eglDestroyContext(display, context)
+    }
+
+    /** -e bridgeLayers true draws the same tick at every cumulative material and lighting level.
+     * -e bridgeClip true saves a motion pass. -e bridgeTiming true measures real GL completion. */
+    private fun bridge(renderer: TrailRenderer, report: StringBuilder) {
+        val folder = checkNotNull(targetContext.getExternalFilesDir(if (bridgeClip) "bridge-clip" else "bridge"))
+        val w = if (bridgeClip) 1280 else WIDTH
+        val h = if (bridgeClip) 720 else HEIGHT
+        val bytes = ByteBuffer.allocateDirect(w * h * 4)
+        val source = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val flip = Matrix().apply { setScale(1f, -1f) }
+        val samples = if (bridgeTiming) listOf(0, 9) else if (bridgeClip) listOf(9) else (0..9).toList()
+        var reference: List<Float>? = null
+        for (level in samples) {
+            val settings = com.activekids.settings.AppSettings(runnerZoneMinutes = 6,
+                mechanics = com.activekids.settings.GameMechanics(runnerBridgeDetail = level))
+            val duration = TrailStage.actSeconds(settings) * 1000L
+            val round = TrailRound(settings, TrailStage(TrailZone.WORLD_TOUR, 1), duration, 0, 17, TrailDashAssets.load(null)) {}
+            val party = TrailParty(round, TrailCharacter.ORBIT)
+            val control = TrailComputer(0, settings, 17, duration, character = TrailCharacter.ORBIT)
+            val pose = mapOf(0 to control.pose())
+            val times = ArrayList<Float>()
+            val last = if (bridgeClip) 359 else if (bridgeTiming) 210 else bridgeFrame
+            for (i in 0..last) {
+                val dt = (i + 1) * 1000L / 60 - i * 1000L / 60
+                check(party.gather(pose, dt))
+                party.advance(dt, pose)
+                if (!bridgeClip && !bridgeTiming && i != last) continue
+                val shot = checkNotNull(party.picture)
+                val frame = checkNotNull(shot.tiles.single().frame)
+                if (i == last) {
+                    val key = frame.view.toList() + party.race.places.map { it.distance }
+                    check(reference == null || reference == key) { "Camera or race diverged at layer $level" }
+                    reference = key
+                }
+                val start = System.nanoTime()
+                renderer.render(shot, w, h)
+                bytes.rewind()
+                if (bridgeTiming) {
+                    glReadPixels(w/2, h/2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, bytes)
+                    if (i >= 30) times += (System.nanoTime() - start) / 1e6f
+                    continue
+                }
+                glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, bytes)
+                check(glGetError() == GL_NO_ERROR)
+                bytes.rewind()
+                source.copyPixelsFromBuffer(bytes)
+                val image = Bitmap.createBitmap(source, 0, 0, w, h, flip, false)
+                val file = if (bridgeClip) "frame-$i.jpg" else "layer-$level.png"
+                File(folder, file).outputStream().use {
+                    check(image.compress(if (bridgeClip) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, 96, it))
+                }
+                image.recycle()
+            }
+            if (bridgeTiming) {
+                times.sort()
+                report.append("Layer $level at ${w}x$h, p50=${times[times.size/2]}, p95=${times[times.size*19/20]} ms above budget=${times.count { it > 1000f/60 }}/${times.size} ").appendLine()
+            } else report.appendLine("Layer $level rendered through tick $last")
+        }
+        source.recycle()
     }
 
     /** -e bombProof true records a repeatable opening volley. Only the starting item,

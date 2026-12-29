@@ -48,6 +48,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
             glUniform1i(at("uPanorama"), 2)
             glUniform1i(at("uStone"), 3)
             glUniform1i(at("uCoast"), 4)
+            glUniform1i(at("uMaterialMaps"), 5)
         }
 
         fun at(name: String) = names.getOrPut(name) { glGetUniformLocation(id, name) }
@@ -55,6 +56,14 @@ internal class TrailRenderer(private val assets: AssetManager) {
         fun use(frame: TrailFrame) {
             glUseProgram(id)
             for ((i, name) in VIEW.withIndex()) glUniform4fv(at(name), 1, frame.view, i * 4)
+            val storm = frame.storm
+            if (storm == null) {
+                glUniform2f(at("uStorm"), 0f, 0f)
+                glUniform4f(at("uLamp"), 0f, 0f, 0f, 0f)
+            } else {
+                glUniform2f(at("uStorm"), storm.level.toFloat(), storm.weight)
+                glUniform4fv(at("uLamp"), 1, storm.lamp, 0)
+            }
         }
     }
 
@@ -69,6 +78,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
     private val streak = Program("streak.vert", "streak.frag")
     private val action = Program("action.vert", "action.frag")
     private val weather = Program("drift.vert", "drift.frag")
+    private val rain by lazy { Program("rain.vert", "rain.frag") }
 
     private val meshes = HashMap<String, Mesh>()
     private var joints = 0
@@ -316,6 +326,23 @@ internal class TrailRenderer(private val assets: AssetManager) {
         glBufferData(GL_ARRAY_BUFFER, values.size * 4, floats(values), GL_STREAM_DRAW)
     }
 
+    // One fixed-size array shared by all views, with a complete mip chain per surface.
+    private val materialMaps by lazy {
+        val pixels = assets.open("trail_dash/bridge.maps").use { it.readBytes() }
+        val side = 256
+        val layers = 8
+        require(pixels.size == side * side * layers * 4)
+        val id = IntArray(1).also { glGenTextures(1, it, 0) }[0]
+        glBindTexture(GL_TEXTURE_2D_ARRAY, id)
+        glTexStorage3D(GL_TEXTURE_2D_ARRAY, 9, GL_RGBA8, side, side, layers)
+        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, 0, side, side, layers, GL_RGBA,
+            GL_UNSIGNED_BYTE, ByteBuffer.allocateDirect(pixels.size).put(pixels).apply { rewind() })
+        glGenerateMipmap(GL_TEXTURE_2D_ARRAY)
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        id
+    }
+
     private val textures = HashMap<String, Int>()
 
     // Share the same upload between the runway, ground courses and both flight sectors.
@@ -401,10 +428,110 @@ internal class TrailRenderer(private val assets: AssetManager) {
             glBindTexture(GL_TEXTURE_2D, texture("sky"))
             glActiveTexture(GL_TEXTURE3)
             glBindTexture(GL_TEXTURE_2D, texture("mossy_rock"))
-            view(i, frame)
+            if (frame.storm != null) {
+                glActiveTexture(GL_TEXTURE5)
+                glBindTexture(GL_TEXTURE_2D_ARRAY, materialMaps)
+            }
+            if (frame.storm != null && frame.storm.level >= 8 && frame.storm.weight > 0f) {
+                post.begin(width, height, w, h)
+                view(i, frame)
+                post.finish(frame, x, y, w, h)
+            } else {
+                view(i, frame)
+            }
         }
         glBindVertexArray(0)
         checkGl("render")
+    }
+
+    private val post by lazy { StormPost() }
+
+    /** Reuse one set of render targets for all views, including sliding tiles. Sample only
+     * the active rectangle so a view never borrows light from a previous player's picture. */
+    private inner class StormPost {
+        private val blur = Program("sky.vert", "bloom.frag", road = false)
+        private val grade = Program("sky.vert", "grade.frag", road = false)
+        private val discard = intArrayOf(GL_DEPTH_ATTACHMENT)
+
+        private inner class Target(val depth: Boolean = false) {
+            val image = IntArray(1).also { glGenTextures(1, it, 0) }[0]
+            val buffer = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
+            val z = if (depth) IntArray(1).also { glGenRenderbuffers(1, it, 0) }[0] else 0
+            var width = 0
+            var height = 0
+
+            fun size(w: Int, h: Int) {
+                if (width == w && height == h) return
+                width = w
+                height = h
+                glBindFramebuffer(GL_FRAMEBUFFER, buffer)
+                glActiveTexture(GL_TEXTURE6)
+                glBindTexture(GL_TEXTURE_2D, image)
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, image, 0)
+                if (depth) {
+                    glBindRenderbuffer(GL_RENDERBUFFER, z)
+                    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h)
+                    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, z)
+                }
+                check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+                    "Bridge framebuffer incomplete at ${w}x$h"
+                }
+            }
+
+            fun source(program: Program, w: Int, h: Int, halo: Boolean = false) {
+                glActiveTexture(if (halo) GL_TEXTURE7 else GL_TEXTURE6)
+                glBindTexture(GL_TEXTURE_2D, image)
+                glUniform1i(program.at(if (halo) "uBloom" else "uScene"), if (halo) 7 else 6)
+                glUniform2f(program.at(if (halo) "uGlowExtent" else "uExtent"), w.toFloat()/width, h.toFloat()/height)
+                glUniform2f(program.at("uMargin"), .5f/width, .5f/height)
+            }
+        }
+        private val full = Target(true)
+        private val horizontal = Target()
+        private val soft = Target()
+        private fun quarter(pixels: Int) = (pixels + 3) / 4
+
+        fun begin(width: Int, height: Int, w: Int, h: Int) {
+            full.size(width, height)
+            horizontal.size(quarter(width), quarter(height))
+            soft.size(horizontal.width, horizontal.height)
+            glBindFramebuffer(GL_FRAMEBUFFER, full.buffer)
+            glViewport(0, 0, w, h)
+            glDepthMask(true)
+            glClear(GL_DEPTH_BUFFER_BIT or GL_COLOR_BUFFER_BIT)
+        }
+
+        fun finish(frame: TrailFrame, x: Int, y: Int, w: Int, h: Int) {
+            glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, discard, 0)
+            glDisable(GL_DEPTH_TEST)
+            glDisable(GL_BLEND)
+            glBindVertexArray(emptyVao)
+            val qw = quarter(w)
+            val qh = quarter(h)
+            glViewport(0, 0, qw, qh)
+            glBindFramebuffer(GL_FRAMEBUFFER, horizontal.buffer)
+            glUseProgram(blur.id)
+            full.source(blur, w, h)
+            glUniform2f(blur.at("uStep"), 4f / full.width, 0f)
+            glUniform1i(blur.at("uExtract"), 1)
+            glDrawArrays(GL_TRIANGLES, 0, 3)
+            glBindFramebuffer(GL_FRAMEBUFFER, soft.buffer)
+            horizontal.source(blur, qw, qh)
+            glUniform2f(blur.at("uStep"), 0f, 1f / horizontal.height)
+            glUniform1i(blur.at("uExtract"), 0)
+            glDrawArrays(GL_TRIANGLES, 0, 3)
+            glBindFramebuffer(GL_FRAMEBUFFER, 0)
+            glViewport(x, y, w, h)
+            grade.use(frame)
+            full.source(grade, w, h)
+            soft.source(grade, qw, qh, true)
+            glDrawArrays(GL_TRIANGLES, 0, 3)
+        }
     }
 
     private fun FloatArray.overlaps(b: FloatArray) = this[0] < b[0] + b[2] && b[0] < this[0] + this[2] && this[1] < b[1] + b[3] && b[1] < this[1] + this[3]
@@ -471,6 +598,12 @@ internal class TrailRenderer(private val assets: AssetManager) {
             glUniform1f(weather.at("uStart"), frame.roadStart)
             glUniform1i(weather.at("uSnow"), if (surface == TrailLook.SNOW_TRACK) 1 else 0)
             glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 288)
+        }
+        if ((frame.storm?.level ?: 0) >= 6) {
+            rain.use(frame)
+            glUniform1f(rain.at("uStart"), frame.roadStart)
+            glBindVertexArray(emptyVao)
+            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 1536)
         }
         if (frame.glows.isNotEmpty()) {
             glow.use(frame)

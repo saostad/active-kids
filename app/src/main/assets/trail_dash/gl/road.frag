@@ -49,6 +49,18 @@ void main() {
             vec3 metal = mix(vec3(.07,.24,.35), vec3(.58,.99,1.), max(seam,rim));
             metal += vec3(.75,.86,.93) * pin;
             float alpha = 1. - vGlass * (1. - .62 * grazing) * (1. - frame);
+            if (weather(2.)) {
+                vec4 m = material(vec2(x*.37,s*.35),4.);
+                vec3 wet = relief(n,(m.rg-.5)*.49);
+                vec3 reflectDir = reflect(-view,wet);
+                vec3 cloud = weather(3.) ? sqrt(cloudLight(reflectDir)) : sky;
+                tint = mix(tint,cloud, (.33+.5*grazing)*uStorm.y);
+                tint += (m.a-.5)*.56;
+                vec3 warm = spill(vPosition,wet,view,vec3(.14,.18,.23),m.b);
+                tint += warm;
+                metal += warm * .72;
+                alpha += (1.-alpha)*clamp(.23*max(0.,m.a-.5)+warm.r,.0,.91);
+            }
             vec3 pane = mix(tint, metal, frame);
             color = vec4(sqrt(fogged(pane * pane, vPosition)) * alpha, alpha);
             return;
@@ -167,6 +179,14 @@ void main() {
         float band = clamp((abs(fract(s / 3.0) - 0.5) * 2.0 - 0.5) / max(fwidth(s / 3.0) * 2.0, 0.02), -1.0, 1.0) * 0.5 + 0.5;
         base = mix(l.kerbA.rgb, l.kerbB.rgb, mix(band, 0.5, blur)) * 0.45;
     }
+    float rough = 1.-gloss;
+    if (weather(2.)) {
+        vec4 m = material(vec2(x*.37,s*.24),vRoad.z > .5 ? 2. : 3.);
+        n = relief(n,(m.rg-.5)*uStorm.y);
+        rough = m.b;
+        gloss = mix(gloss,1.-rough,uStorm.y);
+        base *= 1.+(m.a-.5)*.45*uStorm.y;
+    }
     base *= base;
     float sun = clamp(dot(n, zone.sunWay.xyz) * 0.6 + 0.4, 0.0, 1.0);
     vec3 lit = base * (zone.sun.rgb * sun * 1.35 + zone.ambient.rgb * 0.8);
@@ -196,5 +216,6 @@ void main() {
         vec3 edgeLight = mix(vec3(.01,.055,.10), vec3(.035,.74,.91), smoothstep(3.75,3.93,abs(x)));
         lit = mix(lit, edgeLight, smoothstep(0.,.15,vGlass));
     }
+    lit += spill(vPosition,n,view,base,rough);
     color = vec4(sqrt(fogged(lit, vPosition)), 1.0);
 }

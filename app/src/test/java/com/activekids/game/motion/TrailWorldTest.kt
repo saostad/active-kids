@@ -173,6 +173,17 @@ class TrailWorldTest {
         used += listOf("pad", "box", "heart", "spring", "pot", "orb", "goal", "bunny", "chick", "penguin", "dragon", "dragonbody")
         used += TrailThrow.entries.map { it.mesh }
         used += TrailLane.entries.map { "relay_${it.ordinal}" }
+        for (layer in listOf(1, 9)) {
+            val route = TrailPlan(17, .03f, 270f, 210f, 270f, TrailZone.WORLD_TOUR, 1,
+                finish = 3600f, glass = .75f, bridgeDetail = layer)
+            val bridge = TrailWorld(TrailCourse(Random(17), route), 17)
+            bridge.start(TrailZone.EMERALD_COAST, TrailLook.Light.DAY, 0f)
+            val frame = bridge.frame(40f, 1000L, 0f, emptyList(), listOf(runner(TrailRoad.MAIN, 0f)),
+                TrailSparks(Random(1)), 0f to 0f)
+            used += frame.meshes
+            assertEquals(layer, checkNotNull(frame.storm).level)
+            assertTrue(frame.storm.lamp.all { it.isFinite() })
+        }
         used += zones.map { "cave$it" }
         val coast = TrailZone.TIDAL_ISLES
         for (act in 1..TrailStage.ACTS) {

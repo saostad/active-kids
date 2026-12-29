@@ -15,8 +15,8 @@ void main() {
     float facing = max(dot(way, zone.sunWay.xyz), 0.0);
     c += zone.sun.rgb * (pow(facing, 7.0) * 0.20 + pow(facing, 60.0) * 0.30);
     float disc = zone.sun.a;
-    c = mix(c, zone.sun.rgb * 1.5, smoothstep(1.0 - disc, 1.0 - disc * 0.86, facing));
-    if (h > 0.0) {
+    if (disc > 0.) c = mix(c, zone.sun.rgb * 1.5, smoothstep(1.0 - disc, 1.0 - disc * 0.86, facing));
+    if (h > 0.0 && (!weather(3.) || uStorm.y < 1.)) {
         if (zone.skyHigh.a > 0.01) {
             vec2 q = vec2(atan(way.x, way.z) * 26.0, h * 42.0);
             vec2 id = floor(q);
@@ -43,6 +43,7 @@ void main() {
             c = mix(c,cloud*cloud*(.64*zone.sun.rgb+.36*zone.skyLow.rgb),amount*.79);
         }
     }
+    if (weather(3.)) c = mix(c, cloudLight(way),uStorm.y);
     float tall = zone.sunWay.w;
     if (tall > 0.0 && h < tall * 1.2 && h > -0.2) {
         float a = atan(way.x, way.z);

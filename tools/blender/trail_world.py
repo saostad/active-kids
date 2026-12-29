@@ -23,6 +23,7 @@ import trail_creatures  # noqa: E402
 import trail_rail  # noqa: E402
 import trail_islands  # noqa: E402
 import trail_supplies  # noqa: E402
+import trail_storm  # noqa: E402
 
 TAU = 2 * math.pi
 
@@ -727,6 +728,7 @@ def scenery():
         **trail_rail.build(Mesh, rgb),
         **trail_islands.build(Mesh, rgb),
         **trail_supplies.build(Mesh, rgb),
+        **trail_storm.build(Mesh, rgb),
         "z8a": tower(2, 17, rgb("ff62bd")), "z8b": halo(rgb("59e6ff")), "z8c": tower(5, 11, rgb("ffd35c")), "z8d": halo(rgb("ff62bd")), "z8e": tower(11, 24, rgb("8f7dff"), rgb("191d42")), "z8f": ice(14, rgb("7f8dff"), .6, 3, .9),
     }
 

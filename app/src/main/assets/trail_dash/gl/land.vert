@@ -3,6 +3,7 @@ uniform vec3 uShape[2]; // hills, width of the bank beside the road, height of t
 out vec3 vPosition;
 out float vHeight; // above the sea before the sea covers it
 out float vNear;
+out float vCrest;
 flat out int vLand;
 
 void main() {
@@ -30,6 +31,15 @@ void main() {
     p.y = mix(height - gorge * 0.6, at.y - 0.75 - gorge, vNear);
     vHeight = p.y - shape.z;
     p.y = max(p.y, shape.z);
+    vCrest = 0.;
+    if (weather(4.) && vHeight < 1.) {
+        vec3 wave = vec3(dot(p.xz,vec2(.34,.22)),dot(p.xz,vec2(-.58,.37)),dot(p.xz,vec2(.17,-.83)));
+        vec3 phase = wave - uEye.w * vec3(1.93,2.53,2.88);
+        vCrest = seaHeight(p.xz, uEye.w);
+        float water = uStorm.y * (1.-smoothstep(0.,1.,vHeight));
+        p.y += water * vCrest;
+        p.xz += water * .27 * vec2(cos(phase.x)-.33*cos(phase.y),cos(phase.z));
+    }
     vPosition = p;
     gl_Position = project(p);
 }
