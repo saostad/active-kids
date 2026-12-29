@@ -50,7 +50,10 @@ internal class TrailDashGame(
                 "Step to steer. Jump low barriers and duck high ones.",
                 "برای تغییر مسیر قدم بردار. از روی موانع کوتاه بپر و زیر موانع بلند خم شو.",
             )
-            isFlight -> "${stage.title}  ·  ${tr("Lean or step to steer · Arms out for boost", "برای هدایت خم شو یا قدم بردار · دست‌ها باز برای توربو")}"
+            isFlight -> "${stage.title}  ·  " + tr(
+                "Jump ↑   Duck ↓   Kick ◎   Spread arms to boost",
+                "↑ بپر   ↓ بشین   ◎ لگد بزن   دست‌ها باز برای توربو",
+            )
             else -> "${stage.title}  ·  ${stage.missionText(missionGoal)}"
         }
     override val showPlayerScorePills = false
@@ -149,7 +152,7 @@ internal class TrailDashGame(
     /** What a friend kicked at this player, with the milliseconds until it arrives. */
     internal fun debugIncoming(slot: Int) = runs[slot]?.trail?.let { trail -> trail.incoming.firstOrNull()?.let { it to it.arrivesAtMs - trail.courseMs } }
     /** The player who stands nearest to [x] in the picture. */
-    internal fun debugSlotAt(x: Float) = runs.values.minByOrNull { kotlin.math.abs((it.runner.origin?.x ?: Float.MAX_VALUE) - x) }?.slot
+    internal fun debugSlotAt(x: Float) = flightParty?.debugSlotAt(x) ?: runs.values.minByOrNull { kotlin.math.abs((it.runner.origin?.x ?: Float.MAX_VALUE) - x) }?.slot
     internal fun debugObstacleProgress(slot: Int, o: TrailObstacle) = run(slot)?.trail?.progress(o) ?: 0f
     internal fun debugItemProgress(slot: Int, i: TrailTrackItem) = run(slot)?.trail?.itemProgress(i) ?: 0f
     internal fun debugOnPath(slot: Int, road: TrailRoad, arrivesAtMs: Long) = run(slot)?.trail?.onPath(road, arrivesAtMs) == true

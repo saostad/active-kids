@@ -19,6 +19,7 @@ import com.activekids.game.motion.AnimalSafariGame
 import com.activekids.game.motion.BalloonVolleyGame
 import com.activekids.game.motion.CoasterAction
 import com.activekids.game.motion.CoasterRushGame
+import com.activekids.game.motion.FlightTrick
 import com.activekids.game.motion.FloorIsLavaGame
 import com.activekids.game.motion.FreezeDanceGame
 import com.activekids.game.motion.FruitKind
@@ -88,6 +89,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
     private val frozenDanceHands = arrayOfNulls<Pair<Point, Point>>(4)
     private val lastDanceCx = FloatArray(4) { GameSpace.WIDTH / 2f }
     private val frozenDanceCx = arrayOfNulls<Float>(4)
+    private val flightGates = IntArray(4)
     private val trailBody = Array(4) { Glide() to Glide() }
     private val meteorBodyCx = FloatArray(4) { GameSpace.WIDTH / 2f }
     private val lavaBodyCx = FloatArray(4) { Float.NaN }
@@ -340,17 +342,26 @@ class VirtualPoseDriver(private val engine: GameEngine) {
             }
             is TrailDashGame -> {
                 if (game.isFlight) {
+                    val slot = game.debugSlotAt(baseCx) ?: slot
                     val pilot = game.debugPilot(slot)
+                    if (pilot != null && flightGates[slot] != pilot.race.checkpoint) {
+                        val race = pilot.race
+                        flightGates[slot] = race.checkpoint
+                        android.util.Log.i("VirtualFlight", "slot=$slot gate=${race.checkpoint} sector=${race.sector} " +
+                            "road=${race.bridge?.road} action=${race.trick} clears=${race.score} hits=${race.hits} points=${pilot.points}")
+                    }
                     val shot = pilot?.moves?.incoming
                     val avoid = shot?.takeIf { it.leftMs < 420L }?.kind
                     val lean = if (avoid == TrailThrow.BOMB) (if (shot.aim > 0f) -.28f else .28f) * torso
-                        else game.flightTargetLean(slot) * torso
+                        else trailBody[slot].first.toward(game.flightTargetLean(slot) * torso, HOP_MS)
                     val spread = game.flightSpreadArms(slot) && (t + slot * 1.7f) % 5f < 3f
                     val reach = torso * if (spread) 1.4f else 0.45f
-                    val kick = pilot?.moves?.held != null && (t + slot * .7f) % 2.4f in 0.4f..0.8f
-                    val hipY = trailBody[slot].second.toward(baseHipY + when (avoid) {
-                        TrailThrow.BALL -> -torso * .34f
-                        TrailThrow.ROCKET -> torso * .36f
+                    val action = pilot?.race?.takeIf { it.actionTime && avoid == null }?.trick
+                    val kick = if (pilot?.race?.trick == FlightTrick.BREAK) action == FlightTrick.BREAK
+                        else pilot?.moves?.held != null && (t + slot * .7f) % 2.4f in 0.4f..0.8f
+                    val hipY = trailBody[slot].second.toward(baseHipY + when {
+                        avoid == TrailThrow.BALL || action == FlightTrick.CLIMB || action == FlightTrick.RELAY -> -torso * .48f
+                        avoid == TrailThrow.ROCKET || action == FlightTrick.DIVE -> torso * .36f
                         else -> 0f
                     }, HOP_MS)
                     val handY = if (spread) hipY - torso else hipY
@@ -358,7 +369,9 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                         baseCx, hipY, torso,
                         Point(baseCx + lean - reach, handY), Point(baseCx + lean + reach, handY),
                         mirror, shoulderShiftX = lean,
-                        rightFootTarget = if (kick) Point(baseCx + torso * .6f, hipY + torso * .7f) else null,
+                        leftFootTarget = Point(baseCx - torso * .28f - 18f, baseHipY + torso * 1.28f + 12f),
+                        rightFootTarget = if (kick) Point(baseCx + torso * .6f, hipY + torso * .7f)
+                            else Point(baseCx + torso * .28f + 18f, baseHipY + torso * 1.28f + 12f),
                     )
                 } else {
                     val body = trailBody[slot]

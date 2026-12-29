@@ -44,13 +44,21 @@ internal class TrailSection(
     val flight: Float = 0f,
     /** Half the length of a hole in the sky road. */
     val gapHalf: Float = 0f,
+    gapFractions: List<Float> = listOf(0.40f, 0.62f),
 ) {
     val end = start + length
     val splits = kind == TrailSpecial.FORK || kind == TrailSpecial.TRIPLE || kind == TrailSpecial.HIGH_ROAD
     val sky: TrailRoad? = roads.entries.firstOrNull { it.value == TrailRoadKind.SKY }?.key
 
     /** The middles of the holes in the sky road. */
-    val gaps: List<Float> = if (sky == null) emptyList() else listOf(0.40f, 0.62f).map { start + length * it }
+    val gaps: List<Float> = if (sky == null) emptyList() else gapFractions.map { start + length * it }
+
+    /** Ground and air commit a lane at the same fork line. */
+    fun choose(lane: TrailLane, side: Float, jumping: Boolean): TrailRoad = when (kind) {
+        TrailSpecial.TRIPLE -> TrailRoad.entries[lane.ordinal]
+        TrailSpecial.HIGH_ROAD -> if (jumping) checkNotNull(sky) else TrailRoad.MAIN
+        else -> if (side > 0f) TrailRoad.RIGHT else TrailRoad.LEFT
+    }
 
     private fun parted(s: Float, over: Float) = smooth((s - start) / over) * smooth((end - s) / over)
 

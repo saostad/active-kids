@@ -157,13 +157,51 @@ class TrailFlightTest {
     }
 
     @Test
-    fun optionalHoopsRefillBoostAndRewardThePilotWithoutDoubleCountingTeamGates() {
+    fun simulatedPilotsFollowTheirEnrolledSeatsWhenTheStarterStandsOnTheRight() {
+        val p = party(custom = settings.copy(jetBoardingSeconds = 0f))
+        val right = pilot(1350f)
+        val left = pilot(570f)
+        p.tick(right, left)
+        assertEquals(1, p.debugSlotAt(576f))
+        assertEquals(0, p.debugSlotAt(1344f))
+        // A matching input must survive when one pilot pulls ahead.
+        repeat(1000) {
+            val a = p.runs.getValue(0)
+            val b = p.runs.getValue(1)
+            if (a.race.checkpoint < 8 || b.race.checkpoint < 8) {
+                p.tick(pilot(1350f, lean = p.targetLean(0) * 250f), pilot(570f, lean = p.targetLean(1) * 250f))
+            }
+        }
+        assertEquals(TrailRoad.RIGHT, p.runs.getValue(0).race.road)
+        assertEquals(TrailRoad.LEFT, p.runs.getValue(1).race.road)
+        assertEquals(FlightTrick.CLIMB, p.runs.getValue(0).race.trick)
+        assertEquals(FlightTrick.DIVE, p.runs.getValue(1).race.trick)
+    }
+
+    @Test
+    fun steeringAloneCannotClearTheJumpDuckOrBreakGates() {
+        val p = party(custom = settings.copy(jetBoardingSeconds = 0f))
+        p.tick(pilot(960f))
+        val jet = p.runs.getValue(0)
+        for (gate in 1..6) {
+            repeat(150) {
+                if (jet.race.checkpoint == gate) p.tick(pilot(960f, lean = if (gate % 2 == 1) 80f else 0f))
+            }
+            assertEquals(gate + 1, jet.race.checkpoint)
+        }
+        println("Steering only: " + p.missionDone + "/6 gates, " + jet.race.hits + " collisions")
+        assertEquals(3, p.missionDone)
+        assertEquals(3, jet.race.hits)
+    }
+
+    @Test
+    fun actionGatesRefillBoostAndRewardThePilotWithoutDoubleCountingTeamGates() {
         val p = party(custom = settings.copy(jetBoardingSeconds = 0f))
         val start = pilot(960f)
         p.tick(start)
         val run = p.runs.getValue(0)
-        for (gate in 1..4) {
-            val trick = FlightTrick.at(gate)
+        for (gate in 1..6) {
+            val trick = run.race.trick
             assertEquals(trick, p.frame(0).trick)
             val points = run.points
             var ticks = 0
@@ -175,12 +213,78 @@ class TrailFlightTest {
                     trick == FlightTrick.DIVE -> -100f
                     else -> 0f
                 }
-                p.tick(pilot(960f, rise = rise, boost = ms > 900f && ticks < 12, lean = if (trick == null) 80f else 0f))
+                p.tick(pilot(960f, rise = rise, kick = trick == FlightTrick.BREAK && ms < 800f,
+                    boost = ms > 900f && ticks < 12, lean = if (trick == null) 80f else 0f))
             }
             assertEquals(gate + 1, run.race.checkpoint)
             assertEquals(gate, p.missionDone)
             assertEquals("gate $gate", points + if (trick != null) 2 else 1, run.points)
             if (trick != null) assertEquals(1f, run.race.fuel, .001f)
+        }
+    }
+
+    @Test
+    fun kickTargetsTheBarrierOnceFreezesMidFlightAndLeavesTheOtherPilotAlone() {
+        val cues = mutableListOf<SoundFx.Sfx>()
+        val p = party(stage = TrailStage(TrailZone.JETSTREAM, 2),
+            custom = settings.copy(jetBoardingSeconds = 0f), cued = cues)
+        val a = pilot(500f)
+        val b = pilot(1400f)
+        p.tick(a, b)
+        val jet = p.runs.getValue(0)
+        repeat(600) { if (jet.race.checkpoint < 4) p.tick(a, b) }
+        assertEquals(FlightTrick.BREAK, jet.race.trick)
+        repeat(10) { p.tick(pilot(500f, kick = true), b) }
+        val mid = p.frame(0)
+        assertTrue(mid.breach > 0f && mid.breach < 1f)
+        assertNotNull(jet.moves.held)
+        assertNull(p.runs.getValue(1).moves.incoming)
+        p.tick(a, b, ms = 0)
+        assertTrue(mid === p.frame(0))
+        repeat(170) { if (jet.race.checkpoint == 4) p.tick(pilot(500f, kick = true), b) }
+        assertEquals(1, cues.count { it == SoundFx.Sfx.SMASH })
+        assertEquals(1, cues.count { it == SoundFx.Sfx.KICK })
+        assertEquals(1, jet.race.score)
+        assertEquals(0, p.runs.getValue(1).race.score)
+        assertEquals(0f, p.frame(0).breach, 0f)
+    }
+
+    @Test
+    fun aConflictingThrowOpensOnlyTheCurrentBarrierAndDoesNotGiveTheBonus() {
+        val race = JetstreamRace(settings.copy(jetSpeedKmh = 900f))
+        race.advance(2000, race.fullLean * .8f, false)
+        race.advance(1500, 0f, false)
+        race.respond(jumping = false, ducking = false, kicked = false, targeted = true)
+        assertTrue(race.bypassed)
+        assertFalse(race.activated)
+        race.advance(500, 0f, false)
+        assertEquals(2, race.score)
+        assertFalse(race.bypassed)
+        race.advance(2000, race.fullLean * .8f, false)
+        race.respond(jumping = true, ducking = false, kicked = false, targeted = false)
+        race.advance(2000, 0f, false)
+        assertEquals(1, race.hits)
+    }
+
+    @Test
+    fun earlyJumpIsCarriedThroughTheGateButDoesNotAutoJumpTheNextOne() {
+        for (tick in listOf(8L, 16L, 33L)) {
+            val p = party(custom = settings.copy(jetBoardingSeconds = 0f))
+            val neutral = pilot(960f)
+            p.tick(neutral)
+            val jet = p.runs.getValue(0)
+            repeat((6000 / tick).toInt()) {
+                if (jet.race.checkpoint == 1 || jet.race.arrivalMs > 900f) p.tick(neutral, ms = tick)
+            }
+            repeat((180 / tick).toInt()) { p.tick(pilot(960f, rise = minOf(110f, (it + 1) * tick * .85f)), ms = tick) }
+            assertTrue(jet.race.activated)
+            repeat((670 / tick).toInt()) { p.tick(neutral, ms = tick) }
+            assertFalse(jet.moves.airborne)
+            assertTrue("lift at $tick", p.frame(0).lift > 3f)
+            repeat((500 / tick).toInt()) { p.tick(neutral, ms = tick) }
+            assertEquals(1, jet.race.score)
+            assertFalse(jet.race.activated)
+            assertTrue(p.frame(0).lift < .1f)
         }
     }
 
@@ -385,6 +489,87 @@ class TrailFlightTest {
     }
 
     @Test
+    fun sixEnvironmentsHaveIndependentTerrainAndThirtySixDistinctObstacleMeshes() {
+        val stages = (1..3).map { TrailStage(TrailZone.JETSTREAM, it) }
+        val sectors = stages.flatMap { listOf(it.flightSector(false), it.flightSector(true)) }
+        assertEquals(6, sectors.distinct().size)
+        assertEquals(RallySector.entries.toSet(), sectors.toSet())
+        val terrain = mutableSetOf<Int>()
+        val hazards = mutableSetOf<Int>()
+        for (sector in sectors) {
+            val root = File("src/main/assets/jetstream")
+            assertTrue(terrain.add(root.resolve("${sector.asset}.mesh").readBytes().contentHashCode()))
+            val bytes = root.resolve("${sector.asset}_hazards.mesh").readBytes()
+            val mesh = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            val counts = List(6) { mesh.int }
+            assertEquals(mesh.remaining(), counts.sum() * 12)
+            for ((index, vertices) in counts.withIndex()) {
+                assertTrue(vertices > 0 && vertices % 3 == 0)
+                val first = mesh.position()
+                var min = Int.MAX_VALUE
+                var max = Int.MIN_VALUE
+                repeat(vertices) {
+                    val x = mesh.short.toInt()
+                    val y = mesh.short.toInt()
+                    mesh.short
+                    if (index == 4) assertTrue("Low barrier in $sector", y <= 3.6f * 128)
+                    if (index == 5) assertTrue("Hanging barrier in $sector", y >= 2.04f * 128)
+                    val flags = mesh.get().toInt()
+                    if (flags and 2 != 0) {
+                        // Rotating fins must remain inside the collision cylinder at every angle.
+                        val h = y - 5 * 128
+                        assertTrue("Rotor clips a safe gate in $sector", x*x + h*h <= 640*640)
+                    }
+                    min = minOf(min, x)
+                    max = maxOf(max, x)
+                    mesh.position(mesh.position() + 5)
+                }
+                assertTrue("$sector obstacle spans $min to $max", min in -640..-490 && max in 490..640)
+                assertTrue("Repeated model in $sector", hazards.add(bytes.copyOfRange(first, mesh.position()).contentHashCode()))
+            }
+        }
+        assertEquals(36, hazards.size)
+    }
+
+    @Test
+    fun slalomAlternatesWideOpeningsAndStationBeamsOnlyAffectFuel() {
+        val p = party(stage = TrailStage(TrailZone.JETSTREAM, 2), custom = settings.copy(jetBoardingSeconds = 0f))
+        val neutral = pilot(960f)
+        p.tick(neutral)
+        val jet = p.runs.getValue(0)
+        for (gate in 1..8) {
+            val side = if ((gate - 1) % 4 < 2) 1f else -1f
+            if (jet.race.entry == null) assertTrue(jet.race.obstacle * side > 0)
+            val lean = if (gate % 2 == 1) -side * 78f else 0f
+            repeat(150) {
+                if (jet.race.checkpoint == gate) {
+                    val move = jet.race.trick.takeIf { jet.race.arrivalMs < 500f }
+                    val rise = when (move) {
+                        FlightTrick.CLIMB -> 100f
+                        FlightTrick.DIVE -> -100f
+                        else -> 0f
+                    }
+                    p.tick(pilot(960f, lean = lean, rise = rise, kick = move == FlightTrick.BREAK))
+                }
+            }
+            assertEquals(gate, jet.race.score)
+            assertEquals(0, jet.race.hits)
+        }
+        for (cost in listOf(0f, 25f, 100f)) {
+            val relay = party(stage = TrailStage(TrailZone.JETSTREAM, 3),
+                custom = settings.copy(jetBoardingSeconds = 0f, jetRelayCostPercent = cost))
+            relay.tick(neutral)
+            val pilot = relay.runs.getValue(0)
+            repeat(230) {
+                relay.tick(if (pilot.race.checkpoint == 1) pose(960f, 82f) else neutral)
+            }
+            assertEquals(2, relay.missionDone)
+            assertEquals(0, pilot.race.hits)
+            assertEquals(1f - cost / 100f, pilot.race.fuel, .001f)
+        }
+    }
+
+    @Test
     fun onlyTheCanopyUsesTransparentTrianglesIncludingAtTheLoopSeam() {
         for (name in RallySector.entries.map { it.asset } + "trees") {
             val mesh = ByteBuffer.wrap(File("src/main/assets/jetstream/$name.mesh").readBytes()).order(ByteOrder.LITTLE_ENDIAN)
@@ -490,7 +675,7 @@ class TrailFlightTest {
         assertTrue(p.gather(mapOf(0 to p0), 16L))
         p.advance(16L, mapOf(0 to p0))
         val flight = checkNotNull(p.picture?.tiles?.single()?.flight)
-        assertEquals(RallySector.MESA, flight.sector)
+        assertEquals(RallySector.CAVERN, flight.sector)
     }
 
     @Test

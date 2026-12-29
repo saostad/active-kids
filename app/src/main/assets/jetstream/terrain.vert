@@ -8,10 +8,6 @@ flat out int material;
 void main() {
     vec3 p = point/vec3(32.,32.,16.);
     p.z += offsetZ;
-    if (obstacle.w > .5) {
-        p.x = p.x*obstacle.z+obstacle.y;
-        p.z += obstacle.x+flight.x;
-    }
     world = p;
     material = int(paint.x);
     lighting = paint.y/190.;

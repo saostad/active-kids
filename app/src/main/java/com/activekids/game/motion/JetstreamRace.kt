@@ -1,11 +1,26 @@
 package com.activekids.game.motion
 
 import com.activekids.settings.AppSettings
+import com.activekids.game.motion.FlightTrick.*
 import kotlin.math.abs
 import kotlin.random.Random
 
+/** Alternate a steering choice with a bank-side obstacle and an action across
+ * the remaining opening. Each act has its own sequence, shared by all seats. */
+internal enum class FlightRoute(private vararg val actions: FlightTrick) {
+    CANYON(CLIMB, DIVE, BREAK, DIVE, CLIMB, BREAK, CLIMB, DIVE),
+    SLALOM(DIVE, BREAK, CLIMB, DIVE, CLIMB, BREAK, DIVE, CLIMB, BREAK),
+    STATION(RELAY, BREAK, DIVE, CLIMB, BREAK, RELAY, DIVE, BREAK, CLIMB, DIVE);
+
+    fun at(number: Int): FlightTrick? =
+        if (number % 2 != 0) null else actions[(number / 2 - 1) % actions.size]
+}
+
 /** One clean pass earns a point. Positions are continuous, from the left wall (-1) to the right (+1). */
-internal class JetstreamRace(private val rules: AppSettings, random: Random = Random.Default) {
+internal class JetstreamRace(
+    private val rules: AppSettings, random: Random = Random.Default,
+    val route: FlightRoute = FlightRoute.CANYON,
+) {
     // The same checkpoint must be on the same bank for every pilot, even a late join.
     private val courseSeed = random.nextInt()
     private var dragMs = 0.0
@@ -36,10 +51,58 @@ internal class JetstreamRace(private val rules: AppSettings, random: Random = Ra
     }
     var checkpoint = 1
         private set
+    private val plan = FlightPlan(rules)
+    private val contact = FlightContact(rules.jetSizePercent / 100f)
+    var sector = when (route) {
+        FlightRoute.CANYON -> RallySector.MESA
+        FlightRoute.SLALOM -> RallySector.FROST
+        FlightRoute.STATION -> RallySector.SALVAGE
+    }
+    val entry get() = plan.entry(checkpoint)
+    val branch get() = plan.entry(checkpoint - 1)
+    var road = TrailRoad.MAIN
+        private set
+    val trick get() = branch?.action(road) ?: route.at(checkpoint)
+    val triple get() = entry?.triple == true
+    val bridge get(): FlightBridge? {
+        entry?.let { return FlightBridge(it, -remaining * FlightPlan.SCALE, null) }
+        branch?.let { return FlightBridge(it, sincePass * FlightPlan.SCALE, road) }
+        val merging = plan.entry(checkpoint - 2) ?: return null
+        val at = merging.span + sincePass * FlightPlan.SCALE
+        return if (at < merging.section.end) FlightBridge(merging, at, road) else null
+    }
+    var impact: FlightHit? = null
+        private set
+    private var struck = false
+    private var lift = 0f
+    private var bank = 0f
+    val arrivalMs get() = remaining * 3600f / speed
+    val actionTime get() = arrivalMs <= rules.jetActionWindowMs
+    var activated = false
+        private set
+    var bypassed = false
+        private set
+
+    /** One decision per pilot, scoped to this gate. A projectile takes priority
+     * over a conflicting movement, without awarding a free stunt bonus. */
+    fun respond(jumping: Boolean, ducking: Boolean, kicked: Boolean, targeted: Boolean) {
+        val action = trick ?: return
+        if (activated || bypassed) return
+        if (targeted && actionTime) {
+            bypassed = true
+            return
+        }
+        activated = when (action) {
+            CLIMB, RELAY -> actionTime && jumping
+            DIVE -> actionTime && ducking
+            BREAK -> kicked
+        }
+    }
+
     var passedObstacle = 0f
         private set
     val sincePass get() = rules.jetSpacingMeters - remaining
-    var obstacle = 0f
+    var obstacle = obstacleAt(1)
         private set
     val remaining get() = ((checkpoint * spacing - traveled) / UNITS_PER_METER).toFloat()
     var score = 0
@@ -58,6 +121,9 @@ internal class JetstreamRace(private val rules: AppSettings, random: Random = Ra
         obstacle = other.obstacle
         passedObstacle = other.passedObstacle
         lateral = other.lateral
+        road = other.road
+        // No time to react to a gate already in its final approach on joining.
+        bypassed = trick != null && actionTime
         touchedWall = false
         wallLatched = false
     }
@@ -77,8 +143,11 @@ internal class JetstreamRace(private val rules: AppSettings, random: Random = Ra
     }
 
     /** Split at obstacle crossings and tank depletion so a slow frame can't skip a collision. */
-    fun advance(dtMs: Long, lean: Float, armsOut: Boolean) {
+    fun advance(dtMs: Long, lean: Float, armsOut: Boolean, height: Float = if (activated) trick?.lift ?: 0f else 0f, roll: Float = 0f) {
         if (dtMs <= 0) return
+        lift = height
+        bank = roll
+        impact = null
         throttle = armsOut
         val target = (lean / fullLean).coerceIn(-1f, 1f).toDouble()
         var left = dtMs.toDouble()
@@ -93,9 +162,16 @@ internal class JetstreamRace(private val rules: AppSettings, random: Random = Ra
             }
             val step = minOf(left, toObstacle, change,
                 if (abs(target) == 1.0 && lateral != target) toTarget else left)
-            traveled += step * speed
+            val previous = position
+            val velocity = speed
+            val before = remaining * FlightPlan.SCALE
+            traveled += step * velocity
             steer(step, target, step >= toTarget)
             dragMs = (dragMs - step).coerceAtLeast(0.0)
+            val after = remaining * FlightPlan.SCALE
+            if (!struck && before > after && after <= obstacleRadius * 12f + 3.85f * rules.jetSizePercent / 100f) {
+                contact.sweep(this, previous, before, after, lift, bank, velocity)?.let(::strike)
+            }
             left -= step
             if (step == toObstacle) {
                 traveled = crossing
@@ -135,27 +211,54 @@ internal class JetstreamRace(private val rules: AppSettings, random: Random = Ra
         fuelMs = 0.0
     }
 
+    private fun strike(hit: FlightHit) {
+        struck = true
+        impact = hit
+        crash()
+        dragMs = maxOf(dragMs, rules.runnerKnockSeconds * 1000.0 * hit.impulse)
+    }
+
     private fun passObstacle() {
         val clearance = abs(position - obstacle) - obstacleRadius
-        if (clearance <= 0f) {
-            crash()
-        } else if (!touchedWall) {
+        val blocked = trick != null && trick != RELAY && !activated && !bypassed
+        if (!struck && blocked) {
+            // A shield or a gap has no solid collider.
+            strike(FlightHit(checkpoint, 0f, 2.59f, FlightMaterial.FIELD, speed / 1800f, 0f, true))
+        }
+        if (!struck && !touchedWall) {
             score++
             streak++
-            if (clearance < WING_RADIUS) {
+            if (!triple && branch == null && clearance < WING_RADIUS) {
                 nearMisses++
                 fuelMs = capacityMs
             }
         }
+        entry?.let { road = it.choose(position) }
+        struck = false
         touchedWall = false
         passedObstacle = obstacle
+        activated = false
+        bypassed = false
         checkpoint++
-        // Alternate central pinnacles with outcrops intruding from either bank.
-        obstacle = when {
-            checkpoint % 2 == 1 -> 0f
-            Random(courseSeed xor checkpoint).nextBoolean() -> 1f - obstacleRadius / 2
-            else -> obstacleRadius / 2 - 1f
+        obstacle = obstacleAt(checkpoint)
+    }
+
+    /** The ice slalom alternates offset islands and bank markers. The long
+     * opening crosses the track each pair, while the other acts offer forks. */
+    private fun obstacleAt(number: Int): Float {
+        if (plan.entry(number) != null) return 0f
+        val edge = maxOf(1f - obstacleRadius / 2, obstacleRadius + WING_RADIUS)
+        if (route == FlightRoute.SLALOM) {
+            val sign = if ((number - 1) % 4 < 2) 1f else -1f
+            return sign * if (number % 2 == 1) obstacleRadius * .5f else edge
         }
+        if (number % 2 == 1) return 0f
+        return if (Random(courseSeed xor number).nextBoolean()) edge else -edge
+    }
+
+    /** An orbital gate is a power relay. Missing its altitude costs charge, never a heart. */
+    fun missRelay() {
+        fuelMs = (fuelMs - capacityMs * rules.jetRelayCostPercent / 100).coerceAtLeast(0.0)
     }
 
     companion object {

@@ -11,7 +11,7 @@ out = Path(__file__).resolve().parents[2]/"app/src/main/assets/jetstream"
 rand = Random(123)
 r = rand.uniform
 cos, sin = math.cos, math.sin
-FLOOR, STONE, METAL, BLUE, AMBER, LEAVES, HAZARD = range(7)
+FLOOR, STONE, METAL, BLUE, AMBER, LEAVES = range(6)
 
 
 def tri(a, b, c, mat, ao=1, uv=(0, 1, 2)):
@@ -60,19 +60,6 @@ def rock(x, y, z, w, h, d, mat=STONE, n=8, sharp=False):
         tri(row[i], row[i-1], (x+.19*w, y+h, z), mat)
 
 
-def arch(z, radius, length, mat):
-    def point(i, size, depth):
-        a = math.pi*i/18
-        return cos(a)*size, sin(a)*size-1, z+depth
-    for i in range(18):
-        for (s, t), (u, v) in [((radius, 0), (radius, length)), ((radius+1.5, 0), (radius, 0)),
-                               ((radius, length), (radius+1.5, length))]:
-            quad(point(i, s, t), point(i+1, s, t), point(i+1, u, v), point(i, u, v), mat)
-        if mat == METAL and i%3 != 1:
-            quad(point(i, radius-.08, .3), point(i+.86, radius-.08, .3),
-                 point(i+.86, radius-.08, .61), point(i, radius-.08, .61), AMBER if i%2 else BLUE)
-
-
 def trees(side, z):
     # Crossed cutouts for fine branches over a solid, shadowed riverbank.
     for i in range(5):
@@ -85,29 +72,6 @@ def trees(side, z):
             quad((x-dx, y+h, depth-dz), (x+dx, y+h, depth+dz),
                  (x+dx, y, depth+dz), (x-dx, y, depth-dz), LEAVES)
     rock(side*22, 0, z, 8, r(3, 12), 13)
-
-
-def yard(side, z):
-    x = side*r(23, 32)
-    tilt = r(-.6, .6)
-    if z%72 == 0:
-        # Wrecked cylindrical hulls with torn-open ends and luminous couplings.
-        def hoop(d, radius):
-            return [(x+radius*cos(i*math.pi/9)+tilt*d, 5+radius*sin(i*math.pi/9)+d*.18, z+d) for i in range(18)]
-        join(hoop(-9, 9), hoop(12, 9), METAL)
-        join(hoop(-9, 7.6), hoop(-9, 9), METAL)
-        join(hoop(-8.8, 7.5), hoop(-8.4, 7.5), AMBER)
-        for d in (-8, 1, 9):
-            join(hoop(d, 9.4), hoop(d+1, 9.4), METAL)
-        return
-    box(x, 5, z, 12, 16, 17, METAL, tilt)
-    for i in range(4):
-        box(x-side*6.1*cos(tilt), 5-side*6.1*sin(tilt), z+4*i-6, .34, 12, .5, METAL, tilt)
-    if r(0, 1) < .28:
-        box(x, 17, z, 2.4, 35, 2.4, METAL, tilt)
-        box(x, 28, z, 26, 1.6, 1.8, METAL, tilt)
-    box(side*15.6, .5, z, 2.6, 1.6, 7, METAL)
-    box(side*14.22, .84, z, .18, .27, 5, AMBER)
 
 
 def cliffs(side, zone):
@@ -147,54 +111,203 @@ def save_sections(name, mesh):
     (out/(name+".mesh")).write_bytes(index + b"".join(sections))
 
 
-for zone, name in enumerate(["mesa", "frost", "jungle", "salvage"]):
-    mesh = bytearray()
+# The sector meshes share the forward distance table, but each builds its own cross-section.
+SNOW, BASALT, WATERFALL, MOSS, COPPER, PANEL, GLASS, BEACON, PIPE, CEILING = range(6, 16)
+
+
+def floor(width, y=0):
     for z in range(0, 768, 4):
-        quad((-58, 0, z), (-58, 0, z+4), (58, 0, z+4), (58, 0, z), FLOOR)
+        quad((-width, y, z), (-width, y, z+4), (width, y, z+4), (width, y, z), FLOOR)
+
+
+def needle(x, y, z, width, height, mat, dx=0):
+    base = [(x+width*cos(i*math.pi/3), y, z+width*sin(i*math.pi/3)) for i in range(6)]
+    row = [(x+dx*.68+width*.65*cos(i*math.pi/3), y+height*.68, z+width*.65*sin(i*math.pi/3)) for i in range(6)]
+    join(base, row, mat)
+    for i in range(6):
+        tri(row[i-1], row[i], (x+dx,y+height,z), mat, .88+.16*(i%2))
+
+
+def fjord():
+    # A low, open sea with islands, navigational buoys and distant peaks.
+    floor(160)
     for side in (-1, 1):
-        cliffs(side, zone)
-        for z in range(0, 768, 12):
+        for z in range(0, 768, 64):
+            x = side*r(67, 105)
+            h = r(23, 58)
+            needle(x, -5, z, 34, h, STONE, side*7)
+            needle(x+side*4.9, h*.70-5, z, 20, h*.31, SNOW, side*2)
+            if z%192 == (0 if side==1 else 128):
+                # Striped coastal beacons, visible above the floes.
+                x = side*29
+                rock(x, 0, z, 12, 6, 10, SNOW)
+                for i in range(6):
+                    w = 5-i*.4
+                    box(x, 5+i*2.4, z, w, 2.42, w, SNOW if i%2 else COPPER)
+                box(x, 19, z, 5, .8, 5, BASALT)
+                box(x, 20.8, z, 3.1, 2.8, 3.1, BEACON)
+                for dx in (-1.72,1.72):
+                    for dz in (-1.72,1.72):
+                        box(x+dx,20.8,z+dz,.26,3,.26,BASALT)
+                box(x,22,z,5,.45,5,BASALT)
+                box(x,18.5,z,6,.32,6,COPPER)
+                for j in range(3):
+                    box(x,6+j*4.6,z-2.5+j*.42,.81,1.55,.24,BASALT)
+                needle(x, 22, z, 3.9, 3.4, COPPER)
+        for z in range(0, 768, 24):
+            x = side*r(26,46)
+            if z%96:
+                rock(x, -1, z, 12, r(6,19), 13, STONE, n=6, sharp=True)
+            rock(side*r(18,23), -.28, z, 5, r(.7,1.9), 6, SNOW, n=6)
+            box(side*13.4, .55, z, .46, 1.8, .46, COPPER)
+            box(side*13.4, 1.62, z, .44, .35, .44, BEACON)
+
+
+def vault(steps, section, material):
+    last = None
+    for z in range(0, 769, 8):
+        row = [(x, y, z) for x,y in section(z%768)]
+        if last:
+            for i in range(steps):
+                quad(last[i],row[i],row[i+1],last[i+1],material, .8+.2*(i%2))
+        last = row
+
+
+def cavern():
+    floor(34)
+    def section(z):
+        a = z*math.tau/768
+        return [((23+3*sin(8*a+i))*cos(i*math.pi/14),
+                 (24+6*sin(6*a)+2*sin(17*a+i))*sin(i*math.pi/14)-2) for i in range(15)]
+    vault(14, section, CEILING)
+    for z in range(0, 768, 12):
+        for side in (-1, 1):
+            x = side*r(18,21)
+            needle(x, -1, z, 4, r(7,22), STONE, -side*r(0,3))
+            needle(x, 22, z+5, 3, -r(7,14), GLASS, -side*4)
+            for i in range(3):
+                needle(side*r(14,18), 0, z+r(-4,4), r(.38,1.3), r(2,7), GLASS, side*r(-.7,1.4))
+        if z%48 == 0:
+            for x in range(-10,11,4):
+                needle(x, 31, z, 2, -r(14,20), GLASS)
+
+
+def ruins():
+    # Walls of falling water alternate with stepped terraces, broken columns and vines.
+    for z in range(0, 768, 96):
+        side = 1 if z%192 else -1
+        for i in range(4):
+            box(side*(27+i*2), 4.5*i+1, z+13, 13, 5, 35-i*4, BASALT)
+            box(side*(27+i*2), 4.5*i+3.5, z+13, 14, .7, 36-i*4, MOSS)
+        for i in range(5):
+            x = -side*(16.5+i*.18)
+            box(x, 10, z+i*4, 1.8, 21, 4.3, WATERFALL)
+            rock(x, .1, z+i*4, 3, 1.2, 3.5, SNOW, n=5)
+        for s in (-1,1):
+            x = s*16
+            for i in range(5):
+                box(x, i*3+1.3, z+54, 5.5, 2.97, 5.5, BASALT)
+                box(x, i*3+2.8, z+54, 5.7, .28, 5.7, MOSS)
+            box(x, 8, z+51, .5, 12, .5, BEACON)
+        box(0, 15, z+54, 39, 3, 5, BASALT)
+        box(0, 17, z+54, 41, 1.1, 7, MOSS)
+        for i in range(19):
+            h = r(.5,4)
+            box(r(-14,14), 15-h/2, z+51, .22, h, .25, MOSS, r(-.13,.13))
+
+
+def orbit():
+    # No floor, cliffs or tunnel. Paired guide rails float between space stations.
+    for side in (-1,1):
+        for z in range(0,768,8):
+            box(side*13,0,z+4,.38,.26,8,BLUE)
+            box(side*13,-.74,z+4,1.6,1.3,8,METAL)
+            if z%48 == 0:
+                box(side*13,1.1,z,.45,2.5,.45,AMBER)
+                box(side*21,-2,z,16,1.3,2,PANEL)
+        for z in range(0 if side<0 else 64,768,128):
+            x, y = side*r(38,51), r(-9,18)
+            box(x,y,z,10,12,22,PANEL)
+            for edge in (-1,1):
+                box(x+edge*4.9,y,z,1.5,14,25,METAL)
+                box(x+edge*5.1,y,z-12.6,.42,10,.4,AMBER)
+            for k in range(4):
+                box(x,y,z-9+k*6,12,13,.52,COPPER)
+            box(x,y,z-11.3,8,6,1,COPPER)
+            box(x,y,z-12,5,1.4,1,BLUE)
+            for direction in (-1,1):
+                box(x,y+direction*18,z,1,36,1,METAL)
+                for i in range(4):
+                    for j in range(2):
+                        box(x+(j-.5)*12,y+direction*(10+i*7),z,11.6,6.4,.6,GLASS)
+            for i in range(3):
+                box(x+side*25,y+13*i,z+60,8,8,45,PANEL)
+                box(x+side*25,y+13*i,z+37,5,4,2,BEACON)
+    for z in range(0,768,192):
+        # Isolated docking collars with open space on both sides of the track.
+        for i in range(32):
+            a = i*math.tau/32
+            box(26*cos(a),5+26*sin(a),z,3.5,5.2,6,PANEL,a)
+            box(26*cos(a),5+26*sin(a),z-3.1,1.1,4,.45,AMBER if i%4 else BLUE,a)
+
+
+def reactor():
+    floor(19)
+    vault(5, lambda z: [(18,-2),(18,12),(11,19),(-11,19),(-18,12),(-18,-2)], PANEL)
+    for z in range(0,768,16):
+        for s in (-1,1):
+            box(s*15,7,z,3,15,2.2,METAL)
+            for h in (1.8,10.8):
+                box(s*15,h,z,4.4,1.3,3.1,PANEL)
+                box(s*15,h,z-1.61,2.9,.32,.14,BLUE)
+            for j in range(6):
+                box(s*14,8+j*.3,z-1.21,1,.14,.24,BASALT)
+            box(s*14.8,1,z+8,2,2,14,METAL)
+            box(s*14.8,1.8,z+8,2.1,.16,14,BEACON)
+            box(s*13.45,7,z,.35,12,1.2,AMBER if z%64 else BLUE)
+            box(s*12,15,z,3,10,2.2,METAL,s*.83)
+            for y in (2,5,8):
+                box(s*16.7,y,z+8,1.1,1.1,16,PIPE)
+            box(s*12, .5,z+8,.3,.3,16,BLUE)
+            box(s*8,17,z+8,1.8,2,16,COPPER)
+            box(s*5,17,z+8,1.1,.8,14,BLUE)
+        box(0,16,z,21,1.5,2,METAL)
+        if z%96 == 0:
+            for i in range(5):
+                box(0,13+i*.6,z+i*.5,28,.59,1,COPPER if i%2 else PANEL)
+            box(0,12.7,z,25,.32,.7,BEACON)
+
+
+for name, build in [('frost',fjord),('cavern',cavern),('salvage',orbit),('reactor',reactor)]:
+    mesh = bytearray()
+    build()
+    save_sections(name,mesh)
+
+for zone, name in [(0, "mesa"), (2, "jungle")]:
+    mesh = bytearray()
+    floor(58)
+    for side in (-1,1):
+        cliffs(side,zone)
+        for z in range(0,768,12):
             if zone == 2:
-                trees(side, z)
-            elif zone == 3 and z%24 == 0:
-                yard(side, z)
+                trees(side,z)
             else:
-                rock(side*r(18, 22), 0, z, r(3.5, 6), r(3, 22), r(6, 15), sharp=zone == 1)
-                if zone == 1:
-                    for i in range(3):
-                        rock(side*r(17.6, 20), 0, z+r(-4, 4), r(2, 5), r(5, 28), 4, n=5, sharp=True)
-            for i in range(4):
-                rock(side*r(13.6, 17), 0, z+r(0, 12), r(.4, 1.6), r(.3, 1.9), r(.8, 2.7), n=5)
-            if z%36 == 0:
-                rock(side*r(42, 75), 0, z, 30, r(28, 87), 38, sharp=zone != 0)
-            if z%24 == 0:
-                box(side*14, .6, z, .46, 1.5, .75, METAL, -.24*side)
-                box(side*13.91, 1, z-.41, .46, .22, .12, BLUE, -.24*side)
-                box(side*13.81, 1.33, z, .52, .15, 1.1, BLUE, -.24*side)
-    if zone in (0, 1):
-        for z in (112, 346, 586):
-            rock(0, 14, z, 36, 7, 10)
-            for side in (-1, 1):
-                rock(side*21, 0, z, 7, 24, 10)
-    if zone == 3:
-        for z in range(0, 768, 16):
-            if z%384 < 240:
-                arch(z, 15.8, 1.5, METAL)
-                if z%384 < 144:
-                    arch(z, 17, 16, METAL)
-    # Only the transparent cutouts need a shader with discard. Keep the river
-    # and banks on the same early depth-test path as the other courses.
-    if zone == 2:
+                rock(side*r(18,22),0,z,r(3.5,6),r(3,22),r(6,15))
+                if z%36 == 0:
+                    rock(side*r(42,75),0,z,30,r(28,87),38)
+                if z%24 == 0:
+                    box(side*14,.6,z,.46,1.5,.75,METAL,-.24*side)
+                    box(side*13.81,1.33,z,.52,.15,1.1,BLUE,-.24*side)
+    if zone == 0:
+        for z in (112,346,586):
+            rock(0,14,z,36,7,10)
+            for side in (-1,1):
+                rock(side*21,0,z,7,24,10)
+    else:
+        ruins()
         opaque, leaves = bytearray(), bytearray()
         for i in range(0, len(mesh), 24):
             (leaves if mesh[i+6] == LEAVES else opaque).extend(mesh[i:i+24])
         save_sections("trees", leaves)
         mesh = opaque
     save_sections(name, mesh)
-
-mesh = bytearray()
-rock(0, 0, 0, 1.06, 8, 3.6, HAZARD, 11)
-for side in (-1, 1):
-    rock(.68*side, 0, 0, .4, 4, 2.7, HAZARD, 7)
-    box(.76*side, .16, -2.2, .53, .24, .34, AMBER)
-(out/"pinnacle.mesh").write_bytes(mesh)

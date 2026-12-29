@@ -587,14 +587,8 @@ internal class TrailDashLogic(
 
     private fun choose(fork: TrailSection): TrailRoad {
         val r = leader
-        return when (fork.kind) {
-            TrailSpecial.TRIPLE -> TrailRoad.entries[r.lane.ordinal]
-            TrailSpecial.HIGH_ROAD -> if (r.jumpProgress(elapsedMs) < 1f) checkNotNull(fork.sky) else TrailRoad.MAIN
-            else -> {
-                val side = if (abs(r.visualLaneOffset) > 0.08f) r.visualLaneOffset else r.lastSide.toFloat()
-                if (side > 0f) TrailRoad.RIGHT else TrailRoad.LEFT
-            }
-        }
+        val side = if (abs(r.visualLaneOffset) > 0.08f) r.visualLaneOffset else r.lastSide.toFloat()
+        return fork.choose(r.lane, side, r.jumpProgress(elapsedMs) < 1f)
     }
 
     private fun followRoad() {

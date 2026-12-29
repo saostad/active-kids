@@ -11,7 +11,7 @@ enum class TrailMission(private val enTitle: String, private val faTitle: String
     COINS("Collect coins", "سکه جمع کن"),
     FRIENDS("Free the animals", "حیوان‌ها را آزاد کن"),
     BOSS("Beat the boss", "غول آخر را شکست بده"),
-    FLIGHT("Clear canyon gates", "از موانع دره رد شو");
+    FLIGHT("Clear flight gates", "از دروازه‌های پرواز رد شو");
 
     val title: String get() = tr(enTitle, faTitle)
 }
@@ -27,7 +27,14 @@ data class TrailStage(val zone: TrailZone, val act: Int) {
     val mission get() = if (isFlight) TrailMission.FLIGHT else TrailMission.entries[act - 1]
     val next: TrailStage? get() = (index + 1).takeIf { it < COUNT }?.let(::at)
     val label: String get() = "${AppLocale.num(zone.ordinal + 1)}-${AppLocale.num(act)}"
-    val title: String get() = "${zone.title} $label"
+    val title: String get() {
+        val name = if (!isFlight) zone.title else when (route) {
+            FlightRoute.CANYON -> tr("Canyon to Canopy", "از دره تا جنگل")
+            FlightRoute.SLALOM -> tr("Ice Slalom", "مارپیچ یخی")
+            FlightRoute.STATION -> tr("Orbital Power Run", "مأموریت فضایی")
+        }
+        return "$name $label"
+    }
 
     /** Ground world shown during the boarding runway before a flight act launches. */
     internal val runwayZone: TrailZone
@@ -38,11 +45,13 @@ data class TrailStage(val zone: TrailZone, val act: Int) {
             else -> TrailZone.STARLIGHT_CIRCUIT
         }
 
-    /** First and second canyon sectors flown in a flight act (switched at the midpoint checkpoint). */
+    internal val route get() = FlightRoute.entries[act - 1]
+
+    /** First and second flight sectors flown in a flight act (switched at the midpoint checkpoint). */
     internal fun flightSector(afterCheckpoint: Boolean): RallySector = when (act) {
         1 -> if (afterCheckpoint) RallySector.JUNGLE else RallySector.MESA
-        2 -> if (afterCheckpoint) RallySector.MESA else RallySector.FROST
-        else -> RallySector.SALVAGE
+        2 -> if (afterCheckpoint) RallySector.CAVERN else RallySector.FROST
+        else -> if (afterCheckpoint) RallySector.REACTOR else RallySector.SALVAGE
     }
 
     /** How crowded the road is, 1..3. The first level stays easy; from the third on it is full. */

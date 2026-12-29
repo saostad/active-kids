@@ -2,12 +2,16 @@ package com.activekids.game.motion
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.opengl.EGL14.*
 import android.opengl.EGLConfig
 import android.opengl.EGLExt
 import android.opengl.GLES30.*
 import android.os.Bundle
 import android.util.Log
+import java.io.File
+import java.nio.ByteBuffer
 import kotlin.random.Random
 
 /**
@@ -20,9 +24,11 @@ import kotlin.random.Random
  */
 class TrailPictureTime : Instrumentation() {
     private var views = 1
+    private var gallery = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        gallery = arguments?.getString("gallery") == "true"
         views = arguments?.getString("views")?.toInt() ?: 1
         start()
     }
@@ -64,7 +70,9 @@ class TrailPictureTime : Instrumentation() {
         val scenes = TrailZone.entries.flatMap { zone ->
             if (zone.flight) RallySector.entries.map { zone to it } else listOf(zone to null)
         }
+        if (gallery) captureGates(renderer, report)
         for ((zone, sector) in scenes) {
+            if (gallery) break
             val z = zone.ordinal
             val name = sector?.name ?: zone.name
             val times = FloatArray(PICTURES)
@@ -78,7 +86,9 @@ class TrailPictureTime : Instrumentation() {
                     val flight = RallyFrame(
                         sector = sector, time = time / 1000f, distance = i * 2.1f, position = 0.25f, speed = 870f,
                         bank = -0.2f, thrust = if (i % 120 < 40) 1f else 0f,
-                        remaining = 200f - (i % 60) * 3f, obstacle = 0f, radius = 5f, sincePass = 30f, passedObstacle = 0f,
+                        gateNumber = i / 60 + 1, remaining = 200f - (i % 60) * 3f,
+                        obstacle = if (i / 60 % 2 == 0) 0f else 9.5f, radius = 5f,
+                        sincePass = (i % 60) * 3f, passedObstacle = if (i / 60 % 2 == 0) 9.5f else 0f,
                     )
                     val picture = TrailPicture(places.mapIndexed { j, place ->
                         TrailPicture.Tile(null, place, flight.copy(distance = flight.distance + j * 47f))
@@ -126,6 +136,64 @@ class TrailPictureTime : Instrumentation() {
         eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)
         eglDestroySurface(display, surface)
         eglDestroyContext(display, context)
+    }
+
+    /** -e gallery true saves the approaches, forks and a contact frame for each sector.
+     * This exercises the actual phone shaders without filming any players. */
+    private fun captureGates(renderer: TrailRenderer, report: StringBuilder) {
+        val folder = checkNotNull(targetContext.getExternalFilesDir("flight-gallery"))
+        val bytes = ByteBuffer.allocateDirect(WIDTH * HEIGHT * 4)
+        val source = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+        val flip = Matrix().apply { setScale(1f, -1f) }
+        for (sector in RallySector.entries) {
+            val route = when (sector) {
+                RallySector.FROST, RallySector.CAVERN -> FlightRoute.SLALOM
+                RallySector.SALVAGE, RallySector.REACTOR -> FlightRoute.STATION
+                else -> FlightRoute.CANYON
+            }
+            val rules = com.activekids.settings.AppSettings()
+            val race = JetstreamRace(rules, Random(4), route).apply { this.sector = sector }
+            for (index in 1..8) {
+                val view = RallyFrame(
+                    sector = sector, time = index * 2f, distance = index * 182f, position = 0f,
+                    speed = 870f, bank = -.15f, thrust = .34f, gateNumber = index,
+                    remaining = if (index == 1) 46f else 19f, obstacle = race.obstacle * 12f, radius = race.obstacleRadius * 12f,
+                    sincePass = 30f, passedObstacle = 0f, trick = race.trick,
+                )
+                val frame = when (index) {
+                    5, 6, 7 -> {
+                        val fork = FlightFork(rules.jetSpacingMeters * FlightPlan.SCALE, triple = index != 5)
+                        val at = if (index == 6) -29f else fork.span - 33f
+                        val road = when (index) {
+                            5 -> TrailRoad.LEFT
+                            6 -> null
+                            else -> TrailRoad.MAIN
+                        }
+                        val bridge = FlightBridge(fork, at, road)
+                        view.copy(bridge = bridge, cameraPosition = bridge.lane(0f),
+                            remaining = if (road == null) -at else fork.span - at,
+                            trick = road?.let(fork::action))
+                    }
+                    8 -> view.copy(remaining = 140f, sincePass = 5f, gateNumber = 2,
+                        hit = FlightHit(1, -1f, 2.7f, FlightMaterial.ICE, .8f, -.8f, false), impactAge = .15f)
+                    else -> view
+                }
+                renderer.render(TrailPicture(listOf(TrailPicture.Tile(null, TrailScreens.places(1).single(), frame))), WIDTH, HEIGHT)
+                bytes.rewind()
+                glReadPixels(0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, bytes)
+                check(glGetError() == GL_NO_ERROR) { "Gate capture failed in $sector" }
+                bytes.rewind()
+                source.copyPixelsFromBuffer(bytes)
+                val picture = Bitmap.createBitmap(source, 0, 0, WIDTH, HEIGHT, flip, false)
+                File(folder, "${sector.asset}-$index.jpg").outputStream().use {
+                    check(picture.compress(Bitmap.CompressFormat.JPEG, 96, it)) { "Could not save $sector gate $index" }
+                }
+                picture.recycle()
+                while (race.checkpoint == index) race.advance(20, 0f, false)
+            }
+            report.append("Captured $sector\n")
+        }
+        source.recycle()
     }
 
     private companion object {

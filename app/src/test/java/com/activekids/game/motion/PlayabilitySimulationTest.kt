@@ -144,7 +144,7 @@ class PlayabilitySimulationTest {
     }
 
     @Test
-    fun jetstreamCanBeWonWithDelayedSteeringEvenOnTheFastestCourse() {
+    fun jetstreamCanBeWonWithDelayedSteeringAndActionsEvenOnTheFastestCourse() {
         val fast = settings.copy(jetSpeedKmh = 900f, jetSpacingMeters = 400f, jetBoostPercent = 50f,
             jetBoostSeconds = 3f, jetSteerSpeed = 2.5f, jetObstaclePercent = 55f)
         val actSeconds = 60
@@ -152,7 +152,7 @@ class PlayabilitySimulationTest {
             val stage = TrailStage(TrailZone.JETSTREAM, act)
             val tuned = stage.flightSettings(course, level)
             val target = stage.goal(course, level, actSeconds)
-            val race = JetstreamRace(tuned, Random(5))
+            val race = JetstreamRace(tuned, Random(5), stage.route)
             var reactAt = 0L
             var lean = 0f
             var time = 0L
@@ -160,9 +160,18 @@ class PlayabilitySimulationTest {
                 time += 50L
                 val checkpoint = race.checkpoint
                 if (time - 50L >= reactAt) {
-                    lean = if (race.obstacle != 0f) 0f else race.fullLean * (if (checkpoint % 4 == 1) .8f else -.8f)
+                    lean = when {
+                        checkpoint % 2 == 0 -> 0f
+                        stage.route == FlightRoute.SLALOM && race.entry == null -> -kotlin.math.sign(race.obstacle) * race.fullLean * .8f
+                        else -> race.fullLean * (if (checkpoint % 4 == 1) .8f else -.8f)
+                    }
                 }
-                race.advance(50L, lean, armsOut = race.obstacle != 0f)
+                val action = race.trick.takeIf { time - 50L >= reactAt && race.arrivalMs <= 550f }
+                race.respond(
+                    jumping = action == FlightTrick.CLIMB || action == FlightTrick.RELAY,
+                    ducking = action == FlightTrick.DIVE, kicked = action == FlightTrick.BREAK, targeted = false,
+                )
+                race.advance(50L, lean, armsOut = checkpoint % 2 == 0)
                 if (race.checkpoint != checkpoint) reactAt = time + 450L
             }
             assertTrue("Act $act ($level): score ${race.score} < target $target", race.score >= target)

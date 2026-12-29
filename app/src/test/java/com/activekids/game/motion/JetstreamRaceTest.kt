@@ -30,7 +30,9 @@ class JetstreamRaceTest {
         race.advance(2500, race.fullLean * .8f, false)
         val side = race.obstacle
         assertTrue(side != 0f)
-        race.advance(2525, 0f, false)
+        race.advance(1600, 0f, false)
+        race.respond(jumping = true, ducking = false, kicked = false, targeted = false)
+        race.advance(925, 0f, false)
         assertEquals(side, race.passedObstacle, 0f)
         assertEquals(5f, race.sincePass, .001f)
         assertEquals(0f, race.obstacle, 0f)
@@ -137,5 +139,74 @@ class JetstreamRaceTest {
         val stage = TrailStage.FIRST_FLIGHT
         val slow = rules.copy(jetSpeedKmh = 480f, jetSpacingMeters = 800f)
         assertEquals(2, stage.goal(slow, GameDifficulty.MEDIUM, 15))
+    }
+
+    @Test
+    fun noseHitsBeforeTheCentreAndDoesNotScoreTwiceOnAStalledFrame() {
+        for (tick in listOf(8L, 16L, 33L, 2500L)) {
+            val jet = race()
+            repeat(2500 / tick.toInt() + 1) { if (jet.hits == 0) jet.advance(tick, 0f, false) }
+            val impact = checkNotNull(jet.impact)
+            assertEquals(FlightMaterial.ROCK, impact.material)
+            assertEquals(0f, impact.wing, 0f)
+            if (tick < 100) assertTrue(jet.remaining > 0f)
+            assertTrue(jet.slowed)
+            jet.advance(1000, 0f, false)
+            assertEquals(1, jet.hits)
+            assertEquals(0, jet.score)
+        }
+    }
+
+    @Test
+    fun sameLineClearsWithShortWingsButClipsTheLeftWingOnALargerPlane() {
+        fun fly(size: Float): JetstreamRace {
+            val jet = JetstreamRace(rules.copy(jetSizePercent = size))
+            jet.advance(2500, jet.fullLean * .47f, false)
+            return jet
+        }
+        assertEquals(1, fly(40f).score)
+        val large = fly(100f)
+        assertEquals(1, large.hits)
+        assertTrue(checkNotNull(large.impact).wing < 0f)
+        val headOn = race()
+        headOn.advance(2500, 0f, false)
+        assertTrue(checkNotNull(headOn.impact).impulse > checkNotNull(large.impact).impulse)
+    }
+
+    @Test
+    fun forkLocksUntilMergeAndOnlyTheChosenObstacleCanHitThePilot() {
+        val jet = race()
+        fun approach(row: Int, lean: Float) {
+            repeat(350) { if (jet.checkpoint == row) jet.advance(16, lean * jet.fullLean, false) }
+            assertEquals(row + 1, jet.checkpoint)
+        }
+        for (row in 1..6) approach(row, .8f)
+        assertEquals(TrailSpecial.FORK, jet.entry?.section?.kind)
+        approach(7, -.8f)
+        assertEquals(TrailRoad.LEFT, jet.road)
+        assertEquals(FlightTrick.DIVE, jet.trick)
+        val before = jet.score
+        repeat(350) {
+            if (jet.checkpoint == 8) {
+                jet.respond(jumping = false, ducking = true, kicked = false, targeted = false)
+                jet.advance(16, jet.fullLean * .7f, false)
+            }
+        }
+        assertEquals(before + 1, jet.score)
+        assertEquals(TrailRoad.LEFT, jet.bridge?.road)
+        approach(9, .8f)
+        assertEquals(null, jet.bridge)
+        for (row in 10..12) approach(row, .8f)
+        assertTrue(jet.triple)
+        approach(13, 0f)
+        assertEquals(TrailRoad.MAIN, jet.road)
+        val fork = checkNotNull(jet.branch)
+        assertEquals(FlightTrick.CLIMB, jet.trick)
+        assertTrue(fork.y(jet.road, fork.span) > 0f)
+        assertFalse(fork.section.paved(jet.road, fork.span))
+        assertTrue(fork.section.paved(TrailRoad.LEFT, fork.span))
+        val hits = jet.hits
+        approach(14, -.8f)
+        assertEquals(hits + 1, jet.hits)
     }
 }

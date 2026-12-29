@@ -4,19 +4,11 @@ import android.util.Log
 import com.activekids.settings.AppSettings
 import kotlin.math.abs
 import kotlin.math.sin
+import kotlin.math.exp
 
-/** Side gates alternate between a climb and a dive. The ordinary clear still counts. */
-internal enum class FlightTrick(val action: TrailObstacleKind, val lift: Float) {
-    CLIMB(TrailObstacleKind.LOG, 3.6f),
-    DIVE(TrailObstacleKind.VINE, -1.65f);
-
-    companion object {
-        fun at(checkpoint: Int) = when (checkpoint % 4) {
-            2 -> CLIMB
-            0 -> DIVE
-            else -> null
-        }
-    }
+/** A relay is a bonus climb. The other barriers must be cleared to pass. */
+internal enum class FlightTrick(val lift: Float) {
+    CLIMB(3.6f), DIVE(-1.65f), BREAK(0f), RELAY(CLIMB.lift);
 }
 
 /** Only the two participants see a throw. The target gets the entire warning time,
@@ -96,38 +88,38 @@ internal class FlightMoves(private val rules: AppSettings, private val slot: Int
         handUp = pose.throwHandRaised(rules.runnerHandHeightPercent / 100f)
     }
 
-    fun performed(trick: FlightTrick) = when (trick) {
-        FlightTrick.CLIMB -> airborne
-        FlightTrick.DIVE -> diving
-    }
-
     /** Returns a rising edge, never a level. Holding a kick cannot fire a reload. */
-    fun update(dtMs: Long, pose: MotionPose, multiplayer: Boolean): Boolean {
+    fun update(dtMs: Long, pose: MotionPose, multiplayer: Boolean, race: JetstreamRace): Boolean {
         if (dtMs <= 0) return false
         jumpLeft = (jumpLeft - dtMs).coerceAtLeast(0)
         protectedMs = (protectedMs - dtMs).coerceAtLeast(0)
         reloadMs = (reloadMs - dtMs).coerceAtLeast(0)
         body.update(dtMs, pose, tuning, airborne)
         if (body.takeoff) jumpLeft = jumpDuration
-        if (airborne) {
-            lift = FlightTrick.CLIMB.lift * sin(Math.PI * jumpLeft / jumpDuration).toFloat()
-        } else {
-            val target = if (diving) FlightTrick.DIVE.lift else 0f
-            lift += (target - lift) * (dtMs / (dtMs + tuning.leadMs.toFloat()))
-        }
         val raised = pose.throwHandRaised(rules.runnerHandHeightPercent / 100f)
         val foot = kick.update(dtMs, pose, body.torso)
-        val fire = if (byHand) raised && !handUp else foot
+        val fire = (if (byHand) raised && !handUp else foot) && !airborne && !diving
+        val breaker = race.trick == FlightTrick.BREAK
+        race.respond(airborne, diving, fire, incoming != null)
+        // Carry a well-timed movement through the opening, even after landing.
+        // Only the real body state can dodge a friend's shot.
+        val target = when {
+            race.activated && !breaker -> checkNotNull(race.trick).lift
+            airborne -> FlightTrick.CLIMB.lift * sin(Math.PI * jumpLeft / jumpDuration).toFloat()
+            diving -> FlightTrick.DIVE.lift
+            else -> 0f
+        }
+        lift += (target - lift) * (1f - exp(-dtMs / rules.jetAttitudeMs))
         handUp = raised
         if (enabled && multiplayer && held == null && reloadMs == 0L) {
             held = TrailThrow.entries[(slot + loadNumber) % TrailThrow.entries.size]
             loadNumber++
         }
-        if (multiplayer && held != null && byHand && !reportedHand) {
+        if ((breaker || multiplayer && held != null) && byHand && !reportedHand) {
             Log.w("TrailDash", "fallback=true attempted=flight_kick reason=legs_not_visible fallback=raise_hand slot=$slot")
             reportedHand = true
         }
-        return multiplayer && held != null && fire && !airborne && !diving
+        return !breaker && multiplayer && held != null && fire
     }
 
     fun launch(race: JetstreamRace): FlightShot {

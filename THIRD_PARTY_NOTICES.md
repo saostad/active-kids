@@ -90,7 +90,10 @@ The following recordings come from the Red Library of the USC School of Cinemati
 
 ## Trail Dash flight materials (`app/src/main/assets/jetstream/`)
 
-[Poly Haven, CC0](https://polyhaven.com/license). The upper hemisphere of the tonemapped
+[Poly Haven, CC0](https://polyhaven.com/license). The flight surfaces use 1K WebP diffuse maps from
+[Cliff Side](https://polyhaven.com/a/cliff_side), [Mossy Rock](https://polyhaven.com/a/mossy_rock),
+[Snow 02](https://polyhaven.com/a/snow_02) and [Rusty Painted Metal](https://polyhaven.com/a/rusty_painted_metal).
+The upper hemisphere of the tonemapped
 [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky)
 is stored as `sky.webp`.
 `canopy.webp` is a transparent Blender render of [Island Tree 01](https://polyhaven.com/a/island_tree_01).

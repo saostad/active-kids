@@ -29,20 +29,30 @@ Everything runs on the phone. Video is never saved or uploaded.
   loops, springs, pots, and animals to free. The first act of a ground level collects coins, the
   second frees animals, and the third ends with a boss. On World 9 flight stages, every player's
   chosen character sprints down the runway, leaps into their colour-matched fighter jet and blasts
-  off into sandstone, ice, jungle and orbital canyons: lean or step sideways to dodge canyon hazards,
-  spread both arms to boost, and lower them near a wall to recharge (with its own four-track
-  electronic score and real turbine/impact audio, rebuilt with `python3 tools/audio/jetstream.py`).
-  Gold hoops mark safe routes around red rocks. Jump for cyan hoops and crouch for pink ones to
-  refill boost and earn a personal point. Any clean pass counts toward the shared goal.
+  off into a different route. Lean or step to steer, spread both arms to boost and lower them
+  near the edge to recharge. Rebuild the score and turbine sounds with `python3 tools/audio/jetstream.py`.
+  In **9-1**, pick a gold hoop around the sandstone towers, then follow a river through jungle ruins.
+  In **9-2**, weave through the wide openings between the icebergs and enter the crystal caverns.
+  In **9-3**, fly between satellites and through the reactor. Missing a bonus relay costs boost.
+  In all three acts, jump over the low obstacles, duck under the hanging ones and kick to fire
+  a rocket through a target shield. The coloured arrows show when to move. A check mark
+  confirms the move will be held through the gate. **Jump and duck timing** adjusts the lead time.
+  If a friend's shot needs a conflicting movement, that barrier opens without the stunt bonus.
+  Pick a bridge at the fork. The choice sticks until the routes merge. Duck on the left,
+  jump for two points on the right or take the high road at a three-way split and jump the gap.
+  The right bridge at a three-way split has a breakable shield. Only a clean crossing advances
+  the team mission. Extra stunt points belong to the pilot.
   In multiplayer, nearby jets carry their pilot’s colour and number. Kick to launch a ball,
   rocket or bomb at the closest pilot ahead (the leader targets the closest behind). If your
   legs are out of view, raise one hand when prompted. Jump over balls, duck under rockets and
   step sideways away from bombs. A hit drains boost and briefly slows the jet without costing a
   heart. **Things to kick at friends** sets the reload time and zero disables throws.
-  In **Trail Dash · Jet Flight**, **Jet size** changes the view without changing collisions.
+  In **Trail Dash · Jet Flight**, **Jet size** scales the nose, body and wings for both rendering
+  and contact. The jet slows and banks according to the impact speed, material and point of contact.
   **Camera smoothing** steadies steering between tracking samples and **Jet tilt response**
   controls how quickly the jet banks and pitches. Rebuild flight
-  scenery with `python3 tools/blender/jetstream_course.py`.
+  scenery with `python3 tools/blender/jetstream_course.py`. Run `python3 tools/blender/jetstream_hazards.py`
+  to bake the 24 side obstacles, 12 low and high barriers and their compound collision boxes together.
   Every act has a checkpoint in the middle, and the game goes on from there next time. One level
   takes 12 minutes; adjust **Length of a level**, the goals, **Running speed**, **Steering
   look-ahead** and **Trail Dash · Jet Flight** settings in Settings, and **3D picture detail** in
@@ -54,7 +64,7 @@ Everything runs on the phone. Video is never saved or uploaded.
   friend ahead, who jumps over the ball, ducks under the rocket or steps away from the bomb. A hit
   costs coins and time but no heart.
   Up to four players can run or fly together. The screen splits into one view per player as they join,
-  and everybody takes their own roads or canyons. The coins, the animals, the boss and the flight
+  and everybody takes their own roads or flight paths. The coins, the animals, the boss and the flight
   gates are a team effort; the mission grows with every friend (**Extra mission per friend**).
 - **Freeze Dance**: dance to a synthesized beat, then hold still when the music stops. Up to four players.
 - **Penguin Parade**: lean with both feet planted to collect fish and avoid snowbanks. Solo.
