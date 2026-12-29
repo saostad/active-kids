@@ -75,6 +75,46 @@ class TrailWorldTest {
     }
 
     @Test
+    fun railDistrictsHaveSwitchesAndStuntsAndRenderTheirOwnVehicles() {
+        for ((zone, meshes) in listOf(
+            TrailZone.SNOW_METRO to listOf("z5c", "z5e"),
+            TrailZone.COPPER_MINE to listOf("z7c", "z7d"),
+        )) {
+            val rails = TrailPlan(4, speed, 150f, 214f, 275f, zone)
+            val sections = rails.between(0f, 1800f)
+            assertTrue(zone.name, sections.any { it.splits })
+            assertTrue(zone.name, sections.any { it.kind == TrailSpecial.BIG_JUMP })
+            assertEquals(if (zone == TrailZone.SNOW_METRO) TrailSpecial.HIGH_ROAD else TrailSpecial.FORK, sections.first().kind)
+            val world = TrailWorld(TrailCourse(Random(4), rails), 4)
+            val runners = listOf(runner(TrailRoad.MAIN, 0f))
+            world.start(zone, TrailLook.Light.DAY, 0f)
+            world.advance(16, 0f, zone, TrailLook.Light.DAY, null, TrailLook.Light.DAY, TrailRoad.MAIN, runners, boosting = false)
+            val frame = world.frame(0f, 0L, 0f, emptyList(), runners, TrailSparks(Random(1)), 0f to 0f, TrailRoad.MAIN)
+            assertTrue(zone.name, meshes.all { it in frame.meshes })
+        }
+    }
+
+    @Test
+    fun passingTrainsAndMissedGoldCannotCoverTheChaseCamera() {
+        val world = TrailWorld(TrailCourse(Random(4), plan), 4)
+        val zone = TrailZone.SNOW_METRO
+        val runners = listOf(runner(TrailRoad.MAIN, 0f))
+        world.start(zone, TrailLook.Light.DAY, 0f)
+        world.advance(16, 0f, zone, TrailLook.Light.DAY, null, TrailLook.Light.DAY, TrailRoad.MAIN, runners, boosting = false)
+        fun visible(mesh: String, side: Float, ahead: Float): Boolean {
+            val items = listOf(TrailWorld.Item(mesh, side, 0f, ahead))
+            return mesh in world.frame(0f, 0L, 0f, items, runners, TrailSparks(Random(1)), 0f to 0f).meshes
+        }
+        for (mesh in listOf("block5", "block7")) {
+            assertTrue(visible(mesh, 0f, 1f))
+            assertTrue(visible(mesh, TrailWorld.LANE, -2f))
+            assertTrue(!visible(mesh, 0f, -2f))
+        }
+        assertTrue(visible("ring", 0f, 1f))
+        assertTrue(!visible("ring", 0f, -5f))
+    }
+
+    @Test
     fun everyPictureIsCompleteAndUsesMeshesThatExist() {
         val meshes = meshNames()
         val used = HashSet<String>()

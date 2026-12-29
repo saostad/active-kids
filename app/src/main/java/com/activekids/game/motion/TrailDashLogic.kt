@@ -114,9 +114,9 @@ enum class TrailZone private constructor(
     SKY_SANCTUARY("CLOUD TEMPLE", "معبد ابرها", "Floating Ruins & Clouds", "خرابه‌های معلق میان ابرها"),
     NEON_SPEEDWAY("MYSTIC GROVE", "بیشه جادویی", "Moonlit Jungle & Temple Ruins", "جنگل مهتابی و معبد کهن"),
     GLACIER_PASS("GLACIER PASS", "گذرگاه یخی", "Ice Peaks", "قله‌های یخی", 0xFF93E5FF, 0xFF152D57, TrailObstacleKind.BOULDER),
-    SUNSET_CANYON("SUNSET CANYON", "دره غروب", "Red Rock Mesas", "صخره‌های سرخ غروب", 0xFFFFAF67, 0xFF4A162A, TrailObstacleKind.LOG),
+    SNOW_METRO("SNOWLINE EXPRESS", "قطار شهر برفی", "Platforms & Rooftops", "سکو و سقف قطار", 0xFF47D9FC, 0xFF12356A, TrailObstacleKind.BOULDER),
     LANTERN_HARBOR("LANTERN HARBOR", "بندر فانوس", "Night Docks", "اسکله شبانه", 0xFFFFCF85, 0xFF123238, TrailObstacleKind.VINE),
-    CRYSTAL_CAVERNS("CRYSTAL CAVERNS", "غارهای بلورین", "Underground Spires", "مناره‌های زیرزمینی", 0xFFD3A6FF, 0xFF2D1856, TrailObstacleKind.BOULDER),
+    COPPER_MINE("COPPER RUN", "واگن معدن مس", "Ride the mine rails", "ریل‌های زیرزمینی", 0xFFFFBC4A, 0xFF482431, TrailObstacleKind.VINE),
     STARLIGHT_CIRCUIT("STARLIGHT CIRCUIT", "پیست ستارگان", "Orbital Skyline", "افق کهکشانی", 0xFFFF91D2, 0xFF15163C, TrailObstacleKind.VINE),
     JETSTREAM("JETSTREAM SKY", "پرواز جت", "Supersonic Canyon Flight", "پرواز مافوق صوت در دره‌ها", 0xFF35E6FF, 0xFF102448, TrailObstacleKind.BOULDER, flight = true);
 
@@ -573,7 +573,7 @@ internal class TrailDashLogic(
     val aim: Pair<TrailSection, TrailRoad>?
         get() {
             val here = place
-            val next = plan?.after(here) { it.splits }?.takeIf { it.start - here < AIM_METRES } ?: return null
+            val next = plan?.after(here, within = AIM_METRES) { it.splits } ?: return null
             return next to choose(next)
         }
 
@@ -1402,12 +1402,19 @@ internal class TrailDashLogic(
             }
 
             val first = spawnIndex == 0
-            val twoObstacles = !first && ((intensity == 2 && random.nextFloat() < 0.45f) || (intensity >= 3 && random.nextFloat() < 0.60f))
+            val metro = currentZone == TrailZone.SNOW_METRO
+            val mine = currentZone == TrailZone.COPPER_MINE
+            val twoObstacles = !first && (metro || (intensity == 2 && random.nextFloat() < 0.45f) || (intensity >= 3 && random.nextFloat() < 0.60f))
             val allLanes = TrailLane.entries
             val heartRow = !first && runnersMissingHearts.isNotEmpty() && nextArrivalMs >= nextHeartAtMs
             val openLane = when {
                 first -> TrailLane.LEFT
                 heartRow -> TrailLane.CENTER
+                metro -> when (spawnIndex % 4) {
+                    1 -> TrailLane.RIGHT
+                    3 -> TrailLane.LEFT
+                    else -> TrailLane.CENTER
+                }
                 else -> allLanes[random.nextInt(allLanes.size)]
             }
             val blockedLanes = if (first) {
@@ -1426,6 +1433,13 @@ internal class TrailDashLogic(
             for (obsLane in blockedLanes) {
                 val kind = when {
                     first && startMs == 0L -> TrailObstacleKind.LOG
+                    metro && obsLane == blockedLanes.first() -> TrailObstacleKind.BOULDER
+                    metro -> if (spawnIndex % 2 == 0) TrailObstacleKind.LOG else TrailObstacleKind.VINE
+                    mine -> when ((spawnIndex + obsLane.ordinal) % 3) {
+                        0 -> TrailObstacleKind.LOG
+                        1 -> TrailObstacleKind.VINE
+                        else -> TrailObstacleKind.BOULDER
+                    }
                     wave > 3 && obsLane == blockedLanes.first() && random.nextBoolean() -> currentZone.signature
                     (intensity >= 2 || stage != null) && random.nextFloat() < 0.28f -> TrailObstacleKind.VINE
                     random.nextBoolean() -> TrailObstacleKind.LOG
@@ -1439,12 +1453,12 @@ internal class TrailDashLogic(
                 pendingItems.addLast(TrailTrackItem(TrailLane.CENTER, TrailTrackItemKind.HEART, nextArrivalMs))
                 nextHeartAtMs = nextArrivalMs + checkNotNull(heartIntervalMs)
             } else if (!first) {
-                if (hurdleLane != null && random.nextFloat() < 0.65f) {
+                if (!metro && hurdleLane != null && random.nextFloat() < 0.65f) {
                     for (offset in listOf(-180L, -90L, 0L, 90L, 180L)) {
                         val t = (nextArrivalMs + offset).coerceAtLeast(courseMs + 1L)
                         pendingCoins.addLast(TrailCoin(hurdleLane, t, elevated = true))
                     }
-                } else if (random.nextFloat() < 0.72f) {
+                } else if (metro || random.nextFloat() < 0.72f) {
                     for (offset in listOf(-240L, -120L, 0L, 120L, 240L)) {
                         val t = (nextArrivalMs + offset).coerceAtLeast(courseMs + 1L)
                         pendingCoins.addLast(TrailCoin(openLane, t, elevated = false))

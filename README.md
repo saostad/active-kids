@@ -27,13 +27,18 @@ Everything runs on the phone. Video is never saved or uploaded.
   holes, and duck under birds. The road splits: your side picks the coin road, the turbo road or the
   cave, and a jump at the right spot leads to the road in the sky. There are flights over gorges,
   loops, springs, pots, and animals to free. The first act of a ground level collects coins, the
-  second frees animals, and the third ends with a boss. On World 9 flight stages, every player's
+  second frees animals, and the third ends with a boss. In World 5 **Snowline Express**, dodge
+  oncoming trains, duck under signals and jump onto the elevated route over the train roofs.
+  In World 7 **Copper Run**, ride a mine cart, switch tracks and jump the broken rails.
+  Run `python3 tools/blender/trail_rail.py` to rebuild the railway models in the existing world.
+  On World 9 flight stages, every player's
   chosen character sprints down the runway, leaps into their colour-matched fighter jet and blasts
   off into a different route. Lean or step to steer, spread both arms to boost and lower them
   near the edge to recharge. Rebuild the score and turbine sounds with `python3 tools/audio/jetstream.py`.
   In **9-1**, steer past the sandstone towers, then follow a river through jungle ruins.
-  In **9-2**, weave through the wide openings between the icebergs and enter the crystal caverns.
-  In **9-3**, fly between satellites and through the reactor. Missing a bonus relay costs boost.
+  In **9-2**, weave between icebergs, then skim the harvest road past windmills and combines.
+  Duck to collect the low gold trails. In **9-3**, fly between satellites, then dive into a coral
+  garden and jump to reach the last gold pickup on rising trails. Missing a bonus relay costs boost.
   In all three acts, jump over the low obstacles, duck under the hanging ones and kick to fire
   a rocket through a target shield. The coloured arrows show when to move. A check mark
   confirms the move will be held past the obstacle. **Jump and duck timing** adjusts the lead time.
@@ -102,7 +107,8 @@ They advance the game rules with simulated reaction delays, irregular frame inte
 moves. They check a route to a win for each game and cover the loss conditions.
 
 For Trail Dash, `TrailPictureTime` reports first frame, median and p95 render times separately
-for every ground level and flight sector. Compare the same view counts and heat conditions.
+for every ground level and flight sector. Add `-e flightOnly true` for just the six flight sectors.
+Compare the same view counts and heat conditions.
 The offscreen test includes GPU readback. To measure delivery during play, use the Perfetto
 commands in `tools/trail_pacing.sql` and compare gaps over 25 ms on the 60 Hz TV.
 

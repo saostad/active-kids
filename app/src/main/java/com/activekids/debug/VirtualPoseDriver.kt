@@ -356,7 +356,10 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                         else trailBody[slot].first.toward(game.flightTargetLean(slot) * torso, HOP_MS)
                     val spread = game.flightSpreadArms(slot) && (t + slot * 1.7f) % 5f < 3f
                     val reach = torso * if (spread) 1.4f else 0.45f
-                    val action = pilot?.race?.takeIf { it.actionTime && avoid == null }?.trick
+                    val row = pilot?.race?.takeIf { it.actionTime && avoid == null }
+                    val action = row?.trick ?: row?.rings?.bonusMove?.takeIf {
+                        it == FlightTrick.DIVE || row.arrivalMs < 2f * HOP_MS
+                    }
                     val kick = if (pilot?.race?.trick == FlightTrick.BREAK) action == FlightTrick.BREAK
                         else pilot?.moves?.held != null && (t + slot * .7f) % 2.4f in 0.4f..0.8f
                     val hipY = trailBody[slot].second.toward(baseHipY + when {

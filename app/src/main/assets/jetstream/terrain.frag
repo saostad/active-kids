@@ -30,10 +30,17 @@ void main() {
             c = mix(vec3(.014,.12,.24),vec3(.05,.54,.72),grain.g);
             c += vec3(.58,.82,.97)*shine+vec3(.17,.34,.38)*smoothstep(.6,.85,swell.x);
         } else if (zone == 4) {
-            float crack = abs(grain.g-.48);
-            c = mix(vec3(.018,.09,.24),vec3(.08,.45,.71),grain.r);
-            c += vec3(.32,.9,1.)*(1.-smoothstep(0.,.023,crack))*.48;
-            c += vec3(.08,.45,.64)*smoothstep(4.,12.,side);
+            vec3 field = mix(vec3(.25,.47,.10),vec3(.86,.76,.19),grain.x);
+            vec3 asphalt = vec3(.24,.24,.30)*(.78+.36*grain.z);
+            float markings = (1.-smoothstep(.09,.21,abs(side-4.))) * step(.36,fract(world.z/11.));
+            asphalt += vec3(.71,.70,.64)*markings;
+            asphalt += vec3(.85,.49,.04)*(1.-smoothstep(.08,.24,abs(side-11.45)));
+            c = mix(asphalt,field,smoothstep(11.9,12.25,side));
+        } else if (zone == 5) {
+            vec2 seabed = world.xz*.037;
+            float pattern = texture(noiseMap,seabed+flight.y*vec2(.023,-.04)).g;
+            float pool = 1.-smoothstep(.0,.064,abs(pattern-.53));
+            c = mix(vec3(.018,.18,.33),vec3(.17,.71,.69),grain.g)+vec3(.11,.28,.24)*pool;
         } else if (zone == 2) {
             vec2 ripple = texture(noiseMap,world.xz*vec2(.026,.067)+flight.y*vec2(.018,.025)).gb;
             float surf = smoothstep(.24,.84,grain.x*.6+ripple.y*.4);
@@ -48,13 +55,6 @@ void main() {
             c += vec3(.37,.20,.91)*(1.-smoothstep(.06,.28,dash))*smoothstep(5.,9.,side);
         }
         c *= shade*(1.-.50*smoothstep(10.,18.,side));
-        if (zone == 5) {
-            float rib = abs(mod(world.z+8.,16.)-8.);
-            float lamp = pow(1.-rib*.125,2.);
-            c *= .64+.36*smoothstep(.2,2.7,rib);
-            c += vec3(.83,.21,.025)*lamp*exp2(-.45*abs(side-11.5));
-            c += vec3(.01,.23,.67)*(1.-lamp)*exp2(-1.12*abs(side-5.+(grain.x-.5)*1.2));
-        }
         // Cast shadow and exhaust reflection follow the same pose as the hull.
         vec2 delta = world.xz-vec2(flight.z*12.,flight.x);
         float lift = max(0.,craft.y+altitude+deck);
@@ -71,9 +71,28 @@ void main() {
         }
         // Thin continuous filaments with luminous runway markers.
         float dash = 1.-smoothstep(2.,3.,abs(mod(world.z,12.)-6.));
-        vec3 rail = zone==5 ? vec3(1.,.32,.085) : vec3(.19,.78,1.);
+        vec3 rail = zone==4 ? vec3(1.,.65,.085) : vec3(.19,.78,1.);
         float strength = zone == 1 || zone == 2 ? .3 : 1.;
         c += rail*(.32+.68*dash)*(exp2(-stripe*6.)+.34*exp2(-stripe*1.9))*(1.+.5*flight.w)*strength;
+    } else if (material >= 16) {
+        // Barn, timber, leaves, wheat, then the coral garden.
+        vec3 colors[13] = vec3[13](
+            vec3(.85,.13,.095),vec3(1.,.95,.82),vec3(.39,.18,.08),vec3(.33,.66,.11),
+            vec3(1.,.71,.09),vec3(.11,.23,.32),vec3(.2,.63,.8),vec3(.98,.13,.39),
+            vec3(.98,.45,.11),vec3(.045,.26,.43),vec3(.06,.73,.52),vec3(1.,.80,.14),vec3(.21,.61,.61));
+        c = colors[material-16]*(.48+.66*lighting);
+        vec2 paintUV = vec2(world.x+world.z,world.y);
+        float grain = texture(surfaceMap,paintUV*.081).g;
+        c *= .83+.29*grain;
+        if (material==16 || material==18) {
+            float planks = abs(fract(paintUV.x*.82)-.5);
+            c *= 1.-.22*smoothstep(.43,.5,planks);
+        }
+        c *= .68+.32*smoothstep(-2.,6.,world.y);
+        if (zone == 5) {
+            float beam = texture(noiseMap,world.xz*.028+vec2(.0,flight.y*.031)).x;
+            c += vec3(.07,.22,.25)*smoothstep(.57,.83,beam);
+        }
     } else if (material == 1 || material == 15) {
         vec2 q = vec2(world.x+world.z,world.y*2.);
         vec3 grain = texture(noiseMap,q*.016).rgb;
@@ -90,9 +109,6 @@ void main() {
             c = mix(vec3(.52,.155,.13),vec3(.99,.53,.24),.23+.49*h+.28*grain.g);
             c += vec3(.19,.115,.046)*(vein+.85*top);
             c = mix(c,vec3(1.,.68,.34),h*h*.56);
-        } else if (zone == 4) {
-            c = mix(vec3(.018,.052,.20),vec3(.07,.50,.67),grain.x*.69+top*.28);
-            c += vec3(.08,.20,.55)*smoothstep(4.,20.,world.y)*grain.y;
         } else if (zone == 1) {
             float frost = smoothstep(.52,.84,grain.z*.5+.50*h+.35*top);
             c = mix(vec3(.07,.25,.55),vec3(.39,.89,1.),.34*grain.y+.54*h+.16*vein);
@@ -127,13 +143,8 @@ void main() {
         c *= .47+.53*smoothstep(.0,4.,v);
         c += vec3(.035,.11,.32)*smoothstep(10.,16.,world.y);
     } else if (material == 12) {
-        if (zone == 4) {
-            c = mix(vec3(.06,.36,.58),vec3(.28,1.,1.24),lighting);
-            c += vec3(.13,.41,.48)*pow(.5+.5*sin(world.y*.78+flight.y*1.7),6.);
-        } else {
-            vec2 q = abs(fract(world.xy*vec2(.45,1.1))-.5);
-            c = vec3(.13,.14,.46)+vec3(.44,.56,.74)*smoothstep(.43,.5,max(q.x,q.y));
-        }
+        vec2 q = abs(fract(world.xy*vec2(.45,1.1))-.5);
+        c = vec3(.13,.14,.46)+vec3(.44,.56,.74)*smoothstep(.43,.5,max(q.x,q.y));
     } else if (material == 13) {
         c = vec3(1.4,.71,.12)*(.92+.3*sin(flight.y*3.));
     } else if (material == 14) {
@@ -142,11 +153,6 @@ void main() {
         float panel = abs(fract(world.z*.25)-.5);
         c = vec3(.32,.36,.57)*(.34+.78*lighting)*(.72+.28*smoothstep(.0,.055,panel));
         c += vec3(.48,.16,.04)*exp2(-.46*abs(world.y-1.));
-        if (zone==5) {
-            c *= .48+.4*texture(surfaceMap,vec2(world.x+world.z,world.y)*.11).g;
-            c += vec3(.98,.21,.06)*exp2(-2.*abs(side-13.45));
-            c += vec3(.02,.36,.91)*exp2(-.75*abs(world.y-16.));
-        }
     } else {
         c = material == 3 ? vec3(.28,1.,1.65) : vec3(1.55,.64,.09);
     }

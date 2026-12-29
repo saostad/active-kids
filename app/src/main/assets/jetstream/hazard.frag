@@ -13,7 +13,7 @@ void main() {
     vec3 key = normalize(vec3(.62,.76,.45));
     float sun = max(0.,dot(normal,key));
     float rim = pow(1.-min(1.,abs(normal.z)),3.);
-    bool mechanical = zone == 3 || zone == 5;
+    bool mechanical = zone == 3;
     vec3 ambient = zone==0 ? vec3(.94,.66,.64) : vec3(.59,.77,1.);
     vec3 c = albedo*(.64*ambient+.39+sun*.54)*(.67+.69*detail)*visibility;
     c += vec3(.24,.46,.73)*rim*.67*visibility;

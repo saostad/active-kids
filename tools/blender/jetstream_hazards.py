@@ -103,24 +103,8 @@ def crystal(x,z,r,h,dx,color):
     pillar(x+dx*.69,h*.69-.1,z,r*.78,h*.31,WHITE if color==ICE else ICE,0,dx*.31,6)
 
 
-def ice(i,cave):
-    if cave and i==0:
-        # A glowing geode in a broken, hexagonal shell.
-        for r,z,c,f in [(5,0,INDIGO,0),(4.7,-.4,TEAL,0),(4.1,-.8,WHITE,0),(3.9,-1,INDIGO,0),
-                        (3.1,-1.3,TEAL,0),(2.7,-1.5,IRON,0),(1.8,-1.7,ICE,LAMP)]:
-            disc(0,4,z,r,c,f,8)
-        for s in (-1,1):
-            crystal(s*3.5,-1.8,1.48,5.7,s*.68,TEAL)
-    elif cave and i==1:
-        # Cracked frozen ribs joining the cavern ceiling.
-        for j in range(3):
-            x = (j-1)*3
-            pillar(x,0,0,2,15,INDIGO,.78,j*.4,6)
-            for h in (2,7,12):
-                pillar(x,h,-.2,2,.54,ICE,.98,0,6,LAMP)
-        for j in range(6):
-            pillar(-4+j*1.45,10,-1.9,.82,-2-j%3,WHITE,.04)
-    elif i==0:
+def ice(i):
+    if i==0:
         pillar(0,-.35,0,5,2.6,TEAL,.96)
         for j in range(5):
             crystal((j-2)*1.5,(j%2)*1.6-1,1.65,[5,8,12,6,8][j],(j-2)*.42,ICE if j%2 else INDIGO)
@@ -132,7 +116,7 @@ def ice(i,cave):
             box(x+.5,5+j*2,0,3.7,.68,3.9,WHITE,-.15)
         for j in range(5):
             crystal(-3+j*1.35,-2,.81,2+j%3,-.45,ICE)
-    elif i==2 and not cave:
+    elif i==2:
         # Icebreaker, head on, with portholes, wheelhouse and radio mast.
         for y,w,h,z,c in [(1,8,2,-.2,IRON),(2.4,9.9,1.65,-.2,RED),(3.42,10,.44,-.2,WHITE),
                           (4.45,6,1.85,.3,WHITE),(5.8,6.9,1.1,.3,IRON),(6.54,7.4,.42,.3,GOLD)]:
@@ -143,7 +127,7 @@ def ice(i,cave):
         box(0,8,0,.25,3,.28,IRON)
         box(0,8.5,0,3,.18,.28,WHITE)
         box(0,9.6,0,.41,.44,.46,RED,flags=LAMP)
-    elif i==3 and not cave:
+    else:
         # Striped lighthouse on a low island.
         pillar(0,0,0,5,3.35,INDIGO,.92)
         pillar(0,3.35,0,4.7,.48,WHITE,.86)
@@ -152,24 +136,6 @@ def ice(i,cave):
         pillar(1,10.15,0,2,.46,IRON)
         pillar(1,10.6,0,1.5,1.55,GOLD,flags=LAMP)
         pillar(1,12.15,0,2,1,RED,.12)
-    elif i==2:
-        # Buried expedition rover with a conical drill.
-        box(0,2.2,0,8,4.4,4,GOLD)
-        box(0,5,0,6,1.7,3,IRON)
-        box(0,5,-1.6,5.5,1.1,.2,TEAL)
-        for s in (-1,1):
-            box(3.8*s,1.8,-.5,2.4,3.6,4.5,IRON)
-            for j in range(4):
-                box(3.8*s,.55+j*.8,-2.85,2.3,.25,.22,STEEL)
-        disc(0,2,-2.7,1.95,STEEL)
-        disc(0,2,-3,1.45,INDIGO)
-        disc(0,2,-3.2,.72,ICE,LAMP)
-    else:
-        # A curtain of icicles, joined by a translucent frozen fall.
-        box(0,6,1,9.85,14,1.8,TEAL)
-        for j in range(6):
-            pillar(-4+j*1.56,15,-.6,1.08,-10-j%4,ICE if j%2 else WHITE,.05)
-            crystal(-4+j*1.56,-.7,1,3+(j%3)*1.5,.2,INDIGO)
 
 
 def crown(x,y,z,s):
@@ -238,8 +204,8 @@ def jungle(i):
         crown(0,7,-1,1.48)
 
 
-def orbital(i,interior):
-    if not interior and i==0:
+def orbital(i):
+    if i==0:
         # A free-floating sentry with an incandescent eye and rotating fins.
         for j in range(8):
             a=tau*j/8
@@ -251,7 +217,7 @@ def orbital(i,interior):
         for s in (-1,1):
             box(s*3.9,2,0,2.2,3,1,IRON)
             box(s*3.9,2,-.64,1.5,1,.2,RED,flags=LAMP)
-    elif not interior and i==1:
+    elif i==1:
         # A stranded lander with a glass cockpit and double booster pods.
         pillar(0,1,0,3.55,3.6,WHITE,.83)
         pillar(0,4.6,0,3,2.3,TEAL,.6)
@@ -260,7 +226,7 @@ def orbital(i,interior):
             pillar(s*3.9,1,0,1.1,5,RED,.8)
             pillar(s*3.9,.1,0,.98,.9,IRON,.8)
             box(s*1.6,2.5,-3,1.4,.55,1,ICE,flags=LAMP)
-    elif not interior and i==3:
+    elif i==3:
         # Damaged solar sail tilted across the docking rail.
         for j in range(4):
             for k in range(4):
@@ -269,28 +235,6 @@ def orbital(i,interior):
                 box(x*.94-y*.34,4+x*.34+y*.94,-.32,1.8,.1,.2,ICE,.35,LAMP)
         disc(0,4,-1,2,IRON)
         disc(0,4,-1.35,1.3,RED,LAMP)
-    elif i==0:
-        # A turbine in its housing. Only the blades turn inside the rim.
-        box(0,1,0,8.6,2,3,IRON)
-        for radius,z,color,f in [(5,0,STEEL,0),(4.7,-.15,RED,LAMP),(4.39,-.4,IRON,0)]:
-            disc(0,5,z,radius,color,f,32)
-        for j in range(9):
-            a=j*tau/9
-            box(2.51*cos(a),5+2.51*sin(a),-.68,3.3,.79,.32,WHITE if j%3 else GOLD,a+.24,ROTOR)
-        disc(0,5,-1.2,1.3,STEEL)
-        disc(0,5,-1.45,.88,ICE,LAMP)
-    elif i==1:
-        for j in range(3):
-            x = 0 if j==0 else -2.4 if j==1 else 2.4
-            w = 10 if j==0 else 4.8
-            y = 1.6 if j==0 else 4.9
-            box(x,y,0,w,3.2,3,RED if j==1 else STEEL if interior else INDIGO)
-            for k in range(int(w)):
-                box(x-w/2+.5+k,y,-1.58,.18,2.96,.24,IRON)
-            for s in (-1,1):
-                box(x,y+s*1.42,-1.7,w,.27,.17,GOLD)
-            box(x,y,-1.82,1.25,1.25,.18,WHITE,pi/4)
-            box(x,y,-1.94,.84,.84,.18,RED,pi/4,LAMP)
     elif i==2:
         # Station core or communications satellite with panel wings.
         for s in (-1,1):
@@ -301,23 +245,95 @@ def orbital(i,interior):
         pillar(0,.16,0,2.07,6,IRON,.89)
         for j in range(4):
             pillar(0,1+j*1.47,0,2.15,.36,GOLD if j%2 else RED,flags=LAMP)
-        if interior:
-            pillar(0,6,0,1.5,4,ICE,flags=LAMP)
-            pillar(0,10,0,2.38,.85,STEEL)
-        else:
-            pillar(0,6,0,.38,2,STEEL)
-            pillar(0,7.5,0,.58,2,WHITE,6)
-            pillar(0,9,0,.15,2.2,RED,flags=LAMP)
+        pillar(0,6,0,.38,2,STEEL)
+        pillar(0,7.5,0,.58,2,WHITE,6)
+        pillar(0,9,0,.15,2.2,RED,flags=LAMP)
+
+
+def farms(i):
+    if i==0:
+        # A stack of baled straw. Bands bind each individual bale.
+        for j in range(3):
+            for k in range(3-j):
+                x,y=(k-1+j*.5)*3.25,1.28+j*2.57
+                box(x,y,0,3.25,2.55,3,GOLD if k%2 else SAND)
+                for sign in (-1,1):
+                    box(x+sign*.88,y,0,.16,2.61,3.06,BARK)
+    elif i==1:
+        pillar(0,0,0,4,12,RED,n=12)
+        for y in (1,7,11):
+            pillar(0,y,0,4.09,.46,WHITE,n=12)
+        pillar(0,12,0,4.5,3,STEEL,.1,n=12)
+        for x in (-.9,.9):
+            box(x,6,-4.05,.15,12,.24,IRON)
+        for j in range(11):
+            box(0,.7+j,-4.2,1.9,.14,.14,WHITE)
+    elif i==2:
+        # A combine with wide tyres, a threshing drum and an amber beacon.
+        box(0,3,0,6.4,3.1,5,LEAF)
+        box(0,5,0,5.7,3.7,3.5,INDIGO)
+        box(0,5.61,-1.82,4.9,1.75,.19,TEAL)
+        box(0,6.9,0,6.2,.44,4,GOLD)
+        pillar(1.55,7,0,.48,.84,GOLD,flags=LAMP)
+        for sign in (-1,1):
+            box(3.59*sign,2.1,0,2.45,4.2,4,IRON)
+            for j in range(5):
+                box(3.59*sign,.37+.83*j,-2.1,2.42,.31,.29,STEEL)
+            disc(sign*2,3.7,-2.62,.55,WHITE,LAMP)
+        box(0,1.51,-3,10,1.6,1.39,RED)
+        for j in range(12):
+            box((j-5.5)*.81,1.31,-3.76,.27,1.95,.23,GOLD)
     else:
-        # Pair of magnetic coils and their pulsing curtain.
-        for x in (-4,4):
-            pillar(x,0,0,1,9,IRON)
-            for j in range(4):
-                pillar(x,1+j*2,0,1,.57,GOLD)
-            pillar(x,9,0,.85,1,RED,flags=LAMP)
-        box(0,3.6,0,7.7,7.2,.38,INDIGO if interior else STEEL)
-        for j in range(6):
-            box(0,.7+j*1.18,-.4,8,.18,.34,0xFF3474,flags=LAMP)
+        # Mill. Rotor pivot matches the vertex shader.
+        box(0,.48,0,10,.96,3.2,SHALE)
+        pillar(0,0,0,3.2,8,WOOD,.68)
+        for j in range(4):
+            a=j*pi/2
+            box(2.51*cos(a),5+2.51*sin(a),-3.1,4.5,1.05,.38,WHITE,a,ROTOR)
+            box(4.1*cos(a),5+4.1*sin(a),-3.41,1,1.03,.29,RED,a,ROTOR)
+        disc(0,5,-3.8,.87,GOLD)
+
+
+def reef(i):
+    if i==0:
+        # Branching coral on a limestone base.
+        pillar(0,-2,0,5,4,TEAL,.87)
+        for k in range(5):
+            x=(k-2)*1.8
+            h=5+2*cos(k*4)
+            pillar(x,.8,0,.57,h,0xE14464,.63)
+            for s in (-1,1):
+                pillar(x,1+h*.35,0,.42,1.42,0xFF8052,.72,s*.8)
+                pillar(x+s*.8,2.4+h*.35,0,.31,1.52,0xFFA12E,.45)
+    elif i==1:
+        # Salvage bell suspended on a chain.
+        pillar(0,1,0,4,5,GOLD,.77,n=12)
+        pillar(0,6,0,3.1,2,GOLD,.46,n=12)
+        for y in (1,1.62):
+            pillar(0,y,0,4.25,.3,IRON)
+        pillar(0,8,0,.39,15,IRON)
+        for r,z,c in [(2,-3.7,IRON),(1.7,-3.97,WHITE),(1.44,-4.2,INDIGO),(.95,-4.37,ICE)]:
+            disc(0,4.25,z,r,c)
+    elif i==2:
+        # A research sub, facing into the current.
+        for r,z,c in [(3.4,-1,GOLD),(3.02,-1.33,WHITE),(2.66,-1.65,TEAL),(2.1,-1.97,INDIGO)]:
+            disc(0,3.8,z,r,c)
+        for s in (-1,1):
+            disc(s*3.84,3,-1,1.14,RED)
+            disc(s*3.84,3,-1.43,.76,ICE,LAMP)
+        box(0,7.3,0,1.44,1.4,1.81,RED)
+        box(0,8.4,0,.35,2.2,.44,IRON)
+        box(0,9.43,-.33,.61,.68,1.3,GOLD)
+        box(0,5.33,-2.12,2.05,.35,.21,ICE,flags=LAMP)
+    else:
+        for j in range(3):
+            x=(j-1)*3
+            h=6+3*j
+            pillar(x,-3,0,1.63,h+3,JADE,.73,0,7)
+            for y in (1,h-1):
+                pillar(x,y,0,1.68,.66,ICE,flags=LAMP)
+            pillar(x,h,0,1.84,.73,TEAL)
+            pillar(x,h+.73,0,1.1,1.9,0xFF5245,.39)
 
 
 def barrier(name, high):
@@ -361,46 +377,57 @@ def barrier(name, high):
                 pillar(x,-.3,0,.53,3.35+.32*sin(j),JADE,1,0,5)
                 box(x,2.57,-.64,.68,.67,.26,GOLD,pi/4)
                 box(x,2.57,-.8,.38,.38,.15,TEAL,pi/4,LAMP)
-    elif name in ('frost','cavern'):
-        if name == 'frost':
+    elif name == 'farms':
+        # A split rail fence and the striped arm of a railway crossing.
+        for x in (-4.8,-2.4,0,2.4,4.8):
             if high:
-                # Steel dock crane and its hanging cargo net.
-                box(0,6.9,0,10,.63,1.7,GOLD)
-                for j in range(11):
-                    box(j-5,4.68,0,.084,4.79,.11,IRON)
-                for j in range(6):
-                    box(0,2.34+.8*j,0,10,.09,.1,STEEL)
-                for j in range(10):
-                    box(j-4.5,2.38,0,.97,.54,1.,RED if j%2 else WHITE)
+                box(x,5.3,0,.17,5,.41,STEEL)
             else:
-                for j in range(7):
-                    x = (j-3)*1.4
-                    y = 2.64+.33*sin(j)
-                    pillar(x,-.4,0,.85,y+.4,TEAL,.9,0,6)
-                    pillar(x,y,0,.81,.48,WHITE,.82,0,6)
+                box(x,1.68,0,.32,3.36,.55,WOOD)
+        for j in range(3):
+            box(0,2.42+j*.74 if high else .66+j*1.1,0,10,.48,.53,WHITE if high else SAND)
+        if high:
+            for i in range(10):
+                box(i-4.5,2.42,-.32,.46,.47,.17,RED,.27)
+            for x in (-3,0,3):
+                disc(x,3.48,-.48,.36,RED,LAMP)
+    elif name == 'reef':
+        for i in range(9):
+            x=i*1.08-4.32
+            if high:
+                pillar(x,10,0,.21,-7.37,TEAL,.91)
+                disc(x,2.94,-.34,.53,0xF06791 if i%2 else 0xE9336F)
+                disc(x,2.94,-.69,.23,ICE,LAMP)
+            else:
+                pillar(x,-1,0,.6,4+.42*sin(i),0xFF744F,.68)
+                pillar(x,2,0,.58,.35,0xFFD551)
+    elif name == 'frost':
+        if high:
+            # Steel dock crane and its hanging cargo net.
+            box(0,6.9,0,10,.63,1.7,GOLD)
+            for j in range(11):
+                box(j-5,4.68,0,.084,4.79,.11,IRON)
+            for j in range(6):
+                box(0,2.34+.8*j,0,10,.09,.1,STEEL)
+            for j in range(10):
+                box(j-4.5,2.38,0,.97,.54,1.,RED if j%2 else WHITE)
         else:
-            for j in range(13):
-                x = .75*(j-6)
-                if high:
-                    pillar(x,9,0,.57,-6.32+.57*cos(j*7),ICE if j%2 else TEAL,.03,0,6)
-                else:
-                    crystal(x,0,.55,3.28+.38*sin(j*5),.13,INDIGO if j%2 else ICE)
-    else:
+            for j in range(7):
+                x = (j-3)*1.4
+                y = 2.64+.33*sin(j)
+                pillar(x,-.4,0,.85,y+.4,TEAL,.9,0,6)
+                pillar(x,y,0,.81,.48,WHITE,.82,0,6)
+    elif name == 'salvage':
         y = 3.18 if high else 2.49
-        if name == 'salvage':
-            for j in range(5):
-                x = j*2-4
-                box(x,y,0,1.96,2.03,.58,INDIGO)
-                for k in range(4):
-                    box(x,y-.81+.54*k,-.33,1.94,.078,.08,TEAL,flags=LAMP)
-                box(x,y,-.45,.078,2.07,.13,STEEL)
-                box(x,y+(2.5 if high else -1.5),0,.3,3.2,.35,IRON)
-        else:
-            for j in range(3):
-                box(0,y+(j-1)*.68,0,10,.54,1.2,RED if j!=1 else STEEL)
-            for x in (-4,-2,0,2,4):
-                box(x,y,0,.6,2.19,1.82,IRON)
-                box(x,y,-.96,.28,1.65,.17,GOLD,flags=LAMP)
+        for j in range(5):
+            x = j*2-4
+            box(x,y,0,1.96,2.03,.58,INDIGO)
+            for k in range(4):
+                box(x,y-.81+.54*k,-.33,1.94,.078,.08,TEAL,flags=LAMP)
+            box(x,y,-.45,.078,2.07,.13,STEEL)
+            box(x,y+(2.5 if high else -1.5),0,.3,3.2,.35,IRON)
+    else:
+        raise ValueError(name)
 
 
 def shade_vertices(start):
@@ -468,11 +495,11 @@ def bake(name, geometry):
 if __name__ == '__main__':
     bake('mesa',mesa)
     # Same order as RallySector.
-    bake('frost',lambda i: ice(i,False))
+    bake('frost',ice)
     bake('jungle',jungle)
-    bake('salvage',lambda i: orbital(i,False))
-    bake('cavern',lambda i: ice(i,True))
-    bake('reactor',lambda i: orbital(i,True))
+    bake('salvage',orbital)
+    bake('farms',farms)
+    bake('reef',reef)
     path = out.parents[1]/'resources'/'jetstream'/'contact.bin'
     path.parent.mkdir(parents=True,exist_ok=True)
     path.write_bytes(colliders)

@@ -154,8 +154,8 @@ class TrailPictureTime : Instrumentation() {
         val flip = Matrix().apply { setScale(1f, -1f) }
         for (sector in RallySector.entries) {
             val route = when (sector) {
-                RallySector.FROST, RallySector.CAVERN -> FlightRoute.SLALOM
-                RallySector.SALVAGE, RallySector.REACTOR -> FlightRoute.STATION
+                RallySector.FROST, RallySector.FARMS -> FlightRoute.SLALOM
+                RallySector.SALVAGE, RallySector.REEF -> FlightRoute.STATION
                 else -> FlightRoute.CANYON
             }
             val rules = com.activekids.settings.AppSettings()

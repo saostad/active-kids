@@ -163,33 +163,87 @@ def fjord():
             box(side*13.4, 1.62, z, .44, .35, .44, BEACON)
 
 
-def vault(steps, section, material):
-    last = None
-    for z in range(0, 769, 8):
-        row = [(x, y, z) for x,y in section(z%768)]
-        if last:
-            for i in range(steps):
-                quad(last[i],row[i],row[i+1],last[i+1],material, .8+.2*(i%2))
-        last = row
+# Agricultural valley and submerged research preserve. The material ids for
+# these two worlds are local to their own shader palettes, starting at 16.
+def farms():
+    floor(115)
+    for side in (-1,1):
+        for z in range(0,768,12):
+            box(14*side,1,z,.44,2.2,.44,17)
+            box(14*side,1.41,z+6,.32,.36,12,17)
+            box(14*side,.78,z+6,.3,.25,12,18)
+            x = side*r(18,34)
+            box(x,2,z,1.05,5,1.2,18)
+            rock(x,4,z,3.4,r(4,9),4,19 if z%36 else 20,7)
+            for offset in (0,4,8):
+                box(side*61,.55,z+offset,46,1.01,2.5,20)
+        for z in range(36 if side<0 else 94,768,128):
+            x = side*29
+            # Pitched barn, crossed white door straps, loft window and grain silo.
+            box(x,6,z,18,13,22,16)
+            for sign in (-1,1):
+                box(x+sign*5,14.4,z,12,.78,24,21,-sign*.55)
+                box(x+sign*9,6,z-11.3,.8,12,.75,17)
+                box(x+sign*6,6,z-11.3,2.25,2.8,.76,22)
+            box(x,13.1,z,11,4,21.8,16)
+            box(x,4,z-11.4,8,8,.46,18)
+            for angle in (-.78,.78):
+                box(x,4,z-11.7,.49,10.46,.31,17,angle)
+            box(x,11.1,z-11.45,18.5,.58,.3,17)
+            box(x,13,z-11.1,2.5,2.65,.49,22)
+            box(x+side*14,10,z,6,20,6,17)
+            rock(x+side*14,19,z,5,6,5,21,8,True)
+            for j in range(4):
+                rock(side*(52+j*14),0,z+j*17,24,r(14,39),39,19,10)
+            for j in range(3):
+                box(side*(18+j*2),1.26,z+32+j*2,3.5,2.5+j,4.5,20)
+            # A four-bladed wind pump above the wheat.
+            x = side*33
+            box(x,10,z+49,3,22,3,17)
+            for j in range(4):
+                angle = math.pi*.5*j+.64
+                box(x+6*cos(angle),20+6*sin(angle),z+47,12,1.9,.49,29,angle)
+                box(x+10*cos(angle),20+10*sin(angle),z+46.7,2.5,2,.32,30,angle)
 
 
-def cavern():
-    floor(34)
-    def section(z):
-        a = z*math.tau/768
-        return [((23+3*sin(8*a+i))*cos(i*math.pi/14),
-                 (24+6*sin(6*a)+2*sin(17*a+i))*sin(i*math.pi/14)-2) for i in range(15)]
-    vault(14, section, CEILING)
-    for z in range(0, 768, 12):
-        for side in (-1, 1):
-            x = side*r(18,21)
-            needle(x, -1, z, 4, r(7,22), STONE, -side*r(0,3))
-            needle(x, 22, z+5, 3, -r(7,14), GLASS, -side*4)
-            for i in range(3):
-                needle(side*r(14,18), 0, z+r(-4,4), r(.38,1.3), r(2,7), GLASS, side*r(-.7,1.4))
-        if z%48 == 0:
-            for x in range(-10,11,4):
-                needle(x, 31, z, 2, -r(14,20), GLASS)
+def reef():
+    floor(115,-3)
+    for side in (-1,1):
+        for z in range(0,768,8):
+            box(12.5*side,-1.2,z+4,.38,.38,8,BLUE)
+            if z%32==0:
+                box(12.5*side,-2,z,1,4,1,25)
+                box(12.5*side,.37,z,1.2,.79,1.2,BLUE)
+            x = side*r(19,29)
+            rock(x,-3,z,6,r(7,18),8,25,7)
+            for j in range(4):
+                height=r(4,12)
+                stalk=side*r(15,23)
+                needle(stalk,-3,z+j*2,.91,height,26,r(-.8,.8))
+            if z%16==0:
+                for j in range(4):
+                    y=j*2
+                    rock(x+side*(j-4),y,z,3.7,1.35,3,23 if j%2 else 24,8)
+            if z%64==0:
+                for j in range(5):
+                    xx=side*r(16,35)
+                    yy=r(7,23)
+                    zz=z+r(2,24)
+                    # Schools of fish. Their fins and bodies share a swim phase.
+                    # Elliptical cross sections, with a slender tail and dorsal fin.
+                    prev = None
+                    for step, radius in [(-2.2,.05),(-.38,1.07),(.93,.94),(1.72,.54),(2,.05)]:
+                        pts = [(xx+step,yy+radius*cos(a*math.pi/4),zz+.59*radius*sin(a*math.pi/4)) for a in range(8)]
+                        if prev:
+                            join(prev,pts,27)
+                        prev=pts
+                    tri((xx-1.71,yy,zz),(xx-3.4,yy-1.3,zz),(xx-3.4,yy+1.3,zz),27)
+                    tri((xx-.82,yy+.84,zz),(xx-1.35,yy+1.69,zz),(xx+.54,yy+.82,zz),27)
+            if z%96==0:
+                rock(side*43,-4,z,16,r(22,48),23,25)
+                for j in range(3):
+                    box(side*(26+j*11),11,z+13,3,31-j*4,3,28)
+                box(side*37,24,z+13,26,3.6,4,28,side*-.18)
 
 
 def ruins():
@@ -244,34 +298,15 @@ def orbit():
                 box(x+side*25,y+13*i,z+60,8,8,45,PANEL)
                 box(x+side*25,y+13*i,z+37,5,4,2,BEACON)
 
-def reactor():
-    floor(19)
-    vault(5, lambda z: [(18,-2),(18,12),(11,19),(-11,19),(-18,12),(-18,-2)], PANEL)
-    for z in range(0,768,16):
-        for s in (-1,1):
-            box(s*15,7,z,3,15,2.2,METAL)
-            for h in (1.8,10.8):
-                box(s*15,h,z,4.4,1.3,3.1,PANEL)
-                box(s*15,h,z-1.61,2.9,.32,.14,BLUE)
-            for j in range(6):
-                box(s*14,8+j*.3,z-1.21,1,.14,.24,BASALT)
-            box(s*14.8,1,z+8,2,2,14,METAL)
-            box(s*14.8,1.8,z+8,2.1,.16,14,BEACON)
-            box(s*13.45,7,z,.35,12,1.2,AMBER if z%64 else BLUE)
-            box(s*12,15,z,3,10,2.2,METAL,s*.83)
-            for y in (2,5,8):
-                box(s*16.7,y,z+8,1.1,1.1,16,PIPE)
-            box(s*12, .5,z+8,.3,.3,16,BLUE)
-            box(s*8,17,z+8,1.8,2,16,COPPER)
-            box(s*5,17,z+8,1.1,.8,14,BLUE)
-        box(0,16,z,21,1.5,2,METAL)
-        if z%96 == 0:
-            for i in range(5):
-                box(0,13+i*.6,z+i*.5,28,.59,1,COPPER if i%2 else PANEL)
-            box(0,12.7,z,25,.32,.7,BEACON)
+# Independent seeds keep crop layout changes from reshaping the reef.
+for name, build in [('farms', farms), ('reef', reef)]:
+    rand.seed(name)
+    mesh = bytearray()
+    build()
+    save_sections(name, mesh)
 
-
-for name, build in [('frost',fjord),('cavern',cavern),('salvage',orbit),('reactor',reactor)]:
+rand.seed(123)
+for name, build in [('frost',fjord), ('salvage',orbit)]:
     mesh = bytearray()
     build()
     save_sections(name,mesh)

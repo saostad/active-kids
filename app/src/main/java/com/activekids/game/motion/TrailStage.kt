@@ -30,8 +30,8 @@ data class TrailStage(val zone: TrailZone, val act: Int) {
     val title: String get() {
         val name = if (!isFlight) zone.title else when (route) {
             FlightRoute.CANYON -> tr("Canyon to Canopy", "از دره تا جنگل")
-            FlightRoute.SLALOM -> tr("Ice Slalom", "مارپیچ یخی")
-            FlightRoute.STATION -> tr("Orbital Power Run", "مأموریت فضایی")
+            FlightRoute.SLALOM -> tr("Ice to Harvest", "از یخ تا دشت گندم")
+            FlightRoute.STATION -> tr("Orbit to Ocean", "از مدار تا اقیانوس")
         }
         return "$name $label"
     }
@@ -40,7 +40,7 @@ data class TrailStage(val zone: TrailZone, val act: Int) {
     internal val runwayZone: TrailZone
         get() = when {
             !isFlight -> zone
-            act == 1 -> TrailZone.SUNSET_CANYON
+            act == 1 -> TrailZone.EMERALD_COAST
             act == 2 -> TrailZone.GLACIER_PASS
             else -> TrailZone.STARLIGHT_CIRCUIT
         }
@@ -50,8 +50,8 @@ data class TrailStage(val zone: TrailZone, val act: Int) {
     /** First and second flight sectors flown in a flight act (switched at the midpoint checkpoint). */
     internal fun flightSector(afterCheckpoint: Boolean): RallySector = when (act) {
         1 -> if (afterCheckpoint) RallySector.JUNGLE else RallySector.MESA
-        2 -> if (afterCheckpoint) RallySector.CAVERN else RallySector.FROST
-        else -> if (afterCheckpoint) RallySector.REACTOR else RallySector.SALVAGE
+        2 -> if (afterCheckpoint) RallySector.FARMS else RallySector.FROST
+        else -> if (afterCheckpoint) RallySector.REEF else RallySector.SALVAGE
     }
 
     /** How crowded the road is, 1..3. The first level stays easy; from the third on it is full. */

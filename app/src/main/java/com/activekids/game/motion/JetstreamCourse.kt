@@ -21,8 +21,8 @@ internal enum class RallySector(
     FROST("frost", "Icebreaker Bay", "خلیج یخ‌شکن‌ها", 33f, 160f, 4f, 58f, .65f, 95f),
     JUNGLE("jungle", "Lost River", "رودخانهٔ گمشده", 14f, 66f, 3.5f, 38f, 1.2f, 76f),
     SALVAGE("salvage", "Orbital Docks", "اسکلهٔ مداری", 24f, 174f, 5f, 84f, 10f, 102f),
-    CAVERN("cavern", "Crystal Caves", "غارهای بلوری", 16f, 88f, 2f, 47f, 4.5f, 64f),
-    REACTOR("reactor", "Reactor Core", "قلب راکتور", 0f, 1f, 6f, 84f, 2f, 56f);
+    FARMS("farms", "Harvest Valley", "دشت گندم", 22f, 128f, 6f, 66f, 2.4f, 90f),
+    REEF("reef", "Sunken Gardens", "باغ‌های زیر آب", 13f, 88f, 4f, 46f, 4.5f, 87f);
 
     val title get() = tr(en, fa)
     fun bend(at: Float) = a * sin(at / wa) + b * sin(at / wb)
@@ -33,8 +33,8 @@ internal enum class RallySector(
         MESA -> .19f
         FROST -> .24f
         SALVAGE -> .16f
-        JUNGLE, CAVERN -> .115f
-        REACTOR -> .07f
+        JUNGLE, FARMS -> .115f
+        REEF -> .07f
     }
 
     fun rise(at: Float, ahead: Float, span: Float): Float {
@@ -92,7 +92,7 @@ internal data class RallyFrame(
     val trafficX: Float = run {
         val index = (gateNumber - 1).mod(4)
         val moving = when (sector) {
-            RallySector.FROST, RallySector.CAVERN -> index == 2 // icebreaker or tracked rover
+            RallySector.FROST, RallySector.FARMS, RallySector.REEF -> index == 2 // icebreaker, combine or submarine
             RallySector.SALVAGE -> index == 0 || index == 2 // sentry or satellite
             else -> false
         }
@@ -145,6 +145,7 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
         val bend = uniform("pathBend")
         val rise = uniform("pathRise")
         val accent = uniform("accent")
+        val pickupHeights = uniform("pickupHeights")
         val craft = uniform("craft")
         val lift = uniform("lift")
         val scale = uniform("meshScale")
@@ -278,9 +279,9 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
             }
             surfaces[sector] = when (sector) {
                 RallySector.MESA -> rock
-                RallySector.JUNGLE -> moss
-                RallySector.FROST, RallySector.CAVERN -> ice
-                RallySector.SALVAGE, RallySector.REACTOR -> alloy
+                RallySector.JUNGLE, RallySector.FARMS -> moss
+                RallySector.FROST -> ice
+                RallySector.SALVAGE, RallySector.REEF -> alloy
             }
             obstacles[sector] = Mesh("${sector.asset}_hazards", hazards = true)
             Mesh(sector.asset, sectioned = true)
@@ -375,7 +376,8 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
         frame.rings?.let { layout ->
             rings.use(frame, aspect)
             glUniform4f(rings.path, layout.lane * 12f, frame.remaining - frame.span * (1f - FlightRings.FIRST),
-                frame.span * FlightRings.STEP, FlightRings.RADIUS)
+                frame.span * FlightRings.STEP, layout.radius)
+            glUniform3f(rings.pickupHeights, layout.height(0), layout.height(1), layout.height(2))
             glDrawArraysInstanced(GL_TRIANGLES, 0, 32 * 8 * 6, FlightRings.COUNT * if (layout.both) 2 else 1)
         }
         if (frame.trick == FlightTrick.CLIMB || frame.trick == FlightTrick.RELAY) {

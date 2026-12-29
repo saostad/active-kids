@@ -1014,6 +1014,12 @@ internal class TrailFlightRun(
                 else -> tr("RIGHT →", "راست →")
             }
             ArcadeArt.drawDisplayText(canvas, direction, mid, radarY + 72f, 30f, Color.WHITE, outlineWidth = 4f)
+        } else if (!risk && race.rings?.bonusMove != null && race.actionTime) {
+            val low = race.rings?.bonusMove == FlightTrick.DIVE
+            val note = if (hints.show("flight-pickup-$slot-$low", race.checkpoint)) {
+                if (low) tr("↓ DUCK FOR GOLD", "↓ برای طلا بشین") else tr("↑ JUMP FOR GOLD", "↑ برای طلا بپر")
+            } else if (low) "↓" else "↑"
+            ArcadeArt.drawDisplayText(canvas, note, mid, radarY + 72f, 32f, 0xFFFFCE39.toInt(), outlineWidth = 4f)
         } else if (!risk && trick != null) {
             val breaking = trick == FlightTrick.BREAK
             val now = breaking || race.actionTime

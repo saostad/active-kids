@@ -20,6 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import trail_creatures  # noqa: E402
+import trail_rail  # noqa: E402
 
 TAU = 2 * math.pi
 
@@ -720,9 +721,8 @@ def scenery():
         "z2a": column(), "z2b": column(3.6, True), "z2c": temple(), "z2d": cloud(), "z2e": cliff(rgb("7ad069"), rgb("d8cdbb"), rgb("a39788"), 5, (8, 6, 8)), "z2f": tuft(rgb("58b85a"), rgb("ffd4ee")),
         "z3a": jungle_tree(2, 8.5), "z3b": mushroom(rgb("a94bff"), 2.6), "z3c": idol(), "z3d": jungle_tree(6, 6.4), "z3e": mushroom(rgb("22c8d8"), 1.5), "z3f": tuft(rgb("1b8a6b"), rgb("7dffc9")),
         "z4a": pine(7.5), "z4b": ice(3), "z4c": cliff(rgb("f4faff"), rgb("7cb7e0"), rgb("5b94c6"), 7, (9, 12, 9), False), "z4d": pine(5.2), "z4e": ice(9, count=5, height=3.6), "z4f": tuft(rgb("a7dcf5"), WHITE),
-        "z5a": mesa(2, [red, sand, plum]), "z5b": cactus(), "z5c": rock_arch(red, sand), "z5d": mesa(6, [sand, red], 7, 11), "z5e": cactus(), "z5f": tuft(rgb("a8823a"), rgb("ffd77a")),
         "z6a": lantern_post(), "z6b": pagoda(), "z6c": boat(), "z6d": lantern_post(), "z6e": pine(5.8, False), "z6f": tuft(rgb("2b6b5e"), rgb("ff9fb0")),
-        "z7a": crystals(3, rgb("c05bff")), "z7b": stalagmite(4, 8), "z7c": crystals(9, rgb("38d9ff")), "z7d": stalagmite(6, 10, True), "z7e": mushroom(rgb("ff5fd0"), 1.9), "z7f": ice(12, rgb("ff8af0"), .7, 4, .9),
+        **trail_rail.build(Mesh, rgb),
         "z8a": tower(2, 17, rgb("ff62bd")), "z8b": halo(rgb("59e6ff")), "z8c": tower(5, 11, rgb("ffd35c")), "z8d": halo(rgb("ff62bd")), "z8e": tower(11, 24, rgb("8f7dff"), rgb("191d42")), "z8f": ice(14, rgb("7f8dff"), .6, 3, .9),
     }
 

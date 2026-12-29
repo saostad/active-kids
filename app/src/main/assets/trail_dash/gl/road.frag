@@ -23,7 +23,7 @@ void main() {
     if (vRoad.z < 0.5) {
         float pattern = l.roadB.a;
         vec2 cell = vec2((x + 3.45) / 1.15, s / 1.5);
-        float check;
+        float check, side = 0., ties = 0.;
         if (pattern < 0.5) {
             // Checkerboard
             vec2 q = abs(fract(cell * 0.5) - 0.5) * 2.0 - 0.5;
@@ -36,6 +36,15 @@ void main() {
             vec2 q = fract(vec2(cell.x * 0.5 + mod(row, 2.0) * 0.5, s / 3.0));
             float gap = min(min(q.x, 1.0 - q.x) * 2.3, min(q.y, 1.0 - q.y) * 3.0);
             check = smoothstep(0.02, 0.11, gap) * (0.62 + 0.38 * texture(uNoise, vec2(floor(cell.x * 0.5 + mod(row, 2.0) * 0.5) * 0.17, row * 0.23)).r);
+        } else if (pattern > 2.5) {
+            // Gauge and sleeper spacing are shared with the three runner lanes.
+            side = abs(x - 2.3*floor(x/2.3+.5));
+            ties = line(fract(s)-.5,0.,.12) * (1.-smoothstep(.86,.94,side));
+            float rail = line(side,.61,.081);
+            float bed = texture(uNoise,vec2(s*.13,x*.31)).g;
+            check = (.21+.65*bed)*(1.-.43*ties);
+            glow = .12*rail;
+            gloss = .09+.76*rail;
         } else {
             // Panels with a line of light along their joints
             vec2 q = fract(vec2((x + 3.45) / 2.3, s / 6.0));
@@ -46,9 +55,14 @@ void main() {
         check = mix(check, 0.5, blur);
         base = mix(l.roadB.rgb, l.roadA.rgb, check);
         base *= 0.86 + 0.28 * texture(uNoise, vec2(x, s) * 0.071).g;
+        if (pattern > 2.5) {
+            base = mix(base,vec3(.34,.21,.17),ties*.84);
+            base = mix(base,vec3(.14,.20,.26),line(side,.61,.13));
+            base = mix(base,vec3(.78,.85,.94),line(side,.61,.061));
+        }
         // Lane lines and arrows that run ahead.
         float lanes = line(abs(x), 1.15, 0.045) * step(0.35, fract(s / 4.0) + blur);
-        base = mix(base, vec3(1.0), lanes * 0.8);
+        base = mix(base, vec3(1.0), lanes * 0.8 * (1.-step(2.5,pattern)));
         float arrow = fract((s - abs(fract((x + 3.45) / 2.3) - 0.5) * 1.7) / 12.0 - uEye.w * 0.9);
         float mine = (1.0 - smoothstep(0.95, 1.2, abs(x - uPlace.y))) * step(abs(float(vRibbon) - uPlace.x), 0.5);
         float sweep = smoothstep(0.90, 0.97, arrow) * step(arrow, 0.985);

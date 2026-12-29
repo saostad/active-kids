@@ -87,7 +87,7 @@ internal class TrailRun(
             first = (round.startMs + settings.runnerApproachSeconds * 1000f) * metresPerMs + every * 0.8f,
             // Behind the checkpoint of the last act only the boss is left.
             every = if (checkpointBefore && stage?.mission == TrailMission.BOSS) 0f else every,
-            branch = settings.runnerBranchSeconds * 1000f * metresPerMs,
+            branch = settings.runnerBranchSeconds * 1000f * metresPerMs, zone = stage?.zone,
         )
     }
     val trail = TrailDashLogic(
@@ -415,7 +415,11 @@ internal class TrailRun(
             passed += if (blasted || o.lane in struck && trail.onPath(o.road, o.arrivesAtMs)) {
                 val away = if (o.lane == TrailLane.CENTER) (if (Random.nextBoolean()) 1f else -1f) else o.lane.side / TrailWorld.LANE
                 sparks.burst(if (blasted) 34 else 22, o.lane.side, 1f, item.at, if (blasted) 0xFFF36B else 0xFFA03A, 7f, 0.24f, 620f, along = speed * 0.7f)
+                // A heavy train never tumbles through the sky like a loose hurdle.
+                if (item.railVehicle) continue
                 Passed(item, away * 7f, 8f, speed * 1.15f)
+            } else if (item.railVehicle) {
+                Passed(item, vs = -speed * ROLLS, fate = Fate.MISSED)
             } else Passed(item)
         }
         for (coin in coins.takeWhile { it.arrivesAtMs <= now }) {
@@ -537,7 +541,19 @@ internal class TrailRun(
         val own = (o.arrivesAtMs % 997L) / 997f * 6.28f + o.lane.ordinal
         val near = ((42f - ahead) / 28f).coerceIn(0f, 1f)
         val side = o.lane.side
-        val shown = when (o.kind) {
+        val shown = if (z == 5 || z == 7) {
+            val mesh = when (o.kind) {
+                TrailObstacleKind.BOULDER -> "block$z"
+                TrailObstacleKind.VINE -> "duck$z"
+                else -> "jump$z"
+            }
+            val cart = o.kind == TrailObstacleKind.BOULDER
+            val height = if (o.kind == TrailObstacleKind.VINE) 1.48f else 0f
+            // Lead faces are at the collision plane. Oncoming traffic travels
+            // down the same rail and reaches the runner at the scheduled time.
+            TrailWorld.Item(mesh, side, height, if (cart) there + ahead * ROLLS else there,
+                road = o.road, glow = if (cart) .08f * (1f + sin(t * 9f)) else 0f)
+        } else when (o.kind) {
             TrailObstacleKind.LOG -> {
                 val nearer = there + ahead * if (z in 4..6) ROLLS else 0f
                 fun rolling(mesh: String, radius: Float, bounce: Float) = TrailWorld.Item(
@@ -546,9 +562,7 @@ internal class TrailRun(
                 when (z) {
                     1 -> TrailWorld.Item("jump1", side + 0.22f * sin(t * 3f + own) * (1f - near * 0.5f), 0f, there, 1.05f, stride = 0.13f * sin(t * 16f + own), sway = 0.10f + 0.24f * near * abs(sin(t * 8f)), road = o.road)
                     4 -> TrailWorld.Item("jump4", side, 0.02f, nearer, 1.05f, yaw = 0.12f * sin(t * 4f + own), wing = 0.16f * sin(t * 15f + own), road = o.road)
-                    5 -> rolling("jump5", 0.55f, 0.40f)
                     6 -> rolling("jump6", 0.50f, 0f)
-                    7 -> TrailWorld.Item("jump7", side, 0f, there, 1.05f, glow = 0.12f + 0.12f * sin(t * 5f + own), halo = 0x9A6BFF, haloSize = 1.1f, road = o.road)
                     // Falls out of the sky and rolls on.
                     8 -> rolling("jump8", 0.5f, 0f).let { it.moved(height = it.height + ((ahead - 48f) * 0.55f).coerceAtLeast(0f)) }
                         .let { TrailWorld.Item(it.mesh, it.side, it.height, it.at, 1f, spin = it.spin, halo = 0xFF7A2E, haloSize = 1.5f, road = o.road) }
@@ -779,7 +793,7 @@ internal class TrailRun(
                 cue(SoundFx.Sfx.WHOOSH)
                 val kind = ev.road ?: return false
                 sparkle(26, ROAD_COLORS[kind.ordinal], 7f)
-                announce("${kind.label}!", middle, 320f, 0xFF000000.toInt() or ROAD_COLORS[kind.ordinal].toInt(), 66f, 1_100L)
+                announce("${kind.labelIn(trail.currentZone)}!", middle, 320f, 0xFF000000.toInt() or ROAD_COLORS[kind.ordinal].toInt(), 66f, 1_100L)
                 return false
             }
             TrailEventType.LAUNCH -> {
@@ -978,7 +992,7 @@ internal class TrailRun(
         for ((road, kind) in shown) {
             val side = if (shown.size == 1) 0f else (road.ordinal - 1) * if (shown.size == 3) 2.75f else 1.75f
             val at = now.project(side, 3.1f, section.start - TrailSights.SIGN_METRES - distance + runnerNode, TrailRoad.MAIN) ?: continue
-            val text = if (section.kind == TrailSpecial.HIGH_ROAD) tr("↑ JUMP", "↑ بپر") else kind.label
+            val text = if (section.kind == TrailSpecial.HIGH_ROAD) tr("↑ JUMP", "↑ بپر") else kind.labelIn(trail.currentZone)
             ArcadeArt.drawDisplayText(canvas, text, at[0], at[1], (at[2] * 0.6f).coerceIn(24f, 60f), 0xFF000000.toInt() or ROAD_COLORS[kind.ordinal].toInt(), outlineWidth = 6f)
         }
     }

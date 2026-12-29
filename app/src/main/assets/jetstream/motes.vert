@@ -38,13 +38,20 @@ void main() {
     float z = mod(seed.z*74.-flight.x,74.);
     float drift = sin(flight.y*1.3+id);
     vec3 p = vec3((seed.x-.5)*27.-camera*9.55+drift*.36,seed.y*15.-6.+drift*.5,z+2.);
-    if (zone==1 || zone==4) p.y = mod(seed.y*15.-flight.y*(.9+seed.x),15.)-6.;
+    if (zone==1) p.y = mod(seed.y*15.-flight.y*(.9+seed.x),15.)-6.;
+    if (zone==5) p.y = mod(seed.y*18.+flight.y*3.6,18.)-8.;
     vec4 a = project(p);
+    if (zone==5) {
+        a.xy += local*vec2(1.,aspect)*(.09+.16*seed.x);
+        tint = vec4(.48,.96,1.,.76*smoothstep(0.,6.,z));
+        gl_Position = a;
+        return;
+    }
     vec2 dir = normalize(p.xy+vec2(.01,.01));
     float speed = .12+.36*flight.w;
     vec2 offset = dir*local.y*(.035+speed*length(p.xy)/p.z)+vec2(-dir.y,dir.x)*local.x*.039;
     a.xy += offset*vec2(1.,aspect);
-    vec3 hue = zone==0 ? vec3(1.,.80,.39) : (zone==1 || zone==4) ? vec3(.87,.98,1.) :
+    vec3 hue = zone==0 ? vec3(1.,.80,.39) : zone==1 ? vec3(.87,.98,1.) :
                zone==2 ? vec3(.79,1.,.35) : vec3(1.,.55,.15);
     tint = vec4(hue,.72*smoothstep(0.,4.,z)*(1.-smoothstep(24.,65.,z)));
     gl_Position = a;

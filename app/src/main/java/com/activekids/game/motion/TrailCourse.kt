@@ -78,10 +78,13 @@ internal class TrailCourse(private val random: Random, val plan: TrailPlan) {
 
         // Bends and hills end before a stunt begins, so its frame starts level. A flight keeps straight on.
         val flight = plan.at(s)?.takeIf { it.kind == TrailSpecial.BIG_JUMP }
-        val room = if (flight != null) 0f else (plan.after(s) { !it.splits }?.start ?: Float.MAX_VALUE) - s
+        // Only look as far ahead as the new bend or hill. A district may consist entirely of switches.
+        fun roomFor(length: Float) = if (flight != null) 0f else
+            plan.after(s, within = length) { !it.splits }?.let { it.start - s } ?: length
         if (s >= bendStart + bendLength) {
             bendStart = s
             bendLength = 170f + random.nextFloat() * 130f
+            val room = roomFor(bendLength)
             bendAngle = (random.nextFloat() * 2f - 1f).let { if (it < 0f) it - 0.35f else it + 0.35f } * bendLength * MAX_BEND * 0.37f
             if (bendLength > room) bendAngle = 0f
             if (bendLength > room) bendLength = (if (flight != null) flight.end - s else room).coerceAtLeast(STEP)
@@ -90,6 +93,7 @@ internal class TrailCourse(private val random: Random, val plan: TrailPlan) {
             y = hillBase
             hillStart = s
             hillLength = 90f + random.nextFloat() * 110f
+            val room = roomFor(hillLength)
             hillHeight = if (random.nextFloat() < 0.65f) 4f + random.nextFloat() * 6f else -3f
             if (hillLength > room) hillHeight = 0f
             if (hillLength > room) hillLength = (if (flight != null) flight.end - s else room).coerceAtLeast(STEP)

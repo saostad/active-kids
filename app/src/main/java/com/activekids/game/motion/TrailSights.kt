@@ -27,7 +27,7 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
             if (section.kind == TrailSpecial.BIG_JUMP) spectacle(scene, section, base, distance, t, z)
             for ((road, kind) in section.roads) when (kind) {
                 TrailRoadKind.CAVE -> cave(scene, section, road, base, z)
-                TrailRoadKind.SKY -> piers(scene, section, road, base)
+                TrailRoadKind.SKY -> piers(scene, section, road, base, z)
                 else -> Unit
             }
         }
@@ -86,11 +86,14 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
         }
     }
 
-    private fun piers(scene: Scene, section: TrailSection, road: TrailRoad, base: Float) {
+    private fun piers(scene: Scene, section: TrailSection, road: TrailRoad, base: Float, z: Int) {
         for (slot in ceil(section.start / 12f).toInt()..floor(section.end / 12f).toInt()) {
             val at = slot * 12f
             val s = at - base
             if (s < 1f || s > TrailWorld.LAST || section.height(road, at) < 2.5f || !section.paved(road, at) || section.gaps.any { abs(it - at) < section.gapHalf + 2f }) continue
+            if (z == 5 && s > 5.5f && section.gaps.none { abs(it - at) < section.gapHalf + 6f }) {
+                for (lane in -1..1) scene.put("z5e", lane * TrailWorld.LANE, -3.24f, s - 5.5f, ground = Scene.on(road))
+            }
             scene.put("pier", 0f, -1.2f, s, ground = Scene.on(road))
         }
     }
@@ -116,6 +119,13 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
                     if (at - base in 1f..TrailWorld.LAST) scene.put("dragonbody", side(at), height(at), at - base, 1.9f * (1f - i / 19f), yaw = way * 0.3f * cos(at * 0.055f))
                 }
                 if (head - base in 1f..TrailWorld.LAST) scene.put("dragon", side(head), height(head), head - base, 2.1f, yaw = way * 0.3f * cos(head * 0.055f), sway = 0.12f * sin(t * 5f))
+            }
+            5, 7 -> if (middle - base in 1f..TrailWorld.LAST) {
+                val spacing = if (z == 5) 11.5f else 2.6f
+                for (i in 0..4) scene.put(
+                    if (z == 5) "z5e" else "block7", way * (p * 46f - 22f + i * spacing),
+                    -4f, middle - base, yaw = PI.toFloat() * .5f,
+                )
             }
             else -> for (i in 0 until 9) {
                 // A flock in a loose arrow.
@@ -165,9 +175,9 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
                 2 -> if (r < 0.4f) over("koi", 3, 1.2f) else if (r < 0.7f) friends("bunny", 3, 0.95f) else flutter("butterfly", 5, 1.3f, 1f, 0.24f)
                 3 -> if (r < 0.5f) friends("bunny", 3, 0.95f) else flutter("duck3", 3, 0.55f, 1.3f, 0.4f)
                 4 -> if (r < 0.7f) friends("penguin", 4, 0.8f) else over("dolphin", 2, 1.25f)
-                5 -> if (r < 0.6f) friends("chick", 4, 0.9f) else flutter("duck5", 2, 0.9f, 3.4f, 0.35f)
+                5 -> friends("penguin", 2, .8f)
                 6 -> if (r < 0.6f) over("koi", 4, 1.2f) else friends("chick", 3, 0.9f)
-                7 -> flutter("duck7", 4, 0.6f, 2.2f, 0.4f)
+                7 -> Unit
                 else -> if (r < 0.5f) flutter("duck8", 2, 0.7f, 3f, 0f) else friends("chick", 3, 0.9f)
             }
         }
@@ -183,7 +193,7 @@ internal class TrailSights(private val plan: TrailPlan, private val seed: Int) {
         private const val EVERY = 58f
         private val ISLAND = listOf(
             listOf("z1a", "z1b", "z1c"), listOf("z2a", "z2b"), listOf("z3b", "z3e", "z3d"), listOf("z4a", "z4d", "z4e"),
-            listOf("z5b", "z5e"), listOf("z6e"), listOf("z7c", "z7e"), listOf("z8f"),
+            listOf("z5f"), listOf("z6e"), listOf("z7e", "z7f"), listOf("z8f"),
         )
         private val LAMPS = longArrayOf(0xFFC04A, 0x7FD8FF, 0x3CFFC0, 0x8FE8FF, 0xFFA23C, 0xFF8A3C, 0x55E4FF, 0xFF62C8)
     }

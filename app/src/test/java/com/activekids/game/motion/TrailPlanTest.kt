@@ -11,6 +11,15 @@ class TrailPlanTest {
     private fun sections(seed: Int, metresPerMs: Float = 0.0306f) = plan(seed, metresPerMs).between(0f, 12_000f)
 
     @Test
+    fun metroLookaheadStopsAtTheEndOfTheRequestedStretchEvenOnAPreparedRoad() {
+        val rails = TrailPlan(4, .05f, 150f, 214f, 275f, TrailZone.SNOW_METRO)
+        assertEquals(null, rails.after(0f, within = 300f) { !it.splits })
+        val jump = rails.between(0f, 1800f).first { !it.splits }
+        assertEquals(null, rails.after(0f, within = 300f) { !it.splits })
+        assertEquals(jump, rails.after(0f, within = jump.start) { !it.splits })
+    }
+
+    @Test
     fun aRunShowsEveryKindOfRoadAndNeverTheSameTwiceInARow() {
         for (seed in 1..8) {
             val all = sections(seed)

@@ -46,7 +46,7 @@ vec3 finishLight(vec3 c) {
 vec3 mist(vec3 c, float z) {
     vec3 fog = zone == 0 ? vec3(1.,.70,.54) : zone == 1 ? vec3(.71,.88,1.) :
                zone == 2 ? vec3(.44,.69,.60) : zone == 3 ? vec3(.14,.13,.32) :
-               zone == 4 ? vec3(.16,.35,.61) : vec3(.24,.10,.28);
+               zone == 4 ? vec3(.99,.86,.61) : vec3(.025,.32,.48);
     return finishLight(mix(c, fog, 1.-exp2(-max(0.,z-flight.x)*(zone==2 ? .010 : zone==3 ? .0036 : .006))));
 }
 vec3 attitude(vec3 p, float bank, float nose) {

@@ -140,6 +140,7 @@ internal class TrailLook(
         private const val CHECKS = 0f
         private const val SLABS = 1f
         private const val PANELS = 2f
+        private const val RAILS = 3f
         private const val WATER = 0f
         private const val CLOUDS = 1f
         private const val SOLID = 2f
@@ -162,17 +163,17 @@ internal class TrailLook(
                 0x0E2F78, 0x9AD4F2, 0xFFE9DC, 0x8CB8F2, 0xDDF2FF, -0.5f, 0.42f, 0.0016f, 0.35f, 0.30f, 0.55f, 0.24f, 1f, 0.95f,
                 land(0xBADDF2, 0x5C9CD6, PANELS, 0.35f, 0xFFFFFF, 0x3D7DE0, 0f, 0xF4FAFF, 0x86B4DC, 0x4FA6DC, 0xA8F2FF, 44f, 24f, 0f, SOLID),
             ),
-            TrailZone.SUNSET_CANYON to TrailLook(
-                0x5A2C78, 0xFFA45C, 0xFFC27A, 0xB88AA8, 0x8A3340, 0.28f, 0.17f, 0.0060f, 0.15f, 0.42f, 0f, 0.17f, 0.35f, 1.15f,
-                land(0xE8A05E, 0xA04A34, SLABS, 0f, 0xFFE0A0, 0x9C2F36, 0f, 0xE0925A, 0xB4482E, 0xD98A56, 0xFFD27A, 30f, 26f, -1f, SOLID),
+            TrailZone.SNOW_METRO to TrailLook(
+                0x158FEA, 0xDCF7FF, 0xFFF5DE, 0xB1D1F7, 0x78A9D0, -.38f, .64f, .003f, 0f, .23f, .38f, .13f, .6f, 1.05f,
+                land(0xD7EFF9, 0x90C6DA, RAILS, 0f, 0xFFF6E9, 0x30777F, 0f, 0xEEF9FF, 0xA6C7E1, 0x5F9BC9, 0xFFB431, 12f, 12f, -1f, SOLID),
             ),
             TrailZone.LANTERN_HARBOR to TrailLook(
                 0x0A1440, 0x7A4A78, 0xFFC9A0, 0x5A6AA8, 0x241F4C, -0.4f, 0.36f, 0.0050f, 0.9f, 0.34f, 0f, 0.12f, 0.6f, 0.62f,
                 land(0xA8693F, 0x5F3626, PANELS, 0.0f, 0xC93A2C, 0xFFC75A, 0.6f, 0x33725C, 0x54506C, 0x123A66, 0xFFB55A, 16f, 17f, 0f, WATER),
             ),
-            TrailZone.CRYSTAL_CAVERNS to TrailLook(
-                0x120A2C, 0x52268A, 0xD9B2FF, 0x7A56C8, 0x2B1252, 0.9f, 0.8f, 0.0f, 0.75f, 0f, 0f, 0.34f, 1f, 0.75f,
-                land(0x7B5BB8, 0x3C2A70, PANELS, 0.6f, 0x2FE0FF, 0xC060FF, 0.7f, 0x5B3F92, 0x3F2B6C, 0x0A7C98, 0x5CF0FF, 42f, 22f, 0f, WATER),
+            TrailZone.COPPER_MINE to TrailLook(
+                0x23112A, 0x843829, 0xFFBB67, 0xA8767B, 0x481C25, .52f, .7f, .007f, .10f, 0f, 0f, .17f, .7f, .92f,
+                land(0x985838, 0x4C2931, RAILS, 0f, 0xDE8B21, 0x312534, .2f, 0xB95D37, 0x672938, 0x361D23, 0xFF8F26, 36f, 22f, -4f, SOLID),
             ),
             TrailZone.STARLIGHT_CIRCUIT to TrailLook(
                 0x05061C, 0x3A1C66, 0xFFB0E8, 0x5A5AC0, 0x1C1450, 0.3f, 0.34f, 0.0085f, 1f, 0f, 0.45f, 0.10f, 0.2f, 0.7f,
@@ -330,6 +331,8 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         /** The middle of its bubble above [height]. */
         val middle: Float = 0.62f,
     ) {
+        val railVehicle get() = mesh == "block5" || mesh == "block7"
+
         fun moved(
             side: Float = this.side, height: Float = this.height, at: Float = this.at, size: Float = this.size, spin: Float = this.spin,
             wing: Float = this.wing, stretch: Float = this.stretch, glow: Float = this.glow,
@@ -437,15 +440,23 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         for (item in items) {
             val s = item.at - base
             if (s < 1f || s > LAST) continue
+            // The chase camera trails the runner. A passed vehicle can span the
+            // whole distance between them, especially just after changing lanes.
+            if (item.railVehicle && s < at && item.road == road) {
+                val runnerSide = runners.firstOrNull()?.side ?: 0f
+                if (item.side in minOf(cameraSide, runnerSide) - LANE / 2f..maxOf(cameraSide, runnerSide) + LANE / 2f) continue
+            }
             // Things rise out of the distance instead of popping up.
-            val size = item.size * grown(s)
+            val remaining = if (item.mesh == "ring" && s < at) smooth(1f - (at - s) / LANE) else 1f
+            if (remaining == 0f) continue
+            val size = item.size * grown(s) * remaining
             scene.put(item.mesh, item.side, item.height, s, size, item.yaw, Scene.on(item.road), item.glow, item.spin, item.wing, item.stride, item.sway, item.stretch)
-            if (s < 90f && item.shadow > 0f) shadow(item.road, item.side, s, item.size * item.shadow, -0.45f / (1f + item.height.coerceAtLeast(0f)))
+            if (s < 90f && item.shadow > 0f) shadow(item.road, item.side, s, size * item.shadow, -0.45f / (1f + item.height.coerceAtLeast(0f)))
             item.halo?.let {
                 val x = item.side + plan.offset(item.road, item.at)
                 val y = item.height + plan.height(item.road, item.at)
                 if (item.bubble) scene.halo(x, y + item.middle * size, s, item.haloSize * grown(s), it, SHIELD + 0.75f)
-                else scene.halo(x, y + item.haloSize * 0.6f, s, item.haloSize * grown(s), it, 0.30f)
+                else scene.halo(x, y + item.haloSize * 0.6f, s, item.haloSize * grown(s) * remaining, it, 0.30f)
             }
         }
 
@@ -457,19 +468,21 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             val x = r.side + plan.offset(r.road, base + s)
             val y = r.hop + plan.height(r.road, base + s)
             shadow(r.road, r.side, s, 0.85f * (1f - 0.12f * r.hop.coerceAtMost(5f)), -0.62f * (1f - 0.22f * r.hop).coerceAtLeast(0.2f))
+            val inCart = zoneAt(base + s) == TrailZone.COPPER_MINE
+            if (inCart) scene.put("z7d", r.side, r.hop, s, ground = Scene.on(r.road), yaw = r.bank * .12f)
             // Blinking after a hit shows that the runner is protected.
             if (!r.blink) {
                 val name = r.character.name.lowercase()
                 val glow = if (r.boosting) 0.24f + 0.08f * sin(timeMs / 45f) else 0f
                 fun place(height: Float, yaw: Float, spin: Float) =
-                    floatArrayOf(r.side, r.hop + height, s, BODY, yaw, Scene.on(r.road), 0f, spin, 0f, 0f, 0f, 0f)
+                    floatArrayOf(r.side, r.hop + height + (if (inCart) .34f else 0f), s, BODY, yaw, Scene.on(r.road), 0f, spin, 0f, 0f, 0f, 0f)
                 bodies += if (r.airborne) {
                     TrailFrame.Body("${name}_ball", r.character.ordinal, place(0.66f, r.bank * 0.4f, r.spin), -1f, c + glow)
                 } else {
                     val pose = when {
                         r.tumble != null || r.ducking -> SLIDE
                         r.kicking -> KICK
-                        r.landing -> LAND
+                        r.landing || inCart -> LAND
                         r.boosting -> RUN_POSES + r.stride * BOOST_POSES
                         else -> r.stride * RUN_POSES
                     }
@@ -574,6 +587,30 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                 block(slot, at, ((LAST - (at - base)) / 16f).coerceIn(0f, 1f))
             }
         }
+        // Rails stay clear at switches, even when a sky track runs alongside.
+        slots(12f) { slot, at, grown ->
+            val z = zoneAt(at).sceneryNumber
+            if (z != 5 && z != 7) return@slots
+            val s = at - base
+            val spread = plan.at(at)?.spread(at) ?: 0f
+            for (dir in listOf(-1f, 1f)) {
+                if (z == 5) {
+                    val building = when ((slot + dir.toInt()).mod(3)) {
+                        0 -> "z5a"
+                        1 -> "z5b"
+                        else -> "z5d"
+                    }
+                    put(building, dir * (10f + spread), -.15f, s, grown)
+                } else {
+                    put(if (slot % 2 == 0) "z7a" else "z7b", dir * (8.8f + spread), -.75f, s, grown)
+                    put("z7e", dir * (5.6f + spread), -.4f, s + 4f, grown)
+                    halo(dir * (4.46f + spread), 4.7f, s, 2.6f * grown, 0xFF9B32, .54f)
+                }
+            }
+            if (plan.near(at, 8f, 8f) == null && (z == 7 || slot % 2 == 0)) {
+                put("z${z}c", 0f, 0f, s, grown)
+            }
+        }
         // Tall landmarks far out, a row of props along the road, and small plants at its edge.
         slots(17f) { slot, at, grown ->
             val z = zoneAt(at).sceneryNumber
@@ -592,9 +629,9 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                 }
                 3 -> if (r < 0.72f) put("z3a", side * far * 0.7f, 0f, at - base, size * 1.9f, yaw, 2f, 0f, 0f) else put("z3c", side * (13.5f + spread), -0.9f, at - base, 1.5f * grown, face, 1f, 0f, 0f)
                 4 -> put(if (r < 0.55f) "z4c" else "z4b", side * far, -2f, at - base, size * if (r < 0.55f) 1.3f else 2.6f, yaw, 2f, 0f, 0f)
-                5 -> put(if (r < 0.6f) "z5a" else "z5d", side * (far + 6f), -2f, at - base, size * 1.35f, yaw, 2f, 0f, 0f)
+                5 -> put("z5e", side * (5.35f + spread), 0f, at - base, grown)
                 6 -> if (r < 0.6f) put("z6b", side * far * 0.75f, 0.2f, at - base, size * 1.25f, face, 2f, 0f, 0f) else put("z6c", side * far * 0.8f, 0f, at - base, size * 1.6f, yaw, 2f, 0f, 0f)
-                7 -> if (r < 0.5f) put("z7a", side * far * 0.7f, 0f, at - base, size * 2.3f, yaw, 2f, 0f, 0f) else put("z7b", side * far * 0.7f, 0f, at - base, size * 1.8f, yaw, 2f, 0f, 0f)
+                7 -> Unit
                 else -> put(if (r < 0.4f) "z8a" else if (r < 0.7f) "z8e" else "z8c", side * far * 0.9f, -5f, at - base, size * 1.35f, yaw, 2f, 0f, 0f)
             }
         }
@@ -602,7 +639,6 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             val z = zoneAt(at).sceneryNumber
             // Where the road splits, everything beside it moves out of the way.
             val spread = plan.at(at)?.spread(at) ?: 0f
-            val open = plan.near(at, 12f, 12f) == null
             for (side in listOf(-1f, 1f)) {
                 val key = slot * 2 + if (side > 0) 1 else 0
                 val r = chance(key, 11)
@@ -618,25 +654,17 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                         halo(x, 1.6f, s, 2.2f * grown, if (r < 0.65f) 0x8A3BFF else 0x22C8D8, 0.20f)
                     }
                     4 -> put(if (r < 0.62f) if (r < 0.35f) "z4a" else "z4d" else "z4e", x, -0.8f, s, size, yaw, 1f, 0f, 0f)
-                    // Now and then the road runs through an arch of rock.
-                    5 -> if (r < 0.12f && side > 0 && open) put("z5c", 0f, -0.6f, at - base, grown, 0f, 0f, 0f, 0f) else if (r < 0.62f) put(if (r < 0.31f) "z5b" else "z5e", x, -0.8f, s, size, yaw, 1f, 0f, 0f) else put("z5d", x * 1.8f, -1.5f, s, size * 0.32f, yaw, 1f, 0f, 0f)
+                    5 -> Unit
                     6 -> if (r < 0.72f) {
                         // The lamps lean over the road.
                         put(if (side > 0) "z6a" else "z6d", side * (5.9f + spread), -0.75f, s, grown, if (side > 0) PI.toFloat() else 0f, 1f, 0f, 0f)
                         halo(side * (4.45f + spread), 3.4f, s, 1.9f * grown, 0xFF7A2E, 0.36f)
                     } else put("z6e", x * 1.2f, -0.8f, s, size, yaw, 1f, 0f, 0f)
-                    7 -> when {
-                        r < 0.55f -> {
-                            put(if (r < 0.28f) "z7c" else "z7a", x, -0.9f, s, size * 0.72f, yaw, 1f, 0f, 0f)
-                            halo(x, 1.4f, s, 2.4f * grown, if (r < 0.28f) 0x38D9FF else 0xC05BFF, 0.22f)
-                        }
-                        r < 0.75f -> put("z7e", x, -0.8f, s, size, yaw, 1f, 0f, 0f)
-                        else -> put("z7d", x * 1.4f, 19f, s, size * 1.2f, yaw, 1f, 0f, 0f)
-                    }
+                    7 -> Unit
                     else -> if (r < 0.2f && side > 0) {
-                        if (!open || runway) continue
-                        // Rings of light to run through.
-                        put(if (r < 0.1f) "z8b" else "z8d", 0f, -4.4f, at - base, 1.35f * grown, 0f, 0f, 0f, 0f)
+                        if (runway) continue
+                        // Small beacons in the skyline, well clear of every running lane.
+                        put(if (r < 0.1f) "z8b" else "z8d", 18f + spread, 8f, s, .34f * grown, yaw)
                     } else if (r > 0.6f) {
                         put("z8f", side * (5.6f + spread), -0.9f, s, 1.4f * grown, yaw, 1f, 0f, 0f)
                         halo(side * (5.6f + spread), 0.6f, s, 1.5f * grown, 0x7F8DFF, 0.35f)

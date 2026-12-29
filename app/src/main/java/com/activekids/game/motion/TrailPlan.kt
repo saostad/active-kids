@@ -19,6 +19,13 @@ internal enum class TrailRoadKind(private val enLabel: String, private val faLab
     SKY("SKY", "آسمان");
 
     val label: String get() = tr(enLabel, faLabel)
+
+    fun labelIn(zone: TrailZone): String = when {
+        this == CAVE && zone == TrailZone.SNOW_METRO -> tr("SUBWAY", "مترو")
+        this == CAVE && zone == TrailZone.COPPER_MINE -> tr("TUNNEL", "تونل")
+        this == SKY && zone == TrailZone.SNOW_METRO -> tr("ROOFTOPS", "سقف قطار")
+        else -> label
+    }
 }
 
 internal enum class TrailSpecial {
@@ -173,7 +180,10 @@ internal class TrailSection(
  * @param first metres to the first one. @param every metres of plain road between two of them, or 0 for none at all.
  * @param branch length of the roads in a fork.
  */
-internal class TrailPlan(seed: Int, val metresPerMs: Float, first: Float, private val every: Float, private val branch: Float) {
+internal class TrailPlan(
+    seed: Int, val metresPerMs: Float, first: Float, private val every: Float, private val branch: Float,
+    private val zone: TrailZone? = null,
+) {
     private val random = Random(seed)
     private val sections = ArrayList<TrailSection>()
     private val order = ArrayDeque<TrailSpecial>()
@@ -191,8 +201,18 @@ internal class TrailPlan(seed: Int, val metresPerMs: Float, first: Float, privat
         }
     }
 
-    /** A choice of roads and a stunt take turns, and nothing repeats before all have been seen. */
+    /** Rail districts have their own sequences. Other roads alternate forks with stunts. */
     private fun refill(): TrailSpecial {
+        // In the city a jump takes the runner up to the train roofs.
+        // The mine follows switches and broken track, with a banked spiral.
+        if (zone == TrailZone.SNOW_METRO) {
+            order.addAll(listOf(TrailSpecial.HIGH_ROAD, TrailSpecial.TRIPLE, TrailSpecial.BIG_JUMP, TrailSpecial.FORK))
+            return order.removeFirst()
+        }
+        if (zone == TrailZone.COPPER_MINE) {
+            order.addAll(listOf(TrailSpecial.FORK, TrailSpecial.BIG_JUMP, TrailSpecial.TRIPLE, TrailSpecial.CORKSCREW))
+            return order.removeFirst()
+        }
         val forks = listOf(TrailSpecial.FORK, TrailSpecial.TRIPLE, TrailSpecial.HIGH_ROAD).shuffled(random).toMutableList()
         // The first one ever is the plain fork, to learn how they work.
         if (sections.isEmpty()) forks.sortBy { it != TrailSpecial.FORK }
@@ -247,12 +267,12 @@ internal class TrailPlan(seed: Int, val metresPerMs: Float, first: Float, privat
     fun at(s: Float): TrailSection? = near(s, 0f, 0f)
 
     /** The first section that begins after [s] and meets [wanted]. */
-    fun after(s: Float, wanted: (TrailSection) -> Boolean = { true }): TrailSection? {
+    fun after(s: Float, within: Float = Float.POSITIVE_INFINITY, wanted: (TrailSection) -> Boolean = { true }): TrailSection? {
         var reach = s
         while (true) {
-            sections.firstOrNull { it.start > s && wanted(it) }?.let { return it }
-            if (every <= 0f || stopped) return null
-            reach += every + MIN_BRANCH
+            sections.firstOrNull { it.start > s && it.start <= s + within && wanted(it) }?.let { return it }
+            if (every <= 0f || stopped || reach >= s + within) return null
+            reach = minOf(reach + every + MIN_BRANCH, s + within)
             grow(reach)
         }
     }

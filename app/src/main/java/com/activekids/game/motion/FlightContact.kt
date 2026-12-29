@@ -81,9 +81,10 @@ internal class FlightContact(private val scale: Float) {
                     val mat = when (sector) {
                         RallySector.MESA -> if (barrier) FlightMaterial.WOOD else FlightMaterial.ROCK
                         RallySector.FROST -> if (index == 2 || index == 5) FlightMaterial.ALLOY else FlightMaterial.ICE
-                        RallySector.CAVERN -> if (index == 2) FlightMaterial.ALLOY else FlightMaterial.ICE
+                        RallySector.FARMS -> if (index == 1 || index == 2) FlightMaterial.ALLOY else FlightMaterial.WOOD
                         RallySector.JUNGLE -> if (index == 2 || index == 5) FlightMaterial.LEAVES else if (index == 1) FlightMaterial.WOOD else FlightMaterial.ROCK
-                        RallySector.SALVAGE, RallySector.REACTOR -> FlightMaterial.ALLOY
+                        RallySector.REEF -> if (index == 1 || index == 2) FlightMaterial.ALLOY else FlightMaterial.ROCK
+                        RallySector.SALVAGE -> FlightMaterial.ALLOY
                     }
                     val wing = part.side / 2.96f
                     val impulse = speed / 900f * mat.mass / (1f + mat.mass) * (1f - .55f * abs(wing))

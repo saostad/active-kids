@@ -32,8 +32,15 @@ void main() {
         color = vec4(finishLight(orbit),1.);
         return;
     }
-    if (zone >= 4) {
-        color = vec4(finishLight(zone == 4 ? vec3(.17,.42,.75) : vec3(.29,.055,.21)),1.);
+    if (zone == 5) {
+        float depth = smoothstep(-.4,.85,ray.y);
+        float x = ray.x+.28*ray.y+helm.z*.33;
+        float rays = texture(noiseMap,vec2(x*.34+flight.y*.013,.58)).g;
+        float beam = pow(max(0.,sin(32.*x+1.8*rays+flight.y*.52)),6.);
+        vec3 water = mix(vec3(.012,.042,.19),vec3(.11,.86,.93),depth);
+        water += vec3(.26,.85,1.)*beam*depth*rays*.65;
+        water += vec3(.29,.80,.89)*exp(-4.*length(d-vec2(-.16,.5)));
+        color = vec4(finishLight(water),1.);
         return;
     }
     vec2 st = vec2(.526+(atan(ray.x, ray.z)+helm.z)*.159, clamp(.999-asin(ray.y)*.637, .48, .997));
@@ -54,6 +61,7 @@ void main() {
         c += mix(vec3(.03,.93,.74),vec3(.43,.22,.87),clouds.g)*curtain;
     }
     if (zone == 2) c = clouds*1.18;
+    if (zone == 4) c = mix(vec3(1.,.87,.63),vec3(.15,.62,.97),high)+.24*(clouds-.5);
     {
         float sun = length(d-vec2(.17-helm.z,zone == 0 ? .225 : .32));
         vec3 light = zone == 0 ? vec3(1.,.58,.23) : vec3(.69,.88,1.);

@@ -77,6 +77,13 @@ internal class JetstreamRace(
         FlightRoute.SLALOM -> RallySector.FROST
         FlightRoute.STATION -> RallySector.SALVAGE
     }
+        set(value) {
+            if (field == value) return
+            field = value
+            // A checkpoint restart opens directly in the second landscape.
+            // In a live transition keep any pickups already in sight in place.
+            if (traveled == 0.0) rings = FlightRings.on(this)
+        }
     val entry get() = plan.entry(checkpoint)
     val branch get() = plan.entry(checkpoint - 1)
     var road = TrailRoad.MAIN
@@ -150,7 +157,9 @@ internal class JetstreamRace(
         passedObstacle = other.passedObstacle
         lateral = other.lateral
         road = other.road
-        rings = FlightRings.on(this)
+        sector = other.sector
+        // The visible row can still belong to the previous sector.
+        rings = other.rings
         nextRing = 0
         while (nextRing < FlightRings.COUNT && sincePass >= rules.jetSpacingMeters * FlightRings.at(nextRing)) nextRing++
         // No time to react to a gate already in its final approach on joining.
@@ -226,7 +235,7 @@ internal class JetstreamRace(
             nextRing++
             val reach = (crossing - from).coerceAtLeast(0.0) / velocity * rules.jetSteerSpeed / 1000.0
             val x = previous + (target - previous).coerceIn(-reach, reach)
-            if (trail.touches(x.toFloat(), lift, rules.jetSizePercent / 100f)) {
+            if (trail.touches(nextRing - 1, x.toFloat(), lift, rules.jetSizePercent / 100f)) {
                 ringCount++
                 totalRings++
             }

@@ -34,7 +34,7 @@ class TrailActTest {
         private val mpm = tuned.runnerSpeedKmh / 3_600f
         private val every = tuned.runnerSpecialSeconds * 1000f * mpm
         private val startMs = if (checkpoint) actMs / 2 else 0L
-        val plan = TrailPlan(seed, mpm, (startMs + 3_000f) * mpm + every * 0.8f, every, tuned.runnerBranchSeconds * 1000f * mpm)
+        val plan = TrailPlan(seed, mpm, (startMs + 3_000f) * mpm + every * 0.8f, every, tuned.runnerBranchSeconds * 1000f * mpm, stage.zone)
         val trail = TrailDashLogic(
             approachMs = (tuned.runnerApproachSeconds * 1000f).toLong(), spacingMs = (tuned.runnerSpacingSeconds * 1000f).toLong(),
             stepFraction = tuned.runnerStepPercent / 100f, jumpFraction = tuned.runnerJumpPercent / 100f, jumpMs = (tuned.runnerJumpSeconds * 1000f).toLong(),
@@ -125,13 +125,13 @@ class TrailActTest {
 
     @Test
     fun everyKindOfActCanBeWonAndIsNotWonByStandingStill() {
-        for (zone in listOf(TrailZone.EMERALD_COAST, TrailZone.GLACIER_PASS, TrailZone.STARLIGHT_CIRCUIT)) for (act in 1..3) for (level in GameDifficulty.entries) {
+        for (zone in listOf(TrailZone.EMERALD_COAST, TrailZone.GLACIER_PASS, TrailZone.SNOW_METRO, TrailZone.COPPER_MINE, TrailZone.STARLIGHT_CIRCUIT)) for (act in 1..3) for (level in GameDifficulty.entries) {
             val played = Act(TrailStage(zone, act), level = level).apply { play { it.stage.mission == TrailMission.BOSS && it.trail.missionDone >= it.goal } }
             assertTrue(played.summary, played.won)
         }
         // And with the fewest hearts a family has set.
         for (act in 1..3) for (level in GameDifficulty.entries) {
-            val few = Act(TrailStage(TrailZone.CRYSTAL_CAVERNS, act), level = level, base = settings.copy(mistakeLimit = 5, hazardPracticeSeconds = 10))
+            val few = Act(TrailStage(TrailZone.COPPER_MINE, act), level = level, base = settings.copy(mistakeLimit = 5, hazardPracticeSeconds = 10))
                 .apply { play { it.stage.mission == TrailMission.BOSS && it.trail.missionDone >= it.goal } }
             assertTrue(few.summary, few.won)
         }

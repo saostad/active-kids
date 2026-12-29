@@ -14,6 +14,39 @@ class JetstreamRaceTest {
     private fun race() = JetstreamRace(rules, Random(3))
 
     @Test
+    fun harvestRewardsDuckingAndTheReefRewardsJumpingForTheLastPickup() {
+        for (move in listOf(false, true)) {
+            val farm = JetstreamRace(rules, Random(3), FlightRoute.SLALOM)
+            farm.sector = RallySector.FARMS
+            farm.advance(2500, -farm.fullLean * .65f, false, height = if (move) FlightTrick.DIVE.lift else 0f)
+            assertEquals(if (move) 3 else 0, farm.totalRings)
+
+            val reef = JetstreamRace(rules, Random(3), FlightRoute.STATION)
+            reef.sector = RallySector.REEF
+            val lean = reef.fullLean * .75f
+            reef.advance(2000, lean, false)
+            assertEquals(2, reef.totalRings)
+            reef.advance(500, lean, false, height = if (move) FlightTrick.CLIMB.lift else 0f)
+            assertEquals(if (move) 3 else 2, reef.totalRings)
+        }
+    }
+
+    @Test
+    fun lateJoinersSeeTheSamePickupHeightsAndCheckpointsNeverMoveVisibleGold() {
+        fun pilot() = JetstreamRace(rules, Random(3), FlightRoute.SLALOM)
+        val first = pilot()
+        first.advance(1600, -first.fullLean * .65f, false)
+        first.sector = RallySector.FARMS
+        assertEquals(null, first.rings?.bonusMove)
+        first.advance(3700, -first.fullLean * .65f, false)
+        assertEquals(FlightTrick.DIVE, first.rings?.bonusMove)
+        val second = pilot()
+        second.joinAt(first)
+        assertEquals(first.rings, second.rings)
+        assertEquals(0, second.totalRings)
+    }
+
+    @Test
     fun pickupPlanesAreSweptOnceOnEitherSideAndJoiningDoesNotBackfillThem() {
         for (side in listOf(-1f, 1f)) {
             val pilot = race()

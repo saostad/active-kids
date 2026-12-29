@@ -217,7 +217,7 @@ class TrailFlightTest {
         val p = party(custom = settings.copy(jetBoardingSeconds = 0f))
         p.tick(pilot(960f))
         val view = p.frame(0)
-        for (sector in listOf(RallySector.FROST, RallySector.CAVERN, RallySector.SALVAGE)) {
+        for (sector in listOf(RallySector.FROST, RallySector.FARMS, RallySector.SALVAGE)) {
             val approach = view.copy(sector = sector, gateNumber = 3, remaining = 75f, obstacle = -2.5f)
             val close = approach.copy(remaining = 11f)
             assertTrue(approach.trafficX < close.trafficX)
@@ -738,7 +738,7 @@ class TrailFlightTest {
         assertTrue(p.gather(mapOf(0 to p0), 16L))
         p.advance(16L, mapOf(0 to p0))
         val flight = checkNotNull(p.picture?.tiles?.single()?.flight)
-        assertEquals(RallySector.CAVERN, flight.sector)
+        assertEquals(RallySector.FARMS, flight.sector)
     }
 
     @Test

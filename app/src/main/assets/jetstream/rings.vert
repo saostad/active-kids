@@ -1,6 +1,7 @@
 // One instanced draw for both ribbons. Each torus has a bevelled outer
 // highlight and a dark inner edge, readable against both snow and shadow.
 out vec3 gold;
+uniform vec3 pickupHeights;
 const int corners[6] = int[6](0,1,2,2,1,3);
 void main() {
     int tri = gl_VertexID/6;
@@ -20,5 +21,5 @@ void main() {
     float glint = pow(max(0.,cos(u*2.-flight.y*5.)),16.);
     gold = mix(vec3(.68,.19,.012),vec3(1.35,.91,.04),.3+.7*light);
     gold += vec3(.96,.88,.56)*(glint*.93+.61*pow(light,5.));
-    gl_Position = coursePoint(p+vec3(x,2.59,flight.x+z));
+    gl_Position = coursePoint(p+vec3(x,2.59+pickupHeights[gl_InstanceID%3],flight.x+z));
 }
