@@ -351,8 +351,8 @@ internal class ObjectiveGame(
                 eliminatedBannerText = tr("💔 $who OUT OF HEARTS!  KEEP GOING!", "💔 قلب‌های $who تمام شد!  ادامه بده!")
                 eliminatedBannerMs = 2_600L
                 if (settings.soundOn) sound.play(SoundFx.Sfx.LOSS)
-            } else if (heartLost && settings.soundOn && trail == null) {
-                // Trail Dash has the crash itself.
+            } else if (heartLost && settings.soundOn && trail == null && kind != GameKind.FRUIT_NINJA) {
+                // Trail Dash and Fruit Punch already play the impact at contact.
                 sound.play(SoundFx.Sfx.HIT)
             }
         }

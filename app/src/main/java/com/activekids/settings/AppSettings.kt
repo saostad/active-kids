@@ -211,6 +211,7 @@ data class AppSettings(
     val volleyTopMarginPercent: Float = 3f,
     val fruitSwipeDistance: Float = 18f,
     val fruitFlightSpeedPercent: Float = 100f,
+    val fruitImpactPercent: Int = 50,
     val freezeTrackingGraceSeconds: Float = 0.35f,
     val jetSpeedKmh: Float = 870f,
     val jetSpacingMeters: Float = 500f,
@@ -1113,6 +1114,9 @@ object SettingSpecs {
                 0f..15f, 1f, " %", { it.volleyTopMarginPercent }, { s, v -> s.copy(volleyTopMarginPercent = v) }),
         )),
         SettingSectionSpec("Fruit Punch", "Fruit Punch", "برش میوه", listOf(
+            gameNumber("fruitImpactPercent", "Bomb impact", "Bomb volume, flash and shake. Zero leaves the visible burst.",
+                "شدت برخورد بمب", "صدا، نور و لرزش برخورد بمب. در صفر فقط ذرات برخورد دیده می‌شوند.",
+                0f..100f, 5f, " %", { it.fruitImpactPercent.toFloat() }, { s, v -> s.copy(fruitImpactPercent = v.roundToInt()) }),
             gameNumber("fruitSwipeDistance", "Swipe distance", "How far a hand must move to slice. Lower this for smaller movements.",
                 "فاصله حرکت برش", "مسافتی که دست باید برای برش حرکت کند. مقدار کمتر حرکات کوتاه‌تر را می‌پذیرد.",
                 6f..42f, 2f, " px", { it.fruitSwipeDistance }, { s, v -> s.copy(fruitSwipeDistance = v) }),

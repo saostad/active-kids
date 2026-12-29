@@ -95,6 +95,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
     private val lavaBodyCx = FloatArray(4) { Float.NaN }
     private val volleyBodyCx = FloatArray(4) { Float.NaN }
     private val bubbleBodyCx = FloatArray(4) { Float.NaN }
+    private val fruitBodyCx = FloatArray(4) { Float.NaN }
 
     private val backdrop: Bitmap by lazy { createLivingRoomBackdrop() }
     private val rosterBackdrops by lazy {
@@ -119,6 +120,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         lavaBodyCx.fill(Float.NaN)
         volleyBodyCx.fill(Float.NaN)
         bubbleBodyCx.fill(Float.NaN)
+        fruitBodyCx.fill(Float.NaN)
         engine.simulatedInputActive = true
         engine.simulatedRosterActive = testRoster
         rosterFirstJoinMs = null
@@ -502,11 +504,23 @@ class VirtualPoseDriver(private val engine: GameEngine) {
             is FruitNinjaGame -> {
                 val fruits = game.activeFruitsForSim.filter { it.isOnScreen }
                 val bombs = fruits.filter { it.kind == FruitKind.BOMB }
-                val candidates = fruits.filter { it.kind != FruitKind.BOMB && it.y < 1010f }
+                val candidates = fruits.filter { it.kind != FruitKind.BOMB && it.y in 185f..855f &&
+                    (totalPlayers == 1 || (it.x < GameSpace.WIDTH / 2) == (baseCx < GameSpace.WIDTH / 2)) }
                 val primary = candidates
                     .filter { kotlin.math.abs(it.x - baseCx) < 700f }
                     .ifEmpty { candidates }
                     .minByOrNull { kotlin.math.abs(it.x - baseCx) }
+                val centre = fruitBodyCx[slot].takeIf { it.isFinite() } ?: baseCx
+                val target = (primary?.x ?: baseCx).coerceIn(torso, GameSpace.WIDTH - torso)
+                val cx = centre + (target - centre).coerceIn(-18f, 18f)
+                fruitBodyCx[slot] = cx
+                fun arm(hand: Int, goal: Point): Point {
+                    val x = cx + (if (hand == 0) -.36f else .36f) * torso
+                    val y = baseHipY - torso
+                    val point = smoothHand(slot, hand, goal.x, goal.y, 65f)
+                    val scale = minOf(1f, 1.18f * torso / point.distanceTo(Point(x, y)).coerceAtLeast(1f))
+                    return Point(x + scale * (point.x - x), y + scale * (point.y - y))
+                }
                 val sweepX = sin((t * 10f + slot * 1.4f).toDouble()).toFloat() * 110f
                 val sweepY = kotlin.math.cos((t * 8f + slot).toDouble()).toFloat() * 48f
                 fun dodgeBomb(hx: Float, hy: Float, fallbackX: Float, fallbackY: Float): Point {
@@ -531,11 +545,11 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 val safeL = dodgeBomb(rawL.x, rawL.y, baseCx - torso * 0.65f, baseHipY - torso * 0.25f)
                 val safeR = dodgeBomb(rawR.x, rawR.y, baseCx + torso * 0.65f, baseHipY - torso * 0.25f)
                 buildStandingPose(
-                    baseCx,
+                    cx,
                     baseHipY,
                     torso,
-                    smoothHand(slot, 0, safeL.x, safeL.y, 115f),
-                    smoothHand(slot, 1, safeR.x, safeR.y, 115f),
+                    arm(0, safeL),
+                    arm(1, safeR),
                     mirror,
                 )
             }

@@ -93,7 +93,7 @@ def cushion(x, duration, cutoff, pitch, peak):
 
 
 def impacts(pad, wood, smash, rocket, blast):
-    """Short, distinct Trail Dash impacts. Fruit Punch keeps its original explosion."""
+    """Short, distinct Trail Dash impacts. Fruit Punch shares the short bomb recording."""
     save("ball_hit", cushion(pad, 0.21, 1150, 195, 0.41))
     save("crash", cushion(mix(pad, wood * 0.45), 0.26, 950, 153, 0.46))
     save("smash", cushion(mix(smash, pad * 0.5), 0.30, 1450, 185, 0.44))

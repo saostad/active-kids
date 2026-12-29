@@ -1,6 +1,7 @@
 package com.activekids.game.motion
 
 import com.activekids.game.GameSpace
+import com.activekids.audio.SoundFx
 import com.activekids.settings.GameDifficulty
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -72,6 +73,49 @@ class ArcadePartyGamesLogicTest {
         logic.advance(16, swipeAt(second.x + dx, second.y + dy))
         assertTrue(logic.fruits.none { it.id == 3 || it.id == 4 })
         assertTrue(logic.events.any { it.type == FruitEventType.COMBO_BONUS && it.comboCount >= 2 })
+    }
+
+    @Test
+    fun reverseSweepScoresTheNearFruitFirstWithOneComboSound() {
+        val game = FruitNinjaLogic(random = Random(3))
+        fun pair() = game.fruits.filter { it.id in 3..4 && it.isOnScreen }
+        while (game.elapsedMs < 5000 && pair().size != 2) game.advance(16, emptyMap())
+        val (far, near) = pair()
+        fun sweep(x: Float, y: Float) = mapOf(0 to neutralPose.copy(right = neutralPose.right.copy(hand = Point(x, y))))
+        game.advance(16, sweep(2 * near.x - far.x, 2 * near.y - far.y))
+        game.advance(16, sweep(2 * far.x - near.x, 2 * far.y - near.y))
+        assertEquals(listOf(near.kind, far.kind), game.events.filter { it.type == FruitEventType.FRUIT_SLICED }.map { it.kind })
+        assertEquals(SoundFx.Sfx.COMBO_UP, fruitSound(game.events))
+        assertEquals(SoundFx.Sfx.BOMB, fruitSound(game.events + FruitEvent(FruitEventType.BOMB_HIT)))
+    }
+
+    @Test
+    fun firstContactWinsEvenWhenTheSecondPlayerReachesTheFruitFirst() {
+        for (first in listOf(1, 0)) {
+            val game = FruitNinjaLogic(playerCount = 2, random = Random(3))
+            while (game.elapsedMs < 2000 && game.fruits.none { it.x in 350f..1570f && it.y in 250f..830f }) {
+                game.advance(16, emptyMap())
+            }
+            val fruit = game.fruits.first { it.x in 350f..1570f && it.y in 250f..830f }
+            fun rider(dx: Float) = neutralPose.copy(right = neutralPose.right.copy(hand = Point(fruit.x + dx, fruit.y)))
+            game.advance(16, mapOf(first to rider(-135f), (1 - first) to rider(320f)))
+            game.advance(16, mapOf(first to rider(100f), (1 - first) to rider(-10f)))
+            val slice = game.events.single { it.type == FruitEventType.FRUIT_SLICED && it.kind == fruit.kind }
+            assertEquals(first, slice.slot)
+        }
+    }
+
+    @Test
+    fun fruitArcDoesNotChangeAtDifferentDisplayRates() {
+        fun at(step: Long): FruitEntity {
+            val game = FruitNinjaLogic(random = Random(12))
+            repeat((640L / step).toInt()) { game.advance(step, emptyMap()) }
+            return game.fruits.first()
+        }
+        val smooth = at(8)
+        val slow = at(40)
+        assertEquals(smooth.x, slow.x, .1f)
+        assertEquals(smooth.y, slow.y, .1f)
     }
 
     @Test

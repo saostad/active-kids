@@ -1,6 +1,8 @@
 package com.activekids.game.motion
 
 import com.activekids.game.DisplayFont
+import com.activekids.ActiveKidsApp
+import com.activekids.i18n.tr
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -32,7 +34,7 @@ internal class FruitPunchAssets(
     val slash2: Bitmap?,
     val spark: Bitmap?,
     val smoke: Bitmap?,
-    val dojoWood: Bitmap?,
+    val orchard: Bitmap?,
     val displayTypeface: Typeface?,
 ) {
     fun fruitBitmap(kind: FruitKind): Bitmap? = when (kind) {
@@ -82,7 +84,7 @@ internal class FruitPunchAssets(
                     slash2 = decode(appCtx, "fx_slash_2.webp"),
                     spark = decode(appCtx, "fx_spark.webp"),
                     smoke = decode(appCtx, "fx_smoke.webp"),
-                    dojoWood = decode(appCtx, "dojo_wood.webp"),
+                    orchard = decode(appCtx, "orchard_stall.webp") ?: decode(appCtx, "dojo_wood.webp"),
                     displayTypeface = font,
                 )
                 cachedContext = appCtx
@@ -93,7 +95,11 @@ internal class FruitPunchAssets(
 
         private fun decode(context: Context, name: String): Bitmap? = try {
             context.assets.open("fruit_punch/$name").use(BitmapFactory::decodeStream)
-        } catch (_: IOException) {
+                ?: throw IOException("Unreadable artwork")
+        } catch (e: IOException) {
+            (context.applicationContext as? ActiveKidsApp)?.notices?.fallback("fruit-art",
+                tr("Some Fruit Punch artwork is unavailable. Reinstall to restore it.", "چند تصویر برش میوه در دسترس نیست. برنامه را دوباره نصب کنید."),
+                "fruit", "Load $name", e.javaClass.simpleName, "simplified fruit or scenery")
             null
         }
 

@@ -187,6 +187,9 @@ internal class FruitNinjaLogic(
         }
     }
 
+    private data class Contact(val fruit: FruitEntity, val slot: Int, val hand: Swipe, val time: Float)
+    private val contacts = ArrayList<Contact>()
+
     private val swipes = Array(2) { Array(2) { Swipe() } }
 
     private var nextId = 1
@@ -278,11 +281,12 @@ internal class FruitNinjaLogic(
         val pendingPinataBursts = mutableListOf<FruitEntity>()
         var triggerFrenzyWave = false
 
+        contacts.clear()
         val fruitIt = _fruits.listIterator()
         while (fruitIt.hasNext()) {
             val f = fruitIt.next()
             val nx = f.x + f.vx * fruitDtSec
-            val ny = f.y + f.vy * fruitDtSec
+            val ny = f.y + (f.vy + .5f * GRAVITY * fruitDtSec) * fruitDtSec
             val nvy = f.vy + GRAVITY * fruitDtSec
             val exitMargin = f.kind.radius + LAUNCH_CLEARANCE
             if ((ny > GameSpace.HEIGHT + exitMargin && nvy > 0f) ||
@@ -301,106 +305,109 @@ internal class FruitNinjaLogic(
             fruitIt.set(moved)
             if (!moved.isOnScreen) continue
 
-            var sliced = false
+            val hitRadius = if (moved.kind == FruitKind.BOMB) moved.kind.radius * bombPenaltyRadiusFactor
+                else moved.kind.radius + reachBonusPx
             for (slot in 0 until count) {
                 for (swipe in swipes[slot]) {
-                    val curr = swipe.end ?: continue
-                    val prev = swipe.start ?: continue
-                    if (moved.kind == FruitKind.BOMB && (isFrenzyActive || elapsedMs < protectedUntilMs[slot])) continue
-                    val dist = pointToSegmentDistance(moved.x, moved.y, prev, curr)
-                    val hitRadius = if (moved.kind == FruitKind.BOMB) {
-                        moved.kind.radius * bombPenaltyRadiusFactor
-                    } else {
-                        moved.kind.radius + reachBonusPx
-                    }
-                    if (dist <= hitRadius) {
-                        val cutAngleDeg = Math.toDegrees(atan2(swipe.dy.toDouble(), swipe.dx.toDouble())).toFloat()
+                    val start = swipe.start ?: continue
+                    val end = swipe.end ?: continue
+                    val t = firstTouch(f, moved, start, end, hitRadius) ?: continue
+                    contacts += Contact(moved, slot, swipe, t)
+                }
+            }
+        }
 
-                        if (moved.kind == FruitKind.BOMB) {
-                            mistakesBySlot[slot]++
-                            protectedUntilMs[slot] = elapsedMs + protectionMs
-                            streak = 0
-                            cleanForHeal[slot] = 0
-                            swipes[slot].forEach { it.combo = 0 }
-                            bombFlashMs = 450L
-                            if (!isFrenzyActive) {
-                                punchCharge = (punchCharge - 25).coerceAtLeast(0)
-                            }
-                            if (_blasts.size >= MAX_BLASTS) _blasts.removeAt(0)
-                            _blasts += BombBlastFx(moved.x, moved.y)
-                            _events += FruitEvent(FruitEventType.BOMB_HIT, slot, moved.kind, moved.x, moved.y)
-                        } else {
-                            slicedCount++
-                            streak++
-                            bestStreak = maxOf(bestStreak, streak)
-                            val frenzyBonus = if (isFrenzyActive) 1 else 0
-                            val pts = moved.kind.points + frenzyBonus
-                            gained[slot] += pts
-                            _events += FruitEvent(FruitEventType.FRUIT_SLICED, slot, moved.kind, moved.x, moved.y, points = pts)
+        // Respect the order of a cut even when the hand crosses several fruit or a bomb.
+        // A second hand can still win if the earlier hand is protected from this bomb.
+        if (contacts.size > 1) contacts.sortBy { it.time }
+        for ((fruit, slot, swipe, t) in contacts) {
+            if (fruit.kind == FruitKind.BOMB && (isFrenzyActive || elapsedMs < protectedUntilMs[slot])) continue
+            if (!_fruits.remove(fruit)) continue
+            val back = (1f - t) * fruitDtSec
+            val moved = fruit.copy(
+                x = fruit.x - fruit.vx * back,
+                y = fruit.y - (fruit.vy - .5f * GRAVITY * back) * back,
+                vy = fruit.vy - GRAVITY * back,
+                angleDeg = fruit.angleDeg - fruit.spinDegPerSec * back,
+            )
+            val cutAngleDeg = Math.toDegrees(atan2(swipe.dy.toDouble(), swipe.dx.toDouble())).toFloat()
 
-                            spawnSlicedHalves(moved, cutAngleDeg)
-                            spawnJuiceSplat(moved)
-                            val isPower = swipe.speed >= POWER_PUNCH_SPEED_PX_SEC
-                            spawnSlashFx(moved.x, moved.y, cutAngleDeg, moved.kind.innerColor, isPower)
+            if (moved.kind == FruitKind.BOMB) {
+                mistakesBySlot[slot]++
+                protectedUntilMs[slot] = elapsedMs + protectionMs
+                streak = 0
+                cleanForHeal[slot] = 0
+                swipes[slot].forEach { it.combo = 0 }
+                bombFlashMs = 450L
+                if (!isFrenzyActive) {
+                    punchCharge = (punchCharge - 25).coerceAtLeast(0)
+                }
+                if (_blasts.size >= MAX_BLASTS) _blasts.removeAt(0)
+                _blasts += BombBlastFx(moved.x, moved.y)
+                _events += FruitEvent(FruitEventType.BOMB_HIT, slot, moved.kind, moved.x, moved.y)
+            } else {
+                slicedCount++
+                streak++
+                bestStreak = maxOf(bestStreak, streak)
+                val frenzyBonus = if (isFrenzyActive) 1 else 0
+                val pts = moved.kind.points + frenzyBonus
+                gained[slot] += pts
+                _events += FruitEvent(FruitEventType.FRUIT_SLICED, slot, moved.kind, moved.x, moved.y, points = pts)
 
-                            if (isPower) {
-                                powerPunchCount++
-                                gained[slot] += 1
-                                _events += FruitEvent(FruitEventType.POWER_PUNCH, slot, moved.kind, moved.x, moved.y, points = 1)
-                            }
+                spawnSlicedHalves(moved, cutAngleDeg)
+                spawnJuiceSplat(moved)
+                val isPower = swipe.speed >= POWER_PUNCH_SPEED_PX_SEC
+                spawnSlashFx(moved.x, moved.y, cutAngleDeg, moved.kind.innerColor, isPower)
 
-                            var extraCharge = 0
-                            if (swipe.combo > 0 && elapsedMs - swipe.lastSliceMs <= COMBO_WINDOW_MS) {
-                                swipe.combo++
-                                val comboN = swipe.combo
-                                val bonus = if (comboN >= 3) 3 else 2
-                                gained[slot] += bonus
-                                extraCharge += 8
-                                _events += FruitEvent(
-                                    FruitEventType.COMBO_BONUS,
-                                    slot,
-                                    x = moved.x,
-                                    y = moved.y,
-                                    points = bonus,
-                                    comboCount = comboN,
-                                )
-                            } else {
-                                swipe.combo = 1
-                            }
-                            swipe.lastSliceMs = elapsedMs
+                if (isPower) {
+                    powerPunchCount++
+                    gained[slot] += 1
+                    _events += FruitEvent(FruitEventType.POWER_PUNCH, slot, moved.kind, moved.x, moved.y, points = 1)
+                }
 
-                            if (moved.kind == FruitKind.FREEZE_BANANA) {
-                                freezeMs = FREEZE_DURATION_MS
-                                _events += FruitEvent(FruitEventType.FREEZE_ACTIVATED, slot, moved.kind, moved.x, moved.y)
-                            } else if (moved.kind == FruitKind.PINATA) {
-                                collectPinataBurst(moved, pendingPinataBursts)
-                            }
+                var extraCharge = 0
+                if (swipe.combo > 0 && elapsedMs - swipe.lastSliceMs <= COMBO_WINDOW_MS) {
+                    swipe.combo++
+                    val comboN = swipe.combo
+                    val bonus = if (comboN >= 3) 3 else 2
+                    gained[slot] += bonus
+                    extraCharge += 8
+                    _events += FruitEvent(
+                        FruitEventType.COMBO_BONUS,
+                        slot,
+                        x = moved.x,
+                        y = moved.y,
+                        points = bonus,
+                        comboCount = comboN,
+                    )
+                } else {
+                    swipe.combo = 1
+                }
+                swipe.lastSliceMs = elapsedMs
 
-                            if (!isFrenzyActive) {
-                                val hitCharge = (if (moved.kind == FruitKind.PINATA) 20 else 12) + extraCharge
-                                punchCharge = (punchCharge + hitCharge).coerceAtMost(100)
-                                if (punchCharge >= 100) {
-                                    frenzyMs = FRENZY_DURATION_MS
-                                    _events += FruitEvent(FruitEventType.FRENZY_ACTIVATED, slot, x = moved.x, y = moved.y)
-                                    triggerFrenzyWave = true
-                                }
-                            }
+                if (moved.kind == FruitKind.FREEZE_BANANA) {
+                    freezeMs = FREEZE_DURATION_MS
+                    _events += FruitEvent(FruitEventType.FREEZE_ACTIVATED, slot, moved.kind, moved.x, moved.y)
+                } else if (moved.kind == FruitKind.PINATA) {
+                    collectPinataBurst(moved, pendingPinataBursts)
+                }
 
-                            cleanForHeal[slot]++
-                            if (cleanForHeal[slot] >= HEAL_SLICES && mistakesBySlot[slot] > 0) {
-                                mistakesBySlot[slot]--
-                                cleanForHeal[slot] = 0
-                                _events += FruitEvent(FruitEventType.HEART_RECOVERED, slot, x = moved.x, y = moved.y)
-                            }
-                        }
-                        sliced = true
-                        break
+                if (!isFrenzyActive) {
+                    val hitCharge = (if (moved.kind == FruitKind.PINATA) 20 else 12) + extraCharge
+                    punchCharge = (punchCharge + hitCharge).coerceAtMost(100)
+                    if (punchCharge >= 100) {
+                        frenzyMs = FRENZY_DURATION_MS
+                        _events += FruitEvent(FruitEventType.FRENZY_ACTIVATED, slot, x = moved.x, y = moved.y)
+                        triggerFrenzyWave = true
                     }
                 }
-                if (sliced) break
-            }
-            if (sliced) {
-                fruitIt.remove()
+
+                cleanForHeal[slot]++
+                if (cleanForHeal[slot] >= HEAL_SLICES && mistakesBySlot[slot] > 0) {
+                    mistakesBySlot[slot]--
+                    cleanForHeal[slot] = 0
+                    _events += FruitEvent(FruitEventType.HEART_RECOVERED, slot, x = moved.x, y = moved.y)
+                }
             }
         }
 
@@ -426,7 +433,7 @@ internal class FruitNinjaLogic(
                 halfIt.set(
                     h.copy(
                         x = h.x + h.vx * fruitDtSec,
-                        y = h.y + h.vy * fruitDtSec,
+                        y = h.y + (h.vy + .5f * GRAVITY * fruitDtSec) * fruitDtSec,
                         vy = h.vy + GRAVITY * fruitDtSec,
                         angleDeg = h.angleDeg + h.side * 220f * fruitDtSec,
                         lifeMs = rem,
@@ -607,15 +614,21 @@ internal class FruitNinjaLogic(
         _slashes += SlashFx(x = x, y = y, angleDeg = angleDeg, color = color, isPowerPunch = isPowerPunch)
     }
 
-    private fun pointToSegmentDistance(px: Float, py: Float, a: Point, b: Point): Float {
-        val abx = b.x - a.x
-        val aby = b.y - a.y
-        val lenSq = abx * abx + aby * aby
-        if (lenSq <= 0.001f) return hypot(px - a.x, py - a.y)
-        val t = (((px - a.x) * abx + (py - a.y) * aby) / lenSq).coerceIn(0f, 1f)
-        val projX = a.x + t * abx
-        val projY = a.y + t * aby
-        return hypot(px - projX, py - projY)
+    /** First crossing of the circle in the moving fruit's frame, as a fraction of this tick. */
+    private fun firstTouch(before: FruitEntity, after: FruitEntity, a: Point, b: Point, radius: Float): Float? {
+        val x = a.x - before.x
+        val y = a.y - before.y
+        val dx = b.x - after.x - x
+        val dy = b.y - after.y - y
+        val c = x * x + y * y - radius * radius
+        if (c <= 0f) return 0f
+        val length2 = dx * dx + dy * dy
+        val dot = x * dx + y * dy
+        if (dot >= 0f) return null
+        val discriminant = dot * dot - length2 * c
+        if (discriminant < 0f) return null
+        val at = (-dot - sqrt(discriminant)) / length2
+        return at.takeIf { it in 0f..1f }
     }
 
     private companion object {
