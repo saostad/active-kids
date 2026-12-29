@@ -3,6 +3,9 @@ package com.activekids.game.motion
 import android.app.Activity
 import android.app.Instrumentation
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Matrix
 import android.opengl.EGL14.*
 import android.opengl.EGLConfig
@@ -111,18 +114,20 @@ class TrailPictureTime : Instrumentation() {
                     times[i] = (System.nanoTime() - ready) / 1e6f
                 }
             } else {
-                val plan = TrailPlan(4, SPEED, 150f, 214f, 275f, zone, act)
+                val plan = TrailPlan(4, SPEED, 150f, 214f, 275f, zone, act, finish = 240_000L * SPEED)
+                val start = plan.tour?.takeoff ?: z * 2_000f
                 val world = TrailWorld(TrailCourse(Random(4), plan), 4)
                 val lighting = if (zone == TrailZone.TIDAL_ISLES) lights[act - 1] else lights[z % lights.size]
-                world.start(zone, lighting, z * 2_000f)
+                world.start(zone, lighting, start)
                 for (i in 0 until PICTURES) {
                     val time = i * 16L
-                    val distance = z * 2_000f + time * SPEED * 3f
+                    val distance = start + time * SPEED * 3f
                     val road = plan.at(distance)?.roads?.keys?.firstOrNull() ?: TrailRoad.MAIN
                     val runners = listOf(-2.3f, 2.3f).map { side ->
                         TrailWorld.RunnerView(
                             if (side < 0f) TrailCharacter.DASH else TrailCharacter.BLAZE, road, side, 0f, 0f, false, false, landing = false, boosting = true,
                             stride = time / 400f % 1f, bank = 0f, shield = 0xA855F7, blink = false, accent = 0x38BDF8, spin = 0f,
+                            jetScale = if (plan.tour?.inAir(distance) == true) .48f else 0f,
                         )
                     }
                     val before = System.nanoTime()
@@ -166,14 +171,59 @@ class TrailPictureTime : Instrumentation() {
         val player = TrailComputer(0, rules, 4, actMs)
         for (i in 0 until TrailStage.COUNT) {
             val stage = TrailStage.at(i)
-            val tile = if (stage.isFlight) {
+            fun capture(tile: TrailPicture.Tile): Bitmap {
+                renderer.render(TrailPicture(listOf(tile)), w, h)
+                bytes.rewind()
+                glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, bytes)
+                check(glGetError() == GL_NO_ERROR) { "Stage capture failed for $stage" }
+                bytes.rewind()
+                source.copyPixelsFromBuffer(bytes)
+                return Bitmap.createBitmap(source, 0, 0, w, h, flip, true)
+            }
+            val picture = if (stage.isFlight) {
                 val sector = stage.flightSector(false)
                 val frame = RallyFrame(
                     sector = sector, time = 4f, distance = 364f, position = -.2f,
                     speed = 870f, bank = -.25f, thrust = .42f, gateNumber = 1,
                     remaining = 46f, obstacle = 0f, radius = 5f, sincePass = 154f, passedObstacle = 0f,
                 )
-                TrailPicture.Tile(null, place, frame)
+                capture(TrailPicture.Tile(null, place, frame))
+            } else if (stage.zone == TrailZone.WORLD_TOUR) {
+                // Three slices of the actual route, each taken from the real game camera.
+                val tour = WorldTour(stage.act, actMs.toFloat())
+                val samples = listOf(tour.route.first(), TrailZone.JETSTREAM, tour.route.last { !it.flight })
+                val card = Bitmap.createBitmap(w / 2, h / 2, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(card)
+                val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCAFFFFFF.toInt(); strokeWidth = 3f }
+                for ((column, district) in samples.withIndex()) {
+                    val index = tour.route.indexOf(district)
+                    val start = if (index == 0) 0f else tour.boundaryAfter(index - 1)
+                    val at = ((start + tour.boundaryAfter(index)) / 2f).toLong()
+                    val round = TrailRound(rules, stage, actMs, at, 4, TrailDashAssets.load(null)) {}
+                    val run = TrailRun(0, TrailCharacter.VOLT, round)
+                    val pose = player.pose()
+                    run.trail.calibrate(0, pose)
+                    run.begin()
+                    run.advance(40L, pose)
+                    run.settle(40L)
+                    run.picture(40L, listOf(run), emptyList())
+                    val panel = capture(TrailPicture.Tile(checkNotNull(run.frame), place))
+                    val x = column * card.width / 3f
+                    val y = card.height.toFloat()
+                    canvas.save()
+                    if (column > 0) canvas.clipPath(Path().apply {
+                        moveTo(x + 27f, 0f)
+                        lineTo(card.width.toFloat(), 0f)
+                        lineTo(card.width.toFloat(), y)
+                        lineTo(x - 27f, y)
+                        close()
+                    })
+                    canvas.drawBitmap(panel, (column - 1) * card.width / 3f, 0f, null)
+                    canvas.restore()
+                    if (column > 0) canvas.drawLine(x + 27f, 0f, x - 27f, y, line)
+                    panel.recycle()
+                }
+                card
             } else {
                 val start = if (stage.act == TrailStage.ACTS) actMs / 2 else 0L
                 val round = TrailRound(rules, stage, actMs, start, 4, TrailDashAssets.load(null)) {}
@@ -186,15 +236,8 @@ class TrailPictureTime : Instrumentation() {
                     run.settle(50L)
                     run.picture(50L, listOf(run), emptyList())
                 }
-                TrailPicture.Tile(checkNotNull(run.frame), place)
+                capture(TrailPicture.Tile(checkNotNull(run.frame), place))
             }
-            renderer.render(TrailPicture(listOf(tile)), w, h)
-            bytes.rewind()
-            glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, bytes)
-            check(glGetError() == GL_NO_ERROR) { "Stage capture failed for $stage" }
-            bytes.rewind()
-            source.copyPixelsFromBuffer(bytes)
-            val picture = Bitmap.createBitmap(source, 0, 0, w, h, flip, true)
             File(folder, "$i.webp").outputStream().use {
                 check(picture.compress(Bitmap.CompressFormat.WEBP_LOSSY, 89, it)) { "Could not save $stage" }
             }

@@ -67,6 +67,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
     private val sky = Program("sky.vert", "sky.frag", road = false)
     private val glow = Program("glow.vert", "glow.frag")
     private val streak = Program("streak.vert", "streak.frag")
+    private val action = Program("action.vert", "action.frag")
     private val weather = Program("drift.vert", "drift.frag")
 
     private val meshes = HashMap<String, Mesh>()
@@ -80,6 +81,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
     private val instances = buffer()
     private val glowVao = vertexArray()
     private val streakVao = vertexArray()
+    private val actionVao = vertexArray()
     private val emptyVao = vertexArray()
     private val roadMesh: Mesh
     private val trackMesh: Mesh
@@ -376,6 +378,20 @@ internal class TrailRenderer(private val assets: AssetManager) {
             glViewport(x, y, w, h)
             tile.flight?.let {
                 course().render(it, x, y, w, h)
+                if (it.actions.isNotEmpty()) {
+                    val aspect = w.toFloat() / h
+                    glUseProgram(action.id)
+                    glUniform4f(action.at("uJet"), it.jetX, it.jetY, it.jetScale, it.roll)
+                    glUniform2f(action.at("uAttitude"), it.bank, it.pitch)
+                    glUniform4f(action.at("uOptics"), flightLens(it.thrust), aspect, it.shakeX,
+                        1f - 2f * flightHorizon(aspect) + it.shakeY)
+                    glEnable(GL_BLEND)
+                    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+                    glDepthMask(false)
+                    actions(it.actions)
+                    glDepthMask(true)
+                    glDisable(GL_BLEND)
+                }
                 return@forEachIndexed
             }
             val frame = tile.frame ?: return@forEachIndexed
@@ -467,7 +483,24 @@ internal class TrailRenderer(private val assets: AssetManager) {
             instances(frame.streaks)
             quads(3, frame.streaks.size / 12)
         }
+        if (frame.actions.isNotEmpty()) {
+            action.use(frame)
+            glUniform4f(action.at("uJet"), 0f, 0f, 0f, 0f)
+            actions(frame.actions)
+        }
         glDepthMask(true)
+    }
+
+    /** One upload and one draw per viewport. Each emitter feeds a whole particle group. */
+    private fun actions(values: FloatArray) {
+        glBindVertexArray(actionVao)
+        instances(values)
+        for (i in 0..1) {
+            glEnableVertexAttribArray(i)
+            glVertexAttribPointer(i, 4, GL_FLOAT, false, TrailEffects.FLOATS * 4, i * 16)
+            glVertexAttribDivisor(i, TrailEffects.PARTICLES)
+        }
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, values.size / TrailEffects.FLOATS * TrailEffects.PARTICLES)
     }
 
     private fun quads(attributes: Int, count: Int) {

@@ -38,6 +38,7 @@ internal enum class FruitEventType {
     FRUIT_SLICED,
     POWER_PUNCH,
     COMBO_BONUS,
+    CHAIN_SLICE,
     FREEZE_ACTIVATED,
     FRENZY_ACTIVATED,
     BOMB_HIT,
@@ -112,6 +113,7 @@ internal data class FruitEvent(
     val y: Float = 540f,
     val points: Int = 0,
     val comboCount: Int = 0,
+    val origin: Point? = null,
 )
 
 /**
@@ -127,6 +129,8 @@ internal class FruitNinjaLogic(
     private val swipeDistance: Float = AppSettings().fruitSwipeDistance,
     flightSpeedPercent: Float = AppSettings().fruitFlightSpeedPercent,
     private val random: Random = Random.Default,
+    private val chainReach: Int = AppSettings().mechanics.fruitChainReach,
+    private val chainLinks: Int = AppSettings().mechanics.fruitChainLinks,
 ) {
     private val flightSpeed = flightSpeedPercent / 100f
     private val spawnIntervalMs: Long = when (difficulty) {
@@ -411,6 +415,30 @@ internal class FruitNinjaLogic(
             }
         }
 
+        // Resolve both players' real cuts before granting any secondary hits. A chain can
+        // never steal a direct contact, detonate a bomb or trigger a second special ability.
+        if (chainLinks > 0 && _events.any { it.type == FruitEventType.COMBO_BONUS }) {
+            val combos = _events.filter { it.type == FruitEventType.COMBO_BONUS }.associateBy { it.slot }
+            for ((slot, start) in combos) {
+                if (_events.any { it.slot == slot && it.type == FruitEventType.BOMB_HIT }) continue
+                var from = Point(start.x, start.y)
+                for (link in 1..chainLinks) {
+                    val next = nextInChain(from, _fruits, chainReach) ?: break
+                    _fruits.remove(next)
+                    val direction = atan2(next.y - from.y, next.x - from.x) * 180f / kotlin.math.PI.toFloat()
+                    spawnSlicedHalves(next, direction)
+                    spawnJuiceSplat(next)
+                    spawnSlashFx(next.x, next.y, direction, next.kind.innerColor, false)
+                    val points = next.kind.points
+                    gained[slot] += points
+                    slicedCount++
+                    _events += FruitEvent(FruitEventType.CHAIN_SLICE, slot, next.kind, next.x, next.y,
+                        points, start.comboCount + link, from)
+                    from = Point(next.x, next.y)
+                }
+            }
+        }
+
         if (pendingPinataBursts.isNotEmpty()) {
             _fruits.addAll(pendingPinataBursts)
         }
@@ -617,9 +645,24 @@ internal class FruitNinjaLogic(
     private fun firstTouch(before: FruitEntity, after: FruitEntity, a: Point, b: Point, radius: Float) =
         firstDiscContact(a.x - before.x, a.y - before.y, b.x - after.x, b.y - after.y, radius)
 
-    private companion object {
+    companion object {
         const val GRAVITY = 680f
         const val LAUNCH_CLEARANCE = 24f
+        internal fun nextInChain(from: Point, available: List<FruitEntity>, reach: Int): FruitEntity? {
+            var best = reach.toFloat()
+            var target: FruitEntity? = null
+            for (fruit in available) {
+                if (fruit.kind == FruitKind.BOMB || fruit.kind == FruitKind.PINATA || fruit.kind == FruitKind.FREEZE_BANANA) continue
+                if (fruit.x !in 0f..GameSpace.WIDTH || fruit.y !in 0f..GameSpace.HEIGHT) continue
+                val d = hypot(fruit.x - from.x, fruit.y - from.y)
+                if (d < best || d == best && (target == null || fruit.id < target.id)) {
+                    target = fruit
+                    best = d
+                }
+            }
+            return target
+        }
+
         const val MAX_FRUITS = 7
         const val MAX_SPLATS = 22
         const val MAX_SLASHES = 12

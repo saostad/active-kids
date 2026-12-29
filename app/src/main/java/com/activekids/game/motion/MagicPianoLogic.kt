@@ -25,6 +25,7 @@ internal enum class PianoHitGrade(
 }
 
 internal enum class MagicPianoEventType {
+    CALL_NOTE,
     TILE_HIT,
     HOLD_COMPLETE,
     TILE_MISSED,
@@ -79,6 +80,7 @@ internal class MagicPianoLogic(
     val playerCount: Int,
     roundDurationMs: Long,
     windowMs: Int = AppSettings().pianoWindowMs,
+    echoNotes: Int = 0,
 ) {
     constructor(
         song: PianoSong,
@@ -87,7 +89,12 @@ internal class MagicPianoLogic(
         roundDurationMs: Long,
     ) : this(PianoTrack.fromBuiltIn(song), speedLevel, playerCount, roundDurationMs)
 
-    val chart: List<ScheduledPianoTile> = MagicPianoLibrary.buildChart(track, speedLevel, roundDurationMs)
+    private val echo = PianoEcho(MagicPianoLibrary.buildChart(track, speedLevel, roundDurationMs), echoNotes)
+    val chart: List<ScheduledPianoTile> = echo.responses
+    val echoEnabled get() = echo.calls.isNotEmpty()
+    val listening get() = echo.listening(timeMs)
+    val demoLane get() = echo.activeLane(timeMs)
+    private var nextCall = 0
     private var nextChartIdx = 0
     val tiles = ArrayList<PianoTile>(24)
     val events = ArrayList<MagicPianoEvent>(8)
@@ -191,6 +198,14 @@ internal class MagicPianoLogic(
             }
             laneHovered[lane] = false
             laneHoverSlot[lane] = -1
+        }
+
+        while (nextCall < echo.calls.size && echo.calls[nextCall].arriveMs <= timeMs) {
+            val note = echo.calls[nextCall++]
+            laneFlashMs[note.lane] = LANE_FLASH_MS
+            laneFlashMiss[note.lane] = false
+            events += MagicPianoEvent(MagicPianoEventType.CALL_NOTE, lane = note.lane, midiNote = note.midiNote,
+                harmonyMidi = note.harmonyMidi, durationMs = if (note.holdMs > 0) note.holdMs.toInt() else LANE_FLASH_MS.toInt())
         }
 
         // Spawn tiles early enough for top-of-lane telegraphs before they enter the board.

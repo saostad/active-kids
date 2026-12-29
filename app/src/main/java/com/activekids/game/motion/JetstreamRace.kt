@@ -54,7 +54,7 @@ internal class JetstreamRace(
     private var rollSide = 1f
     private var rollArmed = false
     val rolling get() = rollLeft > 0.0
-    private val rollFraction get() = if (rolling) (1.0 - rollLeft / rollDuration).toFloat() else 1f
+    val rollFraction get() = if (rolling) (1.0 - rollLeft / rollDuration).toFloat() else 1f
     val spin get() = if (rolling) rollSide * 2f * PI.toFloat() * TrailSection.smooth(rollFraction) else 0f
     val arcHeight: Float get() {
         if (!rolling) return 0f
@@ -184,12 +184,7 @@ internal class JetstreamRace(
         fuelMs = 0.0
     }
 
-    fun armsOut(pose: MotionPose): Boolean {
-        val reach = pose.torsoHeight * rules.jetArmReachPercent / 100f
-        val left = pose.left.hand ?: return false
-        val right = pose.right.hand ?: return false
-        return left.x <= pose.left.shoulder.x - reach && right.x >= pose.right.shoulder.x + reach
-    }
+    fun armsOut(pose: MotionPose) = pose.wingsOut(rules)
 
     /** Split at obstacle crossings and tank depletion so a slow frame can't skip a collision. */
     fun advance(dtMs: Long, lean: Float, armsOut: Boolean, height: Float = if (activated) trick?.lift ?: 0f else 0f, roll: Float = 0f) {
@@ -350,4 +345,12 @@ internal class JetstreamRace(
         fun cruisePasses(rules: AppSettings, durationMs: Long) =
             (durationMs * rules.jetSpeedKmh.toDouble() / UNITS_PER_METER / rules.jetSpacingMeters).toInt()
     }
+}
+
+
+internal fun MotionPose.wingsOut(rules: AppSettings): Boolean {
+    val reach = torsoHeight * rules.jetArmReachPercent / 100f
+    val l = left.hand ?: return false
+    val r = right.hand ?: return false
+    return l.x <= left.shoulder.x - reach && r.x >= right.shoulder.x + reach
 }

@@ -35,6 +35,8 @@ SCORE = (
         ('Canyon Spark', 141, '72451024'), ('Cloud Chaser', 147, '02145724'), ('Reentry', 158, '47642014'))),
     (38, MAJOR, 'guitar', 'pan', (
         ('Salt Spray', 124, '24107542'), ('Race the Tide', 138, '56524201'), ('Beacon Rush', 152, '47721424'))),
+    (35, LYDIAN, 'guitar', 'flute', (
+        ('Skyline Relay', 132, '02357431'), ('Altitude', 144, '40753642'), ('Above the World', 153, '37315047'))),
 )
 
 @lru_cache(maxsize=256)
@@ -84,13 +86,13 @@ def render(world, act):
     # Distinct grooves: beach syncopation, bells over half-time, jungle toms,
     # skating waltz accents, a rail rhythm, wood blocks and a galloping mine cart.
     kicks = ((0,6,10), (0,10), (0,3,8,11), (0,7,12), (0,4,7,10,12),
-             (0,6,8), (0,3,8,10,14), (0,4,8,12), (0,3,6,10,12), (0,6,11,14))[world]
+             (0,6,8), (0,3,8,10,14), (0,4,8,12), (0,3,6,10,12), (0,6,11,14), (0,3,8,14))[world]
     backbeat = ((4,12), (8,), (4,10,12), (6,14), (4,12),
-                (4,11), (4,12), (4,12), (4,12), (3,12))[world]
+                (4,11), (4,12), (4,12), (4,12), (3,12), (4,10,12))[world]
     def pitched(wave, ratio):
         return np.interp(np.arange(0,len(wave),ratio),np.arange(len(wave)),wave)
-    snare = pitched(snare, (.98,1.27,.74,1.16,.92,1.36,.71,1.12,.83,1.05)[world])
-    kick = pitched(kick, (.98,.86,1.13,1.1,1.06,.91,.78,1.04,.96,1.12)[world])
+    snare = pitched(snare, (.98,1.27,.74,1.16,.92,1.36,.71,1.12,.83,1.05,1.08)[world])
+    kick = pitched(kick, (.98,.86,1.13,1.1,1.06,.91,.78,1.04,.96,1.12,.94)[world])
     if world in (1,3,5):
         snare *= .38
     if world in (0,2,6,9):
@@ -110,6 +112,11 @@ def render(world, act):
     roots = ((0,4,5,3,0,2,3,4),(3,4,2,5,1,3,4,0),(5,3,0,4,5,1,3,4))[act]
     beats = ((0,3,6,10,12),(0,2,5,7,11,14),(0,2,4,7,10,12,14))[act]
     for bar in range(bars):
+        # Carry the same tune across the tour as each district hands it to the next instrument.
+        if world == 10:
+            stops = (0, 5, 6, 4, 3, 2, 9, 1, 7, 8)
+            district = stops[(bar * len(stops) // bars + 3*act) % len(stops)]
+            lead, reply = SCORE[district][2:4]
         start = 4*bar
         root = roots[bar%8]
         if 16 <= bar < 24:

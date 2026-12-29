@@ -3,6 +3,7 @@ package com.activekids.game.motion
 import android.graphics.Canvas
 import android.graphics.Paint
 import com.activekids.settings.AppSettings
+import kotlin.math.abs
 
 /** Three chevrons. Save a chain for a burst, or spend it early with a successful launch.
  * Only resolved maneuvers count. Holding a pose or touching every coin never fills the meter. */
@@ -17,6 +18,43 @@ internal class TrailMomentum(settings: AppSettings) {
     var burstMs = 0L
         private set
     var trailing = false
+    private val followMs = (settings.mechanics.runnerDraftSeconds * 1000).toLong()
+    private var leader: TrailRacer? = null
+    private var followedMs = 0L
+    private var passFrom = 0f
+    val draft get() = if (followMs > 0) followedMs.toFloat() / followMs else 0f
+
+    /** Charge behind one opponent. Only the follower moving out of the wake releases it. */
+    fun follow(dtMs: Long, nearest: TrailRacer?, ownSide: Float, stillAhead: Boolean) {
+        if (followMs <= 0L || duration <= 0L || dtMs <= 0L) return
+        val linedUp = nearest != null && nearest.racing
+        if (leader != null && followedMs == followMs && stillAhead && leader?.racing == true &&
+            abs(ownSide - passFrom) >= 1f) {
+            burstMs = maxOf(burstMs, duration)
+            clearDraft()
+            return
+        }
+        if (!linedUp || active || !stillAhead && leader != null) {
+            clearDraft()
+            return
+        }
+        if (leader !== nearest) {
+            leader = nearest
+            followedMs = 0
+        }
+        if (followedMs < followMs) {
+            passFrom = ownSide
+            followedMs = (followedMs + dtMs).coerceAtMost(followMs)
+        }
+    }
+
+    val following get() = leader
+
+    fun clearDraft() {
+        leader = null
+        followedMs = 0L
+    }
+
     val active get() = burstMs > 0
 
     fun advance(dtMs: Long) {
@@ -39,6 +77,7 @@ internal class TrailMomentum(settings: AppSettings) {
 
     fun crash() {
         reset()
+        clearDraft()
         burstMs = 0
     }
 
@@ -61,11 +100,11 @@ internal class TrailMomentum(settings: AppSettings) {
     }
 
     fun draw(canvas: Canvas, paint: Paint, x: Float, y: Float, direction: Float) {
-        if (!active && charge == 0) return
+        if (!active && charge == 0 && followedMs == 0L) return
         val oldStyle = paint.style
         val oldWidth = paint.strokeWidth
         val oldColor = paint.color
-        val fraction = if (active) burstMs.toFloat() / duration else leftMs.toFloat() / window
+        val fraction = if (active) burstMs.toFloat() / duration else maxOf(draft, leftMs.toFloat() / window)
         paint.style = Paint.Style.STROKE
         for (i in 0 until CELLS) {
             val a = x + i * 33f * direction
@@ -75,6 +114,8 @@ internal class TrailMomentum(settings: AppSettings) {
                 paint.color = when {
                     outline == 1 -> 0xDD08132C.toInt()
                     active -> 0xFFFFD550.toInt()
+                    draft == 1f -> 0xFFFFFFFF.toInt()
+                    i < draft * CELLS -> 0xFF48CCFF.toInt()
                     i < charge -> 0xFF58FFF4.toInt()
                     else -> 0xFF536080.toInt()
                 }

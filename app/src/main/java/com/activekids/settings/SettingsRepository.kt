@@ -99,6 +99,8 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             }
             // Promote the original three-racer default once. A later choice of three stays three.
             if (spec == SettingSpecs.runnerRaceSize && stored == 3f && !prefs.contains(KEY_LARGE_RACE)) continue
+            // Upgrade the previous starting pack once. Retain off and smaller custom packs.
+            if (spec == SettingSpecs.runnerOpeningThrows && stored == 6f && !prefs.contains(KEY_START_PACK)) continue
             if (spec == SettingSpecs.closestDepthPercent && stored == 20f && !prefs.contains(KEY_FRONT_LINE)) continue
             if (stored != null) s = spec.write(s, stored)
         }
@@ -143,7 +145,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
     }
 
     private fun save(s: AppSettings): Boolean {
-        val editor = prefs.edit().putBoolean(KEY_LARGE_RACE, true).putBoolean(KEY_FRONT_LINE, true)
+        val editor = prefs.edit().putBoolean(KEY_LARGE_RACE, true).putBoolean(KEY_FRONT_LINE, true).putBoolean(KEY_START_PACK, true)
             .putString(KEY_LANGUAGE, s.language.name)
             .putString(KEY_CAMERA, s.camera.name)
             .putString(KEY_RESOLUTION, s.resolution.name)
@@ -228,6 +230,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
         )
         const val PREFS = "active_kids_settings"
         const val KEY_LARGE_RACE = "trailLargeRace"
+        const val KEY_START_PACK = "sectionThrowsV1"
         const val KEY_FRONT_LINE = "frontLineV2"
         const val KEY_LANGUAGE = "language"
         const val KEY_PERSIAN_DEFAULT_APPLIED = "persianDefaultApplied"

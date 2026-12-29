@@ -186,6 +186,7 @@ internal class TrailPlan(
     val act: Int = 1,
     private val finish: Float? = null,
 ) {
+    val tour = if (zone == TrailZone.WORLD_TOUR) WorldTour(act, checkNotNull(finish)) else null
     private val random = Random(seed)
     private val sections = ArrayList<TrailSection>()
     private val order = ArrayDeque<TrailSpecial>()
@@ -200,6 +201,10 @@ internal class TrailPlan(
             val made = section(order.removeFirstOrNull() ?: refill(), next)
             if (finish != null) {
                 val room = TrailDashLogic.ARCH_ROOM
+                if (tour != null && made.start < tour.landing + room && made.end >= tour.takeoff - room) {
+                    next = tour.landing + room
+                    continue
+                }
                 if (made.end >= finish - room) {
                     stopped = true
                     break
@@ -304,7 +309,7 @@ internal class TrailPlan(
     }
 
     fun offset(road: TrailRoad, s: Float) = at(s)?.offset(road, s) ?: 0f
-    fun height(road: TrailRoad, s: Float) = at(s)?.height(road, s) ?: 0f
+    fun height(road: TrailRoad, s: Float) = at(s)?.height(road, s) ?: tour?.lift(s) ?: 0f
     fun flying(road: TrailRoad, s: Float) = at(s)?.flying(road, s) == true
 
     companion object {
@@ -319,6 +324,11 @@ internal class TrailPlan(
         val here = near(s, TrailCourse.STEP, TrailCourse.STEP)
         if (here == null) {
             out.fill(0f, index, index + RIBBON_FLOATS)
+            if (tour != null) {
+                val lift = tour.lift(s)
+                out[index + 5] = lift
+                if (lift > 0f) return
+            }
             out[index + 6] = -TrailSection.HALF
             out[index + 7] = TrailSection.HALF
             return

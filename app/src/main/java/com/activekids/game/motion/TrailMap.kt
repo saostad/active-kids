@@ -18,6 +18,7 @@ import kotlin.random.Random
  */
 internal class TrailMapRoute private constructor(
     val course: RaceCourse,
+    val tour: WorldTour? = null,
 ) {
     val path = FloatArray(SAMPLES)
     val forks = FloatArray(SAMPLES)
@@ -115,8 +116,8 @@ internal class TrailMapRoute private constructor(
         private const val SAMPLES = 193
 
         fun ground(round: TrailRound): TrailMapRoute {
-            val map = TrailMapRoute(round.course)
             val plan = round.plan(false)
+            val map = TrailMapRoute(round.course, plan.tour)
             val north = FloatArray(SAMPLES)
             TrailCourse(Random(round.seed), plan).outline(map.length, map.path, north)
             // Rotate the map onto the line from start to finish before stretching sideways.
@@ -171,6 +172,17 @@ internal class TrailMap(private val assets: TrailDashAssets, private val route: 
             }
         }
     }
+    private val skyLeg = route.tour?.let { tour ->
+        Path().apply {
+            val start = route.progress(tour.takeoff)
+            val end = route.progress(tour.landing)
+            moveTo(route.x(start), route.y(start))
+            for (i in 1..route.path.lastIndex) {
+                val at = start + (end - start) * i / route.path.lastIndex
+                lineTo(route.x(at), route.y(at))
+            }
+        }
+    }
     private val arrow = Path().apply {
         moveTo(0f, -24f)
         lineTo(17f, 17f)
@@ -200,6 +212,7 @@ internal class TrailMap(private val assets: TrailDashAssets, private val route: 
             stroke(this, track, 21f, 0x3500CAFF)
             stroke(this, track, 12f, 0xFFBFEFFF.toInt())
             stroke(this, track, 6f, 0xFF32739C.toInt())
+            skyLeg?.let { stroke(this, it, 9f, 0xFF00EBFF.toInt()) }
             paint.style = Paint.Style.FILL
             paint.color = 0xFF65FFC1.toInt()
             drawCircle(route.x(0f), route.y(0f), 11f, paint)

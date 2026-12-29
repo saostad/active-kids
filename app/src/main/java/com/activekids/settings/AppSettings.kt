@@ -101,6 +101,17 @@ enum class LimbInputMode(
 internal const val DEFAULT_BUBBLE_MOTION_PERCENT = 35
 internal const val DEFAULT_BUBBLE_FRIEND_PERCENT = 50
 
+/** Group related play options to keep AppSettings.copy below the JVM argument limit. */
+data class GameMechanics(
+    val pianoEchoNotes: Int = 3,
+    val runnerEffectsPercent: Int = 100,
+    val runnerDraftSeconds: Float = 1f,
+    val runnerDraftGap: Float = .55f,
+    val runnerEffectLifeMs: Int = 500,
+    val fruitChainReach: Int = 300,
+    val fruitChainLinks: Int = 2,
+)
+
 /** Every tunable that changes how the app behaves. Defaults live here; the Settings screen edits them. */
 data class AppSettings(
     val language: AppLanguage = AppLanguage.DEFAULT,
@@ -178,7 +189,7 @@ data class AppSettings(
     val runnerTurboCharge: Int = 80,
     val runnerViewSeconds: Int = 10,
     val runnerThrowEverySeconds: Int = 9,
-    val runnerOpeningThrows: Int = 6,
+    val runnerOpeningThrows: Int = 12,
     val runnerKickPercent: Float = 35f,
     val runnerHandDelaySeconds: Float = 1.5f,
     val runnerHandHeightPercent: Float = 32f,
@@ -344,6 +355,7 @@ data class AppSettings(
     val exitGestureEnabled: Boolean = true,
     val exitHoldSeconds: Float = 2.5f,
     val idleAutoCloseMinutes: Int = 10,
+    val mechanics: GameMechanics = GameMechanics(),
 ) {
     val playerLossToleranceMs: Long get() = (playerLossToleranceSeconds * 1000).toLong()
     val heartRecoveryMs: Long get() = heartRecoverySeconds * 1000L
@@ -920,8 +932,8 @@ object SettingSpecs {
         read = { it.runnerViewSeconds.toFloat() }, write = { s, v -> s.copy(runnerViewSeconds = v.roundToInt()) },
     )
     val runnerOpeningThrows = NumberSpec(
-        "runnerOpeningThrows", "Starting throws", "Ready at the start of a race. Kicking uses one. Set zero to start with normal pickups and reloads.",
-        0f, 12f, 1f, faLabel = "مهمات شروع مسابقه", faHelp = "هر لگد یک پرتاب مصرف می‌کند. صفر یعنی فقط مهمات عادی مسیر و پرواز.",
+        "runnerOpeningThrows", "Starting throws", "Refill at the start, checkpoints and new sections. Zero keeps ordinary pickups and reloads.",
+        0f, 24f, 1f, faLabel = "مهمات شروع مسابقه", faHelp = "موجودی شروع، ایستگاه میانی و ابتدای هر بخش. با صفر فقط مهمات عادی مسیر و پرواز می‌ماند.",
         read = { it.runnerOpeningThrows.toFloat() }, write = { s, v -> s.copy(runnerOpeningThrows = v.roundToInt()) },
     )
     val runnerThrowEverySeconds = NumberSpec(
@@ -1079,6 +1091,18 @@ object SettingSpecs {
         runnerShakePercent, runnerImpactVolumePercent, runnerHeartIntervalSeconds, runnerApproachSeconds,
         runnerSpacingSeconds, runnerCrossTrackExtraSeconds, runnerObstacleCueSeconds, runnerStepPercent,
         runnerSteerLeadMs, runnerJumpPercent, runnerJumpSeconds, runnerDuckPercent, runnerStrideSeconds,
+        gameNumber("runnerDraftSeconds", "Follow to pass", "Follow a rival, then step aside for a boost. Zero disables drafting.",
+            "شتاب سبقت", "پشت رقیب بمان و با یک قدم به کنار سبقت بگیر. صفر یعنی خاموش.", 0f..3f, .25f, " s",
+            { it.mechanics.runnerDraftSeconds }, { s, v -> s.copy(mechanics = s.mechanics.copy(runnerDraftSeconds = v)) }),
+        gameNumber("runnerDraftGap", "Following distance", "Largest gap in seconds of cruising speed for a slipstream.",
+            "فاصلهٔ سبقت", "بیشترین فاصله از رقیب جلویی بر حسب ثانیه با سرعت عادی.", .15f..1f, .05f, " s",
+            { it.mechanics.runnerDraftGap }, { s, v -> s.copy(mechanics = s.mechanics.copy(runnerDraftGap = v)) }),
+        gameNumber("runnerEffectsPercent", "Action effects", "Light, spray and sparks on turns, tricks, boosts and contact.",
+            "شدت جلوه‌های حرکت", "نور، ذرات و جرقه‌ها هنگام پیچیدن، پرش، شتاب و برخورد.", 0f..100f, 5f, " %",
+            { it.mechanics.runnerEffectsPercent.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(runnerEffectsPercent = v.roundToInt())) }),
+        gameNumber("runnerEffectLifeMs", "Effect duration", "How long particles linger after contact. Does not affect movement or recovery.",
+            "زمان جلوه‌ها", "ماندگاری ذرات بعد از برخورد و فرود. سرعت حرکت و بازیابی تغییر نمی‌کند.", 250f..800f, 50f, " ms",
+            { it.mechanics.runnerEffectLifeMs.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(runnerEffectLifeMs = v.roundToInt())) }),
         gameNumber("runnerComboSeconds", "Time between tricks", "Link different moves before the chevrons fade.",
             "فرصت حرکت بعدی", "پیش از محو شدن فلش‌ها، یک حرکت متفاوت انجام بده.", 2f..10f, .5f, " s",
             { it.runnerComboSeconds }, { s, v -> s.copy(runnerComboSeconds = v) }),
@@ -1194,6 +1218,12 @@ object SettingSpecs {
                 100f..300f, 20f, " ms", { it.lavaRiseMs.toFloat() }, { s, v -> s.copy(lavaRiseMs = v.roundToInt()) }),
         )),
         SettingSectionSpec("Fruit Punch", "Fruit Punch", "برش میوه", listOf(
+            gameNumber("fruitChainLinks", "Chain reactions", "Extra fruit a combo can split. Zero turns chains off.",
+                "برش زنجیره‌ای", "تعداد میوه‌های بیشتری که با کمبو بریده می‌شوند. صفر یعنی خاموش.",
+                0f..5f, 1f, "", { it.mechanics.fruitChainLinks.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(fruitChainLinks = v.roundToInt())) }),
+            gameNumber("fruitChainReach", "Chain reach", "Maximum distance between two fruit in a chain.",
+                "برد برش زنجیره‌ای", "بیشترین فاصلهٔ دو میوه در یک زنجیره.",
+                100f..500f, 25f, " px", { it.mechanics.fruitChainReach.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(fruitChainReach = v.roundToInt())) }),
             gameNumber("fruitImpactPercent", "Bomb impact", "Bomb volume, flash and shake. Zero leaves the visible burst.",
                 "شدت برخورد بمب", "صدا، نور و لرزش برخورد بمب. در صفر فقط ذرات برخورد دیده می‌شوند.",
                 0f..100f, 5f, " %", { it.fruitImpactPercent.toFloat() }, { s, v -> s.copy(fruitImpactPercent = v.roundToInt()) }),
@@ -1304,6 +1334,9 @@ object SettingSpecs {
                 0.5f..2.5f, 0.1f, " lanes/s", { it.penguinSteerSpeed }, { s, v -> s.copy(penguinSteerSpeed = v) }),
         )),
         SettingSectionSpec("Magic Piano", "Magic Piano", "پیانوی جادویی", listOf(
+            gameNumber("pianoEchoNotes", "Echo phrase length", "Listen, then repeat these notes. Zero plays the original chart.",
+                "تعداد نت‌های تقلید", "اول گوش کن و بعد همان نت‌ها را بزن. صفر یعنی اجرای معمولی آهنگ.",
+                0f..6f, 1f, "", { it.mechanics.pianoEchoNotes.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(pianoEchoNotes = v.roundToInt())) }),
             gameNumber("pianoScreenLeadMs", "Phone timing", "Increase if the notes reach the line after the music. Zero disables compensation.",
                 "زمان‌بندی گوشی", "اگر نت دیرتر از آهنگ به خط می‌رسد مقدار را زیاد کن. صفر یعنی بدون جبران.",
                 -250f..350f, 10f, " ms", { it.pianoScreenLeadMs.toFloat() }, { s, v -> s.copy(pianoScreenLeadMs = v.roundToInt()) }),

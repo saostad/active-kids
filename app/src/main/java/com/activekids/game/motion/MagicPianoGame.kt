@@ -42,14 +42,14 @@ internal class MagicPianoGame(
     override val showWavePill = false
     override val feverPillLabel: String? = null
     override val countdownCaption: String
-        get() = tr(
+        get() = if (logic.echoEnabled) tr("Listen, then play the same keys", "گوش کن، بعد همان کلیدها را بزن") else tr(
             "${track.title} · ${speedLevel.label} — Tap the falling piano tiles!",
             "${track.title} · ${speedLevel.label} — کاشی‌های پیانو را به موقع بزن!",
         )
 
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
     private val theme = MagicPianoLibrary.themeFor(track)
-    private val logic = MagicPianoLogic(track, speedLevel, playerCount, roundDurationMs, settings.pianoWindowMs)
+    private val logic = MagicPianoLogic(track, speedLevel, playerCount, roundDurationMs, settings.pianoWindowMs, settings.mechanics.pianoEchoNotes)
     private val stage = SeeThroughStage(
         opacityPercent = settings.sceneryOpacityPercent,
         tint = theme.washTint,
@@ -202,6 +202,14 @@ internal class MagicPianoGame(
         var miss = false
         for (ev in logic.events) {
             when (ev.type) {
+                MagicPianoEventType.CALL_NOTE -> {
+                    if (track.hasAudioTrack) {
+                        if (!tap) cue(SoundFx.Sfx.PIANO_TAP)
+                        tap = true
+                    } else if (latestSettings.soundOn || latestSettings.musicOn) {
+                        sound.playPianoNote(ev.midiNote, ev.durationMs, ev.harmonyMidi)
+                    }
+                }
                 MagicPianoEventType.TILE_HIT -> {
                     if (track.hasAudioTrack) {
                         if (!tap) cue(SoundFx.Sfx.PIANO_TAP)
@@ -606,6 +614,19 @@ internal class MagicPianoGame(
 
     private fun drawBannerAndHowTo(canvas: Canvas) {
         val cx = GameSpace.WIDTH / 2f
+        if (logic.echoEnabled) {
+            val listen = logic.listening
+            val color = if (listen) 0xFFFFD166.toInt() else 0xFF58F4D9.toInt()
+            ArcadeArt.drawGlassPill(canvas, cx - 186f, 953f, cx + 186f, 1022f, 23f, 0xEA0B1832.toInt(), color, 3f)
+            ArcadeArt.drawDisplayText(canvas, if (listen) tr("LISTEN", "گوش کن") else tr("YOUR TURN", "نوبت تو"),
+                cx, 1001f, 36f, color, outlineWidth = 4f)
+            logic.demoLane?.let { lane ->
+                val x = MagicPianoLogic.laneCenterX(lane)
+                ArcadeArt.drawGlowDot(canvas, x, MagicPianoLogic.HIT_LINE_Y, 35f, color)
+                ArcadeArt.drawDisplayText(canvas, "♪", x, MagicPianoLogic.HIT_LINE_Y + 17f, 54f, Color.WHITE, outlineWidth = 4f)
+            }
+            return
+        }
         // Standing how-to line retires automatically once the first few tiles have been introduced (Rule 6).
         if (!hints.exhausted("tap")) {
             ArcadeArt.drawGlassPill(canvas, cx - 340f, 956f, cx + 340f, 1020f, 24f, 0xDC11192E.toInt(), theme.laneGlow, 3f)

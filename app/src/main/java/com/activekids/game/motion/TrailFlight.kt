@@ -14,7 +14,6 @@ import com.activekids.game.ArcadeArt
 import com.activekids.game.GameEffects
 import com.activekids.game.GameSpace
 import com.activekids.game.HintBudget
-import com.activekids.game.ParticleStyle
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
@@ -101,6 +100,7 @@ internal class TrailFlightParty(
             assets = assets,
             computer = computer,
             finishMetres = field.course.finish,
+            fromCheckpoint = startMs > 0L,
         )
 
     private fun meet(slot: Int, pose: MotionPose, late: Boolean) {
@@ -217,6 +217,8 @@ internal class TrailFlightParty(
         }
 
         prepareFlightAudio()
+        for (run in runs.values) if (run.slot !in poses) run.momentum.clearDraft()
+        field.draft(pilots, dtMs)
         if (takeoffFlashMs > 0L) takeoffFlashMs = (takeoffFlashMs - dtMs).coerceAtLeast(0L)
         if (checkpointBannerMs > 0L) checkpointBannerMs = (checkpointBannerMs - dtMs).coerceAtLeast(0L)
 
@@ -302,16 +304,14 @@ internal class TrailFlightParty(
             if (shot.evaded) {
                 target.momentum.earn(TrailMomentum.Move.DODGE)
                 target.reward(tr("DODGED!", "جاخالی!"))
-                if (target.computer == null) cue(SoundFx.Sfx.COMBO_UP)
+                if (target.computer == null || source.computer == null) cue(shot.kind.impactSound(TrailAttack.Result.EVADED))
+            } else if (shot.protectedLaunch) {
+                cue(shot.kind.impactSound(TrailAttack.Result.SHIELD))
             } else {
                 target.momentum.crash()
                 target.tagged()
                 source.reward(tr("HIT!", "زدی!"))
-                if (target.computer == null || source.computer == null) cue(when (shot.kind) {
-                    TrailThrow.BALL -> SoundFx.Sfx.BALL_HIT
-                    TrailThrow.ROCKET -> SoundFx.Sfx.ROCKET_HIT
-                    TrailThrow.BOMB -> SoundFx.Sfx.TRAIL_BOMB
-                })
+                if (target.computer == null || source.computer == null) cue(shot.kind.impactSound(TrailAttack.Result.HIT))
             }
         }
         for (source in pilots) {
@@ -321,15 +321,12 @@ internal class TrailFlightParty(
             if (source !in fire || target == null) continue
             val shot = source.moves.launch(target.race)
             shot.trace = source.attacks?.fire(shot.kind, target)
+            shot.protectedLaunch = field.inPractice() && source.computer != null && target.computer == null
             field.launched(source, target)
             target.moves.incoming = shot
             if (target.computer != null && source.computer != null) continue
             cue(SoundFx.Sfx.KICK)
-            cue(when (shot.kind) {
-                TrailThrow.BALL -> SoundFx.Sfx.WARNING
-                TrailThrow.ROCKET -> SoundFx.Sfx.ROCKET_FLY
-                TrailThrow.BOMB -> SoundFx.Sfx.BOMB_FALL
-            })
+            cue(shot.kind.launchSound)
         }
         val first = pilots.maxByOrNull { it.race.distance }
         val prior = pilots.firstOrNull { it.slot == leader }
@@ -466,6 +463,7 @@ internal class TrailFlightRun(
     private val assets: TrailDashAssets,
     override val computer: TrailComputer? = null,
     finishMetres: Float = Float.POSITIVE_INFINITY,
+    private val fromCheckpoint: Boolean = false,
 ) : TrailRacer {
     override var finishTimeMs: Double? = null
     override val distance get() = race.distance
@@ -537,7 +535,7 @@ internal class TrailFlightRun(
     private var shakeMs = 0L
     private var shakeDuration = 0L
     private var shakeStrength = 0f
-    private var hitFlashMs = 0L
+    private val effects = TrailEffects(rules)
     private var runwayDistance = RUNWAY_START
     private var runwayTimeMs = 0L
     private var stride = 0f
@@ -706,6 +704,7 @@ internal class TrailFlightRun(
     }
 
     fun advanceFlight(dtMs: Long, pose: MotionPose): FlightTickOutcome {
+        if (computer == null) effects.update(dtMs)
         momentum.advance(dtMs)
         race.trickBoost = momentum.active
         if (race.activated && !wasActivated) precise = abs(race.arrivalMs - race.actionWindowMs / 2f) * 2 <= timingWindow
@@ -714,6 +713,9 @@ internal class TrailFlightRun(
         val prevHits = race.hits
         val prevNearMisses = race.nearMisses
         val prevCheckpoint = race.checkpoint
+        val bridgeEntry = race.entry != null
+        val halfway = race.finishMetres / 2f
+        val beforeMidpoint = race.distance < halfway
         val prevBoosting = race.boosting
         val prevRings = race.totalRings
         val prevSets = race.sets
@@ -723,6 +725,8 @@ internal class TrailFlightRun(
 
         val chosen = race.branch?.section?.roads?.get(race.road)
         race.advance(dtMs, steering.read(dtMs, pose, race), race.armsOut(pose), altitude, bank)
+        if ((bridgeEntry && race.checkpoint != prevCheckpoint) ||
+            (beforeMidpoint && race.distance >= halfway && !fromCheckpoint)) moves.restock()
         bridge = race.bridge
         impactMs += dtMs
         race.impact?.let {
@@ -735,7 +739,6 @@ internal class TrailFlightRun(
             chase.advance(dtMs, race.position, altitude, race.boosting)
             wake.push(12f * cameraPosition, -3.91f + relativeLift, race.distance * SCALE, bank + race.spin)
             if (shakeMs > 0L) shakeMs = (shakeMs - dtMs).coerceAtLeast(0L)
-            if (hitFlashMs > 0L) hitFlashMs = (hitFlashMs - dtMs).coerceAtLeast(0L)
         }
         fx.update(dtMs)
 
@@ -797,17 +800,22 @@ internal class TrailFlightRun(
 
         val shipX = GameSpace.WIDTH * shipOnScreen()
         if (nearMiss) {
-            fx.burst(shipX, SHIP_Y, ParticleStyle.SPARKLE, 18, accent.toInt())
+            if (computer == null) effects.jet(TrailEffects.Kind.COLLECT)
             if (!crowded) fx.popup(tr("NEAR MISS +1", "عبور نزدیک ۱+"), shipX, SHIP_Y - 105f, accent.toInt())
         }
         if (hit) {
-            if (hitWall) fx.burst(shipX, SHIP_Y, ParticleStyle.EMBER, 26, 0xFFFF6A3D.toInt())
+            if (computer == null) effects.jet(TrailEffects.Kind.CONTACT,
+                if (hitWall) kotlin.math.sign(race.position) * 2.6f else checkNotNull(race.impact).side,
+                strength = race.impact?.impulse ?: 1f)
             shakeMs = if (hitRock) 360L else 240L
             shakeDuration = shakeMs
             shakeStrength = (if (hitRock) 0.042f * checkNotNull(contact).impulse else 0.025f) * shakeScale
-            hitFlashMs = 240L
         }
 
+        if (computer == null && !hit) {
+            if (race.boosting && !prevBoosting) effects.jet(TrailEffects.Kind.IGNITE)
+            if (rolling && !race.rolling) effects.jet(TrailEffects.Kind.LAND)
+        }
         val audio = FlightAudio(
             speed = race.speed,
             thrust = thrust,
@@ -833,7 +841,7 @@ internal class TrailFlightRun(
         addPoints(amount)
         if (computer != null) return
         val x = GameSpace.WIDTH * shipOnScreen()
-        fx.burst(x, SHIP_Y, ParticleStyle.SPARKLE, 18, accent.toInt())
+        effects.jet(TrailEffects.Kind.COLLECT)
         if (!crowded) fx.popup("$label +${AppLocale.num(amount)}", x, SHIP_Y - 120f, accent.toInt())
     }
 
@@ -843,8 +851,7 @@ internal class TrailFlightRun(
         shakeMs = 240L
         shakeDuration = shakeMs
         shakeStrength = .025f * shakeScale
-        hitFlashMs = 240L
-        fx.burst(GameSpace.WIDTH * shipOnScreen(), SHIP_Y, ParticleStyle.EMBER, 26, CORAL)
+        if (computer == null) effects.jet(TrailEffects.Kind.BLAST)
     }
 
     fun clearGain() { gained = 0 }
@@ -852,7 +859,6 @@ internal class TrailFlightRun(
     fun settleIdle(dtMs: Long) {
         clearGain()
         if (shakeMs > 0L) shakeMs = (shakeMs - dtMs).coerceAtLeast(0L)
-        if (hitFlashMs > 0L) hitFlashMs = (hitFlashMs - dtMs).coerceAtLeast(0L)
         fx.update(dtMs)
     }
 
@@ -896,11 +902,13 @@ internal class TrailFlightRun(
         val collision = contact?.takeIf { impactMs < shakeDuration }
         val impactAge = impactMs / 1000f
         val kick = if (collision == null) 0f else collision.impulse * TrailMotion.recoil(impactMs.toFloat() / shakeDuration)
+        effects.draft = momentum.draft
         return RallyFrame(
             sector = sector,
             bridge = bridge,
             hit = collision,
             impactAge = impactAge,
+            actions = effects.flight(race.rollFraction.takeIf { race.rolling }, race.boosting, race.skimming, bank + race.spin),
             gateNumber = race.checkpoint,
             time = elapsedMs / 1000f,
             distance = race.distance * SCALE,
@@ -1127,19 +1135,21 @@ internal class TrailFlightRun(
         }
 
         val held = moves.held
-        if (rank > 0 && held != null && race.trick != FlightTrick.BREAK) {
+        if (rank > 0 && held != null) {
             val x = if (onRight) width - pad - 56f else pad + 56f
-            val y = 184f
+            val y = 205f
             drawWeapon(canvas, held, x, y, 48f, if (moves.ready) 1f else 0f, held.accentColor)
             if (moves.reserve > 0) ArcadeArt.drawDisplayText(canvas, AppLocale.num(moves.reserve + 1),
                 x + 38f, y + 48f, 32f, Color.WHITE, outlineWidth = 5f)
+            val direction = if (onRight) -1f else 1f
+            assets.drawReserve(canvas, x, y, 48f, direction, moves.reserve, slot + moves.loadNumber, bitmapPaint, rect)
             val label = when {
-                !moves.ready -> null
+                !moves.ready || race.trick == FlightTrick.BREAK -> null
                 moves.byHand -> tr("Feet hidden · Raise hand", "پاها پیدا نیست، دستت رو ببر بالا")
-                !crowded && hints.show("flight-kick-$slot", moves.loadNumber) -> tr("KICK!", "لگد بزن!")
+                hints.show("flight-kick-$slot", moves.loadNumber) -> tr("KICK!", "لگد بزن!")
                 else -> null
             }
-            if (label != null) ArcadeArt.drawDisplayText(canvas, label, x + if (onRight) -68f else 68f, y + 12f,
+            if (label != null) ArcadeArt.drawDisplayText(canvas, label, x + direction * (if (moves.reserve > 0) 158f else 68f), y + 12f,
                 if (moves.byHand) 28f else 40f, held.accentColor, headerAlign, outlineWidth = 5f)
         }
 
@@ -1206,11 +1216,6 @@ internal class TrailFlightRun(
 
         if (checkpointBannerMs > 0L) {
             if (!crowded) ArcadeArt.drawDisplayText(canvas, tr("CHECKPOINT! · ${sector.title}", "نقطه ذخیره! · ${sector.title}"), mid, height * 0.34f, if (alone) 54f else 40f, 0xFF7CF5A0.toInt(), outlineWidth = 6f)
-        }
-        if (hitFlashMs > 0L) {
-            val alpha = ((hitFlashMs / 240f).coerceIn(0f, 1f) * 60f).roundToInt()
-            paint.color = Color.argb(alpha, 255, 65, 59)
-            canvas.drawRect(0f, 0f, width, height, paint)
         }
         if (out) {
             paint.color = 0x88080D1C.toInt()

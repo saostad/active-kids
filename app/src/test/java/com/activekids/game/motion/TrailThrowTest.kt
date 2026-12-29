@@ -6,7 +6,9 @@ import com.activekids.settings.AppSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import kotlin.math.abs
 import kotlin.random.Random
@@ -31,7 +33,8 @@ class TrailThrowTest {
 
     private inner class Match(stage: TrailStage = TrailStage.FIRST, val settings: AppSettings = base, checkpoint: Boolean = false, seed: Int = 5) {
         val actMs = TrailStage.actSeconds(settings) * 1000L
-        val party = TrailParty(TrailRound(settings, stage, actMs, if (checkpoint) actMs / 2 else 0L, seed, TrailDashAssets.load(null), Random(seed)) {}, TrailCharacter.DASH)
+        val heard = mutableListOf<com.activekids.audio.SoundFx.Sfx>()
+        val party = TrailParty(TrailRound(settings, stage, actMs, if (checkpoint) actMs / 2 else 0L, seed, TrailDashAssets.load(null), Random(seed)) { heard += it }, TrailCharacter.DASH)
         val events = ArrayList<TrailEvent>()
 
         fun step(vararg poses: MotionPose) {
@@ -110,6 +113,9 @@ class TrailThrowTest {
             m.kick(0,TrailThrow.BALL)
             val shot = checkNotNull(m.run(0).attacks?.current)
             assertNull(shot.result)
+            assertEquals(1, m.heard.count { it == TrailThrow.BALL.launchSound })
+            val outcomes = TrailAttack.Result.entries.map { TrailThrow.BALL.impactSound(it) }
+            assertFalse(m.heard.any { it in outcomes })
             val incoming = m.run(1).trail.incoming.single()
             while (incoming in m.run(1).trail.incoming) {
                 m.calm(1)
@@ -118,12 +124,33 @@ class TrailThrowTest {
                 m.step(pose(0),pose(1,up=if (jump) .5f else 0f))
             }
             assertEquals(expected,shot.result)
+            assertEquals(listOf(TrailThrow.BALL.impactSound(expected)), m.heard.filter { it in outcomes })
             val age = shot.shownMs
             m.run(0).attacks?.advance(0,m.party.runs.values)
             assertEquals(age,shot.shownMs)
             m.play(2500)
             assertNull(m.run(0).attacks?.current)
         }
+    }
+
+    @Test
+    fun enteringAForkRestocksWithoutAnEndlessRefillInsideIt() {
+        val m = Match(settings = base.copy(runnerOpeningThrows = 12, runnerThrowEverySeconds = 40))
+        m.play(200)
+        val runner = m.runner(0)
+        repeat(6) { runner.spendThrow() }
+        val firstFork = checkNotNull(m.party.round.plan(false).after(0f) { it.splits })
+        repeat(1800) {
+            m.step(pose(0), pose(1))
+            if (m.run(0).distance >= firstFork.start) {
+                assertEquals(11, runner.reserve)
+                runner.spendThrow()
+                m.step(pose(0), pose(1))
+                assertEquals(10, runner.reserve)
+                return
+            }
+        }
+        fail("The opening fork was never reached")
     }
 
     @Test

@@ -19,6 +19,7 @@ internal class FlightShot(val by: Int, val kind: TrailThrow, durationMs: Long, v
         private set
     var progress = 0f
         private set
+    var protectedLaunch = false
     var evaded = false
         private set
 
@@ -48,7 +49,11 @@ internal class FlightShot(val by: Int, val kind: TrailThrow, durationMs: Long, v
             evaded = evaded || cleared
         }
         trace?.progress = progress
-        if (leftMs == 0L) trace?.result = if (evaded) TrailAttack.Result.EVADED else TrailAttack.Result.HIT
+        if (leftMs == 0L) trace?.result = when {
+            evaded -> TrailAttack.Result.EVADED
+            protectedLaunch -> TrailAttack.Result.SHIELD
+            else -> TrailAttack.Result.HIT
+        }
         return leftMs == 0L
     }
 }
@@ -125,6 +130,13 @@ internal class FlightMoves(private val rules: AppSettings, private val slot: Int
             reportedHand = true
         }
         return !breaker && multiplayer && held != null && fire
+    }
+
+    /** A bridge or sector start can supply an empty launcher even mid-reload. */
+    fun restock() {
+        if (!enabled || rules.runnerOpeningThrows <= 0) return
+        if (held == null) extraThrow()
+        reserve = maxOf(reserve, rules.runnerOpeningThrows - 1)
     }
 
     fun extraThrow() {

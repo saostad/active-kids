@@ -18,7 +18,11 @@ data class TrailStage(val zone: TrailZone, val act: Int) {
     val next: TrailStage? get() = (index + 1).takeIf { it < COUNT }?.let(::at)
     val label: String get() = "${AppLocale.num(zone.ordinal + 1)}-${AppLocale.num(act)}"
     val title: String get() {
-        val name = if (zone == TrailZone.TIDAL_ISLES) when (act) {
+        val name = if (zone == TrailZone.WORLD_TOUR) when (act) {
+            1 -> tr("Coast to Clouds", "از ساحل تا ابرها")
+            2 -> tr("Skyline Express", "قطار آسمان")
+            else -> tr("Above the World", "بر فراز دنیا")
+        } else if (zone == TrailZone.TIDAL_ISLES) when (act) {
             1 -> tr("Windward Bluffs", "بلندی‌های بادگیر")
             2 -> tr("Regatta Pier", "اسکلهٔ بادبان‌ها")
             else -> tr("Storm Beacon", "فانوس طوفان")

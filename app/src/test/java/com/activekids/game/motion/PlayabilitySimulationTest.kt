@@ -152,11 +152,12 @@ class PlayabilitySimulationTest {
     fun trailDashStaysPlayableAtItsFastest() {
         val fast = settings.copy(runnerSpeedGainPercent = 100)
         for (zone in TrailZone.running) {
-            val plan = TrailPlan(7, 0.03f, 270f, 210f, 270f, zone)
+            val duration = 240_000L
+            val plan = TrailPlan(7, 0.03f, 270f, 210f, 270f, zone, finish = duration * .03f)
             val trail = TrailDashLogic(
                 ms(fast.runnerApproachSeconds), ms(fast.runnerSpacingSeconds), fast.runnerStepPercent / 100f,
                 fast.runnerJumpPercent / 100f, ms(fast.runnerJumpSeconds), Random(7), enableAdvancedFeatures = true,
-                stage = TrailStage(zone, 1), actMs = 240_000L, speedGain = fast.runnerSpeedGainPercent / 100f, plan = plan,
+                stage = TrailStage(zone, 1), actMs = duration, speedGain = fast.runnerSpeedGainPercent / 100f, plan = plan,
             )
             val center = Point(950f, 690f)
             trail.calibrate(center, 240f)

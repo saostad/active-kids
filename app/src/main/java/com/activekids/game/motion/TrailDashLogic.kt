@@ -111,7 +111,8 @@ enum class TrailZone private constructor(
     COPPER_MINE("COPPER RUN", "واگن معدن مس", "Ride the mine rails", "ریل‌های زیرزمینی", 0xFFFFBC4A, 0xFF482431, TrailObstacleKind.VINE),
     STARLIGHT_CIRCUIT("STARLIGHT CIRCUIT", "پیست ستارگان", "Orbital Skyline", "افق کهکشانی", 0xFFFF91D2, 0xFF15163C, TrailObstacleKind.VINE),
     JETSTREAM("JETSTREAM SKY", "پرواز جت", "Supersonic Canyon Flight", "پرواز مافوق صوت در دره‌ها", 0xFF35E6FF, 0xFF102448, TrailObstacleKind.BOULDER, flight = true),
-    TIDAL_ISLES("TIDAL ISLES", "جزایر مد", "Cliffs, sailboats and a storm beacon", "صخره‌های ساحلی، قایق‌ها و فانوس دریایی", 0xFF42E5C5, 0xFF103858);
+    TIDAL_ISLES("TIDAL ISLES", "جزایر مد", "Cliffs, sailboats and a storm beacon", "صخره‌های ساحلی، قایق‌ها و فانوس دریایی", 0xFF42E5C5, 0xFF103858),
+    WORLD_TOUR("WORLD TOUR", "دور دنیا", "Run and fly across all ten worlds", "دویدن و پرواز در هر ده دنیا", 0xFFFFD26E, 0xFF155692);
 
     val title: String get() = tr(enTitle, faTitle)
     val subtitle: String get() = tr(enSubtitle, faSubtitle)
@@ -119,6 +120,7 @@ enum class TrailZone private constructor(
     internal val sceneryNumber: Int get() = when (this) {
         JETSTREAM -> 5
         TIDAL_ISLES -> 9
+        WORLD_TOUR -> EMERALD_COAST.sceneryNumber
         else -> ordinal + 1
     }
 
@@ -223,7 +225,13 @@ internal class TrailRunner(val slot: Int, jumpMs: Long, kickFraction: Float, pri
     fun equipOnce(count: Int) {
         if (armedAtStart) return
         armedAtStart = true
-        reserve = count
+        topUp(count)
+    }
+
+    /** Restore the pack once per crossing, without discarding extras or switching weapons. */
+    fun topUp(count: Int) {
+        if (count <= 0) return
+        reserve = maxOf(reserve, count - if (heldThrow == null) 0 else 1)
         if (heldThrow == null) reload()
     }
 
@@ -433,7 +441,7 @@ internal class TrailDashLogic(
     private val intensity get() = stage?.intensity ?: wave
 
     val currentZone: TrailZone
-        get() = TrailZone.entries[wave - 1]
+        get() = plan?.tour?.zoneAt(place) ?: TrailZone.entries[wave - 1]
 
     fun obstacleCue(obstacle: TrailObstacle): String? =
         obstacle.kind.cue.takeIf { obstacle.arrivesAtMs - courseMs in 1L..obstacleCueMs }
@@ -590,7 +598,10 @@ internal class TrailDashLogic(
             section = now
             road = TrailRoad.MAIN
             launched = false
-            sortedRunners.forEach { it.tricks = 0 }
+            sortedRunners.forEach {
+                it.tricks = 0
+                if (now != null && !it.eliminated && rivals && throwEveryMs > 0L) it.topUp(openingThrows)
+            }
             if (now != null && now.splits && now.kind != TrailSpecial.HIGH_ROAD) took(choose(now))
         }
         if (now == null) return
@@ -629,6 +640,7 @@ internal class TrailDashLogic(
         checkpointAt = actMs / 2
         if (course < actMs / 2.0) return
         checkpointPassed = true
+        if (rivals && throwEveryMs > 0L) sortedRunners.forEach { it.topUp(openingThrows) }
         _events += TrailEvent(TrailEventType.CHECKPOINT, leader.lane, slot = leader.slot)
         for (r in sortedRunners) if (r.slot in runnersMissingHearts && r.collisions > 0) {
             r.collisions--
@@ -755,6 +767,7 @@ internal class TrailDashLogic(
     }
 
     var trickBoost = false
+    var jetThrust = 0f
 
     private fun advanceClocks(dtMs: Long) {
         elapsedMs += dtMs
@@ -764,11 +777,16 @@ internal class TrailDashLogic(
             val steady = lead.speedMultiplier(intensity, enableAdvancedFeatures) - (if (lead.boostMs > 0L) 0.55f else 0f) - 1f
             1f + speedGain * (steady * STEADY_RATE + boost)
         }
-        pace += (target * paceScale - pace) * (dtMs / (dtMs + RATE_FOLLOW_MS))
+        pace += ((target + jetThrust) * paceScale - pace) * (dtMs / (dtMs + RATE_FOLLOW_MS))
         val held = sortedRunners.any { it.knockedMs > 0L && !it.eliminated }
         drag += ((if (held) KNOCKED_DRAG else 1f) - drag) * (dtMs / (dtMs + if (held) FALL_MS else RATE_FOLLOW_MS))
         if (!held && drag > 0.995f) drag = 1f
+        val tour = plan?.tour
+        val from = if (tour != null) place else 0f
         course += dtMs * courseRate.toDouble()
+        if (tour != null && rivals && throwEveryMs > 0L && tour.zoneAt(from) != tour.zoneAt(place)) {
+            for (r in sortedRunners) if (!r.eliminated) r.topUp(openingThrows)
+        }
     }
 
     /** Moves the next row behind a special stretch it would land in and fills that one with things of its own. */
@@ -1169,7 +1187,7 @@ internal class TrailDashLogic(
             it.trace?.let { mark -> mark.progress = maxOf(mark.progress, it.ageMs / (it.ageMs + remaining).coerceAtLeast(1f)) }
             if (it.shared || it.arrivesAtMs > courseMs) continue
             each.remove()
-            for (r in sortedRunners) if (!r.eliminated) meet(r, it)
+            for (r in sortedRunners) if (!r.eliminated) meet(r, it, practice = it.protectedLaunch)
         }
     }
 
@@ -1205,11 +1223,12 @@ internal class TrailDashLogic(
         fun tell(type: TrailEventType, points: Int = 0, lost: Int = 0) {
             addPoints(r.slot, points)
             r.bonusPoints += points
-            it.trace?.result = when (type) {
+            it.result = when (type) {
                 TrailEventType.KNOCKED -> TrailAttack.Result.HIT
                 TrailEventType.SHIELD_BLOCK -> TrailAttack.Result.SHIELD
                 else -> TrailAttack.Result.EVADED
             }
+            it.trace?.result = it.result
             _events += TrailEvent(type, r.lane, points, ringsLost = lost, slot = r.slot, throwable = it.kind, friend = it.by)
         }
         when {
@@ -1307,14 +1326,16 @@ internal class TrailDashLogic(
             }
 
             val first = spawnIndex == 0
-            val metro = currentZone == TrailZone.SNOW_METRO
-            val mine = currentZone == TrailZone.COPPER_MINE
+            // Rows are generated ahead of the racer. Use the district at contact, as the renderer does.
+            val district = plan?.tour?.zoneAt(nextArrivalMs * plan.metresPerMs) ?: currentZone
+            val metro = district == TrailZone.SNOW_METRO
+            val mine = district == TrailZone.COPPER_MINE
             val twoObstacles = !first && (metro || (intensity == 2 && random.nextFloat() < 0.45f) || (intensity >= 3 && random.nextFloat() < 0.60f))
             val allLanes = TrailLane.entries
             val heartRow = !first && runnersMissingHearts.isNotEmpty() && nextArrivalMs >= nextHeartAtMs
             // A breaker spans the whole deck, a lowered sail demands a duck.
             // Keep all recovery rows free of compulsory moves.
-            val crossing = if (currentZone == TrailZone.TIDAL_ISLES && !heartRow) {
+            val crossing = if (district == TrailZone.TIDAL_ISLES && !heartRow) {
                 when (spawnIndex % 4) {
                     1 -> if (stage?.act == 2) TrailObstacleKind.VINE else TrailObstacleKind.LOG
                     3 -> if (stage?.act == 2) TrailObstacleKind.LOG else TrailObstacleKind.VINE
@@ -1357,7 +1378,7 @@ internal class TrailDashLogic(
                         1 -> TrailObstacleKind.VINE
                         else -> TrailObstacleKind.BOULDER
                     }
-                    wave > 3 && obsLane == blockedLanes.first() && random.nextBoolean() -> currentZone.signature
+                    wave > 3 && obsLane == blockedLanes.first() && random.nextBoolean() -> district.signature
                     (intensity >= 2 || stage != null) && random.nextFloat() < 0.28f -> TrailObstacleKind.VINE
                     random.nextBoolean() -> TrailObstacleKind.LOG
                     else -> TrailObstacleKind.BOULDER
@@ -1459,7 +1480,8 @@ internal class TrailDashLogic(
                         _events += TrailEvent(TrailEventType.POT, r.lane, POT_COINS, slot = r.slot)
                     }
                     TrailTrackItemKind.THROW -> {
-                        r.heldThrow = item.throwable
+                        if (r.heldThrow == null) r.heldThrow = item.throwable
+                        else r.extraThrow()
                         _events += TrailEvent(TrailEventType.THROW_PICKUP, r.lane, slot = r.slot, throwable = item.throwable)
                     }
                     TrailTrackItemKind.HEART -> {

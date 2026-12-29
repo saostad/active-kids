@@ -48,6 +48,7 @@ internal class FruitNinjaGame(
         protectionMs = settings.heartRecoveryMs,
         swipeDistance = settings.fruitSwipeDistance,
         flightSpeedPercent = settings.fruitFlightSpeedPercent,
+        chainLinks = settings.mechanics.fruitChainLinks, chainReach = settings.mechanics.fruitChainReach,
     )
     private val assets = FruitPunchAssets.load(context)
     private val displayTypeface = assets.displayTypeface ?: Typeface.DEFAULT_BOLD
@@ -56,6 +57,8 @@ internal class FruitNinjaGame(
     private var missingMs = 0L
     private val comboLabel = arrayOfNulls<String>(2)
     private val comboUntil = LongArray(2)
+    private data class Link(val from: Point, val end: Point, val time: Long, val color: Int)
+    private val chain = ArrayList<Link>()
     private val handTrails = LimbTrails(playerCount, maxPoints = MAX_TRAIL_POINTS)
     private val market = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x251728, topAlpha = 0x44, bottomAlpha = 0x66, edgeAlpha = 0x58)
     private val impact = settings.fruitImpactPercent / 100f
@@ -112,6 +115,7 @@ internal class FruitNinjaGame(
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
         hasStartedPlay = true
         handTrails.update(poses)
+        chain.removeAll { playTimeMs - it.time >= FruitNinjaLogic.COMBO_WINDOW_MS }
 
         val gained = logic.advance(dtMs, poses)
         var anyScored = false
@@ -135,6 +139,13 @@ internal class FruitNinjaGame(
                     fx.burst(ev.x, ev.y, ParticleStyle.BUBBLE_DROP, 7, col, 260f, 8f, 370L)
                 }
                 FruitEventType.POWER_PUNCH -> Unit
+                FruitEventType.CHAIN_SLICE -> {
+                    val color = Palette.player(ev.slot)
+                    chain += Link(checkNotNull(ev.origin), Point(ev.x, ev.y), playTimeMs, color)
+                    fx.burst(ev.x, ev.y, ParticleStyle.SPARKLE, 8, color)
+                    comboLabel[ev.slot] = tr("CHAIN ×${ev.comboCount}", "زنجیره ×${AppLocale.num(ev.comboCount)}")
+                    comboUntil[ev.slot] = playTimeMs + COMBO_LABEL_MS
+                }
                 FruitEventType.COMBO_BONUS -> {
                     comboLabel[ev.slot] = tr("${ev.comboCount} FRUIT COMBO", "کمبوی ${ev.comboCount} میوه!")
                     comboUntil[ev.slot] = playTimeMs + COMBO_LABEL_MS
@@ -166,6 +177,15 @@ internal class FruitNinjaGame(
         drawLaunchTelegraphs(canvas)
         drawSlicedHalves(canvas)
         drawFruits(canvas)
+        for (link in chain) {
+            val remaining = 1f - (playTimeMs - link.time).toFloat() / FruitNinjaLogic.COMBO_WINDOW_MS
+            strokePaint.strokeWidth = 19f * remaining
+            strokePaint.color = ColorUtils.setAlphaComponent(link.color, (190f * remaining).toInt())
+            canvas.drawLine(link.from.x, link.from.y, link.end.x, link.end.y, strokePaint)
+            strokePaint.strokeWidth = 5f * remaining
+            strokePaint.color = ColorUtils.setAlphaComponent(Color.WHITE, (245f * remaining).toInt())
+            canvas.drawLine(link.from.x, link.from.y, link.end.x, link.end.y, strokePaint)
+        }
         drawImpactFx(canvas)
         drawSwipeTrails(canvas)
         drawActiveModeBanner(canvas)

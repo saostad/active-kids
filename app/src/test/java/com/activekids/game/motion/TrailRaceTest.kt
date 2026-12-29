@@ -307,7 +307,7 @@ class TrailRaceTest {
                 }
                 for (r in air.field.places) {
                     // Each shot object remains live for the whole approach, regardless of frame rate.
-                    flightHits[r.slot] += recipients.keys.count { it.leftMs == 0L && !it.evaded && recipients[it] == r.slot }
+                    flightHits[r.slot] += recipients.keys.count { it.leftMs == 0L && !it.evaded && !it.protectedLaunch && recipients[it] == r.slot }
                 }
             }
             for ((mode,targets,hits) in listOf(Triple("road",groundTargets,groundHits),Triple("flight",flightTargets,flightHits))) {

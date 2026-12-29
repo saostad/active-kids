@@ -15,6 +15,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class TrailFlightTest {
@@ -85,6 +86,62 @@ class TrailFlightTest {
     }
 
     @Test
+    fun bridgeAndCheckpointReplenishADepletedFlightPackOnce() {
+        val custom = settings.copy(jetBoardingSeconds = 0f, runnerOpeningThrows = 12, runnerRaceSize = 2,
+            runnerThrowEverySeconds = 40)
+        val p = party(custom = custom)
+        val a = pilot(500f)
+        val b = pilot(1400f)
+        p.tick(a, b)
+        val pilot = p.runs.getValue(0)
+        val moves = pilot.moves
+        var bridges = 0
+        var midpoints = 0
+        repeat(4000) {
+            val gate = pilot.race.checkpoint
+            val bridge = pilot.race.entry != null
+            val halfway = pilot.race.finishMetres / 2f
+            val before = pilot.race.distance < halfway
+            while (moves.reserve > 2) moves.launch(pilot.race)
+            p.tick(a, b)
+            val crossed = bridge && gate != pilot.race.checkpoint
+            val passed = before && pilot.race.distance >= halfway
+            if (crossed || passed) {
+                assertTrue(moves.reserve >= 11)
+                if (crossed) bridges++
+                if (passed) midpoints++
+            } else assertTrue("Unrelated tick refilled a pack", moves.reserve < 11)
+            if (midpoints > 0 && bridges > 0) return
+        }
+        fail("No bridge ($bridges) or halfway crossing ($midpoints)")
+    }
+
+    @Test
+    fun flyingPastAProjectileAndBlockingItHaveDistinctSoundsAndNoImpact() {
+        for (shield in listOf(false, true)) {
+            val cues = mutableListOf<SoundFx.Sfx>()
+            val p = party(custom = settings.copy(jetBoardingSeconds = 0f, jetSpacingMeters = 800f), cued = cues)
+            val a = pilot(500f)
+            val b = pilot(1400f)
+            p.tick(a, b)
+            val target = p.runs.getValue(1)
+            val shot = FlightShot(0, TrailThrow.BOMB, 1200L, target.race.position)
+            shot.protectedLaunch = shield
+            target.moves.incoming = shot
+            repeat(100) {
+                val dodge = !shield && shot.leftMs in 1..TrailIncoming.LOCK_MS
+                p.tick(a, if (dodge) pilot(1400f, lean = 100f) else b)
+            }
+            assertNull(target.moves.incoming)
+            assertEquals(!shield, shot.evaded)
+            val expected = if (shield) SoundFx.Sfx.TRAIL_GUARD else SoundFx.Sfx.TRAIL_PASS
+            assertEquals(1, cues.count { it == expected })
+            assertFalse(SoundFx.Sfx.TRAIL_BOMB in cues)
+            assertEquals(0L, target.moves.protectedMs)
+        }
+    }
+
+    @Test
     fun theFirstFlightVolleyDoesNotWaitForReloadAndShowsTheActualVictim() {
         val p = party(custom = settings.copy(jetBoardingSeconds = 0f, runnerRaceSize = 12, runnerOpeningThrows = 6))
         p.tick(pilot(960f))
@@ -143,6 +200,8 @@ class TrailFlightTest {
         val target = p.runs.getValue(1)
         val shot = checkNotNull(target.moves.incoming)
         assertEquals(TrailThrow.BALL, shot.kind)
+        assertEquals(1, cues.count { it == TrailThrow.BALL.launchSound })
+        assertFalse(SoundFx.Sfx.BALL_HIT in cues)
         assertFalse(p.frame(0).shots.single().incoming)
         assertTrue(p.frame(1).shots.single().incoming)
         val frozen = p.picture
@@ -152,7 +211,7 @@ class TrailFlightTest {
         assertEquals(left, shot.leftMs)
         val speed = target.race.speed
         repeat(124) { p.tick(a, b) }
-        assertTrue(SoundFx.Sfx.BALL_HIT in cues)
+        assertEquals(1, cues.count { it == SoundFx.Sfx.BALL_HIT })
         assertEquals(1, cues.count { it == SoundFx.Sfx.KICK })
         assertTrue(target.race.speed < speed)
         assertTrue(target.moves.protectedMs > 0)

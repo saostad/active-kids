@@ -79,6 +79,7 @@ internal data class RallyFrame(
     val bridge: FlightBridge? = null,
     val hit: FlightHit? = null,
     val impactAge: Float = 0f,
+    val actions: FloatArray = TrailEffects.EMPTY,
     val rivals: List<FlightRival> = emptyList(),
     val shots: List<FlightProjectile> = emptyList(),
     val shakeX: Float = 0f, val shakeY: Float = 0f, val flash: Float = 0f,

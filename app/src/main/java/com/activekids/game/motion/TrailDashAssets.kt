@@ -64,3 +64,21 @@ internal class TrailDashAssets(
         private val EMPTY = TrailDashAssets(emptyMap(), null, null, null, null)
     }
 }
+
+/** Small previews follow the same rotation as the launcher. The large icon is next. */
+internal fun TrailDashAssets.drawReserve(
+    canvas: android.graphics.Canvas, x: Float, y: Float, radius: Float, direction: Float, count: Int,
+    next: Int, brush: android.graphics.Paint, bounds: android.graphics.RectF,
+) {
+    val old = brush.alpha
+    for (index in 0 until minOf(count, TrailThrow.entries.size - 1)) {
+        val kind = TrailThrow.entries[(next + index) % TrailThrow.entries.size]
+        val image = icon(kind) ?: continue
+        val cx = x + direction * (1.55f + index * .92f) * radius
+        val r = .47f * radius
+        brush.alpha = 225 - index * 38
+        bounds.set(cx - r, y - r, cx + r, y + r)
+        canvas.drawBitmap(image, null, bounds, brush)
+    }
+    brush.alpha = old
+}

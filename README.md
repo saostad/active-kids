@@ -26,7 +26,7 @@ Trail Dash and the checklist for reviewing each game on the emulator and TV.
   In Settings → Game rules → Bubble Pop, **Pop movement** sets how much movement counts.
   Set it to zero for stationary touches. **Extra bubbles per friend** controls how much the
   arrival rate grows with additional players. Foot and hip modes keep targets within low reach.
-- **Trail Dash** has ten worlds with three acts each. Choose any world from the start.
+- **Trail Dash** has eleven worlds with three acts each. Choose any world from the start.
   Use the same cards as the game menu. Rest your hands, point at a card and hold until
   its border fills, or tap it. Hold an arm straight out to the side to scroll. Then
   point and hold again to choose your runner from the same grid. Choose difficulty and
@@ -44,8 +44,14 @@ Trail Dash and the checklist for reviewing each game on the emulator and TV.
   buckets move on the round clock and freeze when the round pauses.
   Scroll one column right to find **Tidal Isles**. In **10-1 Windward Bluffs**, leap across the inlet,
   then take a high road over the cliffs. **10-2 Regatta Pier** opens with a three-way fork
-  among sailboats. **10-3 Storm Beacon** ends in a battle with a mechanical crab.
+  among sailboats. **10-3 Storm Beacon** takes the race past the storm beacon.
   Jump the full-width pontoons and duck under the low sails.
+  **World Tour** is the middle card in the same column as Tidal Isles. Each of its three
+  races visits all nine ground worlds and Jetstream Sky. Follow the cyan stretch on the map.
+  The jet takes off automatically at halfway in 11-1, a quarter of the way in 11-2 and
+  three quarters of the way in 11-3, which ends in the sky. Keep steering, jump to climb,
+  duck to dive and spread both arms for thrust. Lower them on an outside lane to recharge.
+  Racers change vehicles independently and keep their hearts, place and inventory.
   In World 9 **Jetstream Sky**, every player's
   chosen character sprints down the runway, leaps into their colour-matched fighter jet and blasts
   off into a different route. Lean or step to steer, spread both arms to boost and lower them
@@ -102,7 +108,13 @@ Trail Dash and the checklist for reviewing each game on the emulator and TV.
   Everyone else is ordered by distance left. Every finisher opens the next act.
   Computer racers have the same heart and recovery rules. A racer with zero hearts
   drops out, stops attacking and appears as out of the race in the results.
-  **Starting throws** gives you six throws at the start of a race. Kick once per throw.
+  **Starting throws** gives each racer 12 throws by default. Kick once per throw.
+  The pack refills at checkpoints, special track sections, flight bridges and changes
+  of district in World Tour. Extra pickups and the loaded weapon carry over. Set this to
+  zero for normal pickups and reloads, or set **Things to kick at friends** to zero
+  to disable throwing. During practice, computer attacks on people are blocked.
+  **Follow to pass** charges a blue slipstream behind a nearby rival on the same route.
+  Move to the side once charged to spend it on a burst. Set the time to zero to turn it off.
   Chain different moves before the chevrons above the speed gauge fade. A precise move
   or a clean move more than one obstacle row behind the leader adds extra charge.
   Fill all three for a speed burst, or launch a throw to spend a partial charge.
@@ -120,10 +132,14 @@ Trail Dash and the checklist for reviewing each game on the emulator and TV.
   **Character style** adjusts stride and computer tactics. Orbit, Pip, Ember, Nori, Lumi,
   Echo, Pebble and Kite each have their own rigged motion, jump shell and runway aircraft.
   To rebuild these runners and their portraits, run `python3 tools/blender/trail_cast.py`.
-  Each of the 30 acts loops its own instrumental track. See `tools/audio/trail_score.py`
+  Each of the 33 acts loops its own instrumental track. See `tools/audio/trail_score.py`
   to render them with the Jetstream instruments.
   Up to four players can run or fly together. The screen splits into one view per player as they join,
   and everybody takes their own roads or flight paths.
+- **Magic Piano** plays a short phrase and then asks for the same keys. Only the reply counts.
+  Set **Echo phrase length** to zero for the original song chart.
+- **Fruit Punch** can extend a combo to two nearby fruit. **Chain reactions** controls the number
+  of links and **Chain reach** sets the maximum distance. Bombs and special fruit are excluded.
 - **Freeze Dance**: dance to a synthesized beat, then hold still when the music stops. Up to four players.
 - **Penguin Parade**: lean with both feet planted to collect fish and avoid snowbanks. Solo.
 - **Meteor Shield**: block meteors with your hands. Two players each defend a side of the moon base.

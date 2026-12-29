@@ -141,7 +141,8 @@ class MenuGridTest {
             }
         }
         assertEquals(TrailZone.entries.toSet(), reached)
-        assertEquals(TrailZone.entries.last(), MenuGrid.worldInCell(-1, 0))
+        val lastRow = TrailZone.entries.lastIndex % MenuGrid.ROWS
+        assertEquals(TrailZone.entries.last(), MenuGrid.worldInCell(-1, lastRow * MenuGrid.VISIBLE_COLUMNS))
     }
 
     @Test

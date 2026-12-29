@@ -101,15 +101,51 @@ def impacts(pad, wood, smash, rocket, blast):
     save("bomb_hit", cushion(mix(blast, wood * 0.55), 0.38, 900, 109, 0.49))
 
 
+def projectiles(air, fall, ball, rocket):
+    """Short tails leave the next kick audible. Layered air and a rounded pitch sweep."""
+    def sweep(start, end, length, sample, cutoff, tone, peak, attack):
+        t = np.arange(round(RATE * length)) / RATE
+        p = t / length
+        wave = np.sin(2 * np.pi * (start * t + (end - start) * t * p / 2))
+        # Resample one continuous take and remove the narrow high whistle.
+        src = np.interp(np.linspace(0, len(sample) - 1, len(t)), np.arange(len(sample)), sample)
+        hz = np.fft.rfftfreq(len(src), 1 / RATE)
+        src = np.fft.irfft(np.fft.rfft(src) * np.exp(-(hz / cutoff)**2) * (1 - np.exp(-(hz / 130)**2)), len(src))
+        body = level(src, 1., 1.1) + wave * tone * (1 - p)
+        return level(ends(body, attack, length * .80), peak, 1.12)
+
+    save("rocket_fly", sweep(190, 630, .43, air[:round(RATE * .58)], 1700, .22, .32, .028))
+    save("bomb_fall", sweep(590, 185, .50, mix(fall, air * .28), 1000, .48, .265, .045))
+    save("ball_fly", sweep(390, 210, .19, ball, 1200, .56, .30, .009))
+    save("pass", sweep(435, 200, .23, air, 1600, .11, .23, .053))
+    t = np.arange(round(RATE * .26)) / RATE
+    shield = sum(np.exp(-t * decay) * np.sin(2 * np.pi * t * freq)
+                 for freq, decay in [(670, 20), (1005, 27), (1360, 36)])
+    save("guard", level(ends(shield, .005, .10), .28, 1.1))
+    # Keep the underlying CC0 impact recordings. A rebounding rubber note
+    # distinguishes the ball, a short fragment tail distinguishes the rocket.
+    t = np.arange(len(ball)) / RATE
+    skip = np.maximum(t - .088, 0.)
+    rebound = np.sin(2 * np.pi * (440 - 310 * skip) * skip) * np.exp(-skip * 32)
+    save("ball_hit", level(ends(ball + .113 * rebound, .005, .095), .4, .83))
+    grit = sweep(305, 98, len(rocket) / RATE, air, 1260, .1, .16, .018)
+    save("rocket_hit", level(ends(rocket + grit, .004, .18), .44, 1.05))
+
+
 if __name__ == "__main__":
     huge = level(hit("R09-48", 1.16, 2.4, 0.75), 0.8, 2.2)
     crack = level(dying(hit("R30-06", 9.8, 0.9), 0.3), 0.9, 1.6)
     blast = level(dying(mix(huge, crack), 1.3), 0.95, 1.6)
     save("explosion", blast)
-    save("rocket_fly", level(stretch("R30-12", 2.05, 1.45, 0.15, 0.35), 0.5, 1.5))
-    save("bomb_fall", level(stretch("R12-28", 3.0, 1.5, 0.2, 0.35), 0.32, 1.2))
+    air = level(stretch("R30-12", 2.05, 1.45, 0.15, 0.35), 0.5, 1.5)
+    fall = level(stretch("R12-28", 3.0, 1.5, 0.2, 0.35), 0.32, 1.2)
     pad = level(hit("R15-20", 4.95, 0.45), 0.85, 1.8)
     wood = level(mix(level(hit("R29-27", 2.36, 0.5), 0.8, 1.6), level(hit("R28-55", 2.7, 0.5), 0.7, 1.6)), 0.85, 1.4)
     smash = level(hit("R27-15", 2.64, 0.6, 0.5), 0.8, 1.6)
     rocket = level(dying(hit("R30-06", 9.8, 1.5, 0.75), 0.5), 0.85, 1.6)
     impacts(pad, wood, smash, rocket, blast)
+
+    def pcm(name):
+        return np.fromfile(OUT / f"sfx_{name}.pcm", dtype="<i2") / 32767.
+    projectiles(np.round(air * 32767.) / 32767., np.round(fall * 32767.) / 32767.,
+                pcm("ball_hit"), pcm("rocket_hit"))

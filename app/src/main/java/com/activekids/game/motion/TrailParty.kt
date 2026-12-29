@@ -139,6 +139,8 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
         race.advance(dtMs)
         val opponents = race.computers.values.filter { it.racing }
         val active = moving + opponents
+        for (run in runs.values) if (run.slot !in poses) run.momentum.clearDraft()
+        race.draft(active.filter { it.computer != null || it.slot in poses }, dtMs)
         for (run in moving) run.attacks?.advance(dtMs, active)
 
         // Things to kick lie on the road only while somebody else runs along.
@@ -174,13 +176,26 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
                     val to = target(run, moving) ?: continue
                     val shot = to.trail.receive(kind, run.slot, run.trail.course, run.runner.visualLaneOffset)
                     shot.trace = run.attacks?.fire(kind, to)
+                    shot.protectedLaunch = race.inPractice() && run.computer != null && to.computer == null
                     if (kind == TrailThrow.BOMB) {
                         shot.shared = true
                         bombs += Bomb(to, shot, (round.settings.runnerThrowSeconds * 1000).toLong())
                     }
+                    if (run.computer == null || to.computer == null) round.cue(kind.launchSound)
                     race.launched(run, to)
                 }
-                TrailEventType.KNOCKED -> moving.firstOrNull { it !== run && it.slot == ev.friend }?.hasHit(run, kind)
+                TrailEventType.KNOCKED, TrailEventType.SHIELD_BLOCK, TrailEventType.DODGED -> {
+                    val source = moving.firstOrNull { it !== run && it.slot == ev.friend }
+                    if (run.computer == null || source != null && source.computer == null) {
+                        val outcome = when (ev.type) {
+                            TrailEventType.KNOCKED -> TrailAttack.Result.HIT
+                            TrailEventType.SHIELD_BLOCK -> TrailAttack.Result.SHIELD
+                            else -> TrailAttack.Result.EVADED
+                        }
+                        round.cue(kind.impactSound(outcome))
+                    }
+                    if (ev.type == TrailEventType.KNOCKED) source?.hasHit(run, kind)
+                }
                 else -> Unit
             }
         }
@@ -209,7 +224,7 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
                 shot.trace?.target = victim
                 val protected = race.inPractice() && victim.computer == null && shot.by in race.computers
                 victim.trail.detonate(shot, protected)
-                for (run in runs.values) if (run.running) run.explode(shot)
+                if (shot.result == TrailAttack.Result.HIT) for (run in runs.values) if (run.running) run.explode(shot)
                 iterator.remove()
                 continue
             }

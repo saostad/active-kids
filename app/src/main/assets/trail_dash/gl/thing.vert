@@ -40,6 +40,14 @@ void main() {
         } else if (code == 4) p.x += iMove.z * w;
         else p.y += abs(iMove.z) * w;
     }
+    // Static interceptor meshes use the otherwise unused wing channel for banking.
+    if (uJoints == 0 && aPosition.w == 0.0 && iMove.x != 0.0 && iMove.y < -1.0) {
+        float c = cos(iMove.x), s = sin(iMove.x);
+        p.y -= 0.65;
+        p.xy = mat2(c, s, -s, c) * p.xy;
+        p.y += 0.65;
+        n.xy = mat2(c, s, -s, c) * n.xy;
+    }
     p.y *= 1.0 + iMove.w;
     p.xz *= 1.0 - 0.5 * iMove.w;
     // Rigged bodies use the wing channel for the somersault pivot in model space.

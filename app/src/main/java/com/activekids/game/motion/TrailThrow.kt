@@ -1,6 +1,7 @@
 package com.activekids.game.motion
 
 import com.activekids.i18n.tr
+import com.activekids.audio.SoundFx.Sfx
 import kotlin.math.abs
 
 /** What a player can pick up and kick at a friend. Each is dodged with a movement of its own, the same as the obstacle [escape]. */
@@ -10,6 +11,21 @@ internal enum class TrailThrow(private val enLabel: String, private val faLabel:
     BOMB("BOMB", "بمب", 0xFFF472B6.toInt(), "throw_bomb", TrailObstacleKind.BOULDER);
 
     val label: String get() = tr(enLabel, faLabel)
+    val launchSound get() = when (this) {
+        BALL -> Sfx.BALL_FLY
+        ROCKET -> Sfx.ROCKET_FLY
+        BOMB -> Sfx.BOMB_FALL
+    }
+
+    fun impactSound(result: TrailAttack.Result) = when (result) {
+        TrailAttack.Result.EVADED -> Sfx.TRAIL_PASS
+        TrailAttack.Result.SHIELD -> Sfx.TRAIL_GUARD
+        TrailAttack.Result.HIT -> when (this) {
+            BALL -> Sfx.BALL_HIT
+            ROCKET -> Sfx.ROCKET_HIT
+            BOMB -> Sfx.TRAIL_BOMB
+        }
+    }
 }
 
 /** Something a friend kicked at the runner. It flies over their head, lands ahead of them and is dodged like an obstacle. */
@@ -24,6 +40,8 @@ internal class TrailIncoming(
 ) {
     /** It follows the runner until shortly before it arrives. */
     var trace: TrailAttack? = null
+    var result: TrailAttack.Result? = null
+    var protectedLaunch = false
     var shared = false
     var landingRoad: TrailRoad? = null
     var lane = lane

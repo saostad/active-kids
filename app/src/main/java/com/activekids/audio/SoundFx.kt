@@ -145,7 +145,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         JET_START, JET_LAUNCH, JET_WIN, JET_LOSS, JET_RING_LOW, JET_RING_MID, JET_RING_HIGH,
         TAEKWONDO_PADDLE, TAEKWONDO_BOARD_CRACK, TAEKWONDO_BLOCK, TAEKWONDO_DRUM,
         PIANO_TAP, PIANO_MISS,
-        ROCKET_HIT, ROCKET_FLY, BOMB_FALL, BALL_HIT, CRASH, SMASH, TRAIL_BOMB, REEF_POP, REEF_PAIR, REEF_SPIKE,
+        ROCKET_HIT, ROCKET_FLY, BOMB_FALL, BALL_FLY, TRAIL_PASS, TRAIL_GUARD, BALL_HIT, CRASH, SMASH, TRAIL_BOMB, REEF_POP, REEF_PAIR, REEF_SPIKE,
     }
 
     enum class Music(internal val resource: Int, val title: String = "") {
@@ -200,11 +200,14 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         DASH_09_3(R.raw.music_dash_09_3, "Reentry"),
         DASH_10_1(R.raw.music_dash_10_1, "Salt Spray"),
         DASH_10_2(R.raw.music_dash_10_2, "Race the Tide"),
-        DASH_10_3(R.raw.music_dash_10_3, "Beacon Rush");
+        DASH_10_3(R.raw.music_dash_10_3, "Beacon Rush"),
+        DASH_11_1(R.raw.music_dash_11_1, "Skyline Relay"),
+        DASH_11_2(R.raw.music_dash_11_2, "Altitude"),
+        DASH_11_3(R.raw.music_dash_11_3, "Above the World");
 
         companion object {
             // In stage order. A one-track playlist loops without drawing from the shuffle bag.
-            val DASH_ACTS = entries.slice(DASH_01_1.ordinal..DASH_10_3.ordinal)
+            val DASH_ACTS = entries.slice(DASH_01_1.ordinal..DASH_11_3.ordinal)
             val MIDNIGHT_PLAYLIST = listOf(MIDNIGHT_ROAD, ALLEY_ECHO, FOG_SIGNAL, LAST_LANTERN)
             val FREEZE_DANCE_PLAYLIST = listOf(
                 DANCE_DISCO, DANCE_POP, DANCE_TROPICAL, DANCE_ROBOT, DANCE_FIESTA,
@@ -363,6 +366,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
 
     fun play(sfx: Sfx) {
         val channel = when (sfx) {
+            Sfx.ROCKET_FLY, Sfx.BOMB_FALL, Sfx.BALL_FLY, Sfx.TRAIL_PASS, Sfx.TRAIL_GUARD,
             Sfx.CRASH, Sfx.SMASH, Sfx.BALL_HIT, Sfx.ROCKET_HIT, Sfx.TRAIL_BOMB -> Channel.TRAIL_IMPACT
             Sfx.BOMB -> Channel.FRUIT_IMPACT
             else -> Channel.EFFECT
@@ -958,6 +962,9 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         Sfx.BOMB, Sfx.TRAIL_BOMB -> "trail_dash/sfx_bomb_hit.pcm"
         Sfx.ROCKET_HIT -> "trail_dash/sfx_rocket_hit.pcm"
         Sfx.ROCKET_FLY -> "trail_dash/sfx_rocket_fly.pcm"
+        Sfx.BALL_FLY -> "trail_dash/sfx_ball_fly.pcm"
+        Sfx.TRAIL_PASS -> "trail_dash/sfx_pass.pcm"
+        Sfx.TRAIL_GUARD -> "trail_dash/sfx_guard.pcm"
         Sfx.BOMB_FALL -> "trail_dash/sfx_bomb_fall.pcm"
         Sfx.BALL_HIT -> "trail_dash/sfx_ball_hit.pcm"
         Sfx.CRASH -> "trail_dash/sfx_crash.pcm"
@@ -1053,8 +1060,11 @@ internal object SoundSamples {
         SoundFx.Sfx.BOMB -> kick(280)
         SoundFx.Sfx.ROCKET_HIT -> kick(245)
         SoundFx.Sfx.TRAIL_BOMB -> kick(300)
-        SoundFx.Sfx.ROCKET_FLY -> whoosh(700)
-        SoundFx.Sfx.BOMB_FALL -> chirp(1500.0, 700.0, 900)
+        SoundFx.Sfx.ROCKET_FLY -> whoosh(430)
+        SoundFx.Sfx.BALL_FLY -> chirp(390.0, 210.0, 190)
+        SoundFx.Sfx.TRAIL_PASS -> whoosh(230)
+        SoundFx.Sfx.TRAIL_GUARD -> chord(260, 670.0, 1005.0)
+        SoundFx.Sfx.BOMB_FALL -> chirp(590.0, 185.0, 500)
         SoundFx.Sfx.BALL_HIT -> kick(200)
         SoundFx.Sfx.CRASH -> kick(175)
         SoundFx.Sfx.SMASH -> kick(220)

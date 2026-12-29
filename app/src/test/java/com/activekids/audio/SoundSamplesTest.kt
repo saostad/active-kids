@@ -60,6 +60,14 @@ class SoundSamplesTest {
             assertTrue("$name sharp edges", edges < energy / 12)
             assertTrue("$name lingering tail", samples.takeLast(rate / 20).all { abs(it.toInt()) < peak / 12 })
         }
+        val shortCues = listOf("ball_fly", "rocket_fly", "bomb_fall", "guard", "pass")
+        val signatures = shortCues.map { name ->
+            val samples = recording("trail_dash/sfx_$name")
+            assertTrue(name, samples.size in rate / 12..rate / 2)
+            assertTrue(name, samples.maxOf { abs(it.toInt()) } in 2000..18000)
+            samples.contentHashCode()
+        }
+        assertEquals(shortCues.size, signatures.distinct().size)
         // The source explosion and the flight warnings keep their own mix.
         for (name in listOf("explosion", "rocket_fly", "bomb_fall")) {
             val samples = recording("trail_dash/sfx_$name")

@@ -36,6 +36,19 @@ internal interface TrailRacer {
     var finishTimeMs: Double?
     val running get() = !out && !away
     val racing get() = running && finishTimeMs == null
+    val draftSide: Float get() = when (this) {
+        is TrailRun -> runner.visualLaneOffset * TrailWorld.LANE / TrailSection.LANE_LINE
+        is TrailFlightRun -> race.position / JetstreamRace.WING_RADIUS
+        else -> 0f
+    }
+    fun samePath(other: TrailRacer) = when (this) {
+        is TrailRun -> other is TrailRun && trail.road == other.trail.road && piloting == other.piloting &&
+            trail.flying == other.trail.flying && (trail.jumpProgress < 1f) == (other.trail.jumpProgress < 1f) && !runner.ducking &&
+            !other.runner.ducking && runner.knockedMs <= 0L && other.runner.knockedMs <= 0L
+        is TrailFlightRun -> other is TrailFlightRun && race.road == other.race.road &&
+            race.sector == other.race.sector && moves.airborne == other.moves.airborne && moves.diving == other.moves.diving
+        else -> false
+    }
     val tag get() = if (computer == null) AppLocale.playerTag(slot) else tr("CPU", "ربات") + AppLocale.num(slot)
 }
 
@@ -100,6 +113,33 @@ internal class TrailRace<R : TrailRacer>(
         timeMs += dtMs
     }
 
+    /** Look up the nearest rider on this branch before anyone moves. A split road,
+     * a different flight sector or a lost player immediately breaks the match. */
+    fun draft(active: List<R>, dtMs: Long) {
+        if (rules.mechanics.runnerDraftSeconds == 0f) return
+        for (racer in active) {
+            if (!racer.racing) continue
+            val jet = racer is TrailFlightRun
+            val speed = if (jet) rules.jetSpeedKmh else rules.runnerSpeedKmh.toFloat()
+            val gap = rules.mechanics.runnerDraftGap * speed / 3.6f
+            val side = racer.draftSide
+            var nearest: R? = null
+            var closest = gap
+            var stillAhead = false
+            for (other in active) {
+                if (other === racer || !other.racing) continue
+                val ahead = other.distance - racer.distance
+                if (ahead <= 0f || ahead > gap || !racer.samePath(other)) continue
+                if (other === racer.momentum.following) stillAhead = true
+                if (ahead <= closest && abs(side - other.draftSide) < 1f) {
+                    closest = ahead
+                    nearest = other
+                }
+            }
+            racer.momentum.follow(dtMs, nearest, side, stillAhead)
+        }
+    }
+
     fun crossLine(dtMs: Long) {
         fun check(racer: R) {
             if (!racer.racing || racer.distance < course.finish) return
@@ -123,7 +163,7 @@ internal class TrailRace<R : TrailRacer>(
             val previous = lastOpponent[from.slot]
             val pack = computers.values.any { it !== from && it.racing }
             val available = open.filterNot {
-                it.computer == null && (timeMs < practiceMs || timeMs < targetedUntil[it.slot] || pack && it.slot == lastVictim)
+                it.computer == null && (timeMs < targetedUntil[it.slot] || pack && it.slot == lastVictim)
             }
             available.filter { if (previous == null) it.computer != null else it.slot != previous }
                 .ifEmpty { available }
@@ -302,6 +342,7 @@ internal class TrailComputer(
         val use = runner.heldPowerUp != null && !previousPower
         previousPower = use
         return pose(side = step, up = jump, down = !jump && dodge == TrailObstacleKind.VINE, hand = use,
+            boost = run.piloting && boost && hearts > 1,
             kick = kick(runner.heldThrow != null && trail.hasTarget && !jump && !runner.ducking))
     }
 
