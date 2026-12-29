@@ -98,7 +98,7 @@ class MagicPianoLogicTest {
             val upcoming = logic.tiles
                 .filter { it.state == PianoTileState.FALLING }
                 .minByOrNull { abs(logic.tileHeadY(it) - MagicPianoLogic.HIT_LINE_Y) }
-            val pose = if (hitCount < 10 && upcoming != null && abs(logic.tileHeadY(upcoming) - MagicPianoLogic.HIT_LINE_Y) <= 55f) {
+            val pose = if (hitCount < 10 && upcoming != null && abs(upcoming.arriveMs - (logic.timeMs + 33L)) <= 20L) {
                 val tx = MagicPianoLogic.laneCenterX(upcoming.lane)
                 poseWithHands(Point(tx, MagicPianoLogic.HIT_LINE_Y), Point(1740f, 520f))
             } else {
@@ -112,12 +112,98 @@ class MagicPianoLogicTest {
         }
 
         assertEquals(10, hitCount)
+        assertEquals(10, logic.perfectCount)
         assertTrue("10-hit streak should activate Magic Fever", feverSeen)
         assertTrue("10 perfect hits should score >= 30 points, got $totalScore", totalScore >= 30)
         assertEquals(10, logic.bestStreak)
         // After we stop tapping, an unhit tile falls past the line -> mistake recorded and streak resets.
         assertTrue("Missed tile should record a mistake", logic.mistakes >= 1)
         assertEquals(0, logic.streak)
+    }
+
+    @Test
+    fun parkedHandsAndAStationaryBoundaryCannotPlayTheSong() {
+        val logic = MagicPianoLogic(PianoSong.NO_BATIDAO, PianoSpeedLevel.NORMAL, 2, 30000)
+        val hands = (0..3).map { Point(MagicPianoLogic.laneCenterX(it), MagicPianoLogic.HIT_LINE_Y) }
+        val players = mapOf(0 to poseWithHands(hands[0], hands[1]), 1 to poseWithHands(hands[2], hands[3]))
+        val points = (1..1500).sumOf { logic.advance(20, players).sum() }
+        assertEquals(0, points)
+        assertEquals(0, logic.bestStreak)
+    }
+
+    @Test
+    fun theTailOfALongNoteIsNotAnotherKeyAndASecondPlayerCannotHoldForYou() {
+        val logic = MagicPianoLogic(PianoSong.NO_BATIDAO, PianoSpeedLevel.NORMAL, 2, 30000)
+        val first = logic.chart.first { it.holdMs > 0 }
+        val off = Point(25f, 300f)
+        val key = poseWithHands(Point(MagicPianoLogic.laneCenterX(first.lane), MagicPianoLogic.HIT_LINE_Y), off)
+        val rest = poseWithHands(off, off)
+        logic.advance(first.arriveMs - 20, mapOf(0 to rest))
+        assertTrue(logic.advance(20, mapOf(0 to key)).sum() > 0)
+        repeat(50) {
+            assertEquals(0, logic.advance(16, mapOf(1 to key))[0])
+            assertTrue(logic.events.none { it.type == MagicPianoEventType.HOLD_COMPLETE })
+        }
+        assertTrue(logic.tiles.none { it.id == first.id && it.state == PianoTileState.HOLDING })
+    }
+
+    @Test
+    fun touchingTheTopOfTheFirstTileASecondEarlyDoesNotScore() {
+        val logic = MagicPianoLogic(PianoSong.NO_BATIDAO, PianoSpeedLevel.NORMAL, 1, 30000)
+        val first = logic.chart.first()
+        val point = Point(MagicPianoLogic.laneCenterX(first.lane), 448f)
+        assertEquals(0, logic.advance(first.arriveMs - 1000, mapOf(0 to poseWithHands(point, Point(90f, 600f)))).sum())
+    }
+
+    @Test
+    fun aKeyBoundaryCanOnlyPlayOneNoteAndAPauseCannotAdvanceItsHold() {
+        val game = MagicPianoLogic(PianoSong.NO_BATIDAO, PianoSpeedLevel.NORMAL, 1, 30000)
+        val rest = Point(960f, 370f)
+        val boundary = Point(MagicPianoLogic.laneLeftX(2), MagicPianoLogic.HIT_LINE_Y)
+        game.advance(10, mapOf(0 to poseWithHands(rest, rest)))
+        game.tiles.clear()
+        for (lane in 1..2) game.tiles += PianoTile(lane, lane, 30, 1400, 500, 61, null, 1, false)
+        val hold = mapOf(0 to poseWithHands(boundary, rest))
+        assertEquals(3, game.advance(20, hold).sum())
+        assertEquals(1, game.notesPlayed)
+        assertEquals(2, game.events.single().lane)
+        val value = game.tiles.last().holdProgress
+        game.advance(0, emptyMap())
+        assertEquals(value, game.tiles.last().holdProgress, 0f)
+        game.advance(420, hold)
+        assertEquals(0, game.events.count { it.type == MagicPianoEventType.HOLD_COMPLETE })
+        assertEquals(2, game.advance(10, hold).sum())
+        assertEquals(1, game.notesPlayed)
+    }
+
+    @Test
+    fun duetOwnershipFollowsPhysicalOrderAndTheRemainingPlayerCanCoverBothSides() {
+        val game = MagicPianoLogic(PianoSong.NO_BATIDAO, PianoSpeedLevel.NORMAL, 2, 30000)
+        val rest = Point(960f, 400f)
+        val left = poseWithHands(rest, rest).copy(hipCenter = Point(650f, 685f))
+        val right = left.copy(hipCenter = Point(1220f, 685f))
+        game.advance(50, mapOf(0 to right, 1 to left))
+        assertEquals(1, game.owner(0))
+        assertEquals(0, game.owner(3))
+        game.advance(20, mapOf(0 to left, 1 to right))
+        assertEquals(1, game.owner(0))
+        game.advance(20, mapOf(1 to left))
+        assertEquals(null, game.owner(3))
+    }
+
+    @Test
+    fun independentTimingOffsetsAndFullMarkGoalsWorkOnAllSpeeds() {
+        for (speed in PianoSpeedLevel.entries) {
+            val game = MagicPianoLogic(PianoSong.NO_BATIDAO, speed, 1, 30000)
+            game.advance(500, emptyMap())
+            assertEquals((350 * speed.audioSpeed).toLong(), game.accompanimentPosition(150))
+            assertEquals((600 * speed.audioSpeed).toLong(), game.accompanimentPosition(-100))
+            for (song in PianoSong.entries) {
+                val notes = MagicPianoLogic(song, speed, 1, 30000)
+                val target = notes.noteTarget(100)
+                assertEquals("$song $speed", 3, com.activekids.game.StarRating.compute(notes.chart.size, target, true))
+            }
+        }
     }
 
     @Test
@@ -191,6 +277,7 @@ class MagicPianoLogicTest {
                     secondsLeft = secondsLeft.toInt(),
                     scores = scores.toList(),
                     mistakes = logic.mistakes,
+                    objective = logic.notesPlayed,
                     streak = logic.streak,
                 ),
                 dt,

@@ -291,7 +291,7 @@ enum class GameKind(
             METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context)
             ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = zombieStartIndoors)
             DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound, context)
-            MAGIC_PIANO -> MagicPianoGame(tuned, sound, pianoTrack, pianoSpeedLevel, playableMs)
+            MAGIC_PIANO -> MagicPianoGame(tuned, sound, pianoTrack, pianoSpeedLevel, playableMs, context)
             TAEKWONDO_DOJO, RETRO_SONIC -> error("Handled above")
         }
         if (this == ZOMBIE_STREET) {

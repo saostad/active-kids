@@ -92,6 +92,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
     private val frozenDanceCx = arrayOfNulls<Float>(4)
     private val flightGates = IntArray(4)
     private val trailBody = Array(4) { Glide() to Glide() }
+    private var pianoCentre = GameSpace.WIDTH / 2f
     private val meteorBodyCx = FloatArray(4) { Float.NaN }
     private var penguinHopAt = -1000L
     private val lavaBodyCx = FloatArray(4) { Float.NaN }
@@ -127,6 +128,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         keeperBodyCx.fill(Float.NaN)
         fruitBodyCx.fill(Float.NaN)
         meteorBodyCx.fill(Float.NaN)
+        pianoCentre = GameSpace.WIDTH / 2f
         engine.simulatedInputActive = true
         engine.simulatedRosterActive = testRoster
         rosterFirstJoinMs = null
@@ -739,25 +741,35 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 buildStandingPose(baseCx, hip, torso, lh, rh, mirror, shoulderShiftX = tilt)
             }
             is MagicPianoGame -> {
+                // Keep hands above the rail between notes, then press down at the beat.
                 val active = game.activeTilesForSim.filter {
                     (it.state == PianoTileState.FALLING || it.state == PianoTileState.HOLDING) &&
-                        game.simTileHeadY(it) in 260f..920f
+                        (playerCount == 1 || (it.lane / 2) == slot)
                 }
-                val lanePool = if (totalPlayers >= 2) {
-                    if (slot == 0) active.filter { it.lane <= 1 } else active.filter { it.lane >= 2 }
-                } else {
-                    active
+                val solo = playerCount == 1
+                val next = active.minByOrNull { it.arriveMs }
+                val anchor = if (solo) {
+                    val step = if (next != null && game.msUntil(next) < 650L) (next.lane - 1.5f) * torso * .54f else 0f
+                    GameSpace.WIDTH * .5f + step
+                } else MagicPianoLogic.BOARD_LEFT + (1 + slot * 2) * MagicPianoLogic.LANE_WIDTH
+                val cx = if (slot == 0) {
+                    pianoCentre += (anchor - pianoCentre).coerceIn(-16f, 16f)
+                    pianoCentre
+                } else anchor
+                val hipY = baseHipY + torso * .15f
+                fun tap(hand: Int): Point {
+                    val target = active.filter { (if (playerCount == 1) it.lane / 2 else it.lane % 2) == hand }
+                        .minByOrNull { it.arriveMs }
+                    val toBeat = target?.let { game.msUntil(it) } ?: Long.MAX_VALUE
+                    val home = cx + (if (hand == 0) -.58f else .58f) * torso
+                    val x = if (target != null && toBeat < 520L) MagicPianoLogic.laneCenterX(target.lane) else home
+                    val down = target != null && (target.state == PianoTileState.HOLDING || toBeat in -220L..125L)
+                    val wrist = smoothHand(slot, hand, x, if (down) MagicPianoLogic.HIT_LINE_Y - 28f else baseHipY - torso * .68f, 58f)
+                    val shoulder = Point(cx + (if (hand == 0) -.36f else .36f) * torso, hipY - torso)
+                    val scale = minOf(1f, torso * 1.25f / wrist.distanceTo(shoulder).coerceAtLeast(1f))
+                    return Point(shoulder.x + (wrist.x - shoulder.x) * scale, shoulder.y + (wrist.y - shoulder.y) * scale)
                 }
-                val leftTarget = lanePool.filter { it.lane <= 1 }.maxByOrNull { game.simTileHeadY(it) }
-                val rightTarget = lanePool.filter { it.lane >= 2 }.maxByOrNull { game.simTileHeadY(it) }
-                val restY = MagicPianoLogic.HIT_LINE_Y - 120f
-                val lx = leftTarget?.let { MagicPianoLogic.laneCenterX(it.lane) } ?: (baseCx - torso * 0.65f)
-                val ly = leftTarget?.let { game.simTileHeadY(it).coerceIn(360f, MagicPianoLogic.HIT_LINE_Y + 20f) } ?: restY
-                val rx = rightTarget?.let { MagicPianoLogic.laneCenterX(it.lane) } ?: (baseCx + torso * 0.65f)
-                val ry = rightTarget?.let { game.simTileHeadY(it).coerceIn(360f, MagicPianoLogic.HIT_LINE_Y + 20f) } ?: restY
-                val lh = smoothHand(slot, 0, lx, ly, 95f)
-                val rh = smoothHand(slot, 1, rx, ry, 95f)
-                buildStandingPose(baseCx, baseHipY, torso, lh, rh, mirror)
+                buildStandingPose(cx, hipY, torso, tap(0), tap(1), mirror)
             }
             is MeteorShieldGame -> {
                 val defenders = game.defendersForSim

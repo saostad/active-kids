@@ -11,6 +11,7 @@ import com.activekids.audio.VoiceCue
 import com.activekids.game.motion.CoasterCourse
 import com.activekids.game.motion.HorseJumpCourse
 import com.activekids.game.motion.MagicPianoLibrary
+import com.activekids.game.motion.MagicPianoGame
 import com.activekids.game.motion.BalloonVolleyGame
 import com.activekids.game.motion.TrailDashGame
 import com.activekids.game.motion.TrailMission
@@ -184,7 +185,7 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
             }
         }
         GameKind.DUCK_POND -> opportunities(ms(tuned.duckHoldSeconds), ms(tuned.duckFlightSeconds))
-        GameKind.MAGIC_PIANO -> (MagicPianoLibrary.estimatedTilesIn(tuned.pianoSong, tuned.pianoSpeedLevel, duration) * 3).coerceAtLeast(1)
+        GameKind.MAGIC_PIANO -> MagicPianoLibrary.estimatedTilesIn(tuned.pianoSong, tuned.pianoSpeedLevel, duration).coerceAtLeast(1)
         GameKind.TAEKWONDO_DOJO, GameKind.RETRO_SONIC -> Int.MAX_VALUE
     }
     val durationFraction = duration.toDouble() / (tuned.roundSeconds * 1000L)
@@ -250,7 +251,11 @@ internal class ObjectiveGame(
     private val mission get() = trail?.stage?.mission
     private val goal = kind.roundGoal(settings, playableMs).let {
         // A fallen boss ends the act at once; the other missions run to the finish.
-        if (trail == null) it else it.copy(target = trail.missionGoal, playFullRound = mission != TrailMission.BOSS, earliestWinMs = 0L)
+        when {
+            trail != null -> it.copy(target = trail.missionGoal, playFullRound = mission != TrailMission.BOSS, earliestWinMs = 0L)
+            innerGame is MagicPianoGame -> it.copy(target = innerGame.noteTarget(it.target))
+            else -> it
+        }
     }
     private val objective = ObjectiveLogic(goal)
     internal val eliminatedSlots: Set<Int> get() = objective.eliminatedSlots
@@ -315,8 +320,12 @@ internal class ObjectiveGame(
             sound.stopRound()
             innerGame.release()
             val won = result == RoundResult.WON
-            outcomeRecord = if (trail == null) progressRepo?.recordRound(kind, objective.points, goal.target, won, maxStreak)
-            else progressRepo?.recordRound(kind, current.scores.maxOrNull() ?: 0, goal.target, won, maxStreak, trailStars)
+            outcomeRecord = when {
+                trail != null -> progressRepo?.recordRound(kind, current.scores.maxOrNull() ?: 0, goal.target, won, maxStreak, trailStars)
+                innerGame is MagicPianoGame -> progressRepo?.recordRound(kind, current.scores.sum(), goal.target, won, maxStreak,
+                    earned = StarRating.compute(objective.points, goal.target, won))
+                else -> progressRepo?.recordRound(kind, objective.points, goal.target, won, maxStreak)
+            }
             trail?.stage?.let { stage ->
                 if (won) progressRepo?.finishTrailStage(stage, trailStars) else trail.again?.let { progressRepo?.saveTrailStart(it) }
             }
@@ -372,6 +381,8 @@ internal class ObjectiveGame(
     private val progressLabel: String
         get() = when {
             mission != null -> "${mission?.title}: ${AppLocale.num(objective.points)} / ${AppLocale.num(goal.target)}"
+            innerGame is MagicPianoGame && !objective.goalMet -> tr("Notes  ${objective.points} / ${goal.target}",
+                "نت  ${AppLocale.num(objective.points)} / ${AppLocale.num(goal.target)}")
             objective.goalMet && objective.result == null && !goal.playFullRound && objective.winSecondsLeft > 0 ->
                 tr("Goal met · ${objective.winSecondsLeft}s", "هدف تکمیل · ${AppLocale.num(objective.winSecondsLeft)} ث")
             objective.goalMet && objective.result == null && StarRating.compute(objective.points, goal.target, true) >= 3 ->
@@ -698,7 +709,12 @@ internal class ObjectiveGame(
 
         // Score + Goal + New High Score Ribbon
         val volley = innerGame as? BalloonVolleyGame
-        val scoreLine = if (volley != null) {
+        val scoreLine = if (innerGame is MagicPianoGame) {
+            val count = AppLocale.num(objective.points)
+            val needed = AppLocale.num(goal.target)
+            val total = AppLocale.num(current.scores.sum())
+            tr("Notes  $count / $needed   ·   $total pts", "نت  $count / $needed   ·   $total امتیاز")
+        } else if (volley != null) {
             val returns = AppLocale.num(volley.sharedReturns)
             val earned = AppLocale.num(objective.points)
             val needed = AppLocale.num(goal.target)

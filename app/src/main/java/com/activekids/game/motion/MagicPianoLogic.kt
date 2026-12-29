@@ -1,7 +1,9 @@
 package com.activekids.game.motion
 
 import com.activekids.game.GameSpace
+import com.activekids.game.StarRating
 import com.activekids.i18n.tr
+import com.activekids.settings.AppSettings
 import com.activekids.settings.PianoSong
 import com.activekids.settings.PianoSpeedLevel
 import com.activekids.settings.PianoTrack
@@ -60,6 +62,8 @@ internal class PianoTile(
     var stateChangedMs: Long = 0L
     var hitGrade: PianoHitGrade? = null
     var hitBySlot: Int = 0
+    var limb: Int = -1
+    var pressedAt: Long? = null
 
     val isHoldTile: Boolean get() = holdMs > 0L
     val holdProgress: Float get() = if (holdMs <= 0L) 0f else (holdFilledMs.toFloat() / holdMs).coerceIn(0f, 1f)
@@ -74,6 +78,7 @@ internal class MagicPianoLogic(
     val speedLevel: PianoSpeedLevel,
     val playerCount: Int,
     roundDurationMs: Long,
+    windowMs: Int = AppSettings().pianoWindowMs,
 ) {
     constructor(
         song: PianoSong,
@@ -112,12 +117,66 @@ internal class MagicPianoLogic(
     val laneFlashMiss = BooleanArray(LANE_COUNT)
 
     val isFeverActive: Boolean get() = streak >= FEVER_STREAK
-    val totalJudged: Int get() = perfectCount + greatCount + goodCount + missedCount
+    val notesPlayed get() = perfectCount + greatCount + goodCount
+    val totalJudged: Int get() = notesPlayed + missedCount
     val accuracyPercent: Int
         get() = if (totalJudged == 0) 100 else ((perfectCount * 100 + greatCount * 85 + goodCount * 65) / totalJudged).coerceIn(0, 100)
 
     val currentSpeedMultiplier: Float
         get() = speedLevel.speedMultiplier * (1f + (currentLap - 1) * 0.12f)
+
+    private val window = (windowMs * speedLevel.hitWindowScale).toLong()
+    private val fingers = IntArray(playerCount * LIMBS) { UNKNOWN }
+    private val keyDown = IntArray(LANE_COUNT)
+    private var leftPlayer: Int? = null
+    fun owner(lane: Int): Int? = leftPlayer?.let { if (lane < 2) it else 1 - it }
+
+    /** One press per real entry. Do not create a press when a player or hidden limb reappears. */
+    private fun readKeys(poses: Map<Int, MotionPose>) {
+        leftPlayer = if (0 in poses && 1 in poses && playerCount == 2) {
+            leftPlayer ?: if (poses.getValue(0).hipCenter.x <= poses.getValue(1).hipCenter.x) 0 else 1
+        } else null
+        keyDown.fill(-1)
+        for (id in fingers.indices) {
+            val slot = id / LIMBS
+            val pose = poses[slot]
+            val pt = when (id % LIMBS) {
+                0 -> pose?.left?.hand
+                1 -> pose?.right?.hand
+                2 -> pose?.leftLeg?.let { it.foot ?: it.ankle }
+                else -> pose?.rightLeg?.let { it.foot ?: it.ankle }
+            }
+            val previous = fingers[id]
+            if (pt == null) {
+                fingers[id] = UNKNOWN
+                continue
+            }
+            val foot = id % LIMBS >= 2
+            val lane = laneForX(pt.x)
+            val inPlay = lane != null && (owner(lane) == null || owner(lane) == slot)
+            val down = inPlay && pt.y >= HIT_LINE_Y - BASE_TILE_HEIGHT * .38f &&
+                pt.y <= if (foot) HIT_LINE_Y + 85f else KEY_BOTTOM_Y
+            fingers[id] = if (down) checkNotNull(lane) else -1
+            if (lane == null || !inPlay) continue
+            if (down) {
+                laneHovered[lane] = true
+                laneHoverSlot[lane] = slot
+                if (previous != UNKNOWN && previous != lane && keyDown[lane] == -1) keyDown[lane] = id
+            }
+        }
+    }
+
+    private fun miss(tile: PianoTile) {
+        tile.state = PianoTileState.MISSED
+        tile.stateChangedMs = timeMs
+        streak = 0
+        mistakes++
+        missedCount++
+        laneFlashMs[tile.lane] = MISS_FLASH_MS
+        laneFlashMiss[tile.lane] = true
+        events += MagicPianoEvent(MagicPianoEventType.TILE_MISSED, lane = tile.lane,
+            x = laneCenterX(tile.lane), y = HIT_LINE_Y)
+    }
 
     fun advance(dtMs: Long, poses: Map<Int, MotionPose>): IntArray {
         events.clear()
@@ -162,163 +221,94 @@ internal class MagicPianoLogic(
             nextChartIdx++
         }
 
-        // Collect all active tapping points from enrolled players (hands + lifted feet).
-        val tapPoints = ArrayList<Pair<Int, Point>>(poses.size * 3)
-        for ((slot, pose) in poses) {
-            if (slot !in gained.indices) continue
-            for (hand in pose.handPoints()) {
-                tapPoints += slot to hand
-            }
-            // Allow playful kicks above floor level without resting feet triggering bottom keys.
-            for (foot in pose.footPoints()) {
-                if (foot.y < HIT_LINE_Y + 85f) {
-                    tapPoints += slot to foot
-                }
-            }
-        }
-
-        // Track live lane hover highlights for instant piano-key visual feedback.
-        for ((slot, pt) in tapPoints) {
-            val lane = laneForX(pt.x)
-            if (lane != null && pt.y in (HIT_LINE_Y - 310f)..(KEY_BOTTOM_Y + 60f)) {
-                laneHovered[lane] = true
-                laneHoverSlot[lane] = slot
-            }
-        }
-
-        val winScale = speedLevel.hitWindowScale
-        val tapZoneTop = HIT_LINE_Y - 245f * winScale
-        val tapZoneBottom = HIT_LINE_Y + 165f * winScale
-        val padX = HIT_PAD_X * winScale
-        val padY = HIT_PAD_Y * winScale
-
-        // Process active falling tiles per lane (lowest / earliest-arriving tile first).
-        for (lane in 0 until LANE_COUNT) {
-            val laneLeft = laneLeftX(lane)
-            val laneRight = laneLeft + LANE_WIDTH
-            val candidate = tiles
-                .filter { it.lane == lane && it.state == PianoTileState.FALLING }
-                .minByOrNull { it.arriveMs }
-
-            if (candidate != null) {
-                val top = tileTopY(candidate)
-                val bottom = tileBottomY(candidate)
-                val inTapZone = bottom >= tapZoneTop && top <= tapZoneBottom
-                if (inTapZone) {
-                    val hitter = tapPoints.firstOrNull { (_, pt) ->
-                        pt.x in (laneLeft - padX)..(laneRight + padX) &&
-                            pt.y in (top - padY)..(bottom + padY)
-                    }
-                    if (hitter != null) {
-                        val slot = hitter.first
-                        val headY = tileHeadY(candidate)
-                        val dist = abs(headY - HIT_LINE_Y)
-                        val grade = when {
-                            dist <= PERFECT_WINDOW_PX * winScale -> PianoHitGrade.PERFECT
-                            dist <= GREAT_WINDOW_PX * winScale -> PianoHitGrade.GREAT
-                            else -> PianoHitGrade.GOOD
-                        }
-                        val wasFever = isFeverActive
-                        streak++
-                        if (streak > bestStreak) bestStreak = streak
-                        when (grade) {
-                            PianoHitGrade.PERFECT -> perfectCount++
-                            PianoHitGrade.GREAT -> greatCount++
-                            PianoHitGrade.GOOD -> goodCount++
-                        }
-                        val pts = grade.points * if (isFeverActive) 2 else 1
-                        gained[slot] += pts
-                        candidate.hitGrade = grade
-                        candidate.hitBySlot = slot
-                        candidate.stateChangedMs = timeMs
-                        candidate.state = if (candidate.isHoldTile) PianoTileState.HOLDING else PianoTileState.HIT
-                        laneFlashMs[lane] = LANE_FLASH_MS
-                        laneFlashMiss[lane] = false
-
-                        val cx = laneCenterX(lane)
-                        val noteDur = if (candidate.isHoldTile) {
-                            (candidate.holdMs + 340L).toInt().coerceIn(550, 1_300)
-                        } else {
-                            520
-                        }
-                        events += MagicPianoEvent(
-                            type = MagicPianoEventType.TILE_HIT,
-                            lane = lane,
-                            slot = slot,
-                            x = cx,
-                            y = headY.coerceIn(260f, HIT_LINE_Y + 40f),
-                            midiNote = candidate.midiNote,
-                            harmonyMidi = candidate.harmonyMidi,
-                            durationMs = noteDur,
-                            grade = grade,
-                            points = pts,
-                        )
-                        if (!wasFever && isFeverActive) {
-                            events += MagicPianoEvent(
-                                type = MagicPianoEventType.FEVER_STARTED,
-                                x = GameSpace.WIDTH / 2f,
-                                y = 310f,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Advance active hold tiles and detect missed falling tiles.
-        val missCutoffY = HIT_LINE_Y + 160f * winScale
+        readKeys(poses)
+        // A long tail is visual duration, never extra time to tap the head.
         for (tile in tiles) {
-            when (tile.state) {
-                PianoTileState.HOLDING -> {
-                    val laneLeft = laneLeftX(tile.lane)
-                    val laneRight = laneLeft + LANE_WIDTH
-                    val top = tileTopY(tile)
-                    val bottom = tileBottomY(tile)
-                    val holding = tapPoints.any { (_, pt) ->
-                        pt.x in (laneLeft - HOLD_PAD_X)..(laneRight + HOLD_PAD_X) &&
-                            pt.y in (top - 80f)..(bottom + 90f)
-                    }
-                    if (holding) {
-                        tile.holdFilledMs = (tile.holdFilledMs + dtMs).coerceAtMost(tile.holdMs)
-                        laneFlashMs[tile.lane] = LANE_FLASH_MS / 2
-                        laneFlashMiss[tile.lane] = false
-                        if (tile.holdProgress >= 0.85f) {
-                            val bonus = if (isFeverActive) 4 else 2
-                            gained[tile.hitBySlot.coerceIn(gained.indices)] += bonus
-                            tile.state = PianoTileState.HIT
-                            tile.stateChangedMs = timeMs
-                            events += MagicPianoEvent(
-                                type = MagicPianoEventType.HOLD_COMPLETE,
-                                lane = tile.lane,
-                                slot = tile.hitBySlot,
-                                x = laneCenterX(tile.lane),
-                                y = HIT_LINE_Y - 40f,
-                                points = bonus,
-                            )
-                        }
-                    } else if (top > HIT_LINE_Y + 90f) {
-                        tile.state = PianoTileState.HIT
-                        tile.stateChangedMs = timeMs
-                    }
+            if (tile.state != PianoTileState.FALLING) continue
+            if (tile.pressedAt != null && tile.hitBySlot !in poses) tile.pressedAt = null
+            if (tile.pressedAt == null && timeMs > tile.arriveMs + window) miss(tile)
+        }
+        for (lane in 0 until LANE_COUNT) {
+            val candidate = tiles.firstOrNull { it.lane == lane && it.state == PianoTileState.FALLING } ?: continue
+            val finger = keyDown[lane]
+            if (candidate.pressedAt == null && finger >= 0 && abs(timeMs - candidate.arriveMs) <= window) {
+                candidate.pressedAt = timeMs
+                candidate.limb = finger
+                candidate.hitBySlot = finger / LIMBS
+            }
+            // Show the key depression immediately. Quantise a slightly early note to the music.
+            val pressed = candidate.pressedAt ?: continue
+            if (timeMs < candidate.arriveMs) continue
+            val slot = candidate.hitBySlot
+            val headY = tileHeadY(candidate)
+            val dist = abs(pressed - candidate.arriveMs)
+            val grade = when {
+                dist <= window / 3 -> PianoHitGrade.PERFECT
+                dist <= window * 2 / 3 -> PianoHitGrade.GREAT
+                else -> PianoHitGrade.GOOD
+            }
+            val wasFever = isFeverActive
+            streak++
+            if (streak > bestStreak) bestStreak = streak
+            when (grade) {
+                PianoHitGrade.PERFECT -> perfectCount++
+                PianoHitGrade.GREAT -> greatCount++
+                PianoHitGrade.GOOD -> goodCount++
+            }
+            val pts = grade.points * if (isFeverActive) 2 else 1
+            gained[slot] += pts
+            candidate.hitGrade = grade
+            candidate.stateChangedMs = timeMs
+            candidate.state = if (candidate.isHoldTile) PianoTileState.HOLDING else PianoTileState.HIT
+            laneFlashMs[lane] = LANE_FLASH_MS
+            laneFlashMiss[lane] = false
+
+            val cx = laneCenterX(lane)
+            val noteDur = if (candidate.isHoldTile) {
+                (candidate.holdMs + 340L).toInt().coerceIn(550, 1_300)
+            } else {
+                520
+            }
+            events += MagicPianoEvent(
+                type = MagicPianoEventType.TILE_HIT,
+                lane = lane,
+                slot = slot,
+                x = cx,
+                y = headY.coerceIn(260f, HIT_LINE_Y + 40f),
+                midiNote = candidate.midiNote,
+                harmonyMidi = candidate.harmonyMidi,
+                durationMs = noteDur,
+                grade = grade,
+                points = pts,
+            )
+            if (!wasFever && isFeverActive) {
+                events += MagicPianoEvent(
+                    type = MagicPianoEventType.FEVER_STARTED,
+                    x = GameSpace.WIDTH / 2f,
+                    y = 310f,
+                )
+            }
+        }
+
+        for (tile in tiles) {
+            if (tile.state != PianoTileState.HOLDING) continue
+            val end = tile.arriveMs + tile.holdMs
+            val start = maxOf(timeMs - dtMs, tile.stateChangedMs)
+            val held = fingers.getOrNull(tile.limb) == tile.lane
+            if (held) {
+                tile.holdFilledMs += (minOf(timeMs, end) - start).coerceAtLeast(0L)
+                laneFlashMs[tile.lane] = LANE_FLASH_MS / 2
+                laneFlashMiss[tile.lane] = false
+            }
+            if (tile.holdProgress >= .85f || timeMs >= end || tile.hitBySlot !in poses) {
+                if (tile.holdProgress >= .85f) {
+                    val bonus = if (isFeverActive) 4 else 2
+                    gained[tile.hitBySlot] += bonus
+                    events += MagicPianoEvent(MagicPianoEventType.HOLD_COMPLETE, lane = tile.lane,
+                        slot = tile.hitBySlot, x = laneCenterX(tile.lane), y = HIT_LINE_Y - 40f, points = bonus)
                 }
-                PianoTileState.FALLING -> {
-                    if (tileTopY(tile) > missCutoffY) {
-                        tile.state = PianoTileState.MISSED
-                        tile.stateChangedMs = timeMs
-                        streak = 0
-                        mistakes++
-                        missedCount++
-                        laneFlashMs[tile.lane] = MISS_FLASH_MS
-                        laneFlashMiss[tile.lane] = true
-                        events += MagicPianoEvent(
-                            type = MagicPianoEventType.TILE_MISSED,
-                            lane = tile.lane,
-                            x = laneCenterX(tile.lane),
-                            y = HIT_LINE_Y,
-                        )
-                    }
-                }
-                PianoTileState.HIT, PianoTileState.MISSED -> Unit
+                tile.state = PianoTileState.HIT
+                tile.stateChangedMs = timeMs
             }
         }
 
@@ -333,6 +323,17 @@ internal class MagicPianoLogic(
 
         return gained
     }
+
+    /** Even a short, sparse song should have enough playable notes to earn its last star. */
+    fun noteTarget(requested: Int): Int {
+        val available = chart.size
+        return (minOf(requested, available) downTo 1).firstOrNull {
+            StarRating.compute(available, it, true) == 3
+        } ?: 1
+    }
+
+    fun accompanimentPosition(leadMs: Int): Long =
+        track.audioStartOffsetMs + ((timeMs - leadMs).coerceAtLeast(0L) * speedLevel.audioSpeed).toLong()
 
     /** Vertical center of the tile's main head (crosses [HIT_LINE_Y] at `tile.arriveMs`). */
     fun tileHeadY(tile: PianoTile): Float {
@@ -378,12 +379,10 @@ internal class MagicPianoLogic(
         const val MAX_HOLD_HEIGHT = 540f
 
         const val FEVER_STREAK = 10
-        const val PERFECT_WINDOW_PX = 105f
-        const val GREAT_WINDOW_PX = 185f
+        private const val LIMBS = 4
+        private const val UNKNOWN = -2
 
         private const val HIT_PAD_X = 42f
-        private const val HIT_PAD_Y = 62f
-        private const val HOLD_PAD_X = 56f
         private const val TELEGRAPH_LEAD_MS = 480L
         private const val LANE_FLASH_MS = 230L
         private const val MISS_FLASH_MS = 320L

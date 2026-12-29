@@ -30,10 +30,12 @@ enum class GoalSetting(private val enTitle: String, private val faTitle: String,
     internal val spec get() = NumberSpec(
         key = "goal_$name",
         enLabel = enTitle,
-        enHelp = "Goal points per minute. Shorter rounds need fewer points.",
+        enHelp = if (this == MAGIC_PIANO) "Successful notes per minute. Sustains and combos add score only."
+            else "Goal points per minute. Shorter rounds need fewer points.",
         min = 1f, max = 60f, step = 1f,
         faLabel = faTitle,
-        faHelp = "امتیاز هدف در هر دقیقه. دورهای کوتاه‌تر به امتیاز کمتری نیاز دارند.",
+        faHelp = if (this == MAGIC_PIANO) "تعداد نت درست در دقیقه. نگه داشتن و زنجیره به امتیاز اضافه می‌کنند."
+            else "امتیاز هدف در هر دقیقه. دورهای کوتاه‌تر به امتیاز کمتری نیاز دارند.",
         read = { rate(it).toFloat() },
         write = { settings, value -> settings.copy(goalRates = settings.goalRates + (name to value.roundToInt())) },
     )
