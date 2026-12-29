@@ -156,6 +156,7 @@ internal class TrailDashGame(
     /** The fork that comes within the next steps, and the metres to it. */
     internal fun debugFork(slot: Int) = run(slot)?.let { at -> at.trail.aim?.first?.let { it to it.start - at.distance }?.takeIf { it.second < 45f } }
     internal fun debugJumpZone(zone: Int) = runs.values.forEach { it.debugJumpZone(zone) }
+    internal fun debugPilot(slot: Int) = flightParty?.runs?.get(slot)
     internal fun flightTargetLean(slot: Int): Float = flightParty?.targetLean(slot) ?: 0f
     internal fun flightSpreadArms(slot: Int): Boolean = flightParty?.spreadArms(slot) == true
 
@@ -322,7 +323,7 @@ internal class TrailDashGame(
             }
             val flight = flightParty
             if (flight != null) {
-                val places = flight.runs.values.sortedWith(compareBy({ !it.running }, { -it.race.score }, { -it.race.distance }))
+                val places = flight.runs.values.sortedWith(compareBy({ !it.running }, { -it.race.distance }, { -it.points }))
                 places.forEachIndexed { i, run ->
                     val low = 290f + i * 92f
                     assets.portrait(run.character)?.let {

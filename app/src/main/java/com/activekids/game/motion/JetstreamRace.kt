@@ -5,7 +5,11 @@ import kotlin.math.abs
 import kotlin.random.Random
 
 /** One clean pass earns a point. Positions are continuous, from the left wall (-1) to the right (+1). */
-internal class JetstreamRace(private val rules: AppSettings, private val random: Random = Random.Default) {
+internal class JetstreamRace(private val rules: AppSettings, random: Random = Random.Default) {
+    // The same checkpoint must be on the same bank for every pilot, even a late join.
+    private val courseSeed = random.nextInt()
+    private var dragMs = 0.0
+    val slowed get() = dragMs > 0
     val fullLean = rules.jetLeanPercent / 100f
     val skimStart = rules.jetSkimPercent / 100f
     val obstacleRadius = rules.jetObstaclePercent / 100f
@@ -22,10 +26,14 @@ internal class JetstreamRace(private val rules: AppSettings, private val random:
     val distance get() = (traveled / UNITS_PER_METER).toFloat()
     val position get() = lateral.toFloat()
     val fuel get() = (fuelMs / capacityMs).toFloat()
-    val boosting get() = throttle && fuelMs > 0
+    val boosting get() = !slowed && throttle && fuelMs > 0
     val skimming get() = abs(position) >= skimStart && abs(position) < 1f
     val charging get() = skimming && !throttle && fuelMs < capacityMs
-    val speed get() = rules.jetSpeedKmh * if (boosting) 1f + rules.jetBoostPercent / 100f else 1f
+    val speed get() = rules.jetSpeedKmh * when {
+        slowed -> 1f - rules.jetBoostPercent / 100f
+        boosting -> 1f + rules.jetBoostPercent / 100f
+        else -> 1f
+    }
     var checkpoint = 1
         private set
     var passedObstacle = 0f
@@ -42,6 +50,24 @@ internal class JetstreamRace(private val rules: AppSettings, private val random:
         private set
     var nearMisses = 0
         private set
+
+    /** Share the route, never the other pilot's score, fuel, damage or controls. */
+    fun joinAt(other: JetstreamRace) {
+        traveled = other.traveled
+        checkpoint = other.checkpoint
+        obstacle = other.obstacle
+        passedObstacle = other.passedObstacle
+        lateral = other.lateral
+        touchedWall = false
+        wallLatched = false
+    }
+
+    fun refill() { fuelMs = capacityMs }
+
+    fun tagged() {
+        dragMs = rules.runnerKnockSeconds * 1000.0
+        fuelMs = 0.0
+    }
 
     fun armsOut(pose: MotionPose): Boolean {
         val reach = pose.torsoHeight * rules.jetArmReachPercent / 100f
@@ -60,10 +86,16 @@ internal class JetstreamRace(private val rules: AppSettings, private val random:
             val crossing = checkpoint * spacing
             val toObstacle = (crossing - traveled) / speed
             val toTarget = abs(target - lateral) * 1000.0 / rules.jetSteerSpeed
-            val step = minOf(left, toObstacle, if (boosting) fuelMs else left,
+            val change = when {
+                slowed -> dragMs
+                boosting -> fuelMs
+                else -> left
+            }
+            val step = minOf(left, toObstacle, change,
                 if (abs(target) == 1.0 && lateral != target) toTarget else left)
             traveled += step * speed
             steer(step, target, step >= toTarget)
+            dragMs = (dragMs - step).coerceAtLeast(0.0)
             left -= step
             if (step == toObstacle) {
                 traveled = crossing
@@ -121,7 +153,7 @@ internal class JetstreamRace(private val rules: AppSettings, private val random:
         // Alternate central pinnacles with outcrops intruding from either bank.
         obstacle = when {
             checkpoint % 2 == 1 -> 0f
-            random.nextBoolean() -> 1f - obstacleRadius / 2
+            Random(courseSeed xor checkpoint).nextBoolean() -> 1f - obstacleRadius / 2
             else -> obstacleRadius / 2 - 1f
         }
     }

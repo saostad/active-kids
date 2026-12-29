@@ -161,6 +161,8 @@ data class AppSettings(
     val runnerTeamGoalPercent: Int = 50,
     val runnerThrowEverySeconds: Int = 9,
     val runnerKickPercent: Float = 35f,
+    val runnerHandDelaySeconds: Float = 1.5f,
+    val runnerHandHeightPercent: Float = 32f,
     val runnerThrowSeconds: Float = 2.4f,
     val runnerKnockSeconds: Float = 1.2f,
     val runnerKnockSafeSeconds: Float = 3f,
@@ -848,10 +850,10 @@ object SettingSpecs {
     val runnerThrowEverySeconds = NumberSpec(
         "runnerThrowEverySeconds",
         "Things to kick at friends",
-        "With two or more players, how often a ball, rocket or bomb lies on the road. 0 turns them off.",
+        "Time between road pickups or jet reloads in multiplayer. 0 disables throws.",
         0f, 40f, 1f, enUnit = " s",
         faLabel = "چیزهای پرتابی",
-        faHelp = "وقتی دو نفر یا بیشتر بازی می‌کنند، هر چند ثانیه یک توپ، موشک یا بمب سر راه باشد. صفر یعنی خاموش.",
+        faHelp = "فاصلهٔ زمانی بین وسایل پرتابی روی مسیر یا بارگیری دوبارهٔ جت در بازی چندنفره. صفر یعنی خاموش.",
         read = { it.runnerThrowEverySeconds.toFloat() }, write = { s, v -> s.copy(runnerThrowEverySeconds = v.roundToInt()) },
     )
     val runnerKickPercent = NumberSpec(
@@ -862,6 +864,16 @@ object SettingSpecs {
         faLabel = "ارتفاع لگد",
         faHelp = "برای پرت کردن، یک پا چقدر باید از پای دیگر بالاتر برود (نسبت به طول بالاتنه).",
         read = { it.runnerKickPercent }, write = { s, v -> s.copy(runnerKickPercent = v) },
+    )
+    val runnerHandDelay = gameNumber(
+        "runnerHandDelaySeconds", "Hand throw delay", "Time without visible legs before a raised hand can throw.",
+        "تأخیر پرتاب با دست", "وقتی پاها دیده نمی‌شوند، بعد از چند ثانیه بتوانی با بالا بردن دست پرتاب کنی.",
+        0f..4f, 0.1f, " s", { it.runnerHandDelaySeconds }, { s, v -> s.copy(runnerHandDelaySeconds = v) },
+    )
+    val runnerHandHeight = gameNumber(
+        "runnerHandHeightPercent", "Hand raise height", "Height above the shoulders for throws and power-ups, relative to torso height.",
+        "ارتفاع دست", "برای پرتاب یا استفاده از قدرت، دست به اندازهٔ چند درصد طول بالاتنه از شانه بالاتر برود.",
+        10f..80f, 1f, " %", { it.runnerHandHeightPercent }, { s, v -> s.copy(runnerHandHeightPercent = v) },
     )
     val runnerThrowSeconds = NumberSpec(
         "runnerThrowSeconds",
@@ -874,11 +886,11 @@ object SettingSpecs {
     )
     val runnerKnockSeconds = NumberSpec(
         "runnerKnockSeconds",
-        "Time on the ground",
-        "How long a runner tumbles after a friend's hit. It costs coins, but no heart.",
+        "Hit duration",
+        "How long a runner tumbles or a jet slows down after a friend's hit. No heart is lost.",
         0.5f, 3f, 0.1f, enUnit = " s", decimals = 1,
-        faLabel = "مدت زمین خوردن",
-        faHelp = "دونده بعد از ضربه دوستش چند ثانیه زمین بخورد. سکه کم می‌شود ولی قلب نه.",
+        faLabel = "مدت اثر ضربه",
+        faHelp = "بعد از ضربهٔ دوستت، دونده چند ثانیه زمین بخورد یا سرعت جت کم شود. قلب کم نمی‌شود.",
         read = { it.runnerKnockSeconds }, write = { s, v -> s.copy(runnerKnockSeconds = v) },
     )
     val runnerKnockSafeSeconds = NumberSpec(
@@ -967,7 +979,7 @@ object SettingSpecs {
         runnerZoneMinutes, runnerCoinGoal, runnerFriendSeconds, runnerBossHits,
         runnerSpeedKmh, runnerSpeedGainPercent, runnerSpecialSeconds, runnerBranchSeconds,
         runnerNearMissMs, runnerTurboCharge, runnerViewSeconds, runnerTeamGoalPercent,
-        runnerThrowEverySeconds, runnerKickPercent, runnerThrowSeconds, runnerKnockSeconds, runnerKnockSafeSeconds, runnerShakePercent, runnerHeartIntervalSeconds, runnerApproachSeconds,
+        runnerThrowEverySeconds, runnerKickPercent, runnerHandDelay, runnerHandHeight, runnerThrowSeconds, runnerKnockSeconds, runnerKnockSafeSeconds, runnerShakePercent, runnerHeartIntervalSeconds, runnerApproachSeconds,
         runnerSpacingSeconds, runnerCrossTrackExtraSeconds, runnerObstacleCueSeconds, runnerStepPercent,
         runnerSteerLeadMs, runnerJumpPercent, runnerJumpSeconds, runnerDuckPercent, runnerStrideSeconds,
     )

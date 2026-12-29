@@ -57,6 +57,168 @@ class TrailFlightTest {
         )
     }
 
+    private fun pilot(x: Float, kick: Boolean = false, rise: Float = 0f, boost: Boolean = false, lean: Float = 0f): MotionPose {
+        val p = pose(x, lean, boost)
+        fun arm(a: Arm) = a.copy(shoulder = a.shoulder.copy(y = a.shoulder.y - rise), hand = a.hand?.let { it.copy(y = it.y - rise) })
+        fun leg(side: Float, up: Float) = Leg(Point(x + side, 620f - rise), Point(x + side, 790f - up / 2f), Point(x + side, 970f - up))
+        return p.copy(left = arm(p.left), right = arm(p.right), hipCenter = Point(x, 620f - rise),
+            leftLeg = leg(-50f, 0f), rightLeg = leg(50f, if (kick) 145f else 0f))
+    }
+
+    private fun TrailFlightParty.tick(vararg players: MotionPose, ms: Long = 20L) {
+        val poses = players.indices.associateWith { players[it] }
+        if (gather(poses, ms)) advance(ms, poses)
+    }
+
+    private fun TrailFlightParty.frame(index: Int) = checkNotNull(picture?.tiles?.get(index)?.flight)
+
+    @Test
+    fun jetsPassEachOtherOnOneRouteAndOnlyEnrolledPilotsCanBeTargets() {
+        val p = party(custom = settings.copy(jetBoardingSeconds = 0f))
+        val a = pilot(500f)
+        val b = pilot(1400f)
+        p.tick(a)
+        assertTrue(p.frame(0).rivals.isEmpty())
+        assertNull(p.runs.getValue(0).moves.held)
+        repeat(120) { p.tick(pilot(500f, lean = 80f)) }
+        assertEquals(1, p.missionDone)
+        p.tick(a, b, ms = 500)
+        assertEquals(p.frame(0).distance, p.frame(1).distance, .001f)
+        assertEquals(p.frame(0).obstacle, p.frame(1).obstacle, 0f)
+        assertEquals(0, p.runs.getValue(1).race.score)
+        assertEquals(1, p.frame(0).rivals.single().slot)
+        assertTrue(p.frame(0).rivals.single().x > p.frame(1).rivals.single().x)
+        p.tick(a, pilot(1400f, boost = true), ms = 80)
+        assertTrue(p.frame(0).rivals.single().z > 13f)
+        repeat(10) { p.tick(pilot(500f, boost = true), b) }
+        assertTrue(p.frame(0).rivals.single().z < 13f)
+        repeat(8) { p.tick(pilot(500f, kick = true), b) }
+        assertNotNull(p.runs.getValue(1).moves.incoming)
+        p.tick(a)
+        assertTrue(p.frame(0).rivals.isEmpty())
+        assertTrue(p.frame(0).shots.isEmpty())
+        p.eliminate(setOf(1))
+        p.tick(a, b)
+        assertTrue(p.frame(0).rivals.isEmpty())
+        assertNull(p.runs.getValue(1).moves.incoming)
+    }
+
+    @Test
+    fun aKickFliesOnBothScreensFreezesAndCostsSpeedButNoHeart() {
+        val cues = mutableListOf<SoundFx.Sfx>()
+        val p = party(custom = settings.copy(jetBoardingSeconds = 0f, jetSpacingMeters = 800f), cued = cues)
+        val a = pilot(500f)
+        val b = pilot(1400f)
+        p.tick(a, b)
+        repeat(6) { p.tick(pilot(500f, kick = true), b) }
+        val target = p.runs.getValue(1)
+        val shot = checkNotNull(target.moves.incoming)
+        assertEquals(TrailThrow.BALL, shot.kind)
+        assertFalse(p.frame(0).shots.single().incoming)
+        assertTrue(p.frame(1).shots.single().incoming)
+        val frozen = p.picture
+        val left = shot.leftMs
+        p.advance(0, mapOf(0 to a, 1 to b))
+        assertTrue(p.picture === frozen)
+        assertEquals(left, shot.leftMs)
+        val speed = target.race.speed
+        repeat(124) { p.tick(a, b) }
+        assertTrue(SoundFx.Sfx.BALL_HIT in cues)
+        assertEquals(1, cues.count { it == SoundFx.Sfx.KICK })
+        assertTrue(target.race.speed < speed)
+        assertTrue(target.moves.protectedMs > 0)
+        assertEquals(0, target.race.hits)
+        assertEquals(1, p.runs.getValue(0).points)
+        assertEquals(0, p.missionDone)
+    }
+
+    @Test
+    fun jumpDuckAndSideStepEachDodgeTheirOwnIncomingObject() {
+        for (kind in TrailThrow.entries) {
+            val p = party(custom = settings.copy(jetBoardingSeconds = 0f, jetSpacingMeters = 800f))
+            val a = pilot(500f)
+            val b = pilot(1400f)
+            p.tick(a, b)
+            val target = p.runs.getValue(1)
+            target.moves.incoming = FlightShot(0, kind, 2400, 0f)
+            repeat(100) { p.tick(a, b) }
+            repeat(20) { i ->
+                val moving = when (kind) {
+                    TrailThrow.BALL -> pilot(1400f, rise = minOf(100f, (i + 1) * 18f))
+                    TrailThrow.ROCKET -> pilot(1400f, rise = -100f)
+                    TrailThrow.BOMB -> pilot(1400f, lean = 70f)
+                }
+                p.tick(a, moving)
+            }
+            assertNull(target.moves.incoming)
+            assertFalse("$kind", target.race.slowed)
+            assertEquals("$kind", 1, target.points)
+        }
+    }
+
+    @Test
+    fun optionalHoopsRefillBoostAndRewardThePilotWithoutDoubleCountingTeamGates() {
+        val p = party(custom = settings.copy(jetBoardingSeconds = 0f))
+        val start = pilot(960f)
+        p.tick(start)
+        val run = p.runs.getValue(0)
+        for (gate in 1..4) {
+            val trick = FlightTrick.at(gate)
+            assertEquals(trick, p.frame(0).trick)
+            val points = run.points
+            var ticks = 0
+            while (run.race.checkpoint == gate && ++ticks < 240) {
+                val ms = run.race.remaining * 3600f / run.race.speed
+                val rise = when {
+                    ms > 340f -> 0f
+                    trick == FlightTrick.CLIMB -> minOf(110f, 340f - ms)
+                    trick == FlightTrick.DIVE -> -100f
+                    else -> 0f
+                }
+                p.tick(pilot(960f, rise = rise, boost = ms > 900f && ticks < 12, lean = if (trick == null) 80f else 0f))
+            }
+            assertEquals(gate + 1, run.race.checkpoint)
+            assertEquals(gate, p.missionDone)
+            assertEquals("gate $gate", points + if (trick != null) 2 else 1, run.points)
+            if (trick != null) assertEquals(1f, run.race.fuel, .001f)
+        }
+    }
+
+    @Test
+    fun shotsRespectTheWarningAndAvoidGateCrossingsEvenWhenBoostChanges() {
+        val p = party(custom = settings.copy(jetBoardingSeconds = 0f))
+        p.tick(pilot(500f), pilot(1400f))
+        val target = p.runs.getValue(1)
+        val shot = FlightShot(0, TrailThrow.ROCKET, 2400, 0f)
+        target.moves.incoming = shot
+        var elapsed = 0L
+        while (target.moves.incoming != null && elapsed < 8000L) {
+            val progress = shot.progress
+            p.tick(pilot(500f), pilot(1400f, lean = 80f, boost = elapsed in 750..1900))
+            assertTrue(shot.progress >= progress)
+            elapsed += 20L
+        }
+        assertNull(target.moves.incoming)
+        assertTrue(elapsed >= 2400L)
+        assertTrue(target.race.sincePass in 125f..375f)
+        assertTrue(target.race.slowed)
+        assertEquals(0, target.race.hits)
+    }
+
+    @Test
+    fun handFallbackIsEdgeTriggeredAndThrowsCanBeDisabled() {
+        val a = pose(500f)
+        val b = pose(1400f)
+        val up = a.copy(left = a.left.copy(hand = Point(400f, 220f)))
+        for (every in listOf(0, 1)) {
+            val cues = mutableListOf<SoundFx.Sfx>()
+            val p = party(custom = settings.copy(jetBoardingSeconds = 0f, runnerThrowEverySeconds = every), cued = cues)
+            repeat(80) { p.tick(a, b) }
+            repeat(450) { p.tick(up, b) }
+            assertEquals(every, cues.count { it == SoundFx.Sfx.KICK })
+        }
+    }
+
     @Test
     fun cameraRejectsTrackingJitterWithoutDelayingTheJetOrDriftingOnPause() {
         for (tick in listOf(8L, 16L)) {

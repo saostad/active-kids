@@ -78,6 +78,7 @@ internal class TrailFlightParty(
     private var boardingLaunchCued = false
     private var checkpointBannerMs = 0L
     private var friendsMs = 0L
+    private var leader: Int? = null
 
     var picture: TrailPicture? = null
         private set
@@ -104,10 +105,11 @@ internal class TrailFlightParty(
             character = character,
             rules = flightRules,
             runwayZone = stage.runwayZone,
-            seed = seed + slot * 31,
+            seed = seed,
             shakeScale = settings.runnerShakePercent / 100f,
             assets = assets,
         )
+        if (late) playing.filter { it.missingMs == 0L }.maxByOrNull { it.race.distance }?.let(run::join)
         run.calibrate(pose)
         if (slot in eliminated) run.markOut()
         runs[slot] = run
@@ -157,6 +159,7 @@ internal class TrailFlightParty(
         }
         for (run in runs.values) {
             if (run.out || run.slot in seen) continue
+            if (run.missingMs == 0L && seen.isNotEmpty()) run.moves.clearInput()
             run.missingMs += dtMs
             if (!run.away && run.missingMs >= PLAYER_DROP_MS && seen.isNotEmpty()) run.away = true
         }
@@ -164,12 +167,19 @@ internal class TrailFlightParty(
     }
 
     fun advance(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
+        if (dtMs <= 0L) {
+            for (run in runs.values) run.clearGain()
+            return false
+        }
         if (!started) {
             started = true
             for (run in runs.values) place(run.slot, checkNotNull(lastPoses[run.slot]))
         }
-        val moving = runs.values.filter { it.running && (it.slot in poses || it.missingMs < TRACKING_GRACE_MS) }
-        if (moving.isEmpty()) return false
+        val pilots = runs.values.filter { it.running && it.slot in poses }
+        if (pilots.isEmpty()) {
+            for (run in runs.values) run.clearGain()
+            return false
+        }
 
         if (isBoarding) {
             val prevProgress = boardingProgress
@@ -183,7 +193,7 @@ internal class TrailFlightParty(
                 boardingLaunchCued = true
                 cue(SoundFx.Sfx.JET_LAUNCH)
             }
-            for (run in moving) {
+            for (run in pilots) {
                 // Keep neutral lean updated while waiting to take off so steering begins centered.
                 poses[run.slot]?.let(run::calibrate)
                 run.advanceBoarding(dtMs, progress, prevProgress)
@@ -192,7 +202,7 @@ internal class TrailFlightParty(
                 takeoffFlashMs = TAKEOFF_FLASH_MS
                 prepareFlightAudio()
             }
-            show(dtMs)
+            show(dtMs, pilots)
             return false
         }
 
@@ -207,15 +217,15 @@ internal class TrailFlightParty(
             checkpointBannerMs = 2_000L
             cue(SoundFx.Sfx.POWERUP)
         }
-        val sector = stage.flightSector(checkpointPassed)
-        val flash = (takeoffFlashMs.toFloat() / TAKEOFF_FLASH_MS).coerceIn(0f, 1f)
-
+        val fire = ArrayList<TrailFlightRun>()
         var scored = false
         var leadAudio: FlightAudio? = null
         for (run in runs.values) {
-            if (run in moving) {
-                val pose = poses[run.slot] ?: lastPoses.getValue(run.slot)
-                val outcome = run.advanceFlight(dtMs, pose, sector, flightElapsedMs, flash)
+            if (run in pilots) {
+                val pose = poses.getValue(run.slot)
+                if (run.moves.update(dtMs, pose, pilots.size > 1)) fire += run
+                val outcome = run.advanceFlight(dtMs, pose)
+                if (outcome.trick) cue(SoundFx.Sfx.POWERUP)
                 if (outcome.scored) scored = true
                 if (outcome.hitRock) cue(SoundFx.Sfx.BOMB)
                 else if (outcome.hitWall) cue(SoundFx.Sfx.CRASH)
@@ -226,10 +236,61 @@ internal class TrailFlightParty(
                 run.settleIdle(dtMs)
             }
         }
+        resolveRace(pilots, fire, dtMs)
         leadAudio?.let(onFlightAudio)
         shareMission(dtMs)
-        show(dtMs)
+        show(dtMs, pilots)
         return scored
+    }
+
+    /** First settle all crossings, then select targets using the same instant for every pilot. */
+    private fun resolveRace(pilots: List<TrailFlightRun>, fire: List<TrailFlightRun>, dtMs: Long) {
+        for (target in runs.values) {
+            val shot = target.moves.incoming ?: continue
+            val source = pilots.firstOrNull { it.slot == shot.by }
+            if (source == null || target !in pilots) {
+                target.moves.incoming = null
+                continue
+            }
+            if (!shot.advance(dtMs, target)) continue
+            target.moves.incoming = null
+            if (shot.evaded) {
+                target.reward(tr("DODGED!", "جاخالی!"))
+                cue(SoundFx.Sfx.COMBO_UP)
+            } else {
+                target.tagged()
+                source.reward(tr("HIT!", "زدی!"))
+                cue(when (shot.kind) {
+                    TrailThrow.BALL -> SoundFx.Sfx.BALL_HIT
+                    TrailThrow.ROCKET -> SoundFx.Sfx.ROCKET_HIT
+                    TrailThrow.BOMB -> SoundFx.Sfx.BOMB
+                })
+            }
+        }
+        for (source in pilots) {
+            val open = pilots.filter { it !== source && it.moves.incoming == null && it.moves.protectedMs == 0L }
+            val target = open.filter { it.race.distance >= source.race.distance }.minByOrNull { it.race.distance }
+                ?: open.maxByOrNull { it.race.distance }
+            source.moves.ready = target != null
+            if (source !in fire || target == null) continue
+            val shot = source.moves.launch(target.race)
+            target.moves.incoming = shot
+            cue(SoundFx.Sfx.KICK)
+            cue(when (shot.kind) {
+                TrailThrow.BALL -> SoundFx.Sfx.WARNING
+                TrailThrow.ROCKET -> SoundFx.Sfx.ROCKET_FLY
+                TrailThrow.BOMB -> SoundFx.Sfx.BOMB_FALL
+            })
+        }
+        val first = pilots.maxByOrNull { it.race.distance }
+        val prior = pilots.firstOrNull { it.slot == leader }
+        if (pilots.size < 2 || first == null) leader = null
+        else if (prior == null) leader = first.slot
+        else if (first.race.distance > prior.race.distance) {
+            leader = first.slot
+            first.pass()
+            cue(SoundFx.Sfx.PERFECT)
+        }
     }
 
     private fun prepareFlightAudio() {
@@ -249,7 +310,7 @@ internal class TrailFlightParty(
 
     private fun isShown(run: TrailFlightRun) = run.running || run.idleMs < if (run.out) OUT_SHOWN_MS else patience
 
-    private fun show(dtMs: Long) {
+    private fun show(dtMs: Long, pilots: List<TrailFlightRun>) {
         val stay = order.filter { isShown(runs.getValue(it)) }
         screens.divide(stay.ifEmpty { order.take(1) }.take(TrailCharacter.entries.size))
         screens.advance(dtMs)
@@ -263,7 +324,7 @@ internal class TrailFlightParty(
                 val frame = run.boardingFrame(boardingProgress, width, height)
                 TrailPicture.Tile(frame = frame, place = at)
             } else {
-                val flight = run.flightFrame(stage.flightSector(checkpointPassed), flightElapsedMs, (takeoffFlashMs.toFloat() / TAKEOFF_FLASH_MS).coerceIn(0f, 1f))
+                val flight = run.flightFrame(stage.flightSector(checkpointPassed), flightElapsedMs, (takeoffFlashMs.toFloat() / TAKEOFF_FLASH_MS).coerceIn(0f, 1f), pilots)
                 TrailPicture.Tile(frame = null, place = at, flight = flight)
             }
         }
@@ -339,6 +400,7 @@ internal class TrailFlightParty(
 
 internal data class FlightTickOutcome(
     val scored: Boolean,
+    val trick: Boolean,
     val hitRock: Boolean,
     val hitWall: Boolean,
     val nearMiss: Boolean,
@@ -357,6 +419,13 @@ internal class TrailFlightRun(
 ) {
     val accent: Long get() = character.accent
     val race = JetstreamRace(rules, Random(seed))
+    val moves = FlightMoves(rules, slot)
+    private var view: RallyFrame? = null
+    private var rank = 0
+    private val badgeX = FloatArray(TrailCharacter.entries.size)
+    private val badgeY = FloatArray(TrailCharacter.entries.size)
+    var points = 0
+        private set
     private val runwayPlan = TrailPlan(seed, 0.02f, 1_000_000f, 0f, 0f)
     private val world = TrailWorld(TrailCourse(Random(seed), runwayPlan), seed).apply {
         start(runwayZone, TrailLook.Light.DAY, RUNWAY_START)
@@ -406,7 +475,13 @@ internal class TrailFlightRun(
         out = true
     }
 
+    fun join(other: TrailFlightRun) {
+        race.joinAt(other.race)
+        cameraPosition = race.position
+    }
+
     fun calibrate(pose: MotionPose) {
+        moves.calibrate(pose)
         if (!pose.measuredTorso) return
         neutralLean = pose.lean
         neutralHipX = pose.hipCenter.x
@@ -543,7 +618,7 @@ internal class TrailFlightRun(
         )
     }
 
-    fun advanceFlight(dtMs: Long, pose: MotionPose, sector: RallySector, elapsedMs: Long, flash: Float): FlightTickOutcome {
+    fun advanceFlight(dtMs: Long, pose: MotionPose): FlightTickOutcome {
         if (!calibrated && pose.measuredTorso) calibrate(pose)
         val prevScore = race.score
         val prevHits = race.hits
@@ -583,6 +658,13 @@ internal class TrailFlightRun(
 
         val scored = race.score > prevScore
         gained = (race.score - prevScore).coerceAtLeast(0)
+        points += gained
+        val trick = FlightTrick.at(prevCheckpoint)
+        val bonus = scored && trick != null && moves.performed(trick)
+        if (bonus) {
+            race.refill()
+            reward(tr("TURBO!", "توربو!"))
+        }
         val hit = race.hits > prevHits
         val hitRock = hit && race.checkpoint != prevCheckpoint
         val hitWall = hit && !hitRock
@@ -609,17 +691,69 @@ internal class TrailFlightRun(
             impact = hit,
             pass = if (race.checkpoint != prevCheckpoint && !hit) race.passedObstacle - race.position else null,
         )
-        return FlightTickOutcome(scored, hitRock, hitWall, nearMiss, audio)
+        return FlightTickOutcome(scored, bonus, hitRock, hitWall, nearMiss, audio)
     }
 
+    fun pass() {
+        fx.popup(tr("FIRST!", "اول شدی!"), GameSpace.WIDTH / 2, 315f, accent.toInt())
+    }
+
+    fun reward(label: String) {
+        gained++
+        points++
+        val x = GameSpace.WIDTH * shipOnScreen()
+        fx.burst(x, SHIP_Y, ParticleStyle.SPARKLE, 18, accent.toInt())
+        fx.popup("$label +${AppLocale.num(1)}", x, SHIP_Y - 120f, accent.toInt())
+    }
+
+    fun tagged() {
+        race.tagged()
+        moves.hit()
+        shakeMs = 240L
+        shakeStrength = .025f * shakeScale
+        hitFlashMs = 240L
+        fx.burst(GameSpace.WIDTH * shipOnScreen(), SHIP_Y, ParticleStyle.EMBER, 26, CORAL)
+    }
+
+    fun clearGain() { gained = 0 }
+
     fun settleIdle(dtMs: Long) {
-        gained = 0
+        clearGain()
         if (shakeMs > 0L) shakeMs = (shakeMs - dtMs).coerceAtLeast(0L)
         if (hitFlashMs > 0L) hitFlashMs = (hitFlashMs - dtMs).coerceAtLeast(0L)
         fx.update(dtMs)
     }
 
-    fun flightFrame(sector: RallySector, elapsedMs: Long, flash: Float): RallyFrame {
+    /** Compress long gaps for readability. When pilots fly the same line, fan out
+     * the nearby silhouettes so that neither jet covers the player's controls. */
+    private fun rival(friend: TrailFlightRun, count: Int): FlightRival? {
+        val gap = (friend.race.distance - race.distance) * SCALE
+        val z = 13f + gap / (1f + abs(gap) / 80f)
+        if (z <= 5f) return null
+        val overlap = (1f - abs(friend.race.position - race.position) * 2f).coerceAtLeast(0f)
+        val near = overlap * (1f - gap.coerceAtLeast(0f) / 24f).coerceAtLeast(0f)
+        val wing = if (count == 2) {
+            if (slot < friend.slot) 1 else -1
+        } else when ((friend.slot - slot).mod(4)) {
+            1 -> 1
+            2 -> 0
+            else -> -1
+        }
+        // At a wall, stack the formation vertically instead of sending a wingman into the cliff.
+        val side = 12f * friend.race.position + wing * 6.6f * near
+        val lane = side.coerceIn(-11f, 11f)
+        val ahead = z - 13f
+        val at = race.distance * SCALE
+        val x = lane - 9.55f * cameraPosition + bend(at + ahead) - bend(at) - flightHeading(at) * ahead
+        val rise = (sin((at + ahead) / 61f) - sin(at / 61f) - ahead / 61f * cos(at / 61f)) * 2.5f
+        val y = -3.91f + friend.moves.lift + rise + (if (wing == 0) 5.2f else 2.3f) * near + abs(side - lane) * .42f
+        val size = .68f * ((z - 5f) / 6f).coerceIn(0f, 1f)
+        return FlightRival(friend.slot, friend.accent.toInt(), x, y, z, size, friend.bank)
+    }
+
+    fun flightFrame(sector: RallySector, elapsedMs: Long, flash: Float, pilots: List<TrailFlightRun>): RallyFrame {
+        val racing = this in pilots && pilots.size > 1
+        rank = if (racing) 1 + pilots.count { it.race.distance > race.distance } else 0
         val (sx, sy) = if (shakeMs > 0L && shakeStrength > 0f) {
             val env = (shakeMs / 360f).coerceIn(0f, 1f) * shakeStrength
             Pair(sin(elapsedMs * 0.09f) * env, cos(elapsedMs * 0.13f) * env)
@@ -644,14 +778,24 @@ internal class TrailFlightRun(
             shakeX = sx,
             shakeY = sy,
             flash = flash,
-        )
+            lift = moves.lift,
+            trick = FlightTrick.at(race.checkpoint),
+            rivals = if (racing) pilots.mapNotNull { friend ->
+                if (friend === this) null else rival(friend, pilots.size)
+            } else emptyList(),
+            shots = if (racing) pilots.mapNotNull { target ->
+                val shot = target.moves.incoming ?: return@mapNotNull null
+                if (shot.by != slot && target !== this) return@mapNotNull null
+                FlightProjectile(shot.kind, shot.progress, target === this, shot.aim)
+            } else emptyList(),
+        ).also { view = it }
     }
 
     // Project the jet centre just as pilot() and project() do in flight.glsl.
     private fun shipOnScreen(): Float {
         val angle = -.106f * cameraPosition
         val x = 12f * race.position - 9.55f * cameraPosition
-        return .5f + (x * cos(angle) + 3.91f * sin(angle)) * (1.015f - .09f * thrust) / 26f
+        return .5f + (x * cos(angle) + (3.91f - moves.lift) * sin(angle)) * (1.015f - .09f * thrust) / 26f
     }
 
     fun drawBoardingHud(canvas: Canvas, width: Float, height: Float, progress: Float, alone: Boolean) {
@@ -721,7 +865,9 @@ internal class TrailFlightRun(
             )
             ArcadeArt.drawDisplayText(canvas, sector.title, textX, 114f, 28f, 0xFFBAE6FD.toInt(), headerAlign, outlineWidth = 4f)
         } else {
-            ArcadeArt.drawDisplayText(canvas, AppLocale.playerTag(slot), textX, 62f, 36f, accent.toInt(), headerAlign, outlineWidth = 5f)
+            val tag = if (rank > 0) "${AppLocale.playerTag(slot)}  ·  ${TrailRun.placeName(rank)}  ★ ${AppLocale.num(points)}"
+                else AppLocale.playerTag(slot)
+            ArcadeArt.drawDisplayText(canvas, tag, textX, 62f, 36f, accent.toInt(), headerAlign, outlineWidth = 5f)
             hearts?.let { left ->
                 val heartStr = if (warmUpSeconds > 0) tr("Safe ${AppLocale.num(warmUpSeconds)}s", "تمرین ${AppLocale.num(warmUpSeconds)}ث")
                 else "${AppLocale.num(left)} / ${AppLocale.num(heartLimit)} ♥"
@@ -741,8 +887,46 @@ internal class TrailFlightRun(
         line(canvas, shipAt - 11f, radarY + 24f, shipAt + 1f, radarY + 9f, 6f, accent.toInt())
         line(canvas, shipAt + 11f, radarY + 24f, shipAt - 1f, radarY + 9f, 6f, accent.toInt())
 
-        if (risk && hints.show("flight_dodge", race.checkpoint)) {
+        drawRivals(canvas, width, height)
+        val shot = moves.incoming
+        val trick = FlightTrick.at(race.checkpoint)
+        if (shot != null) {
+            val y = radarY + 77f
+            val color = if (shot.evaded) 0xFF7CF5A0.toInt() else CORAL
+            val action = when {
+                shot.evaded -> "✓"
+                hints.show("flight-incoming-$slot-${shot.kind}", shot) -> shot.kind.escape.cue
+                else -> when (shot.kind) {
+                    TrailThrow.BALL -> "↑"
+                    TrailThrow.ROCKET -> "↓"
+                    TrailThrow.BOMB -> "↔"
+                }
+            }
+            ArcadeArt.drawGlassPill(canvas, mid - 180f, y - 43f, mid + 180f, y + 43f, 34f, 0xDF081428.toInt(), color, 3f)
+            drawWeapon(canvas, shot.kind, mid - 130f, y, 32f, 1f - shot.progress, color)
+            ArcadeArt.drawDisplayText(canvas, "${AppLocale.playerTag(shot.by)}  $action", mid + 30f, y + 14f, 38f, color, outlineWidth = 4f)
+        } else if (risk && hints.show("flight_dodge", race.checkpoint)) {
             ArcadeArt.drawDisplayText(canvas, tr("LEAN TO DODGE", "برای عبور خم شو"), mid, radarY + 72f, 30f, Color.WHITE, outlineWidth = 4f)
+        } else if (!risk && trick != null) {
+            val up = trick == FlightTrick.CLIMB
+            val label = if (hints.show("flight-trick-$slot-$trick", race.checkpoint)) trick.action.cue else if (up) "↑" else "↓"
+            ArcadeArt.drawDisplayText(canvas, label, mid, radarY + 78f, 44f,
+                if (up) 0xFF63EAFF.toInt() else 0xFFFF75CA.toInt(), outlineWidth = 6f)
+        }
+
+        val held = moves.held
+        if (rank > 0 && held != null) {
+            val x = if (onRight) width - pad - 56f else pad + 56f
+            val y = 184f
+            drawWeapon(canvas, held, x, y, 48f, if (moves.ready) 1f else 0f, held.accentColor)
+            val label = when {
+                !moves.ready -> null
+                moves.byHand -> tr("Feet hidden · Raise hand", "پاها پیدا نیست، دستت رو ببر بالا")
+                hints.show("flight-kick-$slot", moves.loadNumber) -> tr("KICK!", "لگد بزن!")
+                else -> null
+            }
+            if (label != null) ArcadeArt.drawDisplayText(canvas, label, x + if (onRight) -68f else 68f, y + 12f,
+                if (moves.byHand) 28f else 40f, held.accentColor, headerAlign, outlineWidth = 5f)
         }
 
         // Airspeed + boost fuel gauge: placed on the outer bottom corner in 4-player top-left so the center pill stays clear.
@@ -756,6 +940,7 @@ internal class TrailFlightRun(
         line(canvas, barLeft, bottom - 22f, barRight, bottom - 22f, 12f, 0x66000010)
         line(canvas, barLeft, bottom - 22f, barLeft + barW * race.fuel, bottom - 22f, 12f, accent.toInt())
         val fuelLabel = when {
+            race.slowed -> tr("HIT", "ضربه خوردی")
             race.boosting -> tr("BOOSTING", "توربو فعال")
             race.charging -> tr("CHARGING", "در حال شارژ")
             race.fuel == 0f -> tr("EMPTY", "خالی")
@@ -807,6 +992,36 @@ internal class TrailFlightRun(
             scale(width / GameSpace.WIDTH, height / GameSpace.HEIGHT)
             fx.draw(this)
         }
+    }
+
+    private fun drawRivals(canvas: Canvas, width: Float, height: Float) {
+        val frame = view ?: return
+        if (frame.rivals.isEmpty()) return
+        val c = cos(frame.roll)
+        val s = sin(frame.roll)
+        var badges = 0
+        for (jet in frame.rivals) {
+            val scale = width * .5f * (1.015f - .09f * frame.thrust) / jet.z
+            val x = width * (.5f + frame.shakeX * .5f) + (c * jet.x - s * jet.y) * scale
+            var y = height * (.4175f - frame.shakeY * .5f) - (s * jet.x + c * jet.y + 2.4f * jet.size) * scale
+            if (x !in 0f..width || y !in 0f..height) continue
+            while ((0 until badges).any { abs(badgeX[it] - x) < 100f && abs(badgeY[it] - y) < 54f }) y -= 54f
+            if (y < 50f || abs(x - width / 2f) < 230f && y < 310f) continue
+            badgeX[badges] = x
+            badgeY[badges++] = y
+            ArcadeArt.drawGlassPill(canvas, x - 48f, y - 48f, x + 48f, y + 2f, 18f, 0xDC071228.toInt(), jet.color, 3f)
+            ArcadeArt.drawDisplayText(canvas, AppLocale.playerTag(jet.slot), x, y - 10f, 35f, jet.color, outlineWidth = 3f)
+        }
+    }
+
+    private fun drawWeapon(canvas: Canvas, kind: TrailThrow, x: Float, y: Float, r: Float, share: Float, color: Int) {
+        paint.color = 0xDF071228.toInt()
+        canvas.drawCircle(x, y, r, paint)
+        ArcadeArt.drawArcRing(canvas, x, y, r, 7f, share, 0x75FFFFFF, color)
+        assets.icon(kind)?.let {
+            rect.set(x - r * .84f, y - r * .84f, x + r * .84f, y + r * .84f)
+            canvas.drawBitmap(it, null, rect, bitmapPaint)
+        } ?: ArcadeArt.drawDisplayText(canvas, kind.label, x, y + 7f, 20f, color)
     }
 
     fun drawBackup(canvas: Canvas, width: Float, height: Float, boarding: Boolean) {

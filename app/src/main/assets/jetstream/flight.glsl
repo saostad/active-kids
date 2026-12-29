@@ -2,6 +2,7 @@ precision highp int;
 // Shared chase projection. +Z is forward. Roll the camera about the point on the horizon.
 uniform vec4 flight; // course distance, time, pilot offset, thrust
 uniform float camera; // smoothed lateral position, independent of steering
+uniform vec4 craft; // camera-space aircraft centre and scale
 uniform vec4 helm;   // bank, camera roll, heading, normalized airspeed
 uniform vec4 viewCfg; // viewport aspect, shakeX, shakeY, takeoff flash
 uniform int zone;
@@ -40,5 +41,5 @@ vec3 mist(vec3 c, float z) {
 vec3 pilot(vec3 p) {
     p.xy = turn(helm.x)*p.xy;
     p.xz = turn(.12*helm.x)*p.xz;
-    return p + vec3(12.*flight.z-9.55*camera, -3.91+.085*sin(flight.y*7.), chase);
+    return craft.xyz + craft.w*p;
 }

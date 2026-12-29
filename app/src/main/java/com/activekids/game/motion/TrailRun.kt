@@ -118,6 +118,8 @@ internal class TrailRun(
         bossHits = settings.runnerBossHits,
         throwEveryMs = settings.runnerThrowEverySeconds * 1000L,
         kickFraction = settings.runnerKickPercent / 100f,
+        handDelayMs = (settings.runnerHandDelaySeconds * 1000f).toLong(),
+        handHeight = settings.runnerHandHeightPercent / 100f,
         throwWarnMs = (settings.runnerThrowSeconds * 1000f).toLong(),
         knockMs = knockMs,
         knockSafeMs = (settings.runnerKnockSafeSeconds * 1000f).toLong(),

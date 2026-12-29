@@ -132,3 +132,10 @@ internal class TrailKick(private val liftFraction: Float) {
         const val ONE_KICK_MS = 600L
     }
 }
+
+internal fun MotionPose.throwHandRaised(height: Float): Boolean {
+    val threshold = shoulderCenter.y - torsoHeight * height
+    val leftUp = left.hand?.let { it.y < threshold } == true
+    val rightUp = right.hand?.let { it.y < threshold } == true
+    return leftUp || rightUp
+}

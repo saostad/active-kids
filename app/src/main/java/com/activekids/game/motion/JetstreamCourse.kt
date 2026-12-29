@@ -8,6 +8,7 @@ import com.activekids.i18n.tr
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.cos
+import kotlin.math.sin
 
 internal enum class RallySector(val asset: String, private val en: String, private val fa: String) {
     MESA("mesa", "Sunset Mesa", "دره غروب"),
@@ -18,6 +19,17 @@ internal enum class RallySector(val asset: String, private val en: String, priva
     val title get() = tr(en, fa)
 }
 
+/** A nearby jet in the observing pilot's chase camera. The HUD projects this same centre. */
+internal data class FlightRival(
+    val slot: Int, val color: Int, val x: Float, val y: Float, val z: Float, val size: Float, val bank: Float,
+)
+
+internal data class FlightProjectile(val kind: TrailThrow, val progress: Float, val incoming: Boolean, val aim: Float)
+
+// Match coursePoint in flight.glsl, including the derivative at the camera.
+internal fun bend(at: Float) = 20f * sin(at / 97f) + 5.6f * sin(at / 46f)
+internal fun flightHeading(at: Float) = 20f / 97 * cos(at / 97) + 5.6f / 46 * cos(at / 46)
+
 /** The render thread consumes immutable snapshots. Only a simulation tick can change a frame. */
 internal data class RallyFrame(
     val sector: RallySector, val time: Float, val distance: Float, val position: Float,
@@ -26,13 +38,20 @@ internal data class RallyFrame(
     val sincePass: Float, val passedObstacle: Float,
     val accentR: Float = 0.22f, val accentG: Float = 0.74f, val accentB: Float = 0.97f,
     val cameraPosition: Float = position,
+    val lift: Float = 0f,
+    val trick: FlightTrick? = null,
+    val rivals: List<FlightRival> = emptyList(),
+    val shots: List<FlightProjectile> = emptyList(),
     val shakeX: Float = 0f, val shakeY: Float = 0f, val flash: Float = 0f,
 ) {
-    val heading = 20f / 97 * cos(distance / 97) + 5.6f / 46 * cos(distance / 46)
+    val roll = -.106f * cameraPosition
+    val jetX = 12f * position - 9.55f * cameraPosition
+    val jetY = -3.91f + lift + .085f * sin(time * 7f)
+    val heading = flightHeading(distance)
 }
 
 /** Owns a private ES context's resources. Destroying the context releases the buffers and programs together. */
-internal class JetstreamCourse(private val assets: AssetManager, private val noise: Int) {
+internal class JetstreamCourse(private val assets: AssetManager, private val noise: Int, private val drawCargo: (TrailThrow, Int) -> Unit) {
     private fun source(name: String) = assets.open("jetstream/$name").bufferedReader().use { it.readText() }
     private val header = "#version 300 es\nprecision highp float;\n" + source("flight.glsl")
 
@@ -69,11 +88,14 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
         val offset = uniform("offsetZ")
         val camera = uniform("camera")
         val accent = uniform("accent")
+        val craft = uniform("craft")
+        val lift = uniform("lift")
+        val scale = uniform("meshScale")
 
         fun use(frame: RallyFrame, aspect: Float) {
             glUseProgram(id)
             glUniform4f(flight, frame.distance, frame.time, frame.position, frame.thrust)
-            glUniform4f(helm, frame.bank, -.106f * frame.cameraPosition, frame.heading, frame.speed / 1000f)
+            glUniform4f(helm, frame.bank, frame.roll, frame.heading, frame.speed / 1000f)
             glUniform4f(viewCfg, aspect, frame.shakeX, frame.shakeY, frame.flash)
             glUniform1f(camera, frame.cameraPosition)
             glUniform1i(zone, frame.sector.ordinal)
@@ -84,6 +106,7 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
     private val terrain = Program("terrain", "terrain")
     private val gate = Program("gate", "gate")
     private val ship = Program("racer", "racer")
+    private val cargo = Program("cargo", "racer")
     private val exhaust = Program("exhaust", "exhaust")
 
     private inner class Mesh(name: String, racer: Boolean = false, sectioned: Boolean = false) {
@@ -181,8 +204,34 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
         glEnable(GL_DEPTH_TEST)
         glDepthRangef(0f, .5f)
         ship.use(frame, aspect)
+        glUniform4f(ship.craft, frame.jetX, frame.jetY, 13f, 1f)
         glUniform3f(ship.accent, frame.accentR, frame.accentG, frame.accentB)
         racer.draw()
+        // Friends belong to the canyon depth range. Only our own jet stays visible through a crash.
+        glDepthRangef(.5f, 1f)
+        for (other in frame.rivals) {
+            glUniform4f(ship.craft, other.x, other.y, other.z, other.size)
+            glUniform4f(ship.helm, other.bank, frame.roll, frame.heading, frame.speed / 1000f)
+            glUniform3f(ship.accent, ((other.color shr 16) and 255) / 255f, ((other.color shr 8) and 255) / 255f, (other.color and 255) / 255f)
+            racer.draw()
+        }
+        if (frame.shots.isNotEmpty()) {
+            glDepthRangef(0f, .5f)
+            cargo.use(frame, aspect)
+            for (shot in frame.shots) {
+                val t = shot.progress
+                val z = if (shot.incoming) 14f + 42f * (1f - t) else 13f + 80f * t
+                val x = if (shot.incoming) 12f * shot.aim - 9.55f * frame.cameraPosition else frame.jetX * (1f - t)
+                val y = if (!shot.incoming) frame.jetY else when (shot.kind) {
+                    TrailThrow.BALL -> -4f
+                    TrailThrow.ROCKET -> -2.7f
+                    TrailThrow.BOMB -> -5.3f
+                }
+                glUniform4f(cargo.craft, x, y + 15f * t * (1f - t), z, if (shot.incoming) -1f else 1f)
+                glUniform1f(cargo.lift, if (shot.kind == TrailThrow.ROCKET) 0f else t * 12f)
+                drawCargo(shot.kind, cargo.scale)
+            }
+        }
 
         glDepthRangef(.5f, 1f)
         val section = (frame.distance / SECTION_LENGTH).toInt() - 1
@@ -216,12 +265,14 @@ internal class JetstreamCourse(private val assets: AssetManager, private val noi
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
         gate.use(frame, aspect)
+        glUniform1f(gate.lift, frame.trick?.lift ?: 0f)
         glUniform4f(gate.obstacle, frame.remaining, frame.obstacle, frame.radius, GATE_SEGMENTS.toFloat())
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 2 * (GATE_SEGMENTS + 1), if (frame.obstacle == 0f) 2 else 1)
         glDepthRangef(0f, 1f)
         glDisable(GL_DEPTH_TEST)
         glBlendFunc(GL_ONE, GL_ONE)
         exhaust.use(frame, aspect)
+        glUniform4f(exhaust.craft, frame.jetX, frame.jetY, 13f, 1f)
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 3)
         glDepthMask(true)
         glDisable(GL_BLEND)

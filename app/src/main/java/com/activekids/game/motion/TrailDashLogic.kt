@@ -177,7 +177,7 @@ internal class TrailBoss(var hits: Int) {
     val windingUp get() = left > 0 && attackInMs < 600L
 }
 
-internal class TrailRunner(val slot: Int, jumpMs: Long, kickFraction: Float) {
+internal class TrailRunner(val slot: Int, jumpMs: Long, kickFraction: Float, private val handDelayMs: Long) {
     internal var origin: Point? = null
     internal var originShoulderX = 0f
     internal val steering = LaneSteering()
@@ -247,7 +247,7 @@ internal class TrailRunner(val slot: Int, jumpMs: Long, kickFraction: Float) {
     var knockedBy: TrailThrow? = null
         internal set
     /** Without feet in the picture nobody can kick, so a raised hand throws as well. */
-    val throwsByHand get() = kick.unseenMs > LEGS_GONE_MS
+    val throwsByHand get() = kick.unseenMs > handDelayMs
     var boostMs = 0L
         internal set
     var turboSmashMs = 0L
@@ -283,10 +283,6 @@ internal class TrailRunner(val slot: Int, jumpMs: Long, kickFraction: Float) {
         val streakBonus = if (turboActive(enableAdvancedFeatures)) 0.12f else 0f
         val penalty = if (stumbleMs > 0L) 0.38f else 0f
         return (zoneBase + ringBonus + boostBonus + streakBonus - penalty).coerceIn(0.62f, 2.15f)
-    }
-
-    private companion object {
-        const val LEGS_GONE_MS = 1_500L
     }
 }
 
@@ -325,6 +321,8 @@ internal class TrailDashLogic(
     /** How often something to kick at a friend lies on the road. 0 turns it off. */
     private val throwEveryMs: Long = 0L,
     private val kickFraction: Float = AppSettings().runnerKickPercent / 100f,
+    private val handDelayMs: Long = (AppSettings().runnerHandDelaySeconds * 1000f).toLong(),
+    private val handHeight: Float = AppSettings().runnerHandHeightPercent / 100f,
     /** From the kick to the hit. */
     private val throwWarnMs: Long = (AppSettings().runnerThrowSeconds * 1000f).toLong(),
     private val knockMs: Long = (AppSettings().runnerKnockSeconds * 1000f).toLong(),
@@ -345,7 +343,7 @@ internal class TrailDashLogic(
     private val runnerMap = LinkedHashMap<Int, TrailRunner>(2)
     private val sortedRunners = ArrayList<TrailRunner>(2)
     private val stepGained = LinkedHashMap<Int, Int>(2)
-    private val defaultRunner = TrailRunner(0, jumpMs, kickFraction)
+    private val defaultRunner = TrailRunner(0, jumpMs, kickFraction, handDelayMs)
 
     private var section: TrailSection? = null
     private var launched = false
@@ -494,7 +492,7 @@ internal class TrailDashLogic(
     }
 
     private fun getOrCreateRunner(slot: Int): TrailRunner {
-        return runnerMap[slot] ?: TrailRunner(slot, jumpMs, kickFraction).also { r ->
+        return runnerMap[slot] ?: TrailRunner(slot, jumpMs, kickFraction, handDelayMs).also { r ->
             val z = pendingDebugZone
             if (z != null) {
                 if (z >= 2) {
@@ -790,7 +788,7 @@ internal class TrailDashLogic(
                 shoulderY = pose.shoulderCenter.y,
                 lean = pose.lean,
                 poseTorsoHeight = pose.torsoHeight,
-                handRaised = isAnyHandRaised(pose),
+                handRaised = pose.throwHandRaised(handHeight),
                 pose = pose,
             )
         }
@@ -825,7 +823,7 @@ internal class TrailDashLogic(
             shoulderY = pose.shoulderCenter.y,
             lean = pose.lean,
             poseTorsoHeight = pose.torsoHeight,
-            handRaised = isAnyHandRaised(pose),
+            handRaised = pose.throwHandRaised(handHeight),
             pose = pose,
         )
         followRoad()
@@ -1057,13 +1055,6 @@ internal class TrailDashLogic(
                 pendingItems += TrailTrackItem(l, TrailTrackItemKind.POT, middle)
             }
         }
-    }
-
-    private fun isAnyHandRaised(pose: MotionPose): Boolean {
-        val threshold = pose.shoulderCenter.y - pose.torsoHeight * 0.32f
-        val leftUp = pose.left.hand?.let { it.y < threshold } == true
-        val rightUp = pose.right.hand?.let { it.y < threshold } == true
-        return leftUp || rightUp
     }
 
     private fun tickRunnerTimersAndInput(

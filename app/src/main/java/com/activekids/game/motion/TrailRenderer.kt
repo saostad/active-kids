@@ -287,7 +287,12 @@ internal class TrailRenderer(private val assets: AssetManager) {
         glBufferData(GL_ARRAY_BUFFER, values.size * 4, floats(values), GL_STREAM_DRAW)
     }
 
-    private fun course() = flightCourse ?: JetstreamCourse(assets, noiseTex).also { flightCourse = it }
+    private fun course() = flightCourse ?: JetstreamCourse(assets, noiseTex) { kind, scale ->
+        val mesh = meshes.getValue(kind.mesh)
+        glBindVertexArray(mesh.vao)
+        glUniform1f(scale, mesh.scale)
+        glDrawElements(GL_TRIANGLES, mesh.indices, GL_UNSIGNED_SHORT, 0)
+    }.also { flightCourse = it }
 
     fun prepareFlight(stage: TrailStage) {
         course().prepare(stage.flightSector(false))

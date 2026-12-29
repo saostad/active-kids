@@ -32,7 +32,14 @@ Everything runs on the phone. Video is never saved or uploaded.
   off into sandstone, ice, jungle and orbital canyons: lean or step sideways to dodge canyon hazards,
   spread both arms to boost, and lower them near a wall to recharge (with its own four-track
   electronic score and real turbine/impact audio, rebuilt with `python3 tools/audio/jetstream.py`).
-  Gold hoops show safe routes around the red rocks. Any clean pass counts. **Camera smoothing**
+  Gold hoops mark safe routes around red rocks. Jump for cyan hoops and crouch for pink ones to
+  refill boost and earn a personal point. Any clean pass counts toward the shared goal.
+  In multiplayer, nearby jets carry their pilot’s colour and number. Kick to launch a ball,
+  rocket or bomb at the closest pilot ahead (the leader targets the closest behind). If your
+  legs are out of view, raise one hand when prompted. Jump over balls, duck under rockets and
+  step sideways away from bombs. A hit drains boost and briefly slows the jet without costing a
+  heart. **Things to kick at friends** sets the reload time and zero disables throws.
+  **Camera smoothing**
   in **Trail Dash · Jet Flight** steadies the view without changing steering. Rebuild flight
   scenery with `python3 tools/blender/jetstream_course.py`.
   Every act has a checkpoint in the middle, and the game goes on from there next time. One level

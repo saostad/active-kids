@@ -340,14 +340,25 @@ class VirtualPoseDriver(private val engine: GameEngine) {
             }
             is TrailDashGame -> {
                 if (game.isFlight) {
-                    val lean = game.flightTargetLean(slot) * torso
-                    val spread = game.flightSpreadArms(slot)
+                    val pilot = game.debugPilot(slot)
+                    val shot = pilot?.moves?.incoming
+                    val avoid = shot?.takeIf { it.leftMs < 420L }?.kind
+                    val lean = if (avoid == TrailThrow.BOMB) (if (shot.aim > 0f) -.28f else .28f) * torso
+                        else game.flightTargetLean(slot) * torso
+                    val spread = game.flightSpreadArms(slot) && (t + slot * 1.7f) % 5f < 3f
                     val reach = torso * if (spread) 1.4f else 0.45f
-                    val handY = if (spread) baseHipY - torso else baseHipY
+                    val kick = pilot?.moves?.held != null && (t + slot * .7f) % 2.4f in 0.4f..0.8f
+                    val hipY = trailBody[slot].second.toward(baseHipY + when (avoid) {
+                        TrailThrow.BALL -> -torso * .34f
+                        TrailThrow.ROCKET -> torso * .36f
+                        else -> 0f
+                    }, HOP_MS)
+                    val handY = if (spread) hipY - torso else hipY
                     buildStandingPose(
-                        baseCx, baseHipY, torso,
+                        baseCx, hipY, torso,
                         Point(baseCx + lean - reach, handY), Point(baseCx + lean + reach, handY),
                         mirror, shoulderShiftX = lean,
+                        rightFootTarget = if (kick) Point(baseCx + torso * .6f, hipY + torso * .7f) else null,
                     )
                 } else {
                     val body = trailBody[slot]
