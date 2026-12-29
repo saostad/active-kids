@@ -300,9 +300,11 @@ internal class TrailFlightParty(
             if (!shot.advance(dtMs, target)) continue
             target.moves.incoming = null
             if (shot.evaded) {
+                target.momentum.earn(TrailMomentum.Move.DODGE)
                 target.reward(tr("DODGED!", "جاخالی!"))
                 if (target.computer == null) cue(SoundFx.Sfx.COMBO_UP)
             } else {
+                target.momentum.crash()
                 target.tagged()
                 source.reward(tr("HIT!", "زدی!"))
                 if (target.computer == null || source.computer == null) cue(when (shot.kind) {
@@ -470,6 +472,10 @@ internal class TrailFlightRun(
     private var opponents: List<TrailFlightRun> = emptyList()
     private fun racerTag(id: Int) = opponents.firstOrNull { it.slot == id }?.tag ?: AppLocale.playerTag(id)
     val accent: Long get() = character.accent
+    override val momentum = TrailMomentum(rules)
+    private val timingWindow = rules.runnerPerfectMs
+    private var precise = false
+    private var wasActivated = false
     val race = JetstreamRace(rules, Random(seed), route, computer?.pace ?: 1f, computer?.row ?: 0, finishMetres)
     val moves = FlightMoves(rules, slot)
     val attacks = if (computer == null) TrailAttacks(rules) else null
@@ -700,6 +706,10 @@ internal class TrailFlightRun(
     }
 
     fun advanceFlight(dtMs: Long, pose: MotionPose): FlightTickOutcome {
+        momentum.advance(dtMs)
+        race.trickBoost = momentum.active
+        if (race.activated && !wasActivated) precise = abs(race.arrivalMs - race.actionWindowMs / 2f) * 2 <= timingWindow
+        val action = race.trick
         val prevScore = race.score
         val prevHits = race.hits
         val prevNearMisses = race.nearMisses
@@ -741,8 +751,17 @@ internal class TrailFlightRun(
         if (rolling && !race.rolling && race.hits == prevHits) reward(tr("BARREL ROLL!", "چرخش کامل!"))
         if (bonus) {
             when (chosen) {
-                TrailRoadKind.COINS -> reward(tr("COINS!", "سکه!"), 2)
+                TrailRoadKind.COINS -> {
+                    moves.extraThrow()
+                    reward(tr("CLEAN JUMP!", "پرش عالی!"), 2)
+                }
+                TrailRoadKind.CAVE -> {
+                    moves.takeCover()
+                    race.refill()
+                    reward(tr("COVER!", "پناهگاه!"))
+                }
                 TrailRoadKind.SKY -> {
+                    momentum.shortcut()
                     race.refill()
                     reward(tr("SKY!", "آسمان!"), 2)
                 }
@@ -760,6 +779,21 @@ internal class TrailFlightRun(
         val hitRock = hit && race.impact != null
         val hitWall = hit && !hitRock
         val nearMiss = race.nearMisses > prevNearMisses
+        val move = when {
+            rolling && !race.rolling -> TrailMomentum.Move.ROLL
+            nearMiss -> TrailMomentum.Move.TURN
+            bonus -> when (action) {
+                FlightTrick.CLIMB, FlightTrick.RELAY -> TrailMomentum.Move.JUMP
+                FlightTrick.DIVE -> TrailMomentum.Move.SLIDE
+                FlightTrick.BREAK -> TrailMomentum.Move.BREAK
+                null -> null
+            }
+            else -> null
+        }
+        if (hit) momentum.crash()
+        else if (move != null) momentum.earn(move, precise && bonus)
+        if (race.checkpoint != prevCheckpoint) precise = false
+        wasActivated = race.activated
 
         val shipX = GameSpace.WIDTH * shipOnScreen()
         if (nearMiss) {
@@ -989,6 +1023,7 @@ internal class TrailFlightRun(
             }
         }
 
+
         // Obstacle lane radar (warns even around canyon bends).
         val radarHalf = (width * 0.14f).coerceIn(130f, 238f)
         val radarY = if (alone && race.entry != null) 218f else if (alone) 158f else 136f
@@ -1008,7 +1043,13 @@ internal class TrailFlightRun(
                     FlightTrick.BREAK -> "◎"
                     else -> "↑"
                 }
-                val label = if (hints.show("fork-$slot-$kind", race.checkpoint)) "${kind.label} $symbol" else symbol
+                val reward = when (kind) {
+                    TrailRoadKind.COINS -> if (moves.ready) tr("+1 THROW", "یک پرتاب") else kind.label
+                    TrailRoadKind.CAVE -> tr("COVER", "پناهگاه")
+                    TrailRoadKind.SKY -> tr("BOOST", "توربو")
+                    else -> kind.label
+                }
+                val label = if (hints.show("fork-$slot-$kind", race.checkpoint)) "$reward $symbol" else symbol
                 ArcadeArt.drawDisplayText(canvas, label, x, radarY - 17f, 26f, tint, outlineWidth = 4f)
             }
         }
@@ -1111,6 +1152,7 @@ internal class TrailFlightRun(
         val barW = if (alone) 290f else 210f
         val barLeft = if (speedOnLeft) pad else width - pad - barW
         val barRight = barLeft + barW
+        momentum.draw(canvas, paint, barLeft + (barW - 84f) / 2f, bottom - 146f, 1f)
         rect.set(barLeft - 16f, bottom - 111f, barRight + 16f, bottom + 26f)
         paint.color = 0xB909162C.toInt()
         canvas.drawRoundRect(rect, 22f, 22f, paint)

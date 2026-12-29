@@ -227,6 +227,11 @@ internal class TrailRunner(val slot: Int, jumpMs: Long, kickFraction: Float, pri
         if (heldThrow == null) reload()
     }
 
+    fun extraThrow() {
+        reserve++
+        if (heldThrow == null) reload()
+    }
+
     fun spendThrow() {
         throwsMade++
         heldThrow = null
@@ -564,6 +569,7 @@ internal class TrailDashLogic(
 
     /** Whether the road itself carries the runners through the air. */
     val flying get() = plan?.flying(road, place) == true
+    val routeReward get() = section?.roads?.get(road)
     private fun airborne(r: TrailRunner) = r.jumpProgress(elapsedMs) < 1f || flying
 
     private fun choose(fork: TrailSection): TrailRoad {
@@ -748,11 +754,13 @@ internal class TrailDashLogic(
         return stepGained[0] ?: 0
     }
 
+    var trickBoost = false
+
     private fun advanceClocks(dtMs: Long) {
         elapsedMs += dtMs
         val lead = sortedRunners.filterNot { it.eliminated }.maxByOrNull { it.speedMultiplier(intensity, enableAdvancedFeatures) }
         val target = if (lead == null) 1f else {
-            val boost = if (lead.boostMs > 0L) BOOST_RATE else 0f
+            val boost = if (lead.boostMs > 0L || trickBoost) BOOST_RATE else 0f
             val steady = lead.speedMultiplier(intensity, enableAdvancedFeatures) - (if (lead.boostMs > 0L) 0.55f else 0f) - 1f
             1f + speedGain * (steady * STEADY_RATE + boost)
         }
@@ -1210,6 +1218,7 @@ internal class TrailDashLogic(
                 style(r, 4)
                 tell(TrailEventType.DODGED, DODGE_POINTS)
             }
+            routeReward == TrailRoadKind.CAVE -> tell(TrailEventType.SHIELD_BLOCK)
             r.invulnerableMs > 0L -> tell(TrailEventType.DODGED)
             r.shieldActive -> {
                 r.shieldActive = false
@@ -1520,7 +1529,7 @@ internal class TrailDashLogic(
                         when {
                             !wasTurbo && r.turboActive(enableAdvancedFeatures) ->
                                 _events += TrailEvent(TrailEventType.TURBO_STARTED, r.lane, pts, slot = r.slot)
-                            clearedByHop -> _events += TrailEvent(TrailEventType.STYLE_HOP, r.lane, pts, slot = r.slot)
+                            clearedByHop -> _events += TrailEvent(TrailEventType.STYLE_HOP, r.lane, pts, slot = r.slot, obstacle = obstacle.kind)
                             clearedByDuck -> _events += TrailEvent(TrailEventType.SLIDE_CLEAR, r.lane, pts, slot = r.slot)
                             close -> {
                                 r.laneLeft = null

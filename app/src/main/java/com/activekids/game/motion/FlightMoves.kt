@@ -127,6 +127,19 @@ internal class FlightMoves(private val rules: AppSettings, private val slot: Int
         return !breaker && multiplayer && held != null && fire
     }
 
+    fun extraThrow() {
+        if (!enabled) return
+        if (held == null) {
+            held = TrailThrow.entries[(slot + loadNumber) % TrailThrow.entries.size]
+            loadNumber++
+            reloadMs = 0
+        } else reserve++
+    }
+
+    fun takeCover() {
+        protectedMs = maxOf(protectedMs, (rules.runnerKnockSafeSeconds * 1000).toLong())
+    }
+
     fun launch(race: JetstreamRace): FlightShot {
         val shot = FlightShot(slot, checkNotNull(held), (rules.runnerThrowSeconds * 1000).toLong(), race.position)
         held = null

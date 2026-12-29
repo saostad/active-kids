@@ -2,6 +2,7 @@ package com.activekids.game
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import com.activekids.game.motion.TrailStage
 import com.activekids.game.motion.TrailStart
 import com.activekids.game.motion.TrailZone
@@ -104,6 +105,23 @@ class GameProgressRepository(private val prefs: SharedPreferences? = null) {
         trailStars[stage.index] = maxOf(trailStars[stage.index], stars)
         prefs?.edit()?.putInt("trail_stars_${stage.index}", trailStars[stage.index])?.apply()
         saveTrailStart(TrailStart(stage.nextInWorld ?: TrailStage(stage.zone, 1)))
+    }
+
+    private val paceCache = mutableMapOf<String, IntArray>()
+
+    internal fun trailPace(key: String): IntArray? {
+        paceCache[key]?.let { return it }
+        val stored = prefs?.getString(key, null) ?: return null
+        return stored.split(',').map { it.toInt() }.toIntArray().also {
+            require(it.size in 2..101 && it.first() == 0 && it.last() > 0)
+            paceCache[key] = it
+        }
+    }
+
+    internal fun saveTrailPace(key: String, times: IntArray) {
+        require(times.size in 2..101 && times.first() == 0 && times.last() > 0)
+        paceCache[key] = times
+        prefs?.edit { putString(key, times.joinToString(",")) }
     }
 
     fun statsFor(kind: GameKind): GameStats = cache[kind] ?: GameStats()

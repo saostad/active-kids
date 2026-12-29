@@ -29,6 +29,7 @@ internal interface TrailRacer {
     val character: TrailCharacter
     val computer: TrailComputer?
     val distance: Float
+    val momentum: TrailMomentum
     val points: Int
     val out: Boolean
     val away: Boolean
@@ -79,14 +80,23 @@ internal class TrailRace<R : TrailRacer>(
         rules.runnerThrowEverySeconds * 1000f * GameDifficulty.HARD.goalMultiplier / difficulty.goalMultiplier)
     private val practiceMs = minOf(rules.hazardPracticeSeconds * 1000L, durationMs / 2)
     private var timeMs = 0L
+    val racingMs get() = (timeMs - boardingMs).coerceAtLeast(0L)
 
     private val before = FloatArray(TrailCharacter.entries.size)
     val humanFinish get() = places.firstOrNull { it.computer == null && it.running && it.finishTimeMs != null }
 
     /** Snapshot after joining, before moving. Compare actual crossing times even within a single tick. */
     fun advance(dtMs: Long) {
-        for (racer in humans.values) before[racer.slot] = racer.distance
-        for (racer in computers.values) before[racer.slot] = racer.distance
+        val ahead = places.firstOrNull { it.running }?.distance ?: 0f
+        fun prepare(racer: R) {
+            before[racer.slot] = racer.distance
+            if (!racer.racing) return
+            val row = if (racer is TrailFlightRun) rules.jetSpacingMeters
+                else rules.runnerSpacingSeconds * rules.runnerSpeedKmh / 3.6f
+            racer.momentum.trailing = minOf(course.finish, ahead) - racer.distance > row
+        }
+        humans.values.forEach(::prepare)
+        computers.values.forEach(::prepare)
         timeMs += dtMs
     }
 
@@ -104,6 +114,11 @@ internal class TrailRace<R : TrailRacer>(
     }
 
     fun target(from: R, open: List<R>): R? {
+        // Let racers settle after a sector change and see the flag on the last straight.
+        val cruising = if (from is TrailFlightRun) rules.jetSpeedKmh else rules.runnerSpeedKmh.toFloat()
+        val windup = rules.runnerThrowSeconds * cruising / 3.6f
+        if (from.computer != null && (course.remaining(from.distance) <= windup ||
+                abs(from.distance + course.offset - course.length / 2f) <= windup)) return null
         val candidates = if (from.computer == null) open else {
             val previous = lastOpponent[from.slot]
             val pack = computers.values.any { it !== from && it.racing }
@@ -118,6 +133,7 @@ internal class TrailRace<R : TrailRacer>(
     }
 
     fun launched(from: R, to: R) {
+        from.momentum.spend()
         val controller = from.computer ?: return
         controller.launched()
         lastOpponent[from.slot] = to.slot

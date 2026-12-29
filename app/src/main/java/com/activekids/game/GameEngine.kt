@@ -238,6 +238,8 @@ class GameEngine(
         private set
     internal val menuSuspended get() = menuPage == ArcadePage.SETTINGS
     internal val menuVisible get() = menuSuspended || game?.roundFinished != false
+    // Let a second emulator race replay split times without writing a child's progress.
+    private val simulatedRaces by lazy { GameProgressRepository() }
     internal var simulatedInputActive = false
     internal var simulatedRosterActive = false
     internal val usesLiveRoster get() = !simulatedInputActive || simulatedRosterActive
@@ -666,7 +668,11 @@ class GameEngine(
         val next = try {
             kind.create(
                 // What a simulated player does is not the child's progress.
-                runSettings, sound, progress.takeUnless { simulatedInputActive }, appContext, character, trailStart,
+                runSettings, sound, when {
+                    !simulatedInputActive -> progress
+                    kind == GameKind.TRAIL_DASH -> simulatedRaces
+                    else -> null
+                }, appContext, character, trailStart,
                 horseFullCourse, zombieStartIndoors, chosenPianoSong, chosenPianoSpeed, chosenPianoTrack,
                 segaRom = segaRomSelection,
             )

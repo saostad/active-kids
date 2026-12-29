@@ -10,6 +10,7 @@ import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
+import com.activekids.game.GameProgressRepository
 import com.activekids.game.HeartRecoveryGame
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
@@ -74,6 +75,28 @@ internal class TrailDashGame(
             onPrepareFlight = sound::prepareFlight,
             onFlightAudio = sound::updateFlight,
         )
+    }
+
+    private var pace: TrailPace? = null
+    fun loadPace(repository: GameProgressRepository) {
+        val act = stage ?: return
+        if (settings.runnerGhostOpacity == 0) return
+        val difficulty = settings.difficultyFor(kind.name)
+        val key = "trail_pace_${act.index}_${difficulty.name}_${course.length.roundToInt()}_${startMs > 0}"
+        pace = TrailPace(repository, key, startMs > 0, settings.runnerGhostOpacity)
+    }
+
+    fun savePace() = pace?.save()
+
+    private fun updatePace() {
+        val record = pace ?: return
+        if (standings.count { it.computer == null } > 1) {
+            pace = null
+            return
+        }
+        val player = front ?: return
+        val time = flightParty?.field?.racingMs ?: checkNotNull(party).race.racingMs
+        record.update(time, course.progress(player.distance))
     }
 
     val standings: List<TrailRacer> get() = flightParty?.field?.places ?: checkNotNull(party).race.places
@@ -191,11 +214,13 @@ internal class TrailDashGame(
         val flight = flightParty
         if (flight != null) {
             val scored = flight.advance(dtMs, poses)
+            updatePace()
             for ((slot, run) in flight.runs) if (slot in scores.indices) scores[slot] += run.gained
             return scored
         }
         val ground = checkNotNull(party)
         val scored = ground.advance(dtMs, poses)
+        updatePace()
         for ((slot, run) in ground.runs) if (slot in scores.indices) scores[slot] += run.gained
         return scored
     }
@@ -266,7 +291,7 @@ internal class TrailDashGame(
                     if (screens.count == 3) drawBoard(canvas) else drawShared(canvas)
                 }
             }
-            if (!flight.isBoarding) map.getNow(null)?.draw(canvas, standings, split)
+            if (!flight.isBoarding) map.getNow(null)?.draw(canvas, standings, split, pace)
             return
         }
         val ground = checkNotNull(party)
@@ -285,13 +310,18 @@ internal class TrailDashGame(
             drawFrames(canvas)
             if (screens.count == 3) drawBoard(canvas) else drawShared(canvas)
         }
-        map.getNow(null)?.draw(canvas, standings, split)
+        map.getNow(null)?.draw(canvas, standings, split, pace)
     }
 
     private fun distanceLabel(racer: TrailRacer): String = when {
         racer.out -> tr("OUT", "حذف")
         racer.away -> tr("AWAY", "غایب")
-        racer.finishTimeMs != null -> tr("Finished", "تمام شد")
+        racer.finishTimeMs != null -> {
+            val time = checkNotNull(racer.finishTimeMs)
+            val first = winner?.finishTimeMs ?: time
+            if (first < time) "+" + TrailPace.seconds(time - first)
+            else TrailPace.seconds(time - (flightParty?.boardingMs ?: 0L))
+        }
         else -> AppLocale.num(course.remaining(racer.distance).roundToInt()) + tr(" m left", " متر مانده")
     }
 
@@ -303,6 +333,26 @@ internal class TrailDashGame(
     }
 
     fun drawFinish(canvas: Canvas) {
+        val record = pace
+        val focus = standings.firstOrNull { it.computer == null }
+        if (focus != null && finishPlace == null) {
+            val share = course.progress(focus.distance)
+            val left = 610f
+            val width = 700f
+            paint.color = 0xFF344766.toInt()
+            canvas.drawRoundRect(left, 335f, left + width, 350f, 7f, 7f, paint)
+            paint.color = 0xFF59DDEE.toInt()
+            canvas.drawRoundRect(left, 335f, left + width * share, 350f, 7f, 7f, paint)
+            record?.bestShare?.let {
+                paint.color = Color.WHITE
+                canvas.drawRect(left + width * it - 3f, 328f, left + width * it + 3f, 357f, paint)
+            }
+            ArcadeArt.drawDisplayText(canvas, AppLocale.num((share * 100).toInt()) + "%", left - 75f, 356f,
+                34f, Color.WHITE, outlineWidth = 3f)
+        } else record?.difference?.let {
+            ArcadeArt.drawOutlinedText(canvas, it, GameSpace.WIDTH / 2, 361f, 32f, 0xFF82F2EE.toInt(), outlineWidth = 3f)
+        }
+
         if (standings.size > GameKind.TRAIL_DASH.supportedPlayers) {
             drawField(canvas, 410f, 385f, 1100f, 345f)
             return
@@ -315,15 +365,15 @@ internal class TrailDashGame(
             val color = if (racer.running) racer.character.accent.toInt() else 0xFF94A3B8.toInt()
             val rim = if (gold) 0xFFFFD166.toInt() else color
             val half = minOf(width * .5f - 8f, 182f)
-            ArcadeArt.drawGlassPill(canvas, mid - half, 609f, mid + half, 751f, 24f,
+            ArcadeArt.drawGlassPill(canvas, mid - half, 453f, mid + half, 595f, 24f,
                 if (gold) 0xFF3C301D.toInt() else 0xFF12233F.toInt(), rim, if (gold) 5f else 2f)
-            if (gold) ArcadeArt.drawCrown(canvas, mid - 75f, 627f, 20f, rim)
-            portrait(canvas, racer, mid - 75f, 674f, 42f)
-            ArcadeArt.drawDisplayText(canvas, name(racer), mid + 41f, 657f, 34f, color, outlineWidth = 4f)
+            if (gold) ArcadeArt.drawCrown(canvas, mid - 75f, 471f, 20f, rim)
+            portrait(canvas, racer, mid - 75f, 518f, 42f)
+            ArcadeArt.drawDisplayText(canvas, name(racer), mid + 41f, 501f, 34f, color, outlineWidth = 4f)
             val place = if (racer.running) TrailRun.placeName(rank) else distanceLabel(racer)
-            ArcadeArt.drawDisplayText(canvas, place, mid + 41f, 698f, 33f, rim, outlineWidth = 4f)
+            ArcadeArt.drawDisplayText(canvas, place, mid + 41f, 542f, 33f, rim, outlineWidth = 4f)
             val line = if (racer.running) distanceLabel(racer) else ""
-            ArcadeArt.drawOutlinedText(canvas, line, mid, 735f, 27f, Color.WHITE, outlineWidth = 3f)
+            ArcadeArt.drawOutlinedText(canvas, line, mid, 579f, 27f, Color.WHITE, outlineWidth = 3f)
         }
     }
 

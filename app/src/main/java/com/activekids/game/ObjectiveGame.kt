@@ -261,6 +261,9 @@ internal class ObjectiveGame(
         }
     }
     private val objective = ObjectiveLogic(goal)
+    init {
+        if (progressRepo != null) trail?.loadPace(progressRepo)
+    }
     internal val eliminatedSlots: Set<Int> get() = objective.eliminatedSlots
     internal val won get() = objective.result == RoundResult.WON
     override val roundFinished get() = objective.result != null
@@ -329,6 +332,7 @@ internal class ObjectiveGame(
                     earned = StarRating.compute(objective.points, goal.target, won))
                 else -> progressRepo?.recordRound(kind, objective.points, goal.target, won, maxStreak)
             }
+            trail?.savePace()
             trail?.stage?.let { stage ->
                 if (won || result == RoundResult.PLACED) progressRepo?.finishTrailStage(stage, trailStars) else trail.again?.let { progressRepo?.saveTrailStart(it) }
             }

@@ -103,6 +103,17 @@ Trail Dash and the checklist for reviewing each game on the emulator and TV.
   Computer racers have the same heart and recovery rules. A racer with zero hearts
   drops out, stops attacking and appears as out of the race in the results.
   **Starting throws** gives you six throws at the start of a race. Kick once per throw.
+  Chain different moves before the chevrons above the speed gauge fade. A precise move
+  or a clean move more than one obstacle row behind the leader adds extra charge.
+  Fill all three for a speed burst, or launch a throw to spend a partial charge.
+  A crash clears the charge. No time passes on the meter while paused.
+  The high road pays off after a clean gap jump. The coin road offers another throw,
+  the tunnel offers cover and the fast road offers turbo. On a flight bridge,
+  complete the indicated maneuver to earn the bonus.
+  In solo races a translucent white marker follows your best recorded pace on the map.
+  It uses local split times for each act, difficulty, distance and starting point.
+  A checkpoint run has its own record. A second human joining disables the comparison.
+  Set **Best pace marker** to zero to stop recording and displaying splits.
   The target portrait shows a check for a hit, an arrow for a dodge and a shield for a block.
   Jump over balls, duck under rockets and avoid bombs. The first runner to touch a landed
   bomb on its road sets it off. A hit costs coins and time but no heart.

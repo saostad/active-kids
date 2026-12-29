@@ -386,6 +386,7 @@ class TrailRaceTest {
     fun firstAcrossWinsEvenIfAnotherRacerOvershootsFartherOrHasMorePoints() {
         class Entry(override val slot: Int, override var distance: Float, override val points: Int) : TrailRacer {
             override val character = TrailCharacter.NOVA
+            override val momentum = TrailMomentum(rules)
             override val computer: TrailComputer? = null
             override var finishTimeMs: Double? = null
             override val out = false

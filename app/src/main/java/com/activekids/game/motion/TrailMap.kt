@@ -182,7 +182,7 @@ internal class TrailMap(private val assets: TrailDashAssets, private val route: 
     private val xs get() = route.xs
     private val ys get() = route.ys
 
-    fun draw(canvas: Canvas, racers: List<TrailRacer>, split: Boolean) {
+    fun draw(canvas: Canvas, racers: List<TrailRacer>, split: Boolean, pace: TrailPace? = null) {
         val focus = TrailMapRoute.focus(racers) ?: return
         val width = TrailMapRoute.BOX_X
         val height = TrailMapRoute.BOX_Y
@@ -212,6 +212,17 @@ internal class TrailMap(private val assets: TrailDashAssets, private val route: 
             for (i in 0..3) for (j in 0..2) {
                 paint.color = if ((i+j)%2 == 0) Color.WHITE else Color.BLACK
                 drawRect(endX + i*8f, endY - 36f + j*8f, endX + (i+1)*8f, endY - 28f + j*8f, paint)
+            }
+            pace?.ghost?.let { ghost ->
+                val x = route.x(ghost)
+                val y = route.y(ghost)
+                paint.style = Paint.Style.STROKE
+                paint.color = Color.argb(255 * pace.opacity / 100, 255, 255, 255)
+                paint.strokeWidth = 5f
+                drawCircle(x, y, 25f, paint)
+                drawLine(x - 34f, y, x - 20f, y, paint)
+                drawLine(x + 20f, y, x + 34f, y, paint)
+                paint.style = Paint.Style.FILL
             }
             route.placeMarkers(racers, focus)
             for (racer in racers) if (racer.running) {

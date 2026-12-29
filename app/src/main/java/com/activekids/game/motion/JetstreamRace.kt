@@ -63,7 +63,9 @@ internal class JetstreamRace(
         val arc = sin(PI.toFloat() * t)
         return CLIMB.lift * (1f - TrailSection.smooth(t)) + 1.75f * arc * arc
     }
-    val boosting get() = !slowed && (rolling || throttle && fuelMs > 0)
+    var trickBoost = false
+    val actionWindowMs get() = rules.jetActionWindowMs
+    val boosting get() = !slowed && (rolling || trickBoost || throttle && fuelMs > 0)
     val skimming get() = abs(position) >= skimStart && abs(position) < 1f
     val charging get() = skimming && !rolling && !throttle && fuelMs < capacityMs
     val speed get() = rules.jetSpeedKmh * paceScale * when {
@@ -205,6 +207,7 @@ internal class JetstreamRace(
             val toTarget = abs(target - lateral) * 1000.0 / rules.jetSteerSpeed
             val change = when {
                 slowed -> dragMs
+                trickBoost -> left
                 rolling -> rollLeft
                 boosting -> fuelMs
                 else -> left
@@ -253,9 +256,9 @@ internal class JetstreamRace(
         val travel = rate * ms
         lateral = if (reached) target
             else lateral + (target - lateral).coerceIn(-travel, travel)
-        if (!rolling && throttle) {
+        if (!rolling && !trickBoost && throttle) {
             fuelMs = (fuelMs - ms).coerceAtLeast(0.0)
-        } else if (!rolling) {
+        } else if (!rolling && !trickBoost) {
             // Only credit time actually spent in either wall band, including a partial crossing.
             fun band(x: Double) = (abs(x) - skimStart).coerceAtLeast(0.0)
             val moving = abs(lateral - previous) / rate

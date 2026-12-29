@@ -83,6 +83,7 @@ internal class TrailRun(
     private fun racerTag(id: Int) = opponents.firstOrNull { it.slot == id }?.tag ?: AppLocale.playerTag(id)
 
     private val settings = round.settings
+    override val momentum = TrailMomentum(settings)
     val attacks = if (computer == null) TrailAttacks(settings) else null
     var previousCourse = 0.0
         private set
@@ -244,7 +245,7 @@ internal class TrailRun(
             if (it >= 1f) 0f else if (runner.sprung) TrailDashLogic.SPRING_METRES * 4f * it * (1f - it) else TrailMotion.arc(it) * HOP_METRES
         }
     private val airborne get() = blown || tumble == null && runner.jumpProgress(trail.elapsedMs) < 1f || trail.flying
-    val boosting get() = runner.boostMs > 0L || runner.turboActive(true)
+    val boosting get() = momentum.active || runner.boostMs > 0L || runner.turboActive(true)
 
     /** Where to write a message about the runner. */
     private fun spot(height: Float): Pair<Float, Float> {
@@ -315,9 +316,12 @@ internal class TrailRun(
     private var incomingBefore = emptyList<TrailIncoming>()
     private var jumpBefore = 1f
     private var laneBefore = TrailLane.CENTER
+    private var routePaid = false
 
     /** Moves the runner along. [settle] shows what came of it, once everybody has moved. */
     fun advance(dtMs: Long, pose: MotionPose) {
+        momentum.advance(dtMs)
+        trail.trickBoost = momentum.active
         previousCourse = trail.course
         jumpBefore = runner.jumpProgress(trail.elapsedMs)
         laneBefore = runner.lane
@@ -336,6 +340,44 @@ internal class TrailRun(
 
     /** True when something happened that is worth the score sound. */
     fun settle(dtMs: Long): Boolean {
+        if (trail.events.any { it.type == TrailEventType.HIT || it.type == TrailEventType.KNOCKED }) {
+            momentum.crash()
+        } else {
+            if (trail.events.any { it.type == TrailEventType.ROAD_TAKEN }) routePaid = false
+            if (!routePaid) when (trail.routeReward) {
+                TrailRoadKind.COINS -> if (trail.hasTarget && settings.runnerThrowEverySeconds > 0 &&
+                    trail.events.any { it.type == TrailEventType.COIN }) {
+                    runner.extraThrow()
+                    routePaid = true
+                }
+                TrailRoadKind.SKY -> if (trail.events.any {
+                    it.type == TrailEventType.STYLE_HOP && it.obstacle == TrailObstacleKind.GAP
+                }) {
+                    momentum.shortcut()
+                    routePaid = true
+                    if (computer == null) cue(SoundFx.Sfx.PERFECT)
+                }
+                else -> Unit
+            }
+            val move = trail.events.firstNotNullOfOrNull {
+                when (it.type) {
+                    TrailEventType.STYLE_HOP -> TrailMomentum.Move.JUMP
+                    TrailEventType.SLIDE_CLEAR -> TrailMomentum.Move.SLIDE
+                    TrailEventType.TRICK -> TrailMomentum.Move.ROLL
+                    TrailEventType.NEAR_MISS -> TrailMomentum.Move.TURN
+                    TrailEventType.DODGED -> if (it.points > 0) TrailMomentum.Move.DODGE else null
+                    else -> null
+                }
+            }
+            if (move != null) {
+                val precise = when (move) {
+                    TrailMomentum.Move.JUMP -> abs(trail.elapsedMs - runner.jumpStartedAtMs - runner.leapMs / 2) * 2 <= settings.runnerPerfectMs
+                    TrailMomentum.Move.TURN -> trail.elapsedMs - runner.laneLeftAtMs <= settings.runnerPerfectMs
+                    else -> false
+                }
+                if (momentum.earn(move, precise) && computer == null) cue(SoundFx.Sfx.PERFECT)
+            }
+        }
         points += gained
         if (computer != null) {
             computer.settle(dtMs, runner.collisions)
@@ -1026,7 +1068,13 @@ internal class TrailRun(
         for ((road, kind) in shown) {
             val side = if (shown.size == 1) 0f else (road.ordinal - 1) * if (shown.size == 3) 2.75f else 1.75f
             val at = now.project(side, 3.1f, section.start - TrailSights.SIGN_METRES - distance + runnerNode, TrailRoad.MAIN) ?: continue
-            val text = if (section.kind == TrailSpecial.HIGH_ROAD) tr("↑ JUMP", "↑ بپر") else kind.labelIn(trail.currentZone)
+            val text = when {
+                section.kind == TrailSpecial.HIGH_ROAD -> tr("↑ JUMP", "↑ بپر")
+                kind == TrailRoadKind.COINS && trail.hasTarget && settings.runnerThrowEverySeconds > 0 -> tr("+1 THROW", "یک پرتاب")
+                kind == TrailRoadKind.CAVE -> tr("COVER", "پناهگاه")
+                kind == TrailRoadKind.SKY -> tr("↑ BOOST", "↑ توربو")
+                else -> kind.labelIn(trail.currentZone)
+            }
             ArcadeArt.drawDisplayText(canvas, text, at[0], at[1], (at[2] * 0.6f).coerceIn(24f, 60f), 0xFF000000.toInt() or ROAD_COLORS[kind.ordinal].toInt(), outlineWidth = 6f)
         }
     }
@@ -1078,7 +1126,6 @@ internal class TrailRun(
             if (rank > 0) ArcadeArt.drawDisplayText(canvas, placeName(rank), 52f, 82f, 61f,
                 if (rank == 1) 0xFFFFD84A.toInt() else Color.WHITE, Paint.Align.LEFT, outlineWidth = 7f)
         } else drawPlayer(canvas, score)
-
         if (!crowded && zoneShownMs > 0L) {
             val alpha = (minOf(zoneShownMs, ZONE_TITLE_MS - zoneShownMs, 350L) / 350f * 255f).toInt().coerceIn(0, 255)
             val slide = (1f - alpha / 255f) * if (zoneShownMs > ZONE_TITLE_MS / 2) -240f else 240f
@@ -1088,6 +1135,7 @@ internal class TrailRun(
         // Speed at the bottom.
         val right = if (score.alone || score.onRight) wide - 44f else 356f
         val low = high - 32f
+        momentum.draw(canvas, paint, right - 136f, low - 147f, 1f)
         val boosted = boosting
         val kmh = if (running) (speed * 3.6f * if (runner.stumbleMs > 0L) 0.7f else 1f).toInt() else 0
         val color = if (boosted) 0xFF5CEBFF.toInt() else Color.WHITE
