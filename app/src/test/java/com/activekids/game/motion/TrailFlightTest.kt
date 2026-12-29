@@ -117,6 +117,33 @@ class TrailFlightTest {
     }
 
     @Test
+    fun linedUpJetReceivesTheShotWithoutWaitingForTheNextGate() {
+        for (kind in listOf(TrailThrow.ROCKET, TrailThrow.BOMB)) {
+            val p = party(custom = settings.copy(jetBoardingSeconds = 0f, jetSpacingMeters = 800f))
+            val me = pilot(500f)
+            val ahead = pilot(1400f)
+            p.tick(me, ahead)
+            repeat(12) { p.tick(me, pilot(1400f, boost = true)) }
+            val source = p.runs.getValue(0)
+            val target = p.runs.getValue(1)
+            assertTrue(target.distance > source.distance)
+            source.moves.collect(kind)
+            repeat(12) { if (target.moves.incoming == null) p.tick(pilot(500f, kick = true), ahead) }
+            val shot = checkNotNull(target.moves.incoming)
+            assertTrue(shot.direct)
+            assertTrue(p.frame(0).shots.single().direct)
+            assertTrue(shot.leftMs < settings.runnerThrowSeconds * 1000f)
+            val remaining = shot.leftMs
+            p.advance(0L, mapOf(0 to me, 1 to ahead))
+            assertEquals(remaining, shot.leftMs)
+            repeat((remaining / 20L).toInt() + 1) { p.tick(me, ahead) }
+            assertEquals(TrailAttack.Result.HIT, shot.result)
+            assertTrue(target.race.slowed)
+            assertFalse(source.race.slowed)
+        }
+    }
+
+    @Test
     fun aJetBombLiftsTheTargetAndAWingmanInBothPlayersViews() {
         val p = party(custom = settings.copy(jetBoardingSeconds = 0f, jetSpacingMeters = 800f))
         val people = arrayOf(pilot(400f), pilot(960f), pilot(1480f))

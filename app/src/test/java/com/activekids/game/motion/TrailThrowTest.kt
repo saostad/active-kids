@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -136,6 +137,54 @@ class TrailThrowTest {
         assertEquals(TrailThrow.entries.toSet(), kinds(2))
         assertEquals(emptySet<TrailThrow>(), kinds(1))
         assertEquals(emptySet<TrailThrow>(), kinds(2, base.copy(runnerThrowEverySeconds = 0)))
+    }
+
+    @Test
+    fun firstBodyInTheFiringLaneStopsBombsAndRockets() {
+        for (count in listOf(3, 5)) for (kind in listOf(TrailThrow.BOMB, TrailThrow.ROCKET)) {
+            val match = Match(settings = base.copy(runnerApproachSeconds = 6f,
+                mechanics = base.mechanics.copy(runnerLanes = count, runnerBombRadius = 0f)))
+            match.play(300, 4)
+            // One runner just ahead in the next lane, two lined up in front.
+            fun tick(kick: Boolean = false) {
+                match.step(pose(0, foot = if (kick) .8f else 0f), pose(1), pose(2), pose(3, lane = 1f))
+            }
+            repeat(45) { i ->
+                for (slot in 1..3) if (i == (slot - 1) * 16) {
+                    match.runner(slot).heldPowerUp = TrailPowerUp.TURBO_BOOST
+                    match.run(slot).trail.triggerPowerUp(slot)
+                    match.calm(slot)
+                }
+                tick()
+            }
+            val front = match.run(2)
+            val me = match.run(0)
+            assertTrue(match.run(3).distance in me.distance..front.distance)
+            assertTrue(front.distance < match.run(1).distance)
+            assertSame(front, match.party.straightAhead(me, match.party.race.places))
+            match.runner(0).heldThrow = kind
+            repeat(12) { if (front.trail.incoming.isEmpty()) tick(true) }
+            val shot = front.trail.incoming.single()
+            val path = checkNotNull(shot.direct)
+            val start = path.at
+            match.party.advance(0, mapOf(0 to pose(0)))
+            assertEquals(start, path.at, 0.0)
+            var frames = 0
+            while (shot in front.trail.incoming && frames < 120) {
+                val model = front.show(shot)
+                assertTrue("Overshot the first body", model.at <= front.distance)
+                assertTrue("Overhead $kind at ${model.height}", model.height in 0f..1.3f)
+                assertEquals(0f, model.side, .001f)
+                frames++
+                tick()
+            }
+            assertTrue(frames in 1 until 120)
+            assertEquals(TrailAttack.Result.HIT, shot.result)
+            assertSame(front, shot.trace?.target)
+            assertTrue(path.at in front.previousCourse..front.trail.course)
+            assertTrue(front.runner.knockedMs > 0L)
+            for (other in listOf(0, 1, 3)) assertEquals(0, match.count(TrailEventType.KNOCKED, other))
+        }
     }
 
     @Test
@@ -357,7 +406,11 @@ class TrailThrowTest {
             val match = Match(settings = base.copy(mechanics = base.mechanics.copy(runnerLanes = count)))
             match.play(2_000L)
             match.lead(1)
-            match.kick(0, kind)
+            // Launch from the neighbouring lane to exercise guided throws.
+            // A straight shot now travels only as far as the first body.
+            match.runner(0).heldThrow = kind
+            repeat(30) { i -> match.step(pose(0, lane = -1f, foot = if (i >= 16) .8f else 0f), pose(1)) }
+            assertNull(match.run(1).trail.incoming.single().direct)
             repeat(70) { match.step(pose(0), pose(1)) }
             val thrown = match.run(1).trail.incoming.single()
             assertEquals(1f, thrown.flown, 0f)

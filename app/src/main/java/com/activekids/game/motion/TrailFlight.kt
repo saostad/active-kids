@@ -328,10 +328,15 @@ internal class TrailFlightParty(
         }
         for (source in pilots) {
             val open = pilots.filter { it !== source && it.moves.incoming == null && it.moves.protectedMs == 0L }
-            val target = field.target(source, open)
+            val weapon = source.moves.held
+            val aligned = if (source.computer != null || source !in fire || weapon == TrailThrow.BALL) null else open.asSequence().filter {
+                it.distance > source.distance && it.race.road == source.race.road && it.race.sector == source.race.sector &&
+                    abs(it.race.position - source.race.position) <= JetstreamRace.WING_RADIUS
+            }.minByOrNull { it.distance }
+            val target = aligned ?: field.target(source, open)
             source.moves.ready = target != null
             if (source !in fire || target == null) continue
-            val shot = source.moves.launch(target.race)
+            val shot = source.moves.launch(target.race, if (aligned === target) target.distance - source.distance else null)
             shot.trace = source.attacks?.fire(shot.kind, target)
             shot.protectedLaunch = field.inPractice() && source.computer != null && target.computer == null
             field.launched(source, target)
@@ -1021,7 +1026,7 @@ internal class TrailFlightRun(
                     if (to == null) return@mapNotNull null
                     visible.firstOrNull { it.slot == shot.by } ?: return@mapNotNull null
                 } else null
-                FlightProjectile(shot.kind, shot.progress, target === this, shot.aim, to, from)
+                FlightProjectile(shot.kind, shot.progress, target === this, shot.aim, to, from, shot.direct)
             } else emptyList(),
         ).also { view = it }
     }

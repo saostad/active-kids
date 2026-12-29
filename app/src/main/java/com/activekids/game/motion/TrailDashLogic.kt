@@ -1176,7 +1176,8 @@ internal class TrailDashLogic(
     }
 
     /** A friend kicked [kind] from their place on the course at this runner. */
-    fun receive(kind: TrailThrow, by: Int, fromCourseMs: Double, fromSide: Float): TrailIncoming {
+    fun receive(kind: TrailThrow, by: Int, fromCourseMs: Double, fromSide: Float,
+                direct: TrailIncoming.Direct? = null): TrailIncoming {
         val soonest = courseMs + (throwWarnMs * pace).toLong()
         // Nobody can duck and jump at once, so it comes between two rows, and not in the middle of a loop or a flight.
         fun room(at: Long): Long {
@@ -1184,8 +1185,9 @@ internal class TrailDashLogic(
             val others = pending.asSequence().filter { onPath(it.road, it.arrivesAtMs) }.map { it.arrivesAtMs } + _incoming.asSequence().map { it.arrivesAtMs }
             return minOf(others.minOfOrNull { abs(it - at) } ?: ENOUGH_ROOM, ENOUGH_ROOM)
         }
-        val arrives = (0L..LATEST_MS step 120L).map { soonest + it }.maxBy(::room)
-        val shot = TrailIncoming(kind, by, fromCourseMs, fromSide, arrives, leader.lane)
+        val arrives = if (direct == null) (0L..LATEST_MS step 120L).map { soonest + it }.maxBy(::room)
+            else (course + (course - fromCourseMs) * courseRate / (direct.rate - courseRate)).toLong()
+        val shot = TrailIncoming(kind, by, fromCourseMs, fromSide, arrives, leader.lane, direct)
         _incoming += shot
         _events += TrailEvent(TrailEventType.INCOMING, leader.lane, slot = leader.slot, throwable = kind, friend = by)
         return shot
@@ -1205,6 +1207,7 @@ internal class TrailDashLogic(
         while (each.hasNext()) {
             val it = each.next()
             it.ageMs += dtMs
+            if (it.direct != null) continue // settled once, after every runner has moved
             // A ball and a rocket keep after the runner. A bomb stays where it came down.
             if (it.arrivesAtMs - course > TrailIncoming.LOCK_MS * pace && (it.kind != TrailThrow.BOMB || it.flown < 1f)) it.lane = leader.lane
             val step = dtMs * INCOMING_LANES_PER_MS
@@ -1217,10 +1220,19 @@ internal class TrailDashLogic(
         }
     }
 
-    fun removeBomb(shot: TrailIncoming) { _incoming.remove(shot) }
+    fun removeShot(shot: TrailIncoming) { _incoming.remove(shot) }
 
-    fun passBomb(shot: TrailIncoming) {
-        removeBomb(shot)
+    fun crossesShot(shot: TrailIncoming): Boolean {
+        if (leader.eliminated || leader.lane != shot.lane) return false
+        return when (shot.kind) {
+            TrailThrow.BOMB -> !airborne(leader)
+            TrailThrow.ROCKET -> !leader.ducking && !(leader.sprung && airborne(leader))
+            TrailThrow.BALL -> false
+        }
+    }
+
+    fun passShot(shot: TrailIncoming) {
+        removeShot(shot)
         if (!leader.eliminated) {
             style(leader, 4)
             addPoints(leader.slot, DODGE_POINTS)
@@ -1230,7 +1242,8 @@ internal class TrailDashLogic(
         }
     }
 
-    fun bombRoad(shot: TrailIncoming) = TrailRoad.entries.firstOrNull { onPath(it, shot.arrivesAtMs) } ?: TrailRoad.MAIN
+    fun roadAt(at: Long) = TrailRoad.entries.firstOrNull { onPath(it, at) } ?: TrailRoad.MAIN
+    fun bombRoad(shot: TrailIncoming) = roadAt(shot.arrivesAtMs)
 
     fun touchesBomb(shot: TrailIncoming): Boolean {
         if (airborne(leader) || !onPath(checkNotNull(shot.landingRoad), shot.arrivesAtMs)) return false

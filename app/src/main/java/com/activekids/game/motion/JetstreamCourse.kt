@@ -63,7 +63,7 @@ internal class FlightBoxes(val ahead: Float) {
 
 internal data class FlightProjectile(
     val kind: TrailThrow, val progress: Float, val incoming: Boolean, val aim: Float,
-    val target: FlightRival? = null, val source: FlightRival? = null,
+    val target: FlightRival? = null, val source: FlightRival? = null, val direct: Boolean = false,
 )
 
 private val DEFAULT_JET_SCALE = AppSettings().jetSizePercent / 100f
@@ -440,7 +440,11 @@ internal class JetstreamCourse(
                     TrailThrow.ROCKET -> -2.7f
                     TrailThrow.BOMB -> -5.3f
                 }
-                val lift = TrailMotion.flightLift(shot.kind, if (shot.incoming) t else 1f - t)
+                val lift = when {
+                    shot.direct -> TrailMotion.flightLift(TrailThrow.ROCKET, t)
+                    !shot.incoming && shot.kind == TrailThrow.BOMB -> TrailMotion.flightLift(shot.kind, 0f) * TrailMotion.arc(t)
+                    else -> TrailMotion.flightLift(shot.kind, if (shot.incoming) t else 1f - t)
+                }
                 val backward = shot.incoming || (source != null && target != null && source.z > target.z)
                 glUniform4f(cargo.craft, x, y + lift, z, if (backward) -1f else 1f)
                 glUniform1f(cargo.lift, if (shot.kind == TrailThrow.ROCKET) 0f else t * 12f)

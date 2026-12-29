@@ -605,7 +605,7 @@ internal class TrailRun(
 
     /** Flies from the friend's foot over the runner's head, comes down ahead of them and is then on the road like an obstacle. */
     fun explode(shot: TrailIncoming) {
-        val at = metres(shot.arrivesAtMs)
+        val at = shot.direct?.let { (it.at * metresPerMs).toFloat() } ?: metres(shot.arrivesAtMs)
         if (at - distance !in -SEEN_BEHIND..SEEN_AHEAD) return
         val road = sparks.road
         sparks.road = checkNotNull(shot.landingRoad)
@@ -614,6 +614,17 @@ internal class TrailRun(
     }
 
     fun show(it: TrailIncoming): TrailWorld.Item {
+        val direct = it.direct
+        if (direct != null && it.landingRoad == null) {
+            val progress = direct.progress
+            val rocket = it.kind == TrailThrow.ROCKET
+            val height = if (rocket) 1.15f else .5f + .38f * TrailMotion.arc(progress)
+            return TrailWorld.Item(it.kind.mesh,
+                (it.fromSide + (it.side - it.fromSide) * progress) * TrailWorld.LANE,
+                height, (direct.at * metresPerMs).toFloat(), 1.05f,
+                yaw = if (rocket) PI.toFloat() else 0f, spin = if (rocket) 0f else 9f * progress,
+                glow = .35f, halo = it.kind.accentColor.toLong() and 0xFFFFFF, haloSize = 1.35f, road = direct.road)
+        }
         val there = metres(it.arrivesAtMs)
         val ahead = (there - distance).coerceAtLeast(0f)
         val t = it.ageMs / 1000f

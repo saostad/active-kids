@@ -35,9 +35,22 @@ internal class TrailIncoming(
     /** Where it was kicked: course milliseconds, lanes from the middle and the road. */
     val fromCourseMs: Double,
     val fromSide: Float,
-    val arrivesAtMs: Long,
+    var arrivesAtMs: Long,
     lane: TrailLane,
+    val direct: Direct? = null,
 ) {
+    /** The shot and every runner use the same course coordinates. A fast
+     * projectile can pass several bodies in a frame, so sweep the whole segment. */
+    class Direct(var road: TrailRoad, val rate: Float, var at: Double) {
+        var progress = 0f
+        fun crossing(next: Double, before: Double, after: Double): Double? {
+            val gap = before - at
+            val closing = next - at - (after - before)
+            if (gap < 0.0 || closing <= 0.0 || gap > closing) return null
+            return gap / closing
+        }
+    }
+
     /** It follows the runner until shortly before it arrives. */
     var trace: TrailAttack? = null
     var result: TrailAttack.Result? = null
@@ -52,7 +65,7 @@ internal class TrailIncoming(
     var ageMs = 0L
         internal set
     /** 0 at the foot that kicked it, 1 once it is down on the road ahead of the runner. */
-    val flown get() = (ageMs / FLIGHT_MS).coerceAtMost(1f)
+    val flown get() = direct?.progress ?: (ageMs / FLIGHT_MS).coerceAtMost(1f)
 
     companion object {
         const val FLIGHT_MS = 900f

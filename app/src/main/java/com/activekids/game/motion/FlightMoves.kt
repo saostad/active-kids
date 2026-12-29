@@ -11,9 +11,8 @@ internal enum class FlightTrick(val lift: Float) {
     CLIMB(3.6f), DIVE(-1.65f), BREAK(0f), RELAY(CLIMB.lift);
 }
 
-/** Only the two participants see a throw. The target gets the entire warning time,
- * then the shot passes between rock rows if the next one is too close. */
-internal class FlightShot(val by: Int, val kind: TrailThrow, durationMs: Long, var aim: Float) {
+/** Guided throws wait for a gap in the gates. A straight shot reaches the visible jet first. */
+internal class FlightShot(val by: Int, val kind: TrailThrow, durationMs: Long, var aim: Float, val direct: Boolean = false) {
     var trace: TrailAttack? = null
     var leftMs = durationMs
         private set
@@ -33,7 +32,7 @@ internal class FlightShot(val by: Int, val kind: TrailThrow, durationMs: Long, v
     fun advance(dtMs: Long, target: TrailFlightRun): Boolean {
         if (dtMs <= 0L) return false
         val race = target.race
-        if (leftMs > TrailIncoming.LOCK_MS) aim = race.position
+        if (!direct && leftMs > TrailIncoming.LOCK_MS) aim = race.position
         // Project the contact into the clear middle half between two rock rows.
         // Recheck on throttle changes without reversing the shot or freezing it at impact.
         val remaining = (leftMs - dtMs).coerceAtLeast(0)
@@ -41,6 +40,7 @@ internal class FlightShot(val by: Int, val kind: TrailThrow, durationMs: Long, v
         val metresPerMs = race.speed / 3600f
         val crossing = (race.sincePass + remaining * metresPerMs) % spacing
         val delay = when {
+            direct -> 0f
             crossing < spacing / 4f -> spacing / 4f - crossing
             crossing > spacing * .75f -> spacing * 1.25f - crossing
             else -> 0f
@@ -175,8 +175,13 @@ internal class FlightMoves(private val rules: AppSettings, private val slot: Int
         protectedMs = maxOf(protectedMs, (rules.runnerKnockSafeSeconds * 1000).toLong())
     }
 
-    fun launch(race: JetstreamRace): FlightShot {
-        val shot = FlightShot(slot, checkNotNull(held), (rules.runnerThrowSeconds * 1000).toLong(), race.position)
+    fun launch(race: JetstreamRace, gapMetres: Float? = null): FlightShot {
+        val warning = (rules.runnerThrowSeconds * 1000).toLong()
+        val duration = if (gapMetres == null) warning else {
+            val closing = rules.mechanics.runnerShotSpeedKmh / 3600f
+            minOf(warning, kotlin.math.ceil(gapMetres * FlightPlan.SCALE / closing).toLong().coerceAtLeast(1L))
+        }
+        val shot = FlightShot(slot, checkNotNull(held), duration, race.position, gapMetres != null)
         held = null
         ready = false
         if (reserve > 0) {

@@ -31,6 +31,7 @@ class TrailPictureTime : Instrumentation() {
     private var levelCards = false
     private var gallery = false
     private var bombProof = false
+    private var directProof: TrailThrow? = null
     private var bridgeLayers = false
     private var bridgeFrame = 86
     private var bridgeClip = false
@@ -42,7 +43,8 @@ class TrailPictureTime : Instrumentation() {
         super.onCreate(arguments)
         levelCards = arguments?.getString("levelCards") == "true"
         gallery = arguments?.getString("gallery") == "true"
-        bombProof = arguments?.getString("bombProof") == "true"
+        directProof = arguments?.getString("directProof")?.let { TrailThrow.valueOf(it) }
+        bombProof = directProof != null || arguments?.getString("bombProof") == "true"
         bridgeLayers = arguments?.getString("bridgeLayers") == "true"
         bridgeFrame = arguments?.getString("bridgeFrame")?.toInt() ?: bridgeFrame
         duels = arguments?.getString("duels") == "true"
@@ -267,7 +269,7 @@ class TrailPictureTime : Instrumentation() {
         source.recycle()
     }
 
-    /** -e bombProof true records a repeatable opening volley. Only the starting item,
+    /** -e bombProof true records the opening volley. -e directProof BOMB or ROCKET also checks the shot path. Only the starting item,
      * reactions and grid speed are arranged. All contacts, motion and the HUD come from play. */
     private fun captureBomb(renderer: TrailRenderer, report: StringBuilder) {
         val settings = com.activekids.settings.AppSettings(runnerRaceSize = 12, runnerComputerSkill = 0,
@@ -290,16 +292,30 @@ class TrailPictureTime : Instrumentation() {
         var hitTime = 0L
         var atHit = 0f
         var measured = false
+        var direct: TrailIncoming? = null
+        val map = TrailMap(assets, TrailMapRoute.ground(round))
         repeat(240) { i ->
             val time = i * 1000L / 60
             val dt = (i + 1) * 1000L / 60 - time
             val poses = mapOf(0 to control.pose(kick = time in 450L..650L))
             check(party.gather(poses, dt))
             val me = party.runs.getValue(0)
-            if (i == 26) me.runner.heldThrow = TrailThrow.BOMB
+            if (i == 26) me.runner.heldThrow = directProof ?: TrailThrow.BOMB
             party.advance(dt, poses)
+            if (directProof != null) {
+                for (bot in party.race.computers.values) for (shot in bot.trail.incoming) if (shot.by == me.slot) {
+                    if (direct == null) report.appendLine("$time ms: ${shot.kind} at CPU ${bot.slot}, gap ${bot.distance - me.distance} m")
+                    direct = shot
+                    check(shot.direct != null) { "Expected an aligned rival at launch" }
+                    val model = bot.show(shot)
+                    check(model.at <= bot.distance && model.height <= 1.3f) { "Weapon overshot" }
+                }
+            }
             if (victims.isEmpty()) {
-                victims = party.race.computers.values.filter { it.blastProgress < 1f }
+                val trace = direct?.trace
+                victims = if (directProof == null) party.race.computers.values.filter { it.blastProgress < 1f }
+                else if (trace?.result == TrailAttack.Result.HIT) (listOf(trace.target) + trace.alsoHit).map { it as TrailRun }
+                else emptyList()
                 if (victims.isNotEmpty()) {
                     hitTime = time
                     atHit = victims.first().distance - me.distance
@@ -321,13 +337,19 @@ class TrailPictureTime : Instrumentation() {
             val canvas = Canvas(picture)
             canvas.scale(w / 1920f, h / 1080f)
             me.draw(canvas, TrailScore(true, null, 0, 0, party.rank(me), false))
+            if (directProof != null) {
+                map.draw(canvas, party.race.places, false)
+                TrailHearts.draw(canvas, 1882f, 51f, true, settings.mistakeLimit, settings.mistakeLimit,
+                    (settings.hazardPracticeSeconds - time / 1000L).coerceAtLeast(0))
+            }
             File(folder, "frame-$i.jpg").outputStream().use {
                 check(picture.compress(Bitmap.CompressFormat.JPEG, 95, it))
             }
             picture.recycle()
         }
         source.recycle()
-        check(measured && victims.size > 1) { "Expected a direct hit and blast damage to nearby opponents" }
+        if (directProof != null) check(measured && direct?.result == TrailAttack.Result.HIT) { "Expected direct hit" }
+        else check(measured && victims.size > 1) { "Expected a direct hit and blast damage to nearby opponents" }
     }
 
     /** -e levelCards true renders the stage picker assets on the emulator using the actual game shaders. */
