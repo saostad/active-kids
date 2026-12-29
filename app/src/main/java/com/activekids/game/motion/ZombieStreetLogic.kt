@@ -189,6 +189,7 @@ internal class ZombieStreetLogic(
     private var nextId = 0
     private var firstSide = 1
     private var wavePosition = 0
+    private val visitors = IntArray(6) { it }
     private val leaders = arrayOfNulls<StreetWalker>(3)
     var wave = 1
         private set
@@ -202,6 +203,13 @@ internal class ZombieStreetLogic(
     val supplyBreak get() = now < supplyUntil
     /** Set from the round's heart pool: true while the player is missing at least one heart. */
     var heartsMissing = false
+        set(value) {
+            field = value
+            if (!value && bonus == StreetBonus.HEART) {
+                bonus = null
+                bonusSide = null
+            }
+        }
     /** Set from the round: false during the warm-up, when contacts are free and must not use up the shield. */
     var heartsAtRisk = true
     var bonus: StreetBonus? = null
@@ -236,6 +244,19 @@ internal class ZombieStreetLogic(
         if (!supplyBreak || (stanceX - StreetAim.CENTER) * side < (StreetAim.RIGHT_ALLEY - StreetAim.CENTER) / 2) return false
         supplySide = null
         return true
+    }
+
+    private fun lane(position: Int, paired: Boolean) = when {
+        paired -> if (position % 2 == 0) firstSide else -firstSide
+        position == 0 || position == 5 -> 0
+        position % 2 == 1 -> firstSide
+        else -> -firstSide
+    }
+
+    /** Mid-wave warnings and spawns use the same lane. No extra random draw in the render pass. */
+    fun incomingLane(warningMs: Long): Int? {
+        if (wavePosition == 0 || waitingForClear || nextSpawn - now !in 1..warningMs || nextSpawn >= roundMs) return null
+        return lane(wavePosition, wave > 1 && waveSize == 4)
     }
 
     fun nearest(side: Int) = walkers.asSequence().filter { it.side == side }.maxByOrNull { it.depth(now) }
@@ -313,7 +334,7 @@ internal class ZombieStreetLogic(
                     onBlock(walker)
                     return@removeAll true
                 }
-                val damaged = now >= protectedUntil
+                val damaged = heartsAtRisk && now >= protectedUntil
                 if (damaged) {
                     impacts++
                     protectedUntil = now + protectionMs
@@ -328,18 +349,14 @@ internal class ZombieStreetLogic(
                 if (wavePosition == 0) {
                     if (nextId > 0) wave++
                     leaders.fill(null)
+                    visitors.shuffle(random)
                     firstSide = if (random.nextBoolean()) -1 else 1
                 }
                 val opening = wave == 1
                 val size = if (opening) minOf(waveSize, 4) else waveSize
                 val position = wavePosition
                 val pairedSides = !opening && size == 4
-                val side = when {
-                    pairedSides -> if (position % 2 == 0) firstSide else -firstSide
-                    position == 0 || position == 5 -> 0
-                    position % 2 == 1 -> firstSide
-                    else -> -firstSide
-                }
+                val side = lane(position, pairedSides)
                 val row = when {
                     pairedSides -> position / 2
                     position <= 2 -> 0
@@ -357,7 +374,14 @@ internal class ZombieStreetLogic(
                     StreetEnemy.WALKER -> 1f
                 }
                 val travel = (approachMs / (speed * pace)).toLong() + row * intervalMs / 2
-                val walker = StreetWalker(nextId++, side, random.nextInt(6), now, travel, indoors, enemy, row, leaders[side + 1])
+                // Six visitor rows in the street atlas, plus the bellhop and chef in the hall atlas.
+                val costume = when {
+                    !indoors -> visitors[position % visitors.size]
+                    enemy == StreetEnemy.RUNNER -> 6
+                    enemy == StreetEnemy.HEAVY -> 7
+                    else -> visitors[maxOf(0, position - 1) % visitors.size]
+                }
+                val walker = StreetWalker(nextId++, side, costume, now, travel, indoors, enemy, row, leaders[side + 1])
                 if (row == 0) leaders[side + 1] = walker
                 walkers += walker
                 supplySide = null

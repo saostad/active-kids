@@ -73,6 +73,46 @@ class ZombieStreetLogicTest {
         assertEquals(impactsBefore + hits, s.impacts)
     }
 
+    @Test fun contactsDuringPracticeCannotProtectAgainstTheFirstRealAttack() {
+        val s = street()
+        s.heartsAtRisk = false
+        val damage = mutableListOf<Boolean>()
+        s.advance(6000, onContact = { _, damaged -> damage += damaged })
+        assertEquals(listOf(false), damage)
+        assertEquals(0, s.impacts)
+        s.heartsAtRisk = true
+        s.advance(1700, onContact = { _, damaged -> damage += damaged })
+        assertEquals(listOf(false, true), damage)
+        assertEquals(1, s.impacts)
+    }
+
+    @Test fun aSecondPulseCannotDefeatTheSameTargetTwice() {
+        val s = street()
+        s.advance(0)
+        val vanished = s.walkers.single()
+        s.fire(aim(0))
+        s.fire(aim(0))
+        val hits = mutableListOf<StreetHit>()
+        s.advance(500, onShot = { _, hit -> hits += hit })
+        assertEquals(listOf(StreetHit.DEFEAT, StreetHit.MISS), hits)
+        assertEquals(1, s.cleared)
+        assertEquals(0, vanished.health)
+    }
+
+    @Test fun anExpiredHeartCannotBeClaimedWhenThePoolHasAlreadyRecovered() {
+        val s = bonusStreet()
+        s.heartsMissing = true
+        s.advance(15000)
+        assertEquals(StreetBonus.HEART, s.bonus)
+        val impacts = s.impacts
+        val side = checkNotNull(s.bonusSide)
+        s.heartsMissing = false
+        assertNull(s.claimBonus(StreetAim.CENTER + side * 470f))
+        assertEquals(impacts, s.impacts)
+        assertNull(s.bonus)
+        assertNull(s.bonusSide)
+    }
+
     @Test fun warmUpContactsDoNotUseUpTheShield() {
         val s = bonusStreet()
         clearOpeningWave(s)
@@ -82,6 +122,7 @@ class ZombieStreetLogicTest {
         repeat(300) { s.advance(100, onBlock = { blocks++ }) }
         assertEquals(0, blocks)
         assertEquals(2, s.shieldHits)
+        assertEquals(0, s.impacts)
     }
 
     @Test fun heartDropsOnlyWhileAHeartIsMissingAndGivesOneBack() {
@@ -378,6 +419,75 @@ class ZombieStreetLogicTest {
         Point(960f, 600f), 200f, Leg(Point(900f, 600f), Point(900f, 720f), Point(900f, 835f)),
         Leg(Point(1020f, 600f), Point(1020f, 720f), Point(1020f, 835f)),
     )
+
+    @Test fun aDeliberateHipBumpFiresOnlyOnceUntilRecenteredInBothDirections() {
+        val pose = standingPose()
+        for (side in listOf(-1, 1)) {
+            val fire = StreetHipShot(.30f, 80, 450)
+            val bump = pose.copy(hipCenter = Point(960f + side * 70f, 600f))
+            assertFalse(fire.update(0, pose))
+            assertFalse(fire.update(15, bump))
+            assertFalse(fire.update(94, bump))
+            assertTrue(fire.update(95, bump))
+            assertFalse(fire.update(195, bump))
+            assertFalse(fire.update(295, bump))
+            assertFalse(fire.update(305, pose))
+            assertFalse(fire.update(330, bump))
+            assertTrue(fire.update(410, bump))
+        }
+    }
+
+    @Test fun hipShotsRejectWalkingKickingOcclusionAndLateSamples() {
+        val pose = standingPose()
+        val bump = pose.copy(hipCenter = Point(1040f, 600f))
+        for (frame in listOf(
+            bump.copy(leftLeg = null), bump.copy(measuredHip = false),
+            bump.copy(leftLeg = pose.leftLeg!!.copy(ankle = Point(900f, 755f))),
+            bump.copy(rightLeg = pose.rightLeg!!.copy(ankle = Point(1100f, 835f))),
+        )) {
+            val fire = StreetHipShot(.30f, 80, 450)
+            assertFalse(fire.update(0, pose))
+            assertFalse(fire.update(20, bump))
+            assertFalse(fire.update(70, frame))
+            assertFalse(fire.update(110, bump))
+            assertFalse(fire.update(140, pose))
+            assertFalse(fire.update(160, bump))
+            assertFalse(fire.update(790, bump))
+        }
+    }
+
+    @Test fun aStandardWaveHasDifferentOutfitsAndTheHotelStaffStayIndoors() {
+        for (indoors in listOf(false, true)) {
+            val s = ZombieStreetLogic(6000, 1700, 400, 3000, 60000, 1f, Random(3), indoors = indoors)
+            val members = mutableMapOf<Int, MutableSet<Int>>()
+            s.advance(55000, onSpawn = { walker ->
+                val costumes = members.getOrPut(s.wave) { mutableSetOf() }
+                assertTrue("Duplicate in wave ${s.wave}", costumes.add(walker.costume))
+                if (!indoors) assertTrue(walker.costume in 0..5)
+            })
+            assertTrue(members.size >= 3)
+            assertEquals(6, members.getValue(2).size)
+            if (indoors) assertTrue(members.getValue(2).containsAll(setOf(6, 7)))
+        }
+    }
+
+    @Test fun warningAndActualSpawnShareEveryLaneInBothLevels() {
+        for (indoors in listOf(true, false)) for (size in listOf(4, 6, 8)) {
+            val field = ZombieStreetLogic(6000, 1700, 400, 3000, 60000, 1.4f, Random(23),
+                indoors = indoors, waveSize = size)
+            val warned = mutableSetOf<Int>()
+            repeat(1800) {
+                val lane = field.incomingLane(850)
+                field.advance(33, onSpawn = { walker ->
+                    if (lane != null) {
+                        assertEquals(lane, walker.side)
+                        warned += walker.side
+                    }
+                })
+            }
+            assertTrue(warned.containsAll(listOf(-1, 1)))
+        }
+    }
 
     @Test fun frontKickCountsWhenTheKickingAnkleDropsOutButTheKneeRises() {
         val kick = StreetKick(.22f, 80, 450)

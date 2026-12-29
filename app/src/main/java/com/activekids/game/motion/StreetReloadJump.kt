@@ -1,7 +1,11 @@
 package com.activekids.game.motion
 
 /** A reload hop requires both ankles and is consumed until the player lands. */
-internal class StreetReloadJump(private val minLiftFraction: Float) {
+internal class StreetReloadJump(
+    private val minLiftFraction: Float,
+    private val tuning: BodyMotionTuning = DEFAULT_BODY_MOTION_TUNING,
+) {
+    private val body = BodyMotion()
     // Only the current lift is used, so the tracker does not need a confirmation window.
     private val feet = FootLiftTracker(minLiftFraction, confirmMs = 0L)
 
@@ -9,6 +13,7 @@ internal class StreetReloadJump(private val minLiftFraction: Float) {
         private set
 
     fun reset() {
+        body.reset()
         feet.reset()
         airborne = false
     }
@@ -18,12 +23,14 @@ internal class StreetReloadJump(private val minLiftFraction: Float) {
             reset()
             return false
         }
+        body.update(dt, pose, tuning, airborne)
         feet.update(now, dt, pose, pose.torsoHeight, standingStill = !airborne)
         if (airborne) {
-            if (feet.liftFraction < minLiftFraction / 2f) airborne = false
+            if (feet.liftFraction < minLiftFraction / 2f &&
+                body.aboveStanding(pose) < pose.torsoHeight * minLiftFraction / 2f && body.riseSpeed <= 0f) airborne = false
             return false
         }
-        if (feet.liftFraction < minLiftFraction) return false
+        if (!body.takeoff && (body.gettingUp || feet.liftFraction < minLiftFraction)) return false
         airborne = true
         return true
     }

@@ -1,6 +1,8 @@
 package com.activekids.game.motion
 
-import android.content.res.Resources
+import android.content.Context
+import com.activekids.ActiveKidsApp
+import com.activekids.i18n.tr
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
@@ -16,13 +18,22 @@ import kotlin.math.floor
 import kotlin.math.sin
 
 /** Street coordinates are in metres. All surfaces and fixtures share a single moving camera. */
-internal class MidnightStreet(resources: Resources, private val speed: Float, private val indoors: Boolean) {
-    private val sky = BitmapFactory.decodeResource(resources, R.drawable.zombie_street)
-    private val asphalt = BitmapFactory.decodeResource(resources, R.drawable.zombie_pavement)
+internal class MidnightStreet(context: Context, private val speed: Float, private val indoors: Boolean) {
+    private val resources = context.resources
+    private val sky = if (indoors) null else BitmapFactory.decodeResource(resources, R.drawable.zombie_street)
+    private val asphalt = if (indoors) null else BitmapFactory.decodeResource(resources, R.drawable.zombie_pavement)
     private val shops = BitmapFactory.decodeResource(resources, if (indoors) R.drawable.zombie_hall else R.drawable.zombie_facades)
+    private val landmark = BitmapFactory.decodeResource(resources,
+        if (indoors) R.drawable.zombie_maritime else R.drawable.zombie_cinema) ?: shops.also {
+        (context.applicationContext as? ActiveKidsApp)?.notices?.fallback("street-wall",
+            tr("Scenery missing. Reinstall to restore it.", "تصویر مسیر در دسترس نیست. برنامه را دوباره نصب کنید."),
+            "street", "Load scene", "missing bitmap", "standard wall")
+    }
     private val skyline = Rect(438, 0, 776, 348)
     private val skyBounds = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val reflection = RadialGradient(0f, 0f, 1f, 0x7C26DFF9, 0x0022E1FF, Shader.TileMode.CLAMP)
+    private val marquee = RadialGradient(0f, 0f, 1f, 0xADFC447E.toInt(), 0x00FF3882, Shader.TileMode.CLAMP)
     private val path = Path()
     private val vertices = FloatArray((DEPTH_STEPS + 1) * (ACROSS_STEPS + 1) * 2)
     private val wallX = if (indoors) 4.2f else 8.4f
@@ -36,7 +47,10 @@ internal class MidnightStreet(resources: Resources, private val speed: Float, pr
     private fun x(world: Float, z: Float) = 960f + (world - cameraX) * scale(z)
     private fun y(height: Float, z: Float) = HORIZON + (eye - height) * scale(z)
 
-    fun draw(canvas: Canvas, now: Long, holdout: Boolean) {
+    private fun featured(block: Int, side: Int): Boolean =
+        (block + if (side < 0) 0 else 1).mod(3) != 2
+
+    fun draw(canvas: Canvas, now: Long, holdout: Boolean, clock: Long) {
         val travel = now / 1000.0 * speed
         val block = floor(travel / BLOCK).toInt()
         val offset = (travel - block * BLOCK).toFloat()
@@ -45,7 +59,7 @@ internal class MidnightStreet(resources: Resources, private val speed: Float, pr
         eye = 1.7f + .023f * sin(stride * 2f)
         paint.color = Color.WHITE
         skyBounds.set(-4f, -12f, 1924f, HORIZON + 18f)
-        if (indoors) canvas.drawColor(0xFF151817.toInt()) else canvas.drawBitmap(sky, skyline, skyBounds, paint)
+        if (indoors) canvas.drawColor(0xFF151817.toInt()) else canvas.drawBitmap(checkNotNull(sky), skyline, skyBounds, paint)
         paint.color = if (indoors) 0xFF25251F.toInt() else 0xFF405165.toInt()
         canvas.drawRect(0f, HORIZON + 18f, 1920f, 1080f, paint)
 
@@ -69,12 +83,43 @@ internal class MidnightStreet(resources: Resources, private val speed: Float, pr
                     floorQuad(canvas, curb, side * wallX, z, z + .035f, .15f, 0xFF202934.toInt())
                 }
                 wall(canvas, side, near, far, index)
+                if (featured(index, side)) {
+                    light(canvas, side * 4.5f, near + 4.6f, reflection)
+                    light(canvas, side * 5.1f, near + 12f, marquee)
+                }
                 val stagger = if (side < 0) 2f else 5.5f
                 lamp(canvas, side, near + BLOCK / 2 + stagger)
                 lamp(canvas, side, near + stagger)
             }
         }
-        if (holdout) drawExit(canvas)
+        if (indoors) {
+            if (holdout) drawExit(canvas)
+        } else {
+            // Wind-driven rain streaks are tied to play time, including pause and resume.
+            paint.color = 0x63CCF4FF
+            paint.strokeWidth = 1.7f
+            val time = clock / 1000f
+            for (i in 0 until 84) {
+                val y = (i * 193f + time * (630f + i % 4 * 112f)) % 1120f
+                val x = (i * 139f + 2000f - (time * 83f) % 2000f) % 2000f
+                canvas.drawLine(x, y, x - 3f, y + 14f + (i % 4) * 5f, paint)
+            }
+        }
+    }
+
+    private fun light(canvas: Canvas, worldX: Float, z: Float, gradient: Shader) {
+        if (z <= 1f || z > BLOCK * 3) return
+        val center = x(worldX, z)
+        val width = 2.1f * scale(z)
+        if (center < -width || center > 1920f + width) return
+        canvas.withSave {
+            translate(center, y(0f, z))
+            scale(width, width * .27f)
+            paint.color = Color.WHITE
+            paint.shader = gradient
+            drawCircle(0f, 0f, 1f, paint)
+            paint.shader = null
+        }
     }
 
     private fun drawExit(canvas: Canvas) {
@@ -87,6 +132,18 @@ internal class MidnightStreet(resources: Resources, private val speed: Float, pr
         canvas.drawRect(left, top, right, floor, paint)
         paint.color = 0xFF272E2A.toInt()
         canvas.drawRect(left + 9f, top + 10f, right - 9f, floor, paint)
+        val mid = (left + right) * .5f
+        for (side in sides) {
+            val cx = mid + side * (right - left) * .22f
+            paint.color = 0xFF415459.toInt()
+            canvas.drawRoundRect(cx - 45f, top + 16f, cx + 45f, floor - 12f, 6f, 6f, paint)
+            paint.color = 0xFFA17850.toInt()
+            canvas.drawCircle(cx, top + 63f, 33f, paint)
+            paint.color = 0xFF234050.toInt()
+            canvas.drawCircle(cx, top + 63f, 27f, paint)
+            paint.color = 0xFF5DE4C5.toInt()
+            canvas.drawRect(cx - 40f, top + 9f, cx + 40f, top + 16f, paint)
+        }
         paint.color = 0xFF798373.toInt()
         canvas.drawRect(left + 16f, floor - 76f, right - 16f, floor - 67f, paint)
         com.activekids.game.ArcadeArt.drawOutlinedText(
@@ -124,7 +181,7 @@ internal class MidnightStreet(resources: Resources, private val speed: Float, pr
             }
         }
         paint.color = Color.WHITE
-        canvas.drawBitmapMesh(asphalt, ACROSS_STEPS, DEPTH_STEPS, vertices, 0, null, 0, paint)
+        canvas.drawBitmapMesh(checkNotNull(asphalt), ACROSS_STEPS, DEPTH_STEPS, vertices, 0, null, 0, paint)
     }
 
     private fun wall(canvas: Canvas, side: Int, near: Float, far: Float, block: Int) {
@@ -142,7 +199,7 @@ internal class MidnightStreet(resources: Resources, private val speed: Float, pr
             }
         }
         paint.color = Color.WHITE
-        canvas.drawBitmapMesh(shops, DEPTH_STEPS, ACROSS_STEPS, vertices, 0, null, 0, paint)
+        canvas.drawBitmapMesh(if (featured(block, side)) landmark else shops, DEPTH_STEPS, ACROSS_STEPS, vertices, 0, null, 0, paint)
     }
 
     private fun hallway(canvas: Canvas, near: Float, far: Float, index: Int) {
@@ -162,7 +219,36 @@ internal class MidnightStreet(resources: Resources, private val speed: Float, pr
                 floorQuad(canvas, -.48f, .48f, z + .35f, z + .9f, 3.54f, 0xFFFFE0A4.toInt())
             }
         }
-        for (side in sides) wall(canvas, side, near, far, index)
+        // Metal inlays converge on the evacuation door. Reflections follow the lit windows.
+        for (side in sides) {
+            val runner = side * 1.9f
+            floorQuad(canvas, runner, runner + side * .055f, near, far, .01f, 0xFFBA845A.toInt())
+            if (featured(index, side)) {
+                floorQuad(canvas, side * 3.68f, side * 3.82f, near, far, .01f, 0xFF61D5CE.toInt())
+                for (i in 0..3) light(canvas, side * 3.15f, near + BLOCK * (i + .5f) / 4, reflection)
+            }
+            wall(canvas, side, near, far, index)
+        }
+        for (arch in 2 downTo 0) {
+            val z = near + arch * BLOCK / 3
+            if (z <= 1f) continue
+            val bottom = y(0f, z)
+            val top = y(3.6f, z)
+            val left = x(-wallX, z)
+            val right = x(wallX, z)
+            val unit = scale(z)
+            paint.color = 0xFF20212A.toInt()
+            canvas.drawRect(left, top, right, top + .23f * unit, paint)
+            for (side in sides) {
+                val cx = x(side * (wallX - .15f), z)
+                paint.color = 0xFF392735.toInt()
+                canvas.drawRect(cx - .18f * unit, top, cx + .18f * unit, bottom, paint)
+                paint.color = 0xFFB4814F.toInt()
+                canvas.drawRect(cx - .035f * unit, top, cx + .035f * unit, bottom, paint)
+                paint.color = 0xFFF8C878.toInt()
+                canvas.drawRoundRect(cx - .12f * unit, y(2.3f, z), cx + .12f * unit, y(1.88f, z), .1f * unit, .1f * unit, paint)
+            }
+        }
     }
 
     private fun lamp(canvas: Canvas, side: Int, z: Float) {

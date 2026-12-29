@@ -59,7 +59,8 @@ internal class StreetZombieArt private constructor(
         val costumeRow = costume.mod(costumes)
         src.set(frame * width, costumeRow * row, (frame + 1) * width, (costumeRow + 1) * row)
         val half = height * width / row / 2 * widthScale
-        dst.set(cx - half, feet - height, cx + half, feet)
+        val sole = height * (269 - SHOE_ROW[frame]) / 270f
+        dst.set(cx - half, feet - height + sole, cx + half, feet + sole)
         paint.alpha = alpha
         canvas.drawBitmap(bitmap, src, dst, paint)
     }
@@ -81,6 +82,8 @@ internal class StreetZombieArt private constructor(
     }
 
     companion object {
+        // Last opaque shoe pixel in each 270px walk/recoil cell of both Blender atlases.
+        private val SHOE_ROW = intArrayOf(260, 259, 257, 256, 257, 259, 260, 259, 257, 256, 257, 259, 257, 257, 258, 258)
         private const val WALK_FRAMES = 12
         private const val STAGGER_FRAMES = 4
         private const val COLUMNS = WALK_FRAMES + STAGGER_FRAMES
@@ -102,16 +105,19 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         else tr("Reloads automatically when empty", "وقتی خالی شود خودکار پر می‌شود")
     override val countdownCaption: String
         get() = if (indoors) tr("Level 2 • Clear the hall and defend the exit", "مرحله ۲ • سالن را پاک کن و از خروجی دفاع کن")
-        else tr("Level 1 • Point to aim. Kick to fire. $reloadHint.", "مرحله ۱ • با دست نشانه بگیر. با لگد شلیک کن. $reloadHint.")
+        else tr("Point, then kick or shift your hips. $reloadHint.", "با دست نشانه بگیر و با لگد یا حرکت لگن شلیک کن. $reloadHint.")
     override val waitingTitle: String get() = tr("Tracking paused", "ردیابی متوقف شد")
     override val waitingCaption: String
         get() = tr("Face the camera with one hand and both feet in view", "رو به دوربین بایست؛ یک دست و هر دو پا در کادر باشند")
     override val scoreSound = null
     private val easy = settings.difficultyFor(kind) == GameDifficulty.EASY
     private val ammo = StreetAmmo(settings, emergency = easy)
-    private val reloadJump = StreetReloadJump(settings.zombieReloadLiftPercent / 100f)
+    private val reloadJump = StreetReloadJump(settings.zombieReloadLiftPercent / 100f, settings.bodyMotionTuning)
     private val kickDetector = StreetKick(settings.zombieKickLiftPercent / 100f,
         (settings.zombieKickConfirmSeconds * 1000).toLong(), (settings.zombieTrackingGrace * 1000).toLong())
+    private val hipShot = StreetHipShot(settings.zombieHipShiftPercent / 100f,
+        (settings.zombieKickConfirmSeconds * 1000).toLong(), (settings.zombieTrackingGrace * 1000).toLong())
+    private var lastFired = Long.MIN_VALUE / 2
     private var lastKickLandmarks: List<Landmark>? = null
     private var currentLandmarks: List<Landmark>? = null
     private val kickRecoveryMs = (settings.zombieStaggerSeconds * 1000).toLong()
@@ -138,8 +144,9 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         waveSize = settings.zombieWaveSize, breakMs = (settings.zombieBreakSeconds * 1000).toLong(),
         holdoutMs = settings.zombieHoldoutSeconds * 1000L, staggerMs = (settings.zombieStaggerSeconds * 1000).toLong(),
         bonusEveryBreaks = settings.zombieBonusEveryBreaks, shieldHitsPerPickup = settings.zombieShieldHits)
-    private val scenery = context?.let { MidnightStreet(it.resources, settings.zombieWalkSpeed, indoors) }
-    private val zombieArt = if (indoors) StreetZombieArt.HALL else StreetZombieArt.STREET
+    private val scenery = context?.let { MidnightStreet(it, settings.zombieWalkSpeed, indoors) }
+    private fun zombieArt(walker: StreetWalker) =
+        if (walker.costume >= 6) StreetZombieArt.HALL else StreetZombieArt.STREET
     private val bounds = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val mint = 0xFFB5FFF1.toInt()
@@ -150,8 +157,8 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     private var lastContactDamaged = false
     private val art = ZombieStreetAssets.load(context)
     /** Night-blue wash: light at the top so the skyline reads, dark along the floor where walkers and pickups stand. */
-    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x05080F, topAlpha = 0x22, bottomAlpha = 0x99,
-        edgeAlpha = 0x99, edgeWidth = EDGE_SHADE)
+    private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x05080F, topAlpha = 0x22, bottomAlpha = 0x69,
+        edgeAlpha = 0x56, edgeWidth = EDGE_SHADE)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -217,6 +224,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             controls.update(null)
             reloadJump.reset()
             kickDetector.reset()
+            hipShot.reset()
             lastKickLandmarks = null
             aim = StreetAim(aim.stanceX, aim.stanceX, null)
             handTrail.clear()
@@ -227,6 +235,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     }
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
+        fallen.removeAll { street.now - it.goneAt >= FALL_MS + FALLEN_FADE_MS }
         val pose = poses.getValue(0)
         val stanceX = (legX(pose.leftLeg, pose.hipCenter) + legX(pose.rightLeg, pose.hipCenter)) / 2f
         val jumped = reloadJump.update(playTimeMs, dtMs, pose)
@@ -238,15 +247,25 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         }
         leftFoot = pose.leftLeg?.let { it.ankle ?: it.knee }
         rightFoot = pose.rightLeg?.let { it.ankle ?: it.knee }
+        val fresh = currentLandmarks !== lastKickLandmarks
         val foot = if (reloadJump.airborne) {
             kickDetector.reset()
+            hipShot.reset()
             lastKickLandmarks = currentLandmarks
             null
-        } else if (currentLandmarks !== lastKickLandmarks) {
+        } else if (fresh) {
             lastKickLandmarks = currentLandmarks
             kickDetector.update(playTimeMs, pose)
         } else null
         aim = StreetAim.from(stanceX, controls.horizontalReach, fullReach, aim.side, lockMargin)
+        val hip = when {
+            reloadJump.airborne || foot != null || kickDetector.raisedFoot != null || aim.side == null -> {
+                hipShot.reset()
+                false
+            }
+            fresh -> hipShot.update(playTimeMs, pose)
+            else -> false
+        }
         if (street.claimSupply(stanceX)) {
             ammo.supply(crateShells)
             fx.popup(tr("+%d shells".format(crateShells), "+${AppLocale.num(crateShells)} تیر"), stanceX, 665f, mint, 55f, 850L)
@@ -293,9 +312,12 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             fx.popup(message, contact.x, contact.y - 55f, impactColor, 52f, kickRecoveryMs)
             fx.shake(shake / 2f, kickRecoilMs)
             cue(if (defeated) SoundFx.Sfx.STREET_KICK_FINISH else SoundFx.Sfx.STREET_KICK_IMPACT)
-        } else if (foot != null && aim.side != null && !ammo.reloading) {
+        } else if ((foot != null || hip) && aim.side != null && !ammo.reloading) {
             if (ammo.consume()) {
                 street.fire(aim)?.let { shot ->
+                    lastFired = street.now
+                    if (hip) fx.burst(pose.hipCenter.x, pose.hipCenter.y, ParticleStyle.RING, 1, mint,
+                        size = pose.torsoHeight * .35f, lifeMs = kickRecoilMs)
                     fx.burst(shot.origin.x, shot.origin.y, ParticleStyle.EMBER, 7, kind.secondaryColor,
                         speed = 215f, size = 10f, lifeMs = 150L)
                     cue(SoundFx.Sfx.STREET_SHOT)
@@ -321,8 +343,10 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         }, onContact = { walker, damaged ->
             lastContact = walker
             lastContactDamaged = damaged
-            fx.shake(if (damaged) shake else shake / 2f, kickRecoveryMs)
-            cue(if (damaged) SoundFx.Sfx.STREET_PLAYER_IMPACT else SoundFx.Sfx.SHIELD)
+            if (damaged) {
+                fx.shake(shake, kickRecoveryMs)
+                cue(SoundFx.Sfx.STREET_PLAYER_IMPACT)
+            }
         }, onSpawn = { walker ->
             cue(if (walker.enemy == StreetEnemy.RUNNER) SoundFx.Sfx.MOVE else SoundFx.Sfx.ROAR)
         }, onSupply = { cue(SoundFx.Sfx.SPARKLE) }, onBlock = { walker ->
@@ -356,14 +380,25 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     override fun drawPlay(canvas: Canvas) {
         val now = street.now
         scenery?.let { scene ->
-            stage.scenery(canvas) { scene.draw(canvas, if (street.holdout) street.holdoutStart else now, street.holdout) }
+            stage.scenery(canvas) { scene.draw(canvas, if (street.holdout) street.holdoutStart else now, street.holdout, now) }
         }
         stage.shade(canvas)
-        fallen.removeAll { now - it.goneAt >= FALL_MS + FALLEN_FADE_MS }
         fallen.sortedBy { it.depth(it.goneAt) }.forEach { drawFallen(canvas, it, now) }
         street.walkers.sortedBy { it.depth(now) }.forEach { drawWalker(canvas, it, now) }
         drawSupply(canvas)
         drawBonus(canvas)
+        street.incomingLane(warningMs)?.let { lane ->
+            val x = StreetAim.CENTER + lane * (if (indoors) 660f else 470f)
+            val y = if (lane == 0) 466f else if (indoors) 577f else 543f
+            val blink = .5f + .5f * sin(now / 130f)
+            stroke.color = ColorUtils.setAlphaComponent(kind.secondaryColor, (135 + blink * 100).toInt())
+            stroke.strokeWidth = 6f
+            for (i in 0..1) {
+                val tip = y - 28f - i * 26f + 8f * blink
+                canvas.drawLine(x - 24f, tip - 15f, x, tip, stroke)
+                canvas.drawLine(x, tip, x + 24f, tip - 15f, stroke)
+            }
+        }
         val aimed = aim.side
         val target = aimed?.let(street::nearest)
         val closeTarget = street.kickTarget(kickLane(aim), kickWindowMs)
@@ -381,7 +416,9 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         shotgun?.let { image ->
             val halfWidth = gun.length * image.width / image.height * .5f
             val opening = sin(ammo.progress * Math.PI).toFloat()
-            val top = gun.baseY - gun.length + 78f * opening
+            val spring = ((now - lastFired).toFloat() / kickRecoilMs.coerceAtLeast(1)).coerceIn(0f, 1f)
+            val recoil = 44f * sin(spring * Math.PI).toFloat() * (1f - spring)
+            val top = gun.baseY - gun.length + 78f * opening + recoil
             val hinge = top + gun.length * .64f
             val split = (image.height * .64f).toInt()
             paint.color = Color.WHITE
@@ -403,6 +440,9 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             val (startX, startY) = pulse.origin
             val dx = pulse.x - startX
             val dy = pulse.y - startY
+            paint.color = 0x775DE6DF
+            paint.strokeWidth = 28f - 12f * t
+            canvas.drawLine(startX + dx * tail, startY + dy * tail, startX + dx * t, startY + dy * t, paint)
             paint.color = mint
             paint.strokeWidth = 13f - 7f * t
             canvas.drawLine(startX + dx * tail, startY + dy * tail, startX + dx * t, startY + dy * t, paint)
@@ -479,7 +519,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             )
             target != null -> Triple(
                 tr("LOCKED", "قفل شد!"),
-                tr("Kick to fire", "لگد بزن تا شلیک شود"),
+                tr("Kick or hip bump", "لگد یا حرکت لگن"),
                 false,
             )
             else -> Triple(
@@ -494,15 +534,20 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             else -> Color.WHITE
         }
         drawShieldField(canvas)
-        drawStatusCard(canvas, title, detail, titleColor)
+        val tutorial = when {
+            closeTarget != null -> hints.show("street-close", closeTarget.id)
+            ammo.loaded == 0 || ammo.reloading || ammo.dry -> true
+            street.supplyBreak -> hints.show("street-break", street.breaks)
+            target != null -> hints.show("street-fire", target.id)
+            else -> !hints.exhausted("street-fire")
+        }
+        drawStatusCard(canvas, title, if (tutorial) detail else "", titleColor)
         drawCombatHud(canvas)
         lastContact?.let { walker ->
             val fade = (1f - (now - walker.arrives) / 390f).coerceIn(0f, 1f)
             if (fade > 0f) {
                 drawWalker(canvas, walker, walker.arrives, (255 * fade).toInt())
-                paint.color = if (lastContactDamaged) Color.argb((fade * 94).toInt(), 240, 72, 46)
-                else Color.argb((fade * 48).toInt(), 86, 184, 232)
-                canvas.drawRect(0f, 0f, 1920f, 1080f, paint)
+                if (!lastContactDamaged) return@let
                 paint.color = Color.argb((fade * 230).toInt(), 255, 210, 160)
                 paint.strokeWidth = 14f * fade
                 val x = walker.x(walker.arrives)
@@ -574,7 +619,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         paint.color = Color.argb((0x99 * fade).toInt(), 0x10, 0x1B, 0x29)
         canvas.drawOval(x - h * .5f, y - h * .06f, x + h * .5f, y + h * .06f, paint)
         val width = walker.enemy.bodyWidth
-        zombieArt.drawDefeat(canvas, context, x, y, h, walker.costume, since.toFloat() / FALL_MS,
+        zombieArt(walker).drawDefeat(canvas, context, x, y, h, walker.costume, since.toFloat() / FALL_MS,
             (255 * fade).toInt(), width, mirrored = walker.id % 2 == 1)
     }
 
@@ -582,7 +627,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
                                  animationAge: Long, alpha: Int, bodyWidth: Float, animationTime: Long) {
         paint.color = 0x99101B29.toInt()
         canvas.drawOval(x - h * .35f, y - h * .055f, x + h * .35f, y + h * .055f, paint)
-        zombieArt.draw(canvas, context, x, y, h, walker.costume, animationAge + walker.id * 170L, alpha,
+        zombieArt(walker).draw(canvas, context, x, y, h, walker.costume, animationAge + walker.id * 170L, alpha,
             bodyWidth, walker.stagger(animationTime))
     }
 
@@ -691,6 +736,10 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
     }
 
     private fun drawStatusCard(canvas: Canvas, title: String, detail: String, titleColor: Int) {
+        if (detail.isEmpty()) {
+            display(canvas, title, 1620f, 1004f, 48f, titleColor)
+            return
+        }
         ArcadeArt.drawGlassPill(canvas, 1360f, 900f, 1880f, 1050f, 26f, 0xDC141C24.toInt(),
             if (titleColor == Color.WHITE) 0x99B5FFF1.toInt() else titleColor, 3f)
         display(canvas, title, 1620f, 976f, 54f, titleColor)
