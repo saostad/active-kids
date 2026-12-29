@@ -214,6 +214,48 @@ class BodyMotionTest {
     }
 
     @Test
+    fun trailStepsInDepthDoNotJumpAndTwoHopsAtTheNewDistanceCountTwice() {
+        var failures = 0
+        var phantom = 0
+        var cases = 0
+        for (child in children) for (camera in cameras) for (ms in listOf(17L, 33L, 66L)) {
+            val trail = TrailDashLogic(60_000, 60_000, .55f, .25f, 600, enableAdvancedFeatures = true)
+            trail.calibrate(0, child.pose(camera))
+            val runner = checkNotNull(trail.runner(0))
+            var jumps = 0
+            fun sample(pose: MotionPose) {
+                val previous = runner.jumpStartedAtMs
+                trail.advance(ms, pose.copy(sampleIntervalMs = ms))
+                if (runner.jumpStartedAtMs != previous) jumps++
+            }
+            val far = Camera(camera.height, camera.tiltDownDegrees, camera.distance + 1.3f)
+            repeat(18) { sample(child.pose(camera)) }
+            for (i in 0L..1150L step ms) {
+                val d = camera.distance + (far.distance - camera.distance) * ease(i / 1150f)
+                sample(child.pose(Camera(camera.height, camera.tiltDownDegrees, d)))
+            }
+            repeat(24) { sample(child.pose(far)) }
+            if (jumps > 0) println("Drift $camera at $ms for ${child.stature}: $jumps")
+            phantom += jumps
+            jumps = 0
+            repeat(2) {
+                for (i in 0L..1050L step ms) {
+                    val up = if (i < 400L) .16f * sin(Math.PI.toFloat() * i / 400) else 0f
+                    sample(child.pose(far, hip = child.standingHip + up, feet = up))
+                }
+            }
+            if (jumps != 2) {
+                println("Pair $camera at $ms for ${child.stature}: $jumps")
+                failures++
+            }
+            cases++
+        }
+        println("Depth test cases=$cases falseJumps=$phantom incorrectPairs=$failures")
+        assertEquals(0, phantom)
+        assertEquals(0, failures)
+    }
+
+    @Test
     fun `a new player of another size is measured again`() {
         val camera = cameras[2]
         val session = Session(33L)

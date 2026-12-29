@@ -2,6 +2,7 @@ package com.activekids.game.motion
 
 import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
+import com.activekids.settings.GameMechanics
 import kotlin.math.abs
 import kotlin.random.Random
 
@@ -166,15 +167,12 @@ internal class TrailRunner(val slot: Int, jumpMs: Long, kickFraction: Float, pri
     internal var prevHipY = Float.NaN
     internal var prevShoulderY = Float.NaN
     internal var poseDtMs = 0L
-    internal var crouchTroughY = Float.NaN
-    internal var crouchTroughMs = -10_000L
     internal var jumpStartedAtMs = -jumpMs
     internal var wasRaised = false
     internal var jumpArmed = true
-    internal val feet = FootLiftTracker(minLiftFraction = 0.06f, confirmMs = 240L)
+    internal val takeoff = TrailTakeoff()
     internal val motion = BodyMotion()
     internal val kick = TrailKick(kickFraction)
-    internal var lastBodyTakeoffMs = Long.MIN_VALUE
     internal var wasHandRaised = false
     internal var leapMs = jumpMs
     internal var laneLeft: TrailLane? = null
@@ -325,6 +323,7 @@ internal class TrailDashLogic(
     private val obstacleCueMs: Long = (AppSettings().runnerObstacleCueSeconds * 1000f).toLong(),
     private val duckFraction: Float = AppSettings().runnerDuckPercent / 100f,
     private val motionTuning: BodyMotionTuning = DEFAULT_BODY_MOTION_TUNING,
+    private val jumpRules: GameMechanics = GameMechanics(),
     /** How strongly boosts, coins and later levels speed up the course itself, 0..1. */
     private val speedGain: Float = 0f,
     private val paceScale: Float = 1f,
@@ -464,10 +463,10 @@ internal class TrailDashLogic(
     }
 
     fun calibrate(slot: Int, pose: MotionPose) {
-        calibrate(slot, pose.hipCenter, pose.torsoHeight, pose.shoulderCenter.x, pose.shoulderCenter.y)
+        calibrate(slot, pose.hipCenter, pose.torsoHeight, pose.shoulderCenter.x, pose.shoulderCenter.y, pose)
     }
 
-    private fun calibrate(slot: Int, hipCenter: Point, height: Float, shoulderX: Float, shoulderY: Float) {
+    private fun calibrate(slot: Int, hipCenter: Point, height: Float, shoulderX: Float, shoulderY: Float, pose: MotionPose? = null) {
         val r = getOrCreateRunner(slot)
         // Use the last pose from the countdown so players have time to stand centered,
         // or initialize immediately when uncalibrated (such as when a 2nd player joins mid-game).
@@ -480,12 +479,10 @@ internal class TrailDashLogic(
             r.prevHipY = hipCenter.y
             r.prevShoulderY = shoulderY
             r.poseDtMs = 0L
-            r.crouchTroughY = Float.NaN
-            r.crouchTroughMs = -10_000L
             r.jumpArmed = true
-            r.feet.reset()
+            r.takeoff.reset(pose)
             r.motion.reset()
-            r.lastBodyTakeoffMs = Long.MIN_VALUE
+            if (pose != null) r.motion.update(0, pose, motionTuning, airborne = false)
         }
     }
 
@@ -1015,57 +1012,16 @@ internal class TrailDashLogic(
 
             val baseY = if (r.baselineY > 0f) r.baselineY else start.y
             val baseShoulderY = if (r.baselineShoulderY > 0f) r.baselineShoulderY else (baseY - torso)
-            if (hipCenter.y > baseY + torso * 0.05f) {
-                if (!r.crouchTroughY.isFinite() || hipCenter.y > r.crouchTroughY || elapsedMs - r.crouchTroughMs > 280L) {
-                    r.crouchTroughY = hipCenter.y
-                }
-                r.crouchTroughMs = elapsedMs
-            } else if (r.crouchTroughY.isFinite() && elapsedMs - r.crouchTroughMs > 280L) {
-                r.crouchTroughY = Float.NaN
-            }
-
             val liftAboveBase = (baseY - hipCenter.y) / torso
-            val shoulderLift = (baseShoulderY - shoulderY) / torso
-            val springFromCrouch = if (r.crouchTroughY.isFinite() && elapsedMs - r.crouchTroughMs <= 280L) {
-                (r.crouchTroughY - hipCenter.y) / torso
+            val jumpDetected = if (pose != null) {
+                r.motion.update(dtMs, pose, motionTuning, airborne)
+                r.takeoff.update(dtMs, pose, r.motion, motionTuning, jumpFraction, jumpRules, airborne || r.knockedMs > 0L)
             } else {
-                0f
+                // The point-only simulator has no limbs or shoulders.
+                if (liftAboveBase <= 0f) r.jumpArmed = true
+                !airborne && r.jumpArmed && liftAboveBase >= jumpFraction
             }
-
-            val highEnough = liftAboveBase >= jumpFraction * 0.72f && shoulderLift >= jumpFraction * 0.55f
-            val fastTakeoff = upVel >= 0.95f &&
-                liftAboveBase >= minOf(jumpFraction * 0.36f, 0.09f) &&
-                shoulderLift >= minOf(jumpFraction * 0.30f, 0.07f)
-            val crouchSpringTakeoff = upVel >= 1.10f && springFromCrouch >= 0.14f && liftAboveBase >= -0.04f
-            val bodyJumpDetected = highEnough || fastTakeoff || crouchSpringTakeoff
-
-            if (pose != null) {
-                r.motion.update(dtMs, pose, motionTuning, airborne = airborne)
-                r.feet.update(
-                    nowMs = elapsedMs,
-                    dtMs = dtMs,
-                    pose = pose,
-                    torso = torso,
-                    standingStill = !airborne && !r.ducking && !bodyJumpDetected && abs(upVel) < 0.40f && abs(liftAboveBase) < 0.14f,
-                )
-            }
-            if (bodyJumpDetected && r.jumpArmed && r.lastBodyTakeoffMs == Long.MIN_VALUE) {
-                r.lastBodyTakeoffMs = elapsedMs
-            }
-            val bodyRoseRecently = r.lastBodyTakeoffMs != Long.MIN_VALUE && elapsedMs - r.lastBodyTakeoffMs <= 240L
-            if (r.lastBodyTakeoffMs != Long.MIN_VALUE && !bodyRoseRecently) {
-                r.lastBodyTakeoffMs = Long.MIN_VALUE
-            }
-            val feetVisible = r.feet.feetVisible(elapsedMs)
-            val feetConfirmed = !feetVisible ||
-                r.feet.liftedRecently(elapsedMs) ||
-                (liftAboveBase >= jumpFraction * 1.15f && shoulderLift >= jumpFraction * 0.90f)
-            // A push-off this fast has to leave the floor, so there is no need to wait for the feet.
-            val jumpDetected = r.motion.takeoff || if (feetVisible) bodyRoseRecently && feetConfirmed else bodyJumpDetected
-
-            val jProg = r.jumpProgress(elapsedMs)
-            val canTriggerJump = !airborne || jProg >= 0.78f
-            if (jumpDetected && r.jumpArmed && canTriggerJump) {
+            if (jumpDetected) {
                 r.jumpStartedAtMs = elapsedMs
                 r.leapMs = jumpMs
                 r.sprung = false
@@ -1078,13 +1034,7 @@ internal class TrailDashLogic(
                 }
                 r.jumpArmed = false
                 r.ducking = false
-                r.crouchTroughY = Float.NaN
-                r.lastBodyTakeoffMs = Long.MIN_VALUE
-                r.feet.consumeLift()
-            } else if ((liftAboveBase < jumpFraction * 0.32f && upVel <= 0.35f) || (jProg >= 0.65f && upVel < -0.25f)) {
-                r.jumpArmed = true
             }
-            r.wasRaised = jumpDetected
 
             val airborneAfterTrigger = r.jumpProgress(elapsedMs) < 1f
             // A moved camera shifts the whole picture, so when the legs are in view they have to look bent too.
@@ -1096,8 +1046,7 @@ internal class TrailDashLogic(
             else r.motion.lowered >= duckFraction * if (droppedLow) 0.3f else 1.25f
             r.ducking = low && upVel < 0.70f && !airborneAfterTrigger
 
-            val feetPlanted = feetVisible && !r.feet.liftedRecently(elapsedMs)
-            val maxDriftAdapt = if (feetPlanted) 0.35f else 0.14f
+            val maxDriftAdapt = if (pose != null && r.motion.legsSeen) 0.35f else 0.14f
             if (!airborneAfterTrigger && !r.ducking && abs(upVel) < 0.40f && abs(liftAboveBase) < maxDriftAdapt) {
                 val baseAlpha = (dtMs / 1800f).coerceIn(0f, 0.05f)
                 r.baselineY = baseY + (hipCenter.y - baseY) * baseAlpha

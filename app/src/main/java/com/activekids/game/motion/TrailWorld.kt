@@ -571,12 +571,6 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                     val trick = place(0f, r.bank * .4f, TrailMotion.flip(r.flip))
                     trick[8] = .94f - .17f * amount
                     TrailFrame.Body(name, r.character.ordinal, trick, pose, c + glow, r.highlighted)
-                } else if (r.airborne && !inCart && !runway && r.tumble == null) {
-                    // A regular hop opens into a lead-leg pose. Keep the silhouette readable
-                    // even when several runners leave the ground at the same time.
-                    val tuck = TrailSection.smooth(r.hop / 1.35f)
-                    val body = place(.08f * tuck, r.bank * .5f + .28f * tuck, -.20f * tuck)
-                    TrailFrame.Body(name, r.character.ordinal, body, LAND + tuck, c + glow, r.highlighted)
                 } else if (r.airborne && !inCart) {
                     TrailFrame.Body("${name}_ball", r.character.ordinal, place(0.66f, r.bank * 0.4f, r.spin), -1f, c + glow, r.highlighted)
                 } else {

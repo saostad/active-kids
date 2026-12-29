@@ -510,6 +510,56 @@ class TrailDashLogicTest {
     }
 
     @Test
+    fun aLandingBounceAndRepeatedCameraFramesCannotRestartTheSameJump() {
+        for (dt in listOf(8L, 16L)) {
+            val trail = TrailDashLogic(60_000, 60_000, .55f, .25f, 600, enableAdvancedFeatures = true)
+            val pilot = TrailComputer(0, AppSettings(), 7, 60_000)
+            val rest = pilot.pose()
+            val up = pilot.pose(up = true)
+            trail.calibrate(0, rest)
+            val runner = checkNotNull(trail.runner(0))
+            var jumps = 0
+            fun hold(ms: Long, pose: MotionPose) {
+                repeat((ms / dt).toInt()) {
+                    val last = runner.jumpStartedAtMs
+                    trail.advance(dt, pose.copy(sampleIntervalMs = 32))
+                    if (last != runner.jumpStartedAtMs) jumps++
+                }
+            }
+            hold(320L, rest)
+            hold(432L, up)
+            hold(48L, rest)
+            // One spurious upward sample on landing, repeated by the display.
+            hold(48L, up)
+            hold(400L, rest)
+            assertEquals("One jump at $dt ms", 1, jumps)
+            hold(200L, up)
+            hold(900L, rest)
+            assertEquals(2, jumps)
+        }
+    }
+
+    @Test
+    fun estimatedHipsOrOneRaisedFootCannotLaunchARunner() {
+        val pilot = TrailComputer(0, AppSettings(), 1, 60_000)
+        val rest = pilot.pose()
+        val raised = pilot.pose(up = true)
+        val trail = TrailDashLogic(60_000, 60_000, .55f, .25f, 600, enableAdvancedFeatures = true)
+        trail.calibrate(0, rest)
+        for (suspect in listOf(
+            raised.copy(measuredTorso = false, measuredHip = false),
+            raised.copy(rightLeg = rest.rightLeg),
+            raised.copy(leftLeg = rest.leftLeg, rightLeg = rest.rightLeg),
+        )) {
+            repeat(25) { trail.advance(33, rest) }
+            repeat(3) {
+                trail.advance(33, suspect)
+                assertTrue("Unconfirmed movement registered as a jump", trail.jumpProgress >= 1f)
+            }
+        }
+    }
+
+    @Test
     fun fastTakeoffAndCrouchSpringTriggerJumpImmediatelyAndAdaptBaseline() {
         val trail = TrailDashLogic(
             approachMs = 2400L, spacingMs = 1400L, stepFraction = 0.55f,

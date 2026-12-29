@@ -16,6 +16,17 @@ class TrailWorldTest {
         bank = 1f, shield = 0xA855F7, blink = false, accent = 0x38BDF8, spin = 1f,
     )
 
+    @Test
+    fun regularHopsUseTheSpinningShellAndReturnToTheRunnerOnLanding() {
+        val world = TrailWorld(TrailCourse(Random(1), plan), 1)
+        world.start(TrailZone.EMERALD_COAST, TrailLook.Light.DAY, 0f)
+        fun body(jumping: Boolean) = world.frame(0f, 16, 0f, emptyList(),
+            listOf(runner(TrailRoad.MAIN, 0f, airborne = jumping)), TrailSparks(Random(1)), 0f to 0f).runners.single()
+        assertEquals("dash_ball", body(true).mesh)
+        assertEquals(-1f, body(true).pose, 0f)
+        assertEquals("dash", body(false).mesh)
+    }
+
     private val speed = 0.05f // metres per millisecond, a boost at full pace
 
     private class Shot(val frame: TrailFrame, val distance: Float, val zone: TrailZone, val road: TrailRoad, val runner: TrailWorld.RunnerView, val checkpointAt: Float)

@@ -117,6 +117,7 @@ internal class TrailRun(
         checkpointBefore = checkpointBefore,
         duckFraction = settings.runnerDuckPercent / 100f,
         motionTuning = settings.bodyMotionTuning,
+        jumpRules = settings.mechanics,
         speedGain = settings.runnerSpeedGainPercent / 100f,
         paceScale = computer?.pace ?: 1f,
         stumbleMsOnHit = stumbleDuration,

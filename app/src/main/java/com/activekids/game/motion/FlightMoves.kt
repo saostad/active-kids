@@ -61,6 +61,7 @@ internal class FlightShot(val by: Int, val kind: TrailThrow, durationMs: Long, v
 /** Per-seat actions. The shared race only receives the consequences, never synthetic input. */
 internal class FlightMoves(private val rules: AppSettings, private val slot: Int) {
     private val body = BodyMotion()
+    private val takeoff = TrailTakeoff()
     private val tuning = rules.bodyMotionTuning.copy(sitDepth = rules.runnerDuckPercent / 100f)
     private var kick = TrailKick(rules.runnerKickPercent / 100f)
     private var handUp = false
@@ -88,6 +89,7 @@ internal class FlightMoves(private val rules: AppSettings, private val slot: Int
 
     fun clearInput() {
         body.clearMotion()
+        takeoff.reset()
         kick = TrailKick(rules.runnerKickPercent / 100f)
         handUp = false
         ready = false
@@ -95,6 +97,7 @@ internal class FlightMoves(private val rules: AppSettings, private val slot: Int
 
     fun calibrate(pose: MotionPose) {
         body.update(0L, pose, tuning, airborne = false)
+        takeoff.reset(pose)
         handUp = pose.throwHandRaised(rules.runnerHandHeightPercent / 100f)
     }
 
@@ -105,7 +108,7 @@ internal class FlightMoves(private val rules: AppSettings, private val slot: Int
         protectedMs = (protectedMs - dtMs).coerceAtLeast(0)
         reloadMs = (reloadMs - dtMs).coerceAtLeast(0)
         body.update(dtMs, pose, tuning, airborne)
-        if (body.takeoff) jumpLeft = jumpDuration
+        if (takeoff.update(dtMs, pose, body, tuning, rules.runnerJumpPercent / 100f, rules.mechanics, airborne, pushOnly = true)) jumpLeft = jumpDuration
         val raised = pose.throwHandRaised(rules.runnerHandHeightPercent / 100f)
         val foot = kick.update(dtMs, pose, body.torso)
         val fire = (if (byHand) raised && !handUp else foot) && !airborne && !diving
