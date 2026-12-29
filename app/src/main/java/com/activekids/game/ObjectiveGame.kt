@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import androidx.core.graphics.ColorUtils
 import com.activekids.audio.SoundFx
 import com.activekids.audio.VoiceCue
+import com.activekids.game.motion.CoasterCourse
 import com.activekids.game.motion.HorseJumpCourse
 import com.activekids.game.motion.MagicPianoLibrary
 import com.activekids.game.motion.TrailDashGame
@@ -154,7 +155,7 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
         GameKind.BUBBLE_POP -> ((tuned.roundSeconds - tuned.bubbleRiseSeconds / 2) * tuned.bubblesPerSecond).toInt()
         GameKind.TRAIL_DASH -> opportunities(ms(tuned.runnerApproachSeconds), ms(tuned.runnerSpacingSeconds + tuned.runnerCrossTrackExtraSeconds))
         GameKind.HORSE_JUMP -> (HorseJumpCourse.forRide(duration).size * 3).coerceAtLeast(1)
-        GameKind.COASTER_RUSH -> opportunities(4_200L, 3_700L) * 6
+        GameKind.COASTER_RUSH -> CoasterCourse.count(duration).toInt() * 3
         GameKind.FRUIT_NINJA -> opportunities(900L, 820L) * 4
         GameKind.SOCCER_GOALIE -> opportunities(1_800L, 1_450L) * 4
         GameKind.FLOOR_IS_LAVA -> opportunities(4_000L, 4_000L) * 4

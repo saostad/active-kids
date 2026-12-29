@@ -480,7 +480,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
             is CoasterRushGame -> {
                 val cue = game.activeCueForSim
                 val action = if (cue != null && cue.msUntilTarget <= 650L) cue.cue.action else null
-                val hipY = if (action == CoasterAction.DUCK) baseHipY + torso * 0.24f else baseHipY
+                val hipY = if (action == CoasterAction.DUCK) baseHipY + torso * 0.50f else baseHipY
                 val shiftX = when (action) {
                     CoasterAction.LEAN_LEFT -> -torso * 0.22f
                     CoasterAction.LEAN_RIGHT -> torso * 0.22f
@@ -495,6 +495,8 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                     Point(baseCx + shiftX + torso * 0.45f, wristY),
                     mirror,
                     shoulderShiftX = shiftX,
+                    leftFootTarget = Point(baseCx - torso * .28f - 18f, baseHipY + torso * 1.28f + 12f),
+                    rightFootTarget = Point(baseCx + torso * .28f + 18f, baseHipY + torso * 1.28f + 12f),
                 )
             }
             is FruitNinjaGame -> {

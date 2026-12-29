@@ -14,6 +14,69 @@ class PovAdventuresLogicTest {
     )
 
     @Test
+    fun partnersClearingTheSameTurnOnDifferentFramesShareOneStreakStep() {
+        val game = CoasterRushLogic(2)
+        val raised = neutralPose.copy(
+            left = neutralPose.left.copy(hand = Point(780f, 280f)),
+            right = neutralPose.right.copy(hand = Point(1100f, 280f)),
+        )
+        game.advance(3400, mapOf(0 to raised, 1 to neutralPose))
+        game.advance(200, mapOf(0 to neutralPose, 1 to raised))
+        assertEquals(1, game.cuesCleared)
+        assertEquals(1, game.streak)
+        assertEquals(1, game.doubleThrills)
+        game.advance(150, mapOf(0 to raised, 1 to raised))
+        assertTrue(game.events.isEmpty())
+    }
+
+    @Test
+    fun partnerLeavingAfterAClearDoesNotCollectADoubleBonusWhileAway() {
+        val game = CoasterRushLogic(2)
+        val raised = neutralPose.copy(
+            left = neutralPose.left.copy(hand = Point(780f, 280f)),
+            right = neutralPose.right.copy(hand = Point(1100f, 280f)),
+        )
+        game.advance(3300, mapOf(0 to neutralPose, 1 to raised))
+        val scores = game.advance(300, mapOf(0 to raised))
+        assertEquals(0, scores[1])
+        assertEquals(0, game.doubleThrills)
+        assertEquals(1, game.streak)
+    }
+
+    @Test
+    fun movingTheCameraDoesNotClearADuckButBendingBothKneesDoes() {
+        val game = CoasterRushLogic(motionTuning = DEFAULT_BODY_MOTION_TUNING.copy(sitDepth = .25f))
+        fun rider(drop: Float, shift: Float): MotionPose {
+            val pose = neutralPose
+            val y = pose.hipCenter.y + drop + shift
+            fun leg(x: Float) = Leg(Point(x, y), Point(x, 848f + drop / 2 + shift), Point(x, 1004f + shift))
+            fun arm(a: Arm) = a.copy(shoulder = a.shoulder.copy(y = y - pose.torsoHeight), hand = null)
+            return pose.copy(left = arm(pose.left), right = arm(pose.right), hipCenter = Point(960f, y),
+                leftLeg = leg(900f), rightLeg = leg(1020f))
+        }
+        repeat(116) { game.advance(100, mapOf(0 to rider(0f, 0f))) }
+        assertEquals(CoasterAction.DUCK, game.activeCue()?.cue?.action)
+        assertEquals(0, game.advance(100, mapOf(0 to rider(0f, 110f)))[0])
+        assertTrue(game.advance(100, mapOf(0 to rider(125f, 110f)))[0] > 0)
+    }
+
+    @Test
+    fun sameTurnReturnsAtExactlyTheSamePointOnEachLap() {
+        for (difficulty in GameDifficulty.entries) {
+            val game = CoasterRushLogic(1, difficulty)
+            val poses = mapOf(0 to neutralPose)
+            val actions = mutableMapOf<Long, CoasterAction>()
+            repeat(1000) {
+                game.advance(100, poses)
+                game.activeCue()?.cue?.let { actions[it.targetMs] = it.action }
+            }
+            val firstLap = actions.filterKeys { it < 47_200 }
+            assertTrue(firstLap.values.containsAll(CoasterAction.entries))
+            for ((time, action) in firstLap) assertEquals(action, actions[time + 47_200])
+        }
+    }
+
+    @Test
     fun coasterRushGradesAllActionsAwardsDoubleThrillAndChargesMisses() {
         val logic = CoasterRushLogic(playerCount = 2, difficulty = GameDifficulty.MEDIUM)
         logic.calibrate(0, neutralPose)

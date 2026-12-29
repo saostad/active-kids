@@ -12,6 +12,7 @@ import androidx.core.graphics.withSave
 import com.activekids.ActiveKidsApp
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
+import com.activekids.game.Palette
 import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.difficultyFor
@@ -33,7 +34,16 @@ internal class CoasterRushGame(
         )
 
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
-    private val logic = CoasterRushLogic(playerCount, settings.difficultyFor(GameKind.COASTER_RUSH))
+    private val logic = CoasterRushLogic(playerCount, settings.difficultyFor(GameKind.COASTER_RUSH),
+        settings.bodyMotionTuning.copy(sitDepth = settings.coasterDuckPercent / 100f))
+    private val art = CoasterRushAssets.load(context)
+    private val badgeRect = RectF()
+    private val present = BooleanArray(playerCount)
+    private val award = IntArray(playerCount)
+    private var showingResult = 0
+    private var preparingRide = false
+    override val waitingTitle get() = if (preparingRide) tr("Getting on board", "آماده شدن ترن") else super.waitingTitle
+    override val waitingCaption get() = if (preparingRide) countdownCaption else super.waitingCaption
     private val notices = (context?.applicationContext as? ActiveKidsApp)?.notices
     private var showingPracticeTrack = false
     private var videoPlayer: PovVideoPlayer? = context?.let {
@@ -41,12 +51,12 @@ internal class CoasterRushGame(
     }
 
     private var hasStartedPlay = false
-    private val lastPoses = arrayOfNulls<MotionPose>(2)
     private var missingMs = 0L
     private var videoTimeMs = 0L
     private var videoRemainder = 0.0
     private var lastWindowTickCue = -1
     private var cueResult = ""
+    private var resultOnLeft = false
     private var cueResultUntilMs = 0L
 
     override val firstPersonRideActive get() = hasStartedPlay && missingMs < TRACKING_GRACE_MS
@@ -77,16 +87,15 @@ internal class CoasterRushGame(
 
     override fun readyToPlay(poses: Map<Int, MotionPose>, dtMs: Long): Boolean {
         if (!hasStartedPlay) {
-            if (poses.isEmpty()) return false
+            preparingRide = videoPlayer?.preparing == true
+            if (preparingRide || poses.isEmpty()) return false
             for (i in 0 until playerCount) poses[i]?.let {
-                lastPoses[i] = it
                 logic.calibrate(i, it)
             }
             missingMs = 0L
             return true
         }
         return if (poses.isNotEmpty()) {
-            for (i in 0 until playerCount) poses[i]?.let { lastPoses[i] = it }
             missingMs = 0L
             true
         } else {
@@ -97,16 +106,19 @@ internal class CoasterRushGame(
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
         hasStartedPlay = true
-        val merged = buildMap {
-            for (i in 0 until playerCount) {
-                (poses[i] ?: lastPoses[i])?.let { put(i, it) }
-            }
+        // A missing seat cannot clear the next turn by holding its last known pose.
+        for (i in present.indices) present[i] = i in poses
+        val gained = logic.advance(dtMs, poses)
+        val number = logic.activeCue(LEAD_MS)?.cue?.number
+        if (number != null && number != showingResult) {
+            showingResult = number
+            award.fill(0)
         }
-        val gained = logic.advance(dtMs, merged)
         var anyScore = false
         for (i in 0 until playerCount) {
             if (gained[i] > 0) {
                 scores[i] += gained[i]
+                award[i] += gained[i]
                 anyScore = true
             }
         }
@@ -120,37 +132,27 @@ internal class CoasterRushGame(
         val cueState = logic.activeCue(LEAD_MS)
         if (cueState != null && cueState.inActionWindow && lastWindowTickCue != cueState.cue.number) {
             lastWindowTickCue = cueState.cue.number
-            cue(SoundFx.Sfx.TICK)
+            if (logic.events.isEmpty()) cue(SoundFx.Sfx.TICK)
         }
 
-        for (ev in logic.events) {
-            when (ev.type) {
-                CoasterEventType.CLEARED -> {
-                    cue(SoundFx.Sfx.COASTER_THRILL)
-                    cue(SoundFx.Sfx.PERFECT)
-                    cueResult = "${ev.action?.prompt ?: tr("Nice!", "عالی!")}  +${ev.points}"
-                    cueResultUntilMs = logic.elapsedMs + RESULT_MS
-                }
-                CoasterEventType.DOUBLE_THRILL -> {
-                    cue(SoundFx.Sfx.COASTER_DOUBLE)
-                    cue(SoundFx.Sfx.FEVER)
-                    cueResult = tr("Double thrill!  +${ev.points}", "هیجان دوتایی!  +${ev.points}")
-                    cueResultUntilMs = logic.elapsedMs + RESULT_MS
-                }
-                CoasterEventType.MISSED -> {
-                    cue(SoundFx.Sfx.COASTER_MISS)
-                    cueResult = tr("Move missed", "حرکت از دست رفت")
-                    cueResultUntilMs = logic.elapsedMs + RESULT_MS
-                }
-                CoasterEventType.STREAK_MILESTONE -> {
-                    cue(SoundFx.Sfx.FEVER)
-                    cueResult += "   ·   ${tr("${ev.streak} in a row", "${ev.streak} تا پشت سر هم")}"
-                }
-                CoasterEventType.HEART_RECOVERED -> {
-                    cue(SoundFx.Sfx.POWERUP)
-                    cueResult += "   ·   ${tr("Heart recovered", "یک قلب برگشت")}"
-                }
+        if (logic.events.isNotEmpty()) {
+            resultOnLeft = logic.events.first().action == CoasterAction.LEAN_LEFT
+            val double = logic.events.any { it.type == CoasterEventType.DOUBLE_THRILL }
+            val healed = logic.events.any { it.type == CoasterEventType.HEART_RECOVERED }
+            val missed = logic.events.any { it.type == CoasterEventType.MISSED }
+            cue(when {
+                healed -> SoundFx.Sfx.POWERUP
+                double -> SoundFx.Sfx.COASTER_DOUBLE
+                missed -> SoundFx.Sfx.COASTER_MISS
+                else -> SoundFx.Sfx.COASTER_THRILL
+            })
+            cueResult = when {
+                healed -> tr("Heart recovered", "یک قلب برگشت")
+                double -> tr("Together!", "با هم!")
+                missed -> tr("Move missed", "حرکت از دست رفت")
+                else -> tr("Nice move!", "آفرین!")
             }
+            cueResultUntilMs = logic.elapsedMs + RESULT_MS
         }
         return anyScore
     }
@@ -191,41 +193,54 @@ internal class CoasterRushGame(
     }
 
     private fun drawRideCue(canvas: Canvas) {
-        val activeCue = logic.activeCue(LEAD_MS)?.takeUnless { cue ->
-            (0 until playerCount).all { logic.isSlotClearedForCurrentCue(it) }
+        val active = logic.activeCue(LEAD_MS)?.takeIf {
+            present.indices.any { slot -> present[slot] && !logic.isSlotClearedForCurrentCue(slot) }
         }
-        val message = when {
-            activeCue != null -> {
-                val action = activeCue.cue.action
-                val teach = hints.show("coaster-move-$action", activeCue.cue)
-                val base = when {
-                    activeCue.inActionWindow && teach -> tr("${action.arrow}  ${action.prompt} now", "${action.arrow}  الان ${action.prompt}")
-                    activeCue.inActionWindow -> "${action.arrow}  ${action.shortLabel}"
-                    teach -> tr("Get ready   ·   ${action.prompt}", "آماده باش   ·   ${action.prompt}")
-                    else -> "${action.arrow}  ${action.shortLabel}"
-                }
-                if (playerCount > 1) {
-                    val done = (0 until playerCount).filter { logic.isSlotClearedForCurrentCue(it) }
-                    if (done.isNotEmpty()) "$base   ·   ${AppLocale.playerTag(done.first())} ✓" else base
-                } else {
-                    base
-                }
-            }
-            logic.elapsedMs < cueResultUntilMs && cueResult.isNotEmpty() -> cueResult
-            else -> return
-        }
+        if (active == null && logic.elapsedMs >= cueResultUntilMs) return
 
-        // Edge-only cue keeps the entire roller-coaster track unobstructed, identical to Horse Jump.
-        val accent = if (activeCue?.inActionWindow == true) 0xFFFFE29B.toInt() else Color.WHITE
-        val right = GameSpace.WIDTH - 44f
-        ArcadeArt.drawOutlinedText(canvas, message, right, 998f, 42f, accent, Paint.Align.RIGHT, outlineWidth = 6f)
-        if (activeCue != null) {
-            val progress = 1f - (activeCue.msUntilTarget.toFloat() / LEAD_MS).coerceIn(0f, 1f)
-            paint.color = 0xAA29251E.toInt()
-            val left = right - 280f
-            canvas.drawRoundRect(left, 1018f, right, 1028f, 5f, 5f, paint)
-            paint.color = accent
-            canvas.drawRoundRect(left, 1018f, left + (right - left) * progress, 1028f, 5f, 5f, paint)
+        // Keep the train in sight. The instruction sits on the side of the actual bank.
+        val action = active?.cue?.action
+        val left = if (action == CoasterAction.LEAN_LEFT || (action == null && resultOnLeft)) 44f else GameSpace.WIDTH - 524f
+        val right = left + 480f
+        val tint = action?.color ?: if (award.any { it > 0 }) 0xFF75F7C7.toInt() else 0xFFFFAA98.toInt()
+        paint.color = 0xE6111933.toInt()
+        canvas.drawRoundRect(left, 874f, right, 1038f, 34f, 34f, paint)
+        if (action != null) {
+            val teach = hints.show("coaster-move-$action", active.cue)
+            val icon = art.spriteFor(action)
+            val x = left + 79f
+            val size = if (active.inActionWindow) 66f else 51f
+            if (icon != null) {
+                badgeRect.set(x - size, 946f - size, x + size, 946f + size)
+                canvas.drawBitmap(icon, null, badgeRect, bitmapPaint)
+            } else ArcadeArt.drawOutlinedText(canvas, action.arrow, x, 966f, 64f, tint)
+            val label = when {
+                !teach -> action.arrow
+                active.inActionWindow -> action.prompt
+                else -> tr("Get ready", "آماده باش")
+            }
+            ArcadeArt.drawOutlinedText(canvas, label, left + 298f, 924f, 37f, tint, outlineWidth = 1f)
+            val span = right - left - 64f
+            paint.color = 0xFF525C7E.toInt()
+            canvas.drawRoundRect(left + 32f, 1003f, right - 32f, 1016f, 6f, 6f, paint)
+            paint.color = tint
+            canvas.drawRoundRect(left + 32f + active.opensAt * span, 1003f, right - 32f, 1016f, 6f, 6f, paint)
+            paint.color = Color.WHITE
+            canvas.drawCircle(left + 32f + span * active.progress, 1009f, 12f, paint)
+        } else {
+            ArcadeArt.drawOutlinedText(canvas, cueResult, left + 240f, 933f, 42f, tint, outlineWidth = 2f)
+        }
+        val n = present.count { it }
+        var column = 0
+        for (slot in present.indices) if (present[slot]) {
+            val x = (if (active != null) left + 298f else left + 240f) + (column++ - (n - 1) / 2f) * 148f
+            val y = if (active != null) 962f else 986f
+            val done = award[slot] > 0
+            paint.color = if (done) Palette.player(slot) else 0xFF333D5D.toInt()
+            canvas.drawRoundRect(x - 68f, y - 24f, x + 68f, y + 24f, 18f, 18f, paint)
+            val value = if (done) "+${AppLocale.num(award[slot])}" else action?.arrow ?: "—"
+            ArcadeArt.drawOutlinedText(canvas, "${AppLocale.playerTag(slot)}  $value", x, y + 10f, 28f,
+                if (done) 0xFF08112A.toInt() else Color.WHITE, outlineWidth = 0f)
         }
     }
 
@@ -251,7 +266,7 @@ internal class CoasterRushGame(
     companion object {
         const val VIDEO_ASSET = "pov_adventures/coaster_rush.mp4"
         /** 1.25× turns the 24 fps roller-coaster footage into a fast, smooth 30 fps ride. */
-        const val PLAYBACK_SPEED = 1.25f
+        const val PLAYBACK_SPEED = CoasterCourse.PLAYBACK_SPEED
         private const val CENTER_X = GameSpace.WIDTH / 2f
         private const val TRACKING_GRACE_MS = 1_500L
         private const val LEAD_MS = 2_200L

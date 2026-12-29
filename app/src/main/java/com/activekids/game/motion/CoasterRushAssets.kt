@@ -1,6 +1,8 @@
 package com.activekids.game.motion
 
 import com.activekids.game.DisplayFont
+import com.activekids.ActiveKidsApp
+import com.activekids.i18n.tr
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -60,7 +62,11 @@ internal class CoasterRushAssets(
 
         private fun decode(context: Context, name: String): Bitmap? = try {
             context.assets.open("coaster_rush/$name").use(BitmapFactory::decodeStream)
-        } catch (_: IOException) {
+                ?: throw IOException("Unreadable image")
+        } catch (e: IOException) {
+            (context.applicationContext as? ActiveKidsApp)?.notices?.fallback("coaster-icons",
+                tr("Coaster Rush is using simpler icons. Reinstall to restore them.", "نشانه‌های ترن ساده شده‌اند. برنامه را دوباره نصب کنید."),
+                "coaster-rush", "Load $name", e.javaClass.simpleName, "draw arrows")
             null
         }
 

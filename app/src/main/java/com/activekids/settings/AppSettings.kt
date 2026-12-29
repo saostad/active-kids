@@ -196,6 +196,7 @@ data class AppSettings(
     val segaSitDepthPercent: Float = 50f,
     val segaSpinDashDelayMs: Int = 200,
     val horseFenceCueSeconds: Float = 2.6f,
+    val coasterDuckPercent: Int = 25,
     val horseFootLiftPercent: Float = 10f,
     val horseFootConfirmSeconds: Float = 0.4f,
     val horseFootVisibility: Float = 0.2f,
@@ -1086,6 +1087,11 @@ object SettingSpecs {
             gameNumber("horseFootVisibility", "Foot tracking confidence", "How sure the camera must be about the ankles to measure a jump. Feet blur mid-jump, so this is lower than the general body-point setting.",
                 "اطمینان ردیابی پا", "میزان اطمینان دوربین به مچ پاها برای سنجش پرش. هنگام پرش پاها کمی تار می‌شوند، پس این مقدار کمتر است.",
                 0.05f..0.9f, 0.05f, "", { it.horseFootVisibility }, { s, v -> s.copy(horseFootVisibility = v) }),
+        )),
+        SettingSectionSpec("Coaster Rush", "Coaster Rush", "ترن هوایی", listOf(
+            gameNumber("coasterDuckPercent", "Duck depth", "How far to lower your hips relative to standing leg height.",
+                "عمق نشستن", "میزان پایین آمدن لگن نسبت به قد پا در حالت ایستاده.",
+                15f..55f, 5f, " %", { it.coasterDuckPercent.toFloat() }, { s, v -> s.copy(coasterDuckPercent = v.roundToInt()) }),
         )),
         SettingSectionSpec("Animal Safari", "Animal Safari", "سافاری حیوانات", listOf(
             gameNumber("safariStepSeconds", "Movement step time", "How long each part of a two-step gesture must match.",

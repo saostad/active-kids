@@ -43,6 +43,8 @@ internal data class CoasterCueState(
     val cue: CoasterCue,
     val msUntilTarget: Long,
     val inActionWindow: Boolean,
+    val progress: Float,
+    val opensAt: Float,
 )
 
 internal data class CoasterEvent(
@@ -53,6 +55,34 @@ internal data class CoasterEvent(
     val streak: Int = 0,
 )
 
+/** Choreography in playback time, aligned to the bends, overhead rails and crests
+ * of the 59-second course. The next lap starts at exactly 47.2 seconds. */
+internal object CoasterCourse {
+    const val PLAYBACK_SPEED = 1.25f
+    private const val LAP_MS = 47_200L
+    private val beats = listOf(
+        3_600L to CoasterAction.HANDS_UP,
+        8_400L to CoasterAction.LEAN_LEFT,
+        12_700L to CoasterAction.DUCK,
+        17_300L to CoasterAction.HANDS_UP,
+        22_600L to CoasterAction.LEAN_LEFT,
+        27_900L to CoasterAction.LEAN_RIGHT,
+        31_300L to CoasterAction.LEAN_LEFT,
+        35_300L to CoasterAction.LEAN_RIGHT,
+        38_500L to CoasterAction.DUCK,
+        41_600L to CoasterAction.LEAN_LEFT,
+        45_000L to CoasterAction.HANDS_UP,
+    )
+
+    fun cue(number: Int): CoasterCue {
+        val index = number - 1
+        val (at, action) = beats[index % beats.size]
+        return CoasterCue(number, action, at + index / beats.size * LAP_MS)
+    }
+
+    fun count(durationMs: Long) = durationMs / LAP_MS * beats.size + beats.count { it.first <= durationMs % LAP_MS }
+}
+
 /**
  * Pure game logic for Coaster Rush (1–2 Players): throw hands up on drops, lean left/right on
  * banked turns, and duck under low beams synced across the looping POV roller coaster ride.
@@ -60,12 +90,8 @@ internal data class CoasterEvent(
 internal class CoasterRushLogic(
     private val playerCount: Int = 1,
     difficulty: GameDifficulty = GameDifficulty.MEDIUM,
+    private val motionTuning: BodyMotionTuning = DEFAULT_BODY_MOTION_TUNING,
 ) {
-    private val cueIntervalMs: Long = when (difficulty) {
-        GameDifficulty.EASY -> 4_500L
-        GameDifficulty.MEDIUM -> 3_700L
-        GameDifficulty.HARD -> 3_000L
-    }
     private val earlyMs: Long = when (difficulty) {
         GameDifficulty.EASY -> 1_300L
         GameDifficulty.MEDIUM -> 1_050L
@@ -77,15 +103,11 @@ internal class CoasterRushLogic(
         GameDifficulty.HARD -> 650L
     }
 
-    private val baselineHipY = FloatArray(2) { Float.NaN }
-    private val baselineShoulderY = FloatArray(2) { Float.NaN }
-    private val torsoHeights = FloatArray(2) { 200f }
+    private val bodies = Array(2) { BodyMotion() }
     private val clearedCueInSlot = IntArray(2)
     private val _events = mutableListOf<CoasterEvent>()
 
-    private var currentCueIndex = 1
-    private var nextCueAtMs = 3_600L
-    private var currentCue: CoasterCue = CoasterCue(1, CoasterAction.HANDS_UP, nextCueAtMs)
+    private var currentCue = CoasterCourse.cue(1)
     private var anyClearedCurrentCue = false
     private var cleanForHeal = 0
 
@@ -131,16 +153,14 @@ internal class CoasterRushLogic(
         val remaining = currentCue.targetMs - elapsedMs
         if (remaining > leadMs) return null
         val inWindow = elapsedMs in (currentCue.targetMs - earlyMs)..(currentCue.targetMs + lateMs)
-        return CoasterCueState(currentCue, remaining, inWindow)
+        val duration = (leadMs + lateMs).toFloat()
+        return CoasterCueState(currentCue, remaining, inWindow, (leadMs - remaining) / duration,
+            ((leadMs - earlyMs) / duration).coerceAtLeast(0f))
     }
 
     fun calibrate(slot: Int, pose: MotionPose) {
         if (slot !in 0 until playerCount.coerceIn(1, 2)) return
-        if (!baselineHipY[slot].isFinite() || elapsedMs == 0L) {
-            baselineHipY[slot] = pose.hipCenter.y
-            baselineShoulderY[slot] = pose.shoulderCenter.y
-            torsoHeights[slot] = pose.torsoHeight.coerceAtLeast(1f)
-        }
+        if (!bodies[slot].anchored) bodies[slot].update(0, pose, motionTuning, airborne = false)
     }
 
     fun advance(dtMs: Long, poses: Map<Int, MotionPose>): IntArray {
@@ -156,7 +176,9 @@ internal class CoasterRushLogic(
         val count = playerCount.coerceIn(1, 2)
 
         for (i in 0 until count) {
-            poses[i]?.let { calibrate(i, it) }
+            val pose = poses[i]
+            if (pose == null) bodies[i].clearMotion()
+            else bodies[i].update(clampedDt, pose, motionTuning, airborne = false)
         }
 
         // Subtle live coaster banking and hands-up drop zoom feedback
@@ -173,7 +195,7 @@ internal class CoasterRushLogic(
         thrillZoom += (targetZoom - thrillZoom) * minOf(1f, dtSec * 5f)
 
         // Check miss boundary
-        if (elapsedMs > currentCue.targetMs + lateMs) {
+        while (elapsedMs > currentCue.targetMs + lateMs) {
             if (!anyClearedCurrentCue) {
                 collisions++
                 streak = 0
@@ -188,6 +210,8 @@ internal class CoasterRushLogic(
         val windowStart = currentCue.targetMs - earlyMs
         val windowEnd = currentCue.targetMs + lateMs
         if (elapsedMs in windowStart..windowEnd) {
+            val teamAlreadyScored = anyClearedCurrentCue
+            val teamStreak = if (teamAlreadyScored) streak else streak + 1
             var newClearsThisCue = 0
             for (slot in 0 until count) {
                 if (clearedCueInSlot[slot] == currentCue.number) continue
@@ -201,18 +225,18 @@ internal class CoasterRushLogic(
                     if (isPerfect) perfectCues++
                     thrillFlashMs = maxOf(thrillFlashMs, 380L)
                     val base = if (isPerfect) 3 else 2
-                    val pts = base + if (streak >= 3) 1 else 0
+                    val pts = base + if (teamStreak > 3) 1 else 0
                     gained[slot] += pts
                     _events += CoasterEvent(
                         type = CoasterEventType.CLEARED,
                         slot = slot,
                         action = currentCue.action,
                         points = pts,
-                        streak = streak + 1,
+                        streak = teamStreak,
                     )
                 }
             }
-            if (newClearsThisCue > 0) {
+            if (!teamAlreadyScored && newClearsThisCue > 0) {
                 streak++
                 bestStreak = maxOf(bestStreak, streak)
                 cuesCleared++
@@ -226,7 +250,7 @@ internal class CoasterRushLogic(
                     _events += CoasterEvent(CoasterEventType.HEART_RECOVERED)
                 }
             }
-            if (count >= 2 && newClearsThisCue > 0 &&
+            if (count >= 2 && newClearsThisCue > 0 && 0 in poses && 1 in poses &&
                 clearedCueInSlot[0] == currentCue.number && clearedCueInSlot[1] == currentCue.number
             ) {
                 doubleThrills++
@@ -237,29 +261,16 @@ internal class CoasterRushLogic(
             }
         }
 
-        // Smooth baseline adaptation when upright and idle
-        for (slot in 0 until count) {
-            val pose = poses[slot] ?: continue
-            if (!matchesAction(slot, pose, CoasterAction.DUCK)) {
-                val alpha = (clampedDt / 3_200f).coerceIn(0f, 0.03f)
-                baselineHipY[slot] += (pose.hipCenter.y - baselineHipY[slot]) * alpha
-                baselineShoulderY[slot] += (pose.shoulderCenter.y - baselineShoulderY[slot]) * alpha
-            }
-        }
-
         return gained
     }
 
     private fun advanceToNextCue() {
-        currentCueIndex++
-        nextCueAtMs += cueIntervalMs
-        val action = SEQUENCE[(currentCueIndex - 1) % SEQUENCE.size]
-        currentCue = CoasterCue(currentCueIndex, action, nextCueAtMs)
+        currentCue = CoasterCourse.cue(currentCue.number + 1)
         anyClearedCurrentCue = false
     }
 
     private fun matchesAction(slot: Int, pose: MotionPose, action: CoasterAction): Boolean {
-        val torso = torsoHeights[slot].coerceAtLeast(1f)
+        val torso = pose.torsoHeight.coerceAtLeast(1f)
         val lh = pose.left.hand
         val rh = pose.right.hand
         return when (action) {
@@ -271,24 +282,12 @@ internal class CoasterRushLogic(
             }
             CoasterAction.LEAN_LEFT -> pose.lean <= -0.10f
             CoasterAction.LEAN_RIGHT -> pose.lean >= 0.10f
-            CoasterAction.DUCK -> {
-                val hipDrop = (pose.hipCenter.y - baselineHipY[slot]) / torso
-                val shDrop = (pose.shoulderCenter.y - baselineShoulderY[slot]) / torso
-                hipDrop >= 0.11f || shDrop >= 0.12f
-            }
+            CoasterAction.DUCK -> bodies[slot].sitting
         }
     }
 
     private companion object {
         const val HEAL_STREAK = 4
         val MILESTONE_STREAKS = setOf(3, 6, 10, 15)
-        val SEQUENCE = listOf(
-            CoasterAction.HANDS_UP,
-            CoasterAction.LEAN_LEFT,
-            CoasterAction.LEAN_RIGHT,
-            CoasterAction.DUCK,
-            CoasterAction.HANDS_UP,
-            CoasterAction.LEAN_RIGHT,
-        )
     }
 }
