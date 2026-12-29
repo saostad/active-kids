@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -18,9 +19,6 @@ import com.activekids.game.GameSpace
 import com.activekids.game.ParticleStyle
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
-import com.activekids.pose.FrameTransform
-import com.activekids.pose.PoseLandmarks
-import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
 import kotlin.math.PI
 import kotlin.math.abs
@@ -31,13 +29,14 @@ import kotlin.random.Random
 
 internal enum class IceRowKind { NORMAL, GOLDEN_FISH, BOOST_GATE }
 
-internal enum class PenguinEvent { FISH, GOLDEN_FISH, BOOST_GATE, SNOWBANK }
+internal enum class PenguinEvent { FISH, GOLDEN_FISH, BOOST_GATE, SNOWBANK, HOP }
 
 internal data class IceRow(
     val fish: Int,
     val bank: Int,
     val arrives: Long,
     val kind: IceRowKind = IceRowKind.NORMAL,
+    val index: Int = 0,
 )
 
 internal class PenguinParadeLogic(
@@ -46,7 +45,25 @@ internal class PenguinParadeLogic(
     private val steerSpeed: Float,
     private val random: Random = Random.Default,
     private val enableSpecialRows: Boolean = false,
+    settings: AppSettings = AppSettings(),
 ) {
+    private val deadBand = settings.penguinNeutralPercent / 100f
+    private val boostGain = settings.penguinBoostPercent / 100f
+    private val boostMs = (settings.penguinBoostSeconds * 1000).toLong()
+    private val jumpMs = (settings.runnerJumpSeconds * 1000).toLong()
+    private var jumpUntil = 0L
+    val airborne get() = elapsed < jumpUntil
+    val jumpHeight: Float
+        get() {
+            if (!airborne) return 0f
+            val t = (jumpUntil - elapsed).toFloat() / jumpMs
+            return 4f * t * (1f - t)
+        }
+    var travelClock = 0f
+        private set
+    private var lastFish = 0
+    private var lastCrossing = 0f
+    private var moved = false
     private val pending = ArrayDeque<IceRow>()
     private val spacingMs = rowSpacingMs(travelMs, steerSpeed)
     val rows: Iterable<IceRow> get() = pending
@@ -81,68 +98,114 @@ internal class PenguinParadeLogic(
             else -> 1
         }
 
-    fun calibrate(lean: Float) {
-        if (pending.isEmpty() && elapsed == 0L) neutralLean = lean
-    }
+    init { planRows(0) }
 
-    fun progress(row: IceRow) = (1f - (row.arrives - elapsed).toFloat() / travelMs).coerceIn(0f, 1f)
-
-    fun advance(dt: Long, lean: Float): Int {
-        _events.clear()
-        val normLean = ((lean - neutralLean) / fullLean).coerceIn(-1f, 1f)
-        currentLeanInput = normLean
-        position = (position + normLean * steerSpeed * dt / 1000f).coerceIn(-1f, 1f)
-        elapsed += dt
-        if (boostRemainingMs > 0L) boostRemainingMs = (boostRemainingMs - dt).coerceAtLeast(0L)
-        if (slipRemainingMs > 0L) slipRemainingMs = (slipRemainingMs - dt).coerceAtLeast(0L)
-
-        while (next - travelMs <= elapsed) {
-            val fish = if (next == travelMs) 0 else random.nextInt(-1, 2)
-            val bank = listOf(-1, 0, 1).filter { it != fish }.random(random)
+    private fun planRows(end: Long) {
+        while (next - travelMs <= end) {
             val kind = when {
                 !enableSpecialRows || rowIndex < 2 -> IceRowKind.NORMAL
                 rowIndex % 6 == 5 -> IceRowKind.BOOST_GATE
                 rowIndex % 4 == 3 -> IceRowKind.GOLDEN_FISH
                 else -> IceRowKind.NORMAL
             }
-            pending.addLast(IceRow(fish, bank, next, kind))
+            // With slow steering a full-width reversal may take longer than the visible approach.
+            // Alternate through the centre in that case. Gold appears only on the outside lanes.
+            val canReverse = steerSpeed * travelMs * .75f / 1000f >= 2f - ITEM_HALF_WIDTH
+            val fish = when {
+                rowIndex == 0 -> 0
+                lastFish == 0 -> if (random.nextBoolean()) 1 else -1
+                !canReverse -> 0
+                kind == IceRowKind.GOLDEN_FISH || random.nextBoolean() -> -lastFish
+                else -> 0
+            }
+            val bank = if (rowIndex > 0 && rowIndex % 3 == 2) lastFish
+                else (-1..1).filter { it != fish }.random(random)
+            pending.addLast(IceRow(fish, bank, next, kind, rowIndex))
+            lastFish = fish
             rowIndex++
             next += spacingMs
         }
+    }
+
+    fun calibrate(lean: Float) {
+        if (elapsed == 0L) neutralLean = lean
+    }
+
+    fun progress(row: IceRow) = (1f - (row.arrives - elapsed).toFloat() / travelMs).coerceIn(0f, 1f)
+
+    fun advance(dt: Long, lean: Float, takeoff: Boolean = false): Int {
+        _events.clear()
+        if (dt <= 0L) return 0
+        val offset = lean - neutralLean
+        val base = (offset / fullLean).coerceIn(-1f, 1f)
+        val blend = if (deadBand == 0f) 1f else
+            ((abs(offset) - deadBand) / minOf(deadBand, fullLean - deadBand)).coerceIn(0f, 1f)
+        currentLeanInput = base * blend
+        if (takeoff && !airborne) jumpUntil = elapsed + jumpMs
+        val end = elapsed + dt
+        planRows(end)
         var collected = 0
-        while (pending.isNotEmpty() && pending.first().arrives <= elapsed) {
+        while (pending.isNotEmpty() && pending.first().arrives <= end) {
             val row = pending.removeFirst()
-            if (abs(position - row.fish) <= ITEM_HALF_WIDTH) {
-                streak++
-                bestStreak = maxOf(bestStreak, streak)
-                when (row.kind) {
-                    IceRowKind.NORMAL -> {
-                        collected += 1
-                        _events += PenguinEvent.FISH
-                    }
-                    IceRowKind.GOLDEN_FISH -> {
-                        collected += 3
-                        _events += PenguinEvent.GOLDEN_FISH
-                    }
-                    IceRowKind.BOOST_GATE -> {
-                        collected += 2
-                        boostRemainingMs = 3500L
-                        _events += PenguinEvent.BOOST_GATE
+            skate(row.arrives - elapsed)
+            val atFish = abs(position - row.fish) <= ITEM_HALF_WIDTH
+            val atBank = abs(position - row.bank) <= ITEM_HALF_WIDTH
+            when {
+                atFish && (row.arrives == travelMs || moved) -> {
+                    streak++
+                    bestStreak = maxOf(bestStreak, streak)
+                    when (row.kind) {
+                        IceRowKind.NORMAL -> {
+                            collected++
+                            _events += PenguinEvent.FISH
+                        }
+                        IceRowKind.GOLDEN_FISH -> {
+                            collected += 3
+                            _events += PenguinEvent.GOLDEN_FISH
+                        }
+                        IceRowKind.BOOST_GATE -> {
+                            collected += 2
+                            boostRemainingMs = boostMs
+                            _events += PenguinEvent.BOOST_GATE
+                        }
                     }
                 }
+                atBank && jumpHeight * HOP_HEIGHT >= BANK_HEIGHT -> {
+                    collected++
+                    _events += PenguinEvent.HOP
+                }
+                atBank -> {
+                    snowbanks++
+                    streak = 0
+                    slipRemainingMs = 550L
+                    boostRemainingMs = 0L
+                    _events += PenguinEvent.SNOWBANK
+                }
+                else -> streak = 0
             }
-            if (abs(position - row.bank) <= ITEM_HALF_WIDTH) {
-                snowbanks++
-                streak = 0
-                slipRemainingMs = 550L
-                _events += PenguinEvent.SNOWBANK
-            }
+            lastCrossing = position
+            moved = false
         }
+        skate(end - elapsed)
         return collected
+    }
+
+    private fun skate(dt: Long) {
+        val boosted = minOf(boostRemainingMs, dt)
+        val effectiveTime = dt + boosted * boostGain
+        position = (position + currentLeanInput * steerSpeed * effectiveTime / 1000f).coerceIn(-1f, 1f)
+        travelClock += effectiveTime
+        moved = moved || abs(position - lastCrossing) >= ITEM_HALF_WIDTH
+        boostRemainingMs -= boosted
+        slipRemainingMs = (slipRemainingMs - dt).coerceAtLeast(0L)
+        elapsed += dt
     }
 
     companion object {
         const val ITEM_HALF_WIDTH = 0.37f
+        const val HOP_HEIGHT = 218f
+        // The occupied ridge is the solid lower section of the snowbank at the contact line.
+        const val BANK_HEIGHT = 108f
 
         // A player has time to notice the next row and get across the whole slide.
         fun rowSpacingMs(travelMs: Long, steerSpeed: Float): Long =
@@ -156,7 +219,9 @@ internal class PenguinParadeGame(
     context: Context? = null,
 ) : TimedMotionGame(settings.copy(maxPlayers = 1), sound) {
     override val kind = GameKind.PENGUIN_PARADE
-    override val scoreSound = SoundFx.Sfx.COLLECT
+    override val scoreSound: SoundFx.Sfx? = null
+    private val body = BodyMotion()
+    private val motionTuning = settings.bodyMotionTuning
     override val countdownCaption
         get() = tr(
             "Stand upright to set your balance",
@@ -167,6 +232,7 @@ internal class PenguinParadeGame(
         settings.penguinLeanPercent / 100f,
         settings.penguinSteerSpeed,
         enableSpecialRows = true,
+        settings = settings,
     )
     override val mistakes get() = slope.snowbanks
     override val streak get() = slope.streak
@@ -178,12 +244,14 @@ internal class PenguinParadeGame(
     /** Fruit Punch-style see-through ice chute under an arctic-night wash, so the skeleton reads over the pale ice. */
     private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x061226, topAlpha = 0x30, bottomAlpha = 0x80, edgeAlpha = 0x90)
     private val shapes = PartyCanvas()
+    private val cell = Rect()
+    private var bankAngle = 0f
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val chutePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val normalChuteShader = LinearGradient(
         0f, CHUTE_TOP_Y, 0f, GameSpace.HEIGHT,
-        intArrayOf(0x4C1D4ED8, 0x6A38BDF8.toInt(), 0x7EBAE6FD),
+        intArrayOf(0x121D4ED8, 0x2038BDF8, 0x28BAE6FD),
         floatArrayOf(0f, 0.55f, 1f),
         Shader.TileMode.CLAMP,
     )
@@ -246,67 +314,51 @@ internal class PenguinParadeGame(
 
     private var snowTimerMs = 0L
     private var hasStartedPlay = false
-    private var lastPose: MotionPose? = null
     private var missingMs = 0L
-    private var lastTorsoHeight = 0f
 
+    internal val timeForSim get() = playTimeMs
     internal val pendingRows: Iterable<IceRow> get() = slope.rows
     internal val penguinPosition: Float get() = slope.position
     internal val neutralLean: Float get() = slope.neutralLean
 
-    override fun extractPose(player: TrackedPlayer, transform: FrameTransform, visibility: Float): MotionPose? {
-        val primary = player.motionPose(transform, visibility)
-        if (primary != null) {
-            lastTorsoHeight = primary.torsoHeight
-            return primary
-        }
-        val relaxed = player.motionPose(transform, (visibility * 0.45f).coerceAtMost(0.25f))
-        if (relaxed != null) {
-            lastTorsoHeight = relaxed.torsoHeight
-            return relaxed
-        }
-        if (lastTorsoHeight <= 0f) return null
-        val fallbackVis = (visibility * 0.5f).coerceAtMost(0.25f)
-        fun pt(index: Int): Point? = player.landmarks.getOrNull(index)
-            ?.takeIf { it.visibility >= fallbackVis && it.x.isFinite() && it.y.isFinite() }
-            ?.let { Point(transform.mapX(it.x), transform.mapY(it.y)) }
-        val ls = pt(PoseLandmarks.LEFT_SHOULDER) ?: return null
-        val rs = pt(PoseLandmarks.RIGHT_SHOULDER) ?: return null
-        val hip = Point((ls.x + rs.x) * 0.5f, (ls.y + rs.y) * 0.5f + lastTorsoHeight)
-        val left = Arm(ls, pt(PoseLandmarks.LEFT_WRIST), pt(PoseLandmarks.LEFT_ELBOW))
-        val right = Arm(rs, pt(PoseLandmarks.RIGHT_WRIST), pt(PoseLandmarks.RIGHT_ELBOW))
-        return if (ls.x <= rs.x) MotionPose(left, right, hip, lastTorsoHeight) else MotionPose(right, left, hip, lastTorsoHeight)
-    }
-
     override fun readyToPlay(poses: Map<Int, MotionPose>, dtMs: Long): Boolean {
-        val pose = poses[0]
+        val pose = poses[0]?.takeIf { it.measuredTorso }
         if (pose != null) {
-            lastPose = pose
             missingMs = 0L
             slope.calibrate(pose.lean)
+            if (!body.anchored) body.update(0, pose, motionTuning, false)
             return true
         }
-        if (!hasStartedPlay || lastPose == null) return false
+        if (!hasStartedPlay) return false
         missingMs += dtMs
         return missingMs < TRACKING_GRACE_MS
     }
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
         hasStartedPlay = true
-        val pose = poses[0] ?: lastPose ?: return false
+        val pose = poses[0]?.takeIf { it.measuredTorso }
+        if (pose != null) body.update(dtMs, pose, motionTuning, slope.airborne)
+        else body.clearMotion()
         snowTimerMs += dtMs
         if (snowTimerMs >= 140L) {
             snowTimerMs = 0L
             val sx = ((playTimeMs * 7) % 1860L) + 30f
             fx.ambientDrop(sx, 160f, ParticleStyle.SNOW, Color.WHITE, vx = -22f, vy = 120f, size = 10f, lifeMs = 2400L)
         }
-        val gained = slope.advance(dtMs, pose.lean)
+        val gained = slope.advance(dtMs, pose?.lean ?: slope.neutralLean, pose != null && body.takeoff)
+        bankAngle += (slope.currentLeanInput - bankAngle) * (1f - kotlin.math.exp(-dtMs / 88f))
         scores[0] += gained
 
-        val px = GameSpace.WIDTH / 2f + slope.position * 430f
+        val px = GameSpace.WIDTH / 2f + slope.position * CONTACT_SPAN
         for (ev in slope.events) {
             when (ev) {
+                PenguinEvent.HOP -> {
+                    cue(SoundFx.Sfx.JUMP)
+                    fx.burst(px, 840f, ParticleStyle.SNOW, 12, Color.WHITE, 280f, 11f)
+                    fx.popup("+1", px, 618f, 0xFFA5F3FC.toInt(), 46f)
+                }
                 PenguinEvent.FISH -> {
+                    cue(SoundFx.Sfx.COLLECT)
                     fx.burst(px, 860f, ParticleStyle.BUBBLE_DROP, 8, 0xFFFFA36B.toInt(), 240f, 12f)
                     fx.popup("+1", px, 745f, 0xFFFFB870.toInt(), 42f)
                 }
@@ -317,12 +369,10 @@ internal class PenguinParadeGame(
                 }
                 PenguinEvent.BOOST_GATE -> {
                     cue(SoundFx.Sfx.POWERUP)
-                    fx.flash(0xFF2DD4BF.toInt(), 75, 200L)
                     fx.confettiShower(GameSpace.WIDTH, 20)
                     fx.popup(tr("AURORA BOOST +2!", "شتاب شفق +۲!"), px, 725f, 0xFF5EEAD4.toInt(), 54f, 950L)
                 }
                 PenguinEvent.SNOWBANK -> {
-                    fx.shake(14f, 240L)
                     fx.burst(px, 880f, ParticleStyle.SNOW, 16, Color.WHITE, 340f, 15f)
                     fx.popup(tr("BRR! SNOWBANK!", "وای! توده برف!"), px, 745f, 0xFFFCA5A5.toInt(), 46f)
                 }
@@ -334,15 +384,15 @@ internal class PenguinParadeGame(
     override fun drawPlay(canvas: Canvas) {
         val cx = GameSpace.WIDTH / 2f
         val nowMs = playTimeMs
-        val t = (nowMs % 6000L) / 6000f
-        val edgeScroll = (playTimeMs % 1200L) / 1200f
-
-        // Translucent Arctic ambient framing & subtle aurora ribbons so the live camera and skeletons remain clearly visible
-        val accent = if (slope.boostActive) 0xFF2DD4BF.toInt() else kind.accentColor
-        ArcadeArt.drawAmbientVignette(canvas, 0x580A1B38, 0x6C0B2239, accent)
-        drawAurora(canvas, t)
-        stage.scenery(canvas) { drawGlacierChute(canvas, cx, edgeScroll) }
+        val edgeScroll = (slope.travelClock % 1200f) / 1200f
+        assets.fjord?.let { ice ->
+            bitmapPaint.alpha = stage.sceneryAlpha
+            drawRect.set(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)
+            canvas.drawBitmap(ice, null, drawRect, bitmapPaint)
+            bitmapPaint.alpha = 255
+        }
         stage.shade(canvas)
+        drawGlacierChute(canvas, cx, edgeScroll)
         drawHintBanner(canvas, cx)
         drawRowItems(canvas, cx, nowMs)
         drawPenguinHero(canvas, cx, nowMs)
@@ -360,21 +410,17 @@ internal class PenguinParadeGame(
         chutePaint.shader = if (slope.boostActive) boostChuteShader else normalChuteShader
         canvas.drawPath(path, chutePaint)
 
-        // Subtle frosted active-lane highlight so players feel lane alignment immediately
-        val activeLane = when {
-            slope.position < -0.34f -> -1
-            slope.position > 0.34f -> 1
-            else -> 0
-        }
-        val laneStart = when (activeLane) { -1 -> -0.96f; 0 -> -0.34f; else -> 0.36f }
-        val laneEnd = when (activeLane) { -1 -> -0.36f; 0 -> 0.34f; else -> 0.96f }
+        // Project the real continuous collision corridor. A small lean no longer switches
+        // the highlighted lane a third of a screen before the penguin reaches it.
+        val left = slope.position - PenguinParadeLogic.ITEM_HALF_WIDTH
+        val right = slope.position + PenguinParadeLogic.ITEM_HALF_WIDTH
         lanePath.rewind()
-        lanePath.moveTo(cx + laneStart * 255f, CHUTE_TOP_Y)
-        lanePath.lineTo(cx + laneEnd * 255f, CHUTE_TOP_Y)
-        lanePath.lineTo(cx + laneEnd * 698f, GameSpace.HEIGHT)
-        lanePath.lineTo(cx + laneStart * 698f, GameSpace.HEIGHT)
+        lanePath.moveTo(cx + left * TOP_SPAN, CHUTE_TOP_Y)
+        lanePath.lineTo(cx + right * TOP_SPAN, CHUTE_TOP_Y)
+        lanePath.lineTo(cx + right * CONTACT_SPAN, CONTACT_Y)
+        lanePath.lineTo(cx + left * CONTACT_SPAN, CONTACT_Y)
         lanePath.close()
-        laneHighlightPaint.color = if (slope.boostActive) 0x3A99F6E4 else 0x2CFFFFFF
+        laneHighlightPaint.color = if (slope.boostActive) 0x5999F6E4 else 0x26FFFFFF
         canvas.drawPath(lanePath, laneHighlightPaint)
 
         // Scrolling glossy white ice sheen bands inside the chute
@@ -407,8 +453,8 @@ internal class PenguinParadeGame(
                 val d1 = p1 * p1
                 val y0 = CHUTE_TOP_Y + d0 * (GameSpace.HEIGHT - CHUTE_TOP_Y)
                 val y1 = CHUTE_TOP_Y + d1 * (GameSpace.HEIGHT - CHUTE_TOP_Y)
-                val w0 = 250f + d0 * 440f
-                val w1 = 250f + d1 * 440f
+                val w0 = CHUTE_TOP_HALF + d0 * (CHUTE_BOT_HALF - CHUTE_TOP_HALF)
+                val w1 = CHUTE_TOP_HALF + d1 * (CHUTE_BOT_HALF - CHUTE_TOP_HALF)
                 dividerPaint.strokeWidth = 3f + p0 * 5f
                 canvas.drawLine(cx + div * w0, y0, cx + div * w1, y1, dividerPaint)
             }
@@ -424,8 +470,8 @@ internal class PenguinParadeGame(
         for (i in 0..4) {
             val depth = (i + edgeScroll) / 5f
             val sq = depth * depth
-            val y = 450f + sq * 600f
-            val railSpread = 266f + sq * 452f
+            val y = CHUTE_TOP_Y + sq * (GameSpace.HEIGHT - CHUTE_TOP_Y)
+            val railSpread = CHUTE_TOP_HALF + sq * (CHUTE_BOT_HALF - CHUTE_TOP_HALF)
             val tick = 10f + depth * 18f
             shapes.line(canvas, 0x82E0F2FE.toInt(), Point(cx - railSpread, y), Point(cx - railSpread - tick, y + tick * 0.45f), 4f + depth * 4f)
             shapes.line(canvas, 0x82E0F2FE.toInt(), Point(cx + railSpread, y), Point(cx + railSpread + tick, y + tick * 0.45f), 4f + depth * 4f)
@@ -433,8 +479,9 @@ internal class PenguinParadeGame(
     }
 
     private fun drawHintBanner(canvas: Canvas, cx: Float) {
-        val alphaFrac = 1f - ((playTimeMs - 5_000f) / 2_000f).coerceIn(0f, 1f)
-        if (alphaFrac <= 0.02f) return
+        val row = slope.rows.firstOrNull() ?: return
+        if (!hints.show("ice-steer", row.arrives)) return
+        val alphaFrac = (1f - slope.progress(row) * slope.progress(row)).coerceIn(0f, 1f)
         val bgAlpha = (0xBE * alphaFrac).toInt().coerceIn(0, 255)
         val borderAlpha = (0xCC * alphaFrac).toInt().coerceIn(0, 255)
         val textAlpha = (255 * alphaFrac).toInt().coerceIn(0, 255)
@@ -449,7 +496,7 @@ internal class PenguinParadeGame(
         )
         ArcadeArt.drawOutlinedText(
             canvas,
-            tr("Lean left or right to steer toward fish!", "به چپ یا راست خم شو تا ماهی‌ها را بگیری!"),
+            tr("Lean for fish. Hop over snow!", "برای ماهی خم شو، از روی برف بپر!"),
             cx, 211f, 34f,
             (textAlpha shl 24) or 0xFFFFFF,
             outlineColor = (textAlpha shl 24) or 0x081326,
@@ -464,13 +511,25 @@ internal class PenguinParadeGame(
             val row = rowList[i]
             val rowT = slope.progress(row)
             val depth = rowT * rowT
-            val y = 425f + depth * 510f
-            val span = 210f + depth * 225f
+            val y = CHUTE_TOP_Y + depth * (CONTACT_Y - CHUTE_TOP_Y)
+            val span = TOP_SPAN + depth * (CONTACT_SPAN - TOP_SPAN)
             val radius = span * PenguinParadeLogic.ITEM_HALF_WIDTH * (0.45f + 0.34f * depth)
             val targetX = cx + span * row.fish
             val bankX = cx + span * row.bank
 
             drawSnowbank(canvas, bankX, y, radius)
+            if (row == rowList.first()) {
+                // Two projected marks remain readable even with the skeleton over the centre.
+                val landing = cx + row.fish * CONTACT_SPAN
+                val aligned = abs(slope.position - row.fish) <= PenguinParadeLogic.ITEM_HALF_WIDTH
+                dividerPaint.color = if (aligned) 0xFF7CFBCD.toInt() else 0xFFFFD373.toInt()
+                dividerPaint.strokeWidth = 8f
+                for (side in SIDES) {
+                    val tip = landing + side * (CONTACT_SPAN * PenguinParadeLogic.ITEM_HALF_WIDTH)
+                    canvas.drawLine(tip, CONTACT_Y, tip + side * 21f, CONTACT_Y - 24f, dividerPaint)
+                    canvas.drawLine(tip, CONTACT_Y, tip + side * 28f, CONTACT_Y + 14f, dividerPaint)
+                }
+            }
 
             val phase = (row.arrives % 10_000L) * 0.002f
             when (row.kind) {
@@ -562,21 +621,23 @@ internal class PenguinParadeGame(
     }
 
     private fun drawBoostGate(canvas: Canvas, x: Float, y: Float, radius: Float, depth: Float, timeSec: Float, showLabel: Boolean) {
-        val pulse = 1f + sin(timeSec * 8f) * 0.07f
-        ringPaint.color = 0x665EEAD4
-        ringPaint.strokeWidth = (6f + depth * 6f)
-        canvas.drawCircle(x, y, radius * 1.12f * pulse, ringPaint)
-
-        val bmp = assets.boostGate
-        if (bmp != null) {
-            val aspect = bmp.height.toFloat() / bmp.width.coerceAtLeast(1)
-            val w = radius * 2.40f * pulse
-            val h = w * aspect
-            drawRect.set(x - w * 0.5f, y - h * 0.54f, x + w * 0.5f, y + h * 0.46f)
-            canvas.drawBitmap(bmp, null, drawRect, bitmapPaint)
-        } else {
-            shapes.ring(canvas, 0xFF2DD4BF.toInt(), Point(x, y), radius * 0.95f * pulse, 9f + depth * 8f)
-            shapes.circle(canvas, 0x445EEAD4, Point(x, y), radius * 0.82f * pulse)
+        val pulse = .9f + .1f * sin(timeSec * 8f)
+        for (i in 0..2) {
+            val lineY = y + radius * (.46f - i * .44f)
+            val width = radius * (.94f - i * .09f) * pulse
+            path.rewind()
+            path.moveTo(x - width, lineY)
+            path.lineTo(x, lineY - radius * .3f)
+            path.lineTo(x + width, lineY)
+            path.lineTo(x + width, lineY + radius * .21f)
+            path.lineTo(x, lineY - radius * .09f)
+            path.lineTo(x - width, lineY + radius * .21f)
+            path.close()
+            paint.color = if (i == 1) Color.WHITE else 0xFF37F4D5.toInt()
+            canvas.drawPath(path, paint)
+            dividerPaint.color = 0xEB024C57.toInt()
+            dividerPaint.strokeWidth = 2f + 2f * depth
+            canvas.drawPath(path, dividerPaint)
         }
         if (showLabel) ArcadeArt.drawDisplayText(canvas, tr("BOOST +2", "شتاب +۲"), x, y + radius * 0.72f + 12f, 15f + depth * 17f, 0xFF99F6E4.toInt(), outlineWidth = 3.5f)
     }
@@ -764,43 +825,51 @@ internal class PenguinParadeGame(
     }
 
     private fun drawPenguinHero(canvas: Canvas, cx: Float, nowMs: Long) {
-        val px = cx + slope.position * 430f
-        val py = 910f
-        val lean = slope.currentLeanInput
-        val tiltDeg = lean * 22f + (if (slope.slipRemainingMs > 0L) sin(playTimeMs / 45f) * 18f else 0f)
-        val bounce = sin(nowMs / 130f) * 4f
+        val px = cx + slope.position * CONTACT_SPAN
+        val height = slope.jumpHeight
+        val py = CONTACT_Y - height * PenguinParadeLogic.HOP_HEIGHT
+        val lean = bankAngle
+        val tilt = lean * 7f + (if (slope.slipRemainingMs > 0L) sin(nowMs / 52f) * 14f else 0f)
+        val half = 100f * (1f - .5f * height)
+        shadowPaint.color = Color.argb((118 - height * 76).toInt(), 5, 28, 63)
+        canvas.drawOval(px - half, CONTACT_Y + 50f, px + half, CONTACT_Y + 88f, shadowPaint)
 
-        // Dynamic carving snow-powder wake (heavier on the outer edge while steering)
-        val leftSpray = 1f + (-lean).coerceAtLeast(0f) * 0.65f
-        val rightSpray = 1f + lean.coerceAtLeast(0f) * 0.65f
-        shadowPaint.color = 0x440B1E38
-        shadowRect.set(px - 108f, py + 52f, px + 108f, py + 92f)
-        canvas.drawOval(shadowRect, shadowPaint)
-
-        shapes.circle(canvas, 0xD8FFFFFF.toInt(), Point(px - 68f * leftSpray, py + 56f), 20f * leftSpray)
-        shapes.circle(canvas, 0x90E0F2FE.toInt(), Point(px - 102f * leftSpray, py + 72f), 14f * leftSpray)
-        shapes.circle(canvas, 0xD8FFFFFF.toInt(), Point(px + 68f * rightSpray, py + 56f), 20f * rightSpray)
-        shapes.circle(canvas, 0x90E0F2FE.toInt(), Point(px + 102f * rightSpray, py + 72f), 14f * rightSpray)
-
-        if (slope.boostActive) {
-            shadowPaint.color = 0x542DD4BF
-            canvas.drawCircle(px, py - 8f, 138f, shadowPaint)
-            ringPaint.color = 0xB899F6E4.toInt()
-            ringPaint.strokeWidth = 5f
-            canvas.drawCircle(px, py - 8f, 126f, ringPaint)
+        // Fan of airborne powder pushed out by the runner's contact with the ice.
+        if (!slope.airborne) {
+            for (side in SIDES) {
+                val force = 1f + (side * lean).coerceAtLeast(0f)
+                for (i in 0..5) {
+                    val t = ((slope.travelClock / 370f + i / 6f) % 1f)
+                    val x = px + side * (56f + 48f * t * force)
+                    val y = py + 52f + t * 48f - t * (1f - t) * 81f * force
+                    paint.color = Color.argb(((1f - t) * 190).toInt(), 215, 248, 255)
+                    canvas.drawCircle(x, y, (1f - t) * 12f + 3f, paint)
+                }
+            }
         }
-
+        if (slope.boostActive) {
+            dividerPaint.color = 0xCC5AFDE4.toInt()
+            dividerPaint.strokeWidth = 9f
+            for (side in SIDES) canvas.drawLine(px + side * 50, py + 35f, px + side * 78 - lean * 95f, 1080f, dividerPaint)
+        }
+        val frame = when {
+            slope.airborne -> 4
+            abs(lean) < .20f -> 1
+            slope.boostActive || abs(lean) > .8f -> if (lean < 0f) 3 else 5
+            else -> if (lean < 0f) 0 else 2
+        }
         canvas.save()
-        canvas.translate(px, py + bounce)
-        canvas.rotate(tiltDeg)
-
-        val bmp = assets.penguinHero
-        if (bmp != null) {
-            val aspect = bmp.height.toFloat() / bmp.width.coerceAtLeast(1)
-            val w = 248f
-            val h = w * aspect
-            drawRect.set(-w * 0.5f, -12f - h * 0.5f, w * 0.5f, -12f + h * 0.5f)
-            canvas.drawBitmap(bmp, null, drawRect, bitmapPaint)
+        canvas.translate(px, py - 10f)
+        canvas.rotate(tilt)
+        val sheet = assets.slides
+        if (sheet != null) {
+            val side = sheet.width / 3
+            val x = frame % 3 * side
+            val y = frame / 3 * side
+            cell.set(x, y, x + side, y + side)
+            val radius = 124f + 9f * height
+            drawRect.set(-radius, -radius, radius, radius)
+            canvas.drawBitmap(sheet, cell, drawRect, bitmapPaint)
         } else {
             drawPenguinVector(canvas, nowMs)
         }
@@ -875,30 +944,15 @@ internal class PenguinParadeGame(
         canvas.drawCircle(puckX, gaugeY, 4.5f, meterPaint)
     }
 
-    private fun drawAurora(canvas: Canvas, t: Float) {
-        for (band in 0..2) {
-            path.rewind()
-            path.moveTo(0f, 150f + band * 26f)
-            for (step in 0..6) {
-                val x = step * (GameSpace.WIDTH / 6f)
-                val y = 140f + band * 26f + sin(t * 2f * PI.toFloat() + step * 0.9f + band) * 26f
-                path.lineTo(x, y)
-            }
-            path.lineTo(GameSpace.WIDTH, 275f)
-            path.lineTo(0f, 275f)
-            path.close()
-            paint.color = AURORA_COLORS[band]
-            canvas.drawPath(path, paint)
-        }
-    }
-
     private companion object {
         const val TRACKING_GRACE_MS = 900L
-        const val CHUTE_TOP_Y = 435f
+        const val CHUTE_TOP_Y = 492f
+        const val TOP_SPAN = 157f
+        const val CONTACT_SPAN = 430f
+        const val CONTACT_Y = 910f
         const val CHUTE_TOP_HALF = 260f
         const val CHUTE_BOT_HALF = 710f
         val LANE_DIVS = floatArrayOf(-0.35f, 0.35f)
         val SIDES = intArrayOf(-1, 1)
-        val AURORA_COLORS = intArrayOf(0x282DD4BF, 0x2438BDF8, 0x20A78BFA)
     }
 }

@@ -93,6 +93,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
     private val flightGates = IntArray(4)
     private val trailBody = Array(4) { Glide() to Glide() }
     private val meteorBodyCx = FloatArray(4) { GameSpace.WIDTH / 2f }
+    private var penguinHopAt = -1000L
     private val lavaBodyCx = FloatArray(4) { Float.NaN }
     private val volleyBodyCx = FloatArray(4) { Float.NaN }
     private val bubbleBodyCx = FloatArray(4) { Float.NaN }
@@ -119,6 +120,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
     fun start(players: Int = 1, testRoster: Boolean = false, seats: Int = players) {
         playerCount = players.coerceIn(1, 4)
         this.seats = seats.coerceIn(1, 4)
+        penguinHopAt = -1000L
         lavaBodyCx.fill(Float.NaN)
         volleyBodyCx.fill(Float.NaN)
         bubbleBodyCx.fill(Float.NaN)
@@ -715,12 +717,17 @@ class VirtualPoseDriver(private val engine: GameEngine) {
             }
             is PenguinParadeGame -> {
                 val nextRow = game.pendingRows.firstOrNull()
-                val desiredX = nextRow?.fish?.toFloat() ?: 0f
-                val err = (desiredX - game.penguinPosition).coerceIn(-1f, 1f)
-                val leanShift = err * torso * 0.28f
-                val lh = Point(baseCx + leanShift - torso * 0.75f, baseHipY - torso * 0.65f)
-                val rh = Point(baseCx + leanShift + torso * 0.75f, baseHipY - torso * 0.65f)
-                buildStandingPose(baseCx, baseHipY, torso, lh, rh, mirror, shoulderShiftX = leanShift)
+                val hop = nextRow != null && nextRow.index % 7 == 2
+                if (hop) penguinHopAt = checkNotNull(nextRow).arrives - 260
+                // Also take one unprotected bank after the warm-up to exercise slip and recovery.
+                val aim = if (hop || nextRow?.index == 8) checkNotNull(nextRow).bank else nextRow?.fish ?: 0
+                val error = (aim - game.penguinPosition).coerceIn(-1f, 1f)
+                val tilt = error * torso * .36f
+                val fraction = ((game.timeForSim - penguinHopAt) / 550f).coerceIn(0f, 1f)
+                val hip = baseHipY - 4f * fraction * (1f - fraction) * torso * .43f
+                val lh = Point(baseCx + tilt - torso * .75f, hip - torso * .65f)
+                val rh = Point(baseCx + tilt + torso * .75f, hip - torso * .65f)
+                buildStandingPose(baseCx, hip, torso, lh, rh, mirror, shoulderShiftX = tilt)
             }
             is MagicPianoGame -> {
                 val active = game.activeTilesForSim.filter {

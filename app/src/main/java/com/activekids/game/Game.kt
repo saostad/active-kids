@@ -160,8 +160,8 @@ enum class GameKind(
     ),
     PENGUIN_PARADE(
         "Penguin Parade", "رژه پنگوئن‌ها",
-        "Keep feet planted and lean to steer your penguin toward fish & aurora boosts!",
-        "پاها را ثابت نگه دار و با خم شدن به چپ و راست پنگوئنت را به سمت ماهی‌ها و تقویت‌کننده‌های شفق هدایت کن!",
+        "Lean to catch fish. Dodge the snow or hop over it. Turquoise arrows speed up turns.",
+        "برای گرفتن ماهی خم شو. از برف جاخالی بده یا از رویش بپر. پیکان‌های فیروزه‌ای سرعت چرخش را زیاد می‌کنند.",
         "BALANCE", "تعادلی", 1, 0xFF60A5FA.toInt(), 0xFF2DD4BF.toInt(),
     ),
     METEOR_SHIELD(

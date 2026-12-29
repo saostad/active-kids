@@ -242,7 +242,8 @@ class ArcadePolishTest {
         assertEquals(null, emptyAssets.fishGolden)
         assertEquals(null, emptyAssets.penguinHero)
         assertEquals(null, emptyAssets.snowbankIce)
-        assertEquals(null, emptyAssets.boostGate)
+        assertEquals(null, emptyAssets.fjord)
+        assertEquals(null, emptyAssets.slides)
 
         val ice = PenguinParadeLogic(2000L, 0.30f, 1.5f, Random(3), enableSpecialRows = true)
         ice.calibrate(0f)
