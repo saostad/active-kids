@@ -20,7 +20,9 @@ class PartyGamesTest {
     fun freezeAwardsOnlyPlayersWhoStayStillAndVisibleForTheWholeWindow() {
         val dance = FreezeDanceLogic(4000, 2000, 0.20f, 150)
         val initial = mapOf(0 to neutral, 1 to neutral, 2 to neutral)
-        assertTrue(dance.advance(4000, initial).isEmpty())
+        val armsUp = neutral.copy(left = neutral.left.copy(hand = Point(730f, 320f)))
+        dance.advance(2000, initial.mapValues { armsUp })
+        assertTrue(dance.advance(2000, initial).isEmpty())
         assertTrue(dance.freezing)
         val moved = neutral.copy(left = neutral.left.copy(hand = Point(620f, 650f)))
         dance.advance(900, mapOf(0 to neutral, 1 to moved))

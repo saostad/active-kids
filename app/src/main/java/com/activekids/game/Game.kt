@@ -286,7 +286,7 @@ enum class GameKind(
             FLOOR_IS_LAVA -> FloorIsLavaGame(tuned, sound, context)
             BALLOON_VOLLEY -> BalloonVolleyGame(tuned, sound, context)
             ANIMAL_SAFARI -> AnimalSafariGame(tuned, sound, context)
-            FREEZE_DANCE -> FreezeDanceGame(tuned, sound)
+            FREEZE_DANCE -> FreezeDanceGame(tuned, sound, context)
             PENGUIN_PARADE -> PenguinParadeGame(tuned, sound, context)
             METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context)
             ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = zombieStartIndoors)

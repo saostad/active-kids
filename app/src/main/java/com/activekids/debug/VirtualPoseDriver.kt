@@ -686,21 +686,31 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                     rightFootTarget = Point(mid + .39f * body, feetY - lift))
             }
             is FreezeDanceGame -> {
+                val height = minOf(torso, GameSpace.WIDTH / (totalPlayers * 2.7f))
+                val middle = (slot + .5f) * GameSpace.WIDTH / totalPlayers
+                val beat = game.beatForSim * Math.PI.toFloat() + slot
+                val wave = sin(beat)
                 if (game.isFreezing) {
-                    // Hold exact pose from the instant FREEZE starts so FreezeDanceLogic sees zero twitch!
-                    val frozen = frozenDanceHands[slot] ?: lastDanceHands[slot].also { frozenDanceHands[slot] = it }
-                    val fcx = frozenDanceCx[slot] ?: lastDanceCx[slot].also { frozenDanceCx[slot] = it }
-                    buildStandingPose(fcx, baseHipY, torso, frozen.first, frozen.second, mirror)
+                    val hands = frozenDanceHands[slot] ?: lastDanceHands[slot].also { frozenDanceHands[slot] = it }
+                    val cx = frozenDanceCx[slot] ?: lastDanceCx[slot].also { frozenDanceCx[slot] = it }
+                    buildStandingPose(cx, baseHipY, height, hands.first, hands.second, mirror)
                 } else {
                     frozenDanceHands[slot] = null
                     frozenDanceCx[slot] = null
-                    val wave = sin(t * 7.5f)
-                    val cx = baseCx + wave * 35f
-                    val lh = Point(cx - torso * (0.75f + 0.35f * wave), baseHipY - torso * (0.9f + 0.55f * sin(t * 6f)))
-                    val rh = Point(cx + torso * (0.75f - 0.35f * wave), baseHipY - torso * (0.9f - 0.55f * sin(t * 6f)))
+                    val cx = middle + if (game.warningForSim) 0f else wave * 35f
+                    val shoulders = baseHipY - height
+                    fun palm(hand: Int): Point {
+                        val side = if (hand == 0) -1 else 1
+                        val target = if (game.warningForSim) {
+                            if (hand == 0) game.poseForSim.left else game.poseForSim.right
+                        } else Point(side * (.8f + .22f * wave), side * .65f * sin(beat + .55f))
+                        return smoothHand(slot, hand, cx + target.x * height, shoulders + target.y * height, height * .17f)
+                    }
+                    val lh = palm(0)
+                    val rh = palm(1)
                     lastDanceHands[slot] = lh to rh
                     lastDanceCx[slot] = cx
-                    buildStandingPose(cx, baseHipY, torso, lh, rh, mirror)
+                    buildStandingPose(cx, baseHipY, height, lh, rh, mirror)
                 }
             }
             is PenguinParadeGame -> {

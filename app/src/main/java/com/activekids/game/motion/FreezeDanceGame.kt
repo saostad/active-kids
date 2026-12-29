@@ -1,6 +1,13 @@
 package com.activekids.game.motion
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.LightingColorFilter
+import android.graphics.RectF
 import android.graphics.Canvas
+import com.activekids.ActiveKidsApp
+import java.io.IOException
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
@@ -17,6 +24,7 @@ import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 import kotlin.math.PI
 import kotlin.math.max
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -48,6 +56,24 @@ internal class DanceTrackDeck(
     }
 }
 
+/** Pose for the optional second point. Wrist heights are relative to the shoulders. */
+internal enum class DanceFinish(val left: Point, val right: Point) {
+    FREE(Point(-.76f, .32f), Point(.76f, .32f)),
+    STAR(Point(-1.02f, -.15f), Point(1.02f, -.15f)),
+    WAVE(Point(-.72f, -.70f), Point(.72f, .62f)),
+    CROWN(Point(-.44f, -.86f), Point(.44f, -.86f));
+
+    fun matches(pose: MotionPose, tolerance: Float): Boolean {
+        if (this == FREE) return true
+        val center = pose.shoulderCenter
+        fun near(hand: Point?, offset: Point): Boolean {
+            val expected = Point(center.x + pose.torsoHeight * offset.x, center.y + pose.torsoHeight * offset.y)
+            return hand != null && hand.distanceTo(expected) <= pose.torsoHeight * tolerance
+        }
+        return near(pose.left.hand, left) && near(pose.right.hand, right)
+    }
+}
+
 internal class FreezeDanceLogic(
     private val danceMs: Long,
     private val freezeMs: Long,
@@ -55,12 +81,22 @@ internal class FreezeDanceLogic(
     private val graceMs: Long,
     private val reactionMs: Long = 0L,
     private val spikeMs: Long = 100L,
+    private val moveFraction: Float = AppSettings().danceMovePercent / 100f,
 ) {
     private val eligible = mutableMapOf<Int, MotionPose>()
     private val lastVisible = mutableMapOf<Int, Pair<Long, MotionPose>>()
     private val prevPose = mutableMapOf<Int, MotionPose>()
     private val grooveCharge = mutableMapOf<Int, Float>()
     private val superFreezeSlots = mutableSetOf<Int>()
+    private val charged = mutableSetOf<Int>()
+    private val danced = mutableSetOf<Int>()
+    val finish get() = DanceFinish.entries[freezeIndex % DanceFinish.entries.size]
+    val phaseTime get() = elapsed
+
+    /** Schedule audio on gameplay time. The visible cue and pose lock stay on their own boundaries. */
+    fun requestMusic(leadMs: Int): Boolean =
+        if (freezing) elapsed + leadMs >= freezeMs else elapsed + leadMs < danceMs
+    fun hasDanced(slot: Int) = if (freezing) slot in danced else grooveFor(slot) >= 1f / 3f
     private val wobbleRatios = mutableMapOf<Int, Float>()
     private val overLimitMs = mutableMapOf<Int, Long>()
 
@@ -74,8 +110,7 @@ internal class FreezeDanceLogic(
     private var elapsed = 0L
     private var clock = 0L
     val remaining get() = 1f - elapsed.toFloat() / if (freezing) freezeMs else danceMs
-    val beat get() = (elapsed * 8 / danceMs).toInt()
-    val warningWindow: Boolean get() = !freezing && (danceMs - elapsed) <= 700L
+    val warningWindow: Boolean get() = !freezing && (danceMs - elapsed) <= effectiveReactionMs
     var freezeIndex = 0
         private set
 
@@ -84,6 +119,7 @@ internal class FreezeDanceLogic(
     fun isSuperFreeze(slot: Int): Boolean = slot in superFreezeSlots
 
     fun advance(dt: Long, poses: Map<Int, MotionPose>): List<Int> {
+        if (dt <= 0L) return emptyList()
         clock += dt
         val visible = poses.filterValues { it.left.hand != null && it.right.hand != null }
         visible.forEach { (slot, pose) -> lastVisible[slot] = clock to pose }
@@ -93,13 +129,13 @@ internal class FreezeDanceLogic(
         if (freezing) {
             if (!poseLocked) {
                 // Give players a short braking window after FREEZE! appears before locking the statue baseline.
-                visible.forEach { (slot, pose) -> eligible[slot] = pose }
-                lastVisible.forEach { (slot, entry) -> eligible.putIfAbsent(slot, entry.second) }
+                visible.forEach { (slot, pose) -> if (slot in danced) eligible[slot] = pose }
                 eligible.keys.removeAll { it !in lastVisible }
                 overLimitMs.clear()
                 wobbleRatios.clear()
                 if (elapsed < effectiveReactionMs) return emptyList()
                 poseLocked = true
+                lockBonuses()
             } else {
                 eligible.entries.removeAll { (slot, starting) ->
                     val current = visible[slot]
@@ -113,11 +149,11 @@ internal class FreezeDanceLogic(
                         val dRS = current.right.shoulder.distanceTo(starting.right.shoulder)
                         val dLH = current.left.hand?.distanceTo(starting.left.hand ?: current.left.shoulder) ?: Float.MAX_VALUE
                         val dRH = current.right.hand?.distanceTo(starting.right.hand ?: current.right.shoulder) ?: Float.MAX_VALUE
-                        val maxMove = max(max(dHip, max(dLS, dRS)), max(dLH, dRH))
+                        val leftStep = footTravel(starting.leftLeg, current.leftLeg)
+                        val rightStep = footTravel(starting.rightLeg, current.rightLeg)
+                        val maxMove = max(max(dHip, max(dLS, dRS)), max(max(dLH, dRH), max(leftStep, rightStep)))
                         wobbleRatios[slot] = if (limit > 0f) maxMove / limit else 0f
-                        val exceeded = dHip > limit || dLS > limit || dRS > limit ||
-                            !handStayed(current.left.hand, starting.left.hand, limit) ||
-                            !handStayed(current.right.hand, starting.right.hand, limit)
+                        val exceeded = maxMove > limit
                         if (exceeded) {
                             val over = (overLimitMs[slot] ?: 0L) + dt
                             overLimitMs[slot] = over
@@ -132,6 +168,7 @@ internal class FreezeDanceLogic(
             if (elapsed < freezeMs) return emptyList()
             val winners = eligible.keys.toList()
             eligible.clear()
+            lastVisible.clear()
             wobbleRatios.clear()
             overLimitMs.clear()
             poseLocked = false
@@ -141,48 +178,106 @@ internal class FreezeDanceLogic(
             return winners
         }
 
-        // Accumulate dance groove energy from actual hand/shoulder motion during DANCE
+        // Follow an anchor until the hand clears the noise band. Summing frame-to-frame
+        // jitter made identical stationary input earn more points on a high-refresh display.
+        prevPose.keys.removeAll { it !in visible }
+        grooveCharge.keys.removeAll { it !in lastVisible }
         visible.forEach { (slot, pose) ->
-            val prev = prevPose[slot]
-            if (prev != null && pose.torsoHeight > 0f) {
-                val move = ((pose.left.hand?.distanceTo(prev.left.hand ?: pose.left.shoulder) ?: 0f) +
-                    (pose.right.hand?.distanceTo(prev.right.hand ?: pose.right.shoulder) ?: 0f)) / pose.torsoHeight
-                val cur = grooveCharge[slot] ?: 0f
-                grooveCharge[slot] = (cur + move * 0.45f).coerceIn(0f, 1f)
+            val prev = prevPose.getOrPut(slot) { pose }
+            val move = max(
+                checkNotNull(pose.left.hand).distanceTo(checkNotNull(prev.left.hand)),
+                checkNotNull(pose.right.hand).distanceTo(checkNotNull(prev.right.hand)),
+            ) / pose.torsoHeight.coerceAtLeast(1f)
+            if (move >= moveFraction / 4f) {
+                grooveCharge[slot] = (grooveFor(slot) + move / (3f * moveFraction)).coerceAtMost(1f)
+                prevPose[slot] = pose
             }
-            prevPose[slot] = pose
         }
 
         if (elapsed >= danceMs) {
             freezing = true
             elapsed -= danceMs
-            poseLocked = effectiveReactionMs == 0L
+            poseLocked = elapsed >= effectiveReactionMs
             eligible.clear()
-            eligible.putAll(lastVisible.mapValues { it.value.second })
+            danced.clear()
+            charged.clear()
+            superFreezeSlots.clear()
+            for ((slot, seen) in lastVisible) {
+                if (grooveFor(slot) >= 1f / 3f) {
+                    danced += slot
+                    eligible[slot] = seen.second
+                }
+                if (grooveFor(slot) >= 1f) charged += slot
+            }
             overLimitMs.clear()
             wobbleRatios.clear()
-            superFreezeSlots.clear()
-            grooveCharge.forEach { (slot, charge) ->
-                if (charge >= 0.65f) superFreezeSlots += slot
-            }
+            if (poseLocked) lockBonuses()
             grooveCharge.clear()
             prevPose.clear()
         }
         return emptyList()
     }
 
-    private fun handStayed(current: Point?, starting: Point?, limit: Float) =
-        current != null && starting != null && current.distanceTo(starting) <= limit
+    private fun lockBonuses() {
+        for ((slot, pose) in eligible) {
+            if (slot in charged && finish.matches(pose, tolerance)) superFreezeSlots += slot
+        }
+    }
+
+    private fun footTravel(start: Leg?, current: Leg?): Float {
+        val from = start?.ankle ?: start?.foot ?: return 0f
+        val to = current?.ankle ?: current?.foot ?: return 0f
+        return from.distanceTo(to)
+    }
 }
 
-internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMotionGame(settings, sound) {
+/** The five packaged loops each contain 32 beats. These are their measured tempos. */
+internal fun danceTempo(track: SoundFx.Music): Int = when (track) {
+    SoundFx.Music.DANCE_DISCO -> 122
+    SoundFx.Music.DANCE_POP -> 128
+    SoundFx.Music.DANCE_TROPICAL -> 114
+    SoundFx.Music.DANCE_ROBOT -> 120
+    SoundFx.Music.DANCE_FIESTA -> 132
+    else -> error("Missing beat map for ${track.name}")
+}
+
+private object DanceStageArt {
+    private var rooftop: Bitmap? = null
+    fun load(context: Context?): Bitmap? {
+        if (context == null) return null
+        rooftop?.let { return it }
+        return try {
+            val bitmap = context.assets.open("freeze_dance/rooftop.webp").use(BitmapFactory::decodeStream)
+                ?: throw IOException("Unreadable stage backdrop")
+            rooftop = bitmap
+            bitmap
+        } catch (e: IOException) {
+            (context.applicationContext as? ActiveKidsApp)?.notices?.fallback("dance-art",
+                tr("Stage art unavailable. Reinstall to restore it.", "تصویر صحنه در دسترس نیست. برنامه را دوباره نصب کنید."),
+                "dance", "Read rooftop", e.javaClass.simpleName, "stage lights only")
+            null
+        }
+    }
+}
+
+internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx, context: Context? = null) :
+    TimedMotionGame(settings, sound) {
     override val kind = GameKind.FREEZE_DANCE
     override val countdownCaption
         get() = tr(
             "Move to the music. Freeze when it stops.",
             "با موسیقی برقص! وقتی قطع شد یخ بزن.",
         )
-    override val scoreSound = SoundFx.Sfx.MATCH
+    override val scoreSound: SoundFx.Sfx? = null
+    override val showPlayerScorePills = false
+    private val rooftop = DanceStageArt.load(context)
+    private val background = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val fullScreen = RectF(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)
+    private val icy = LightingColorFilter(0xFF72D5FF.toInt(), 0x000B2436)
+    private var dancers = emptyMap<Int, MotionPose>()
+    private val trails = LimbTrails(settings.maxPlayers)
+    private val spotlightColors = intArrayOf(0x34F472B6, 0x332DD4FE, 0x32FFE98C)
+    private val lamps = floatArrayOf(322f, 960f, 1598f)
     /** Fruit Punch-style dance-floor wash over the camera picture, so dancers see their skeleton clearly. */
     private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x0C0616, topAlpha = 0x30, bottomAlpha = 0x80, edgeAlpha = 0x90)
     private val dance = FreezeDanceLogic(
@@ -191,19 +286,29 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
         settings.freezeTolerancePercent / 100f,
         (settings.freezeTrackingGraceSeconds * 1000).toLong(),
         reactionMs = (settings.freezeReactionSeconds * 1000).toLong(),
+        moveFraction = settings.danceMovePercent / 100f,
     )
     private val djDeck = DanceTrackDeck(SoundFx.Music.FREEZE_DANCE_PLAYLIST)
+    private val audioLeadMs = settings.danceAudioLeadMs
+    private var playlist = listOf(djDeck.current)
     private val shapes = PartyCanvas()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val beamPath = Path()
     private var started = false
     private var lastBeat = -1
     private var streakCount = 0
+    private val consecutive = IntArray(settings.maxPlayers)
+    private val earned = IntArray(settings.maxPlayers)
+    private val beats get() = dance.phaseTime * danceTempo(djDeck.current) / 60_000f
+    internal val poseForSim get() = dance.finish
+    internal val warningForSim get() = dance.warningWindow
+    internal val beatForSim get() = beats
 
     internal val isFreezing: Boolean get() = dance.freezing
-    override val currentMusic: SoundFx.Music? get() = if (musicActive && !dance.freezing) djDeck.current else null
+    override val currentMusic: SoundFx.Music?
+        get() = if (musicActive && dance.requestMusic(audioLeadMs)) djDeck.current else null
     override val currentMusicPlaylist: List<SoundFx.Music>
-        get() = if (musicActive && !dance.freezing) listOf(djDeck.current) else emptyList()
+        get() = if (currentMusic != null) playlist else emptyList()
     override val streak: Int get() = streakCount
     override val wave: Int get() = (dance.freezeIndex / 3 + 1).coerceAtMost(3)
     // The phase card already names the freeze style, so the generic wave pill stays hidden.
@@ -222,13 +327,18 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
     override fun readyToPlay(poses: Map<Int, MotionPose>) = (started || poses.isNotEmpty()).also { started = it }
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
+        dancers = poses
+        trails.update(poses)
         val wasFrozen = dance.freezing
         val awarded = dance.advance(dtMs, poses)
         if (dance.freezing) {
             if (!wasFrozen) {
-                cue(SoundFx.Sfx.FREEZE)
-                speak(VoiceCue.FREEZE_STOP, interrupt = true)
-                fx.flash(0xFF7DD3FC.toInt(), 85, 220L)
+                playlist = listOf(djDeck.next())
+                if (latestSettings.voiceCoachOn && latestSettings.voiceVolumePercent > 0f) {
+                    speak(VoiceCue.FREEZE_STOP, interrupt = true)
+                } else {
+                    cue(SoundFx.Sfx.FREEZE)
+                }
                 for (i in 0..14) {
                     val sx = i * 130f + 40f + ((i * 37) % 60)
                     val sy = 110f + ((i * 59) % 190)
@@ -239,150 +349,135 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx) : TimedMot
             lastBeat = -1
         } else {
             if (wasFrozen) {
-                djDeck.next()
+                for (slot in scores.indices) {
+                    consecutive[slot] = if (slot in awarded) consecutive[slot] + 1 else 0
+                    earned[slot] = if (slot !in awarded) 0 else if (dance.isSuperFreeze(slot)) 2 else 1
+                }
+                streakCount = consecutive.max()
                 if (awarded.isNotEmpty()) {
-                    streakCount++
                     speak(VoiceCue.FREEZE_GREAT, interrupt = true)
-                    fx.confettiShower(GameSpace.WIDTH, 28)
-                    val superHit = awarded.any { dance.isSuperFreeze(it) }
-                    fx.popup(
-                        if (superHit) tr("SUPER FREEZE +2!", "یخ طلایی +۲!") else tr("PERFECT FREEZE!", "یخ بی‌نقص!"),
-                        GameSpace.WIDTH / 2f,
-                        320f,
-                        0xFF7BF1A8.toInt(),
-                        56f,
-                        1000L,
-                    )
+                    fx.confettiShower(GameSpace.WIDTH, 22)
                 } else {
-                    streakCount = 0
                     speak(VoiceCue.FREEZE_DANCE, interrupt = true)
-                    fx.shake(10f, 180L)
                 }
             }
-            if (dance.beat != lastBeat) {
-                lastBeat = dance.beat
-                fx.ambientDrop(300f + (lastBeat * 190f), 850f, ParticleStyle.NOTE, 0xFFFDE047.toInt(), vx = 0f, vy = -130f, size = 18f, lifeMs = 1100L)
+            if (beats.toInt() != lastBeat) {
+                lastBeat = beats.toInt()
+                fx.ambientDrop(300f + (lastBeat % 8 * 190f), 850f, ParticleStyle.NOTE, 0xFFFDE047.toInt(), vx = 0f, vy = -130f, size = 18f, lifeMs = 1100L)
             }
         }
         awarded.forEach { slot ->
-            scores[slot] += if (dance.isSuperFreeze(slot)) 2 else 1
+            scores[slot] += earned[slot]
+            poses[slot]?.let {
+                fx.popup("+${AppLocale.num(earned[slot])}", it.shoulderCenter.x, it.shoulderCenter.y - 40f,
+                    if (earned[slot] > 1) 0xFFFFD166.toInt() else 0xFF7BF1A8.toInt(), 52f, 760L)
+            }
         }
         return awarded.isNotEmpty()
     }
 
     override fun drawPlay(canvas: Canvas) {
-        val cx = GameSpace.WIDTH / 2f
-        val t = (playTimeMs % 4000L) / 4000f
+        rooftop?.let {
+            background.alpha = stage.sceneryAlpha
+            background.colorFilter = if (dance.freezing) icy else null
+            canvas.drawBitmap(it, null, fullScreen, background)
+        }
         stage.shade(canvas)
-
-        if (!dance.freezing) {
-            // Sweeping disco spotlight beams synced to the beat
-            val beamColors = intArrayOf(0x28F472B6, 0x2838BDF8, 0x28FACC15)
-            for (i in 0..2) {
-                val swing = sin(t * 2f * PI.toFloat() + i * 2.1f) * 420f
+        if (dance.freezing) {
+            ArcadeArt.drawAmbientVignette(canvas, 0x550D324D, 0x550D324D, 0xFF7DD3FC.toInt())
+        } else {
+            val pulse = 1f - beats % 1f
+            for (i in lamps.indices) {
+                val swing = sin(beats * .5f + i * 2.1f) * 385f
+                val base = lamps[i] + swing
                 beamPath.rewind()
-                beamPath.moveTo(cx, 200f)
-                beamPath.lineTo(cx + swing - 240f, GameSpace.HEIGHT)
-                beamPath.lineTo(cx + swing + 240f, GameSpace.HEIGHT)
+                beamPath.moveTo(lamps[i], 73f)
+                beamPath.lineTo(base - 258f, GameSpace.HEIGHT)
+                beamPath.lineTo(base + 258f, GameSpace.HEIGHT)
                 beamPath.close()
-                paint.color = beamColors[i]
+                paint.color = ColorUtils.setAlphaComponent(spotlightColors[i], 18 + (pulse * 32).toInt())
                 canvas.drawPath(beamPath, paint)
             }
-            // Disco ball
-            shapes.line(canvas, 0xAA94A3B8.toInt(), Point(cx, 174f), Point(cx, 222f), 5f)
-            shapes.glowCircle(canvas, 0xFFE2E8F0.toInt(), 0x44F472B6, Point(cx, 242f), 46f)
-
-            // Equalizer pillars along bottom
-            for (i in 0..15) {
-                val bx = 96f + i * 114f
-                val bh = 38f + 56f * kotlin.math.abs(sin(t * 4f * PI.toFloat() + i * 0.7f))
-                val col = Palette.bubble(i)
-                paint.color = ColorUtils.setAlphaComponent(col, 150)
-                canvas.drawRoundRect(bx, GameSpace.HEIGHT - bh, bx + 64f, GameSpace.HEIGHT.toFloat(), 12f, 12f, paint)
+            for (i in 0..23) {
+                val x = 30f + i * 78f
+                val height = 12f + pulse * (38f + 28f * cos(lastBeat + i * .88f))
+                paint.color = ColorUtils.setAlphaComponent(Palette.bubble(i), 165)
+                canvas.drawRoundRect(x, GameSpace.HEIGHT - height, x + 57f, GameSpace.HEIGHT, 8f, 8f, paint)
             }
-        } else {
-            // Icy frost border
-            ArcadeArt.drawAmbientVignette(canvas, 0x770D324D, 0x770D324D, 0xFF7DD3FC.toInt())
         }
+        trails.draw(canvas, if (dance.freezing) 0xFFBAE6FD.toInt() else Color.WHITE)
+        drawPhase(canvas)
+        for ((slot, pose) in dancers) drawMeter(canvas, slot, pose)
+    }
 
-        val bannerColor = when {
-            dance.settling -> 0xFFBAE6FD.toInt()
+    private fun drawPhase(canvas: Canvas) {
+        val accent = when {
             dance.freezing -> 0xFF7DD3FC.toInt()
-            dance.warningWindow -> 0xFFFB7185.toInt()
-            else -> 0xFFFFCB74.toInt()
+            dance.warningWindow -> 0xFFFFBD68.toInt()
+            else -> 0xFFFA92D1.toInt()
         }
-        // Keep the phase cue at the side so kids can see themselves stop and hold.
-        val cueX = 370f
-        ArcadeArt.drawGlassPill(canvas, 65f, 250f, 675f, 565f, 36f, 0xDE18223C.toInt(), bannerColor, 4f)
-        val (enStyle, faStyle) = STYLES[dance.freezeIndex % STYLES.size]
-        val styleTitle = tr(enStyle, faStyle)
-        val mainTitle = when {
+        val title = when {
             dance.freezing -> tr("FREEZE!", "یخ بزن!")
             dance.warningWindow -> tr("GET READY", "آماده باش!")
             else -> tr("DANCE!", "برقص!")
         }
-        ArcadeArt.drawDisplayText(canvas, styleTitle, cueX, 316f, 38f, Color.WHITE, outlineWidth = 4f)
-        ArcadeArt.drawDisplayText(canvas, mainTitle, cueX, 412f, 86f, bannerColor, outlineWidth = 7f)
-        val subtitle = when {
-            dance.settling -> tr("Stop moving now", "همین الان بایست!")
-            dance.freezing -> tr("Hold still", "اصلاً تکان نخور!")
-            dance.warningWindow -> tr("Get ready to freeze", "آماده یخ زدن باش!")
-            else -> tr("Fill your groove for +2", "ریتمت را پر کن برای +۲")
+        val label = when (dance.finish) {
+            DanceFinish.FREE -> tr("Freestyle", "آزاد")
+            DanceFinish.STAR -> tr("Star", "ستاره")
+            DanceFinish.WAVE -> tr("Wave", "موج")
+            DanceFinish.CROWN -> tr("Crown", "تاج")
         }
-        ArcadeArt.drawOutlinedText(canvas, subtitle, cueX, 482f, 42f, Color.WHITE, outlineWidth = 4f)
-        shapes.bar(canvas, 130f, 518f, 480f, dance.remaining, bannerColor)
-
-        // Per-player Groove / Stability cards stack in a right-hand column that mirrors the phase card,
-        // keeping the middle of the screen clear so kids can watch themselves dance and freeze.
-        participants.forEachIndexed { index, slot ->
-            val cardX = GameSpace.WIDTH - cueX
-            val top = 250f + index * 135f
-            val pColor = Palette.player(slot)
-            val tag = AppLocale.playerTag(slot)
-            if (dance.settling) {
-                val col = 0xFFBAE6FD.toInt()
-                ArcadeArt.drawGlassPill(canvas, cardX - 165f, top, cardX + 165f, top + 120f, 24f, 0xD8111F33.toInt(), col, 3f)
-                ArcadeArt.drawOutlinedText(canvas, tr("P${slot + 1} STOP & LOCK", "$tag بایست و قفل شو"), cardX, top + 50f, 28f, col, outlineWidth = 3f)
-                shapes.bar(canvas, cardX - 135f, top + 72f, 270f, dance.settleProgress, col)
-            } else if (dance.freezing) {
-                val still = slot in dance.stillPlayers
-                val wobble = dance.wobbleFor(slot)
-                val statusCol = when {
-                    !still -> 0xFFFB7185.toInt()
-                    wobble > 0.72f -> 0xFFFDE047.toInt()
-                    else -> 0xFF7DD3FC.toInt()
-                }
-                ArcadeArt.drawGlassPill(canvas, cardX - 165f, top, cardX + 165f, top + 120f, 24f, 0xD8111F33.toInt(), statusCol, 3f)
-                val txt = if (!still) {
-                    tr("P${slot + 1} MOVED!", "$tag تکان خورد!")
-                } else if (wobble > 0.72f) {
-                    tr("P${slot + 1} HOLD STILL!", "$tag ثابت بمون!")
-                } else {
-                    tr("P${slot + 1} FROZEN ✓", "$tag یخ زده ✓")
-                }
-                ArcadeArt.drawOutlinedText(canvas, txt, cardX, top + 50f, 30f, statusCol, outlineWidth = 4f)
-                shapes.bar(canvas, cardX - 135f, top + 72f, 270f, if (!still) 1f else wobble.coerceIn(0f, 1f), statusCol)
-            } else {
-                val groove = dance.grooveFor(slot)
-                val ready = groove >= 0.65f
-                ArcadeArt.drawGlassPill(canvas, cardX - 165f, top, cardX + 165f, top + 120f, 24f, 0xD8152038.toInt(), if (ready) 0xFFFFD166.toInt() else pColor, 3f)
-                val grooveLabel = if (ready) {
-                    tr("P${slot + 1} GROOVE +2 READY!", "$tag ریتم +۲ آماده!")
-                } else {
-                    tr("P${slot + 1} GROOVE", "$tag ریتم رقص")
-                }
-                ArcadeArt.drawOutlinedText(canvas, grooveLabel, cardX, top + 50f, 26f, if (ready) 0xFFFFE066.toInt() else pColor, outlineWidth = 3f)
-                shapes.bar(canvas, cardX - 135f, top + 72f, 270f, groove, if (ready) 0xFFFFD166.toInt() else pColor)
-            }
+        val cx = GameSpace.WIDTH / 2
+        ArcadeArt.drawGlassPill(canvas, cx - 320f, 124f, cx + 320f, 244f, 32f, 0xEC101631.toInt(), accent, 3f)
+        ArcadeArt.drawDisplayText(canvas, title, cx - 123f, 197f, 48f, accent, outlineWidth = 4f)
+        ArcadeArt.drawOutlinedText(canvas, "$label  +${AppLocale.num(2)}", cx + 110f, 190f, 30f,
+            0xFFFFDE94.toInt(), outlineWidth = 3f)
+        val x = cx + 245f
+        val y = 168f
+        val center = Point(x, y)
+        val hip = Point(x, y + 29f)
+        shapes.circle(canvas, Color.WHITE, Point(x, y - 12f), 8f)
+        shapes.line(canvas, Color.WHITE, center, hip, 5f)
+        for (side in -1..1 step 2) {
+            val target = if (side < 0) dance.finish.left else dance.finish.right
+            val hand = Point(x + 33f * target.x, y + 33f * target.y)
+            shapes.line(canvas, accent, center, hand, 5f)
+            shapes.circle(canvas, accent, hand, 5f)
+            shapes.line(canvas, Color.WHITE, hip, Point(x + side * 13f, y + 49f), 5f)
         }
+        shapes.bar(canvas, cx - 278f, 219f, 556f, dance.remaining.coerceIn(0f, 1f), accent)
     }
 
-    private companion object {
-        val STYLES = listOf(
-            "STATUE FREEZE" to "مجسمه شو!",
-            "STAR FREEZE" to "ستاره شو!",
-            "NINJA FREEZE" to "نینجا شو!",
-            "ROBOT FREEZE" to "ربات شو!",
-        )
+    private fun drawMeter(canvas: Canvas, slot: Int, pose: MotionPose) {
+        val x = pose.hipCenter.x.coerceIn(134f, GameSpace.WIDTH - 134f)
+        val y = (pose.hipCenter.y + pose.torsoHeight * 1.64f).coerceIn(520f, 1012f)
+        val active = dance.hasDanced(slot)
+        val still = slot in dance.stillPlayers
+        val color = when {
+            !dance.freezing -> if (active) 0xFF84F2C8.toInt() else Palette.player(slot)
+            !still -> 0xFFFFA293.toInt()
+            dance.isSuperFreeze(slot) -> 0xFFFFDB72.toInt()
+            else -> 0xFF88D9FF.toInt()
+        }
+        val status = when {
+            !dance.freezing -> if (dance.grooveFor(slot) >= 1f) "★" else if (active) "✓" else "♪"
+            !active -> tr("Next", "دور بعد")
+            !still -> tr("Moved", "تکان")
+            dance.settling -> tr("Stop", "بایست")
+            dance.isSuperFreeze(slot) -> "+${AppLocale.num(2)}"
+            else -> "+${AppLocale.num(1)}"
+        }
+        val meter = when {
+            !dance.freezing -> dance.grooveFor(slot)
+            !still -> 0f
+            dance.settling -> dance.settleProgress
+            else -> (1f - dance.wobbleFor(slot)).coerceIn(0f, 1f)
+        }
+        ArcadeArt.drawGlassPill(canvas, x - 122f, y - 44f, x + 122f, y + 44f, 24f,
+            0xE5111738.toInt(), Palette.player(slot), 3f)
+        ArcadeArt.drawOutlinedText(canvas, "${AppLocale.playerTag(slot)}  ${AppLocale.num(scores[slot])}",
+            x - 48f, y + 1f, 29f, Palette.player(slot), outlineWidth = 3f)
+        ArcadeArt.drawOutlinedText(canvas, status, x + 58f, y + 1f, 27f, color, outlineWidth = 3f)
+        shapes.bar(canvas, x - 94f, y + 17f, 188f, meter, color)
     }
 }

@@ -200,7 +200,8 @@ class ArcadePolishTest {
         val settled = base.copy(left = base.left.copy(hand = Point(700f, 520f)))
 
         // Finish dancing mid-swing
-        assertTrue(dance.advance(2000L, mapOf(0 to midSwing)).isEmpty())
+        dance.advance(1000L, mapOf(0 to base))
+        assertTrue(dance.advance(1000L, mapOf(0 to midSwing)).isEmpty())
         assertTrue(dance.freezing)
         assertTrue(dance.settling)
 
@@ -225,7 +226,8 @@ class ArcadePolishTest {
         assertFalse(dance.freezing)
 
         // Round 2: sustained move after reaction window eliminates the player
-        assertTrue(dance.advance(2000L, mapOf(0 to settled)).isEmpty())
+        dance.advance(1000L, mapOf(0 to midSwing))
+        assertTrue(dance.advance(1000L, mapOf(0 to settled)).isEmpty())
         assertTrue(dance.advance(800L, mapOf(0 to settled)).isEmpty())
         assertTrue(dance.advance(150L, mapOf(0 to glitch)).isEmpty())
         assertFalse(0 in dance.stillPlayers)

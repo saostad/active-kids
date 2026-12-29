@@ -159,6 +159,7 @@ class PlayabilitySimulationTest {
         val dance = FreezeDanceLogic(
             ms(settings.danceSeconds), ms(settings.freezeSeconds), settings.freezeTolerancePercent / 100f,
             ms(settings.freezeTrackingGraceSeconds),
+            reactionMs = ms(settings.freezeReactionSeconds),
         )
         var score = 0
         var previousWasMissing = false
@@ -166,9 +167,10 @@ class PlayabilitySimulationTest {
             val missing = !previousWasMissing && time % 991 < 42
             previousWasMissing = missing
             val hand = checkNotNull(body.left.hand)
-            val smallJitter = hand.copy(x = hand.x + ((time % 9) - 4))
+            val smallJitter = if (dance.freezing) hand.copy(x = hand.x + ((time % 9) - 4))
+                else hand.copy(y = hand.y - if (time % 850 < 425) 225 else 0)
             val honest = body.copy(left = body.left.copy(hand = smallJitter))
-            val moving = body.copy(left = body.left.copy(hand = hand.copy(x = hand.x - if (time % 500 < 220) 110 else 0)))
+            val moving = body.copy(left = body.left.copy(hand = hand.copy(x = hand.x - if (time % 500 < 220) 185 else 0)))
             val poses = if (missing) mapOf(1 to moving) else mapOf(0 to honest, 1 to moving)
             val winners = dance.advance(dt, poses)
             assertFalse(1 in winners)
