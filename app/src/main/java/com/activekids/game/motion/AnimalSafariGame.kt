@@ -4,8 +4,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.core.graphics.ColorUtils
@@ -53,7 +51,6 @@ internal class AnimalSafariGame(
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val tintedBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -72,14 +69,22 @@ internal class AnimalSafariGame(
     }
     private val rect = RectF()
     private val spriteRect = RectF()
-    private val tintFilters = mutableMapOf<Int, PorterDuffColorFilter>()
 
     override val streak get() = logic.streak
     override val feverActive get() = logic.streak >= 3
 
+    internal val cardAgeForSim get() = logic.cardAgeMs
     internal val activeAnimalForSim: SafariAnimal get() = logic.currentAnimal
 
-    internal fun targetHandsForSim(slot: Int) = logic.targetHands(slot)
+    private val displayX = FloatArray(4) { Float.POSITIVE_INFINITY }
+    override val showPlayerScorePills = false
+
+    // Synthetic tracks are enrolled in tracker order. Ask for the instruction at the body
+    // position on screen, without assigning a real person's seat from their position.
+    internal fun targetHandsForSim(x: Float): SafariHands? {
+        val slot = lastPoses.indices.filter { lastPoses[it] != null }.minByOrNull { abs(displayX[it] - x) }
+        return if (slot == null) logic.currentAnimal.first else logic.targetHands(slot)
+    }
 
     override fun readyToPlay(poses: Map<Int, MotionPose>, dtMs: Long): Boolean {
         if (!hasStartedPlay) {
@@ -99,7 +104,10 @@ internal class AnimalSafariGame(
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
         hasStartedPlay = true
-        for (slot in 0 until playerCount) lastPoses[slot] = poses[slot]
+        for (slot in 0 until playerCount) {
+            lastPoses[slot] = poses[slot]
+            poses[slot]?.let { displayX[slot] = it.hipCenter.x }
+        }
         val gained = logic.advance(dtMs, poses)
         if (soundedCard != logic.cardNumber) {
             cue(logic.currentAnimal.sound)
@@ -113,45 +121,43 @@ internal class AnimalSafariGame(
             }
         }
 
+        when {
+            logic.events.any { it.type == SafariEventType.ALBUM_COMPLETE } -> cue(SoundFx.Sfx.STAR_AWARD)
+            logic.events.any { it.type == SafariEventType.ANIMAL_MASTERED } -> cue(SoundFx.Sfx.SAFARI_SNAP)
+        }
         for (ev in logic.events) {
             val anchorX = lastPoses[ev.slot]?.shoulderCenter?.x ?: CENTER_X
             val anchorY = (lastPoses[ev.slot]?.shoulderCenter?.y ?: 420f) - 90f
             when (ev.type) {
                 SafariEventType.ANIMAL_MASTERED -> {
-                    cue(SoundFx.Sfx.SAFARI_SNAP)
-                    cue(SoundFx.Sfx.SAFARI_MASTER)
                     fx.burst(anchorX, anchorY, ParticleStyle.SPARKLE, 20, ev.animal.color, 360f, 15f, 500L)
                     fx.popup(
-                        tr("SNAP! +${ev.points}", "چیلیک! +${AppLocale.num(ev.points)}"),
-                        anchorX,
-                        (anchorY - 35f).coerceAtLeast(310f),
+                        "+${AppLocale.num(ev.points)}",
+                        anchorX + 83f,
+                        anchorY + 157f,
                         ev.animal.color,
                         46f,
                         880L,
                     )
                 }
-                SafariEventType.CARD_COMPLETE -> {
-                    cue(SoundFx.Sfx.PERFECT)
-                    fx.confettiShower(GameSpace.WIDTH, 24)
-                }
+                SafariEventType.CARD_COMPLETE -> Unit
                 SafariEventType.ALBUM_COMPLETE -> {
-                    cue(SoundFx.Sfx.STAR_AWARD)
                     fx.confettiShower(GameSpace.WIDTH, 38)
                     fx.popup(
                         tr("ALBUM COMPLETE! +${ev.points}", "آلبوم کامل شد! +${AppLocale.num(ev.points)}"),
                         CENTER_X,
-                        225f,
+                        877f,
                         0xFFFACC15.toInt(),
                         56f,
                         1_200L,
                     )
                 }
                 SafariEventType.STREAK_MILESTONE -> {
-                    cue(SoundFx.Sfx.FEVER)
+                    fx.confettiShower(GameSpace.WIDTH, 24)
                     fx.popup(
                         tr("WILD STREAK ×${ev.streak}!", "رکورد سافاری ×${AppLocale.num(ev.streak)}!"),
                         CENTER_X,
-                        740f,
+                        863f,
                         0xFFFACC15.toInt(),
                         46f,
                         950L,
@@ -164,112 +170,64 @@ internal class AnimalSafariGame(
 
     override fun drawPlay(canvas: Canvas) {
         drawSafariAtmosphere(canvas)
-        drawSafariTargetCard(canvas)
+        canvas.withSave {
+            translate(0f, -68f)
+            drawSafariTargetCard(this)
+        }
         drawPlayerHoldAuras(canvas)
         drawBottomSafariAlbum(canvas)
     }
 
     private fun drawSafariAtmosphere(canvas: Canvas) {
-        // Alpha-feathered golden Serengeti horizon softly across top edge; center stays clear
-        stage.backdrop(canvas) {
-            assets.savannaBg?.let { bg ->
-                rect.set(0f, 0f, GameSpace.WIDTH, 265f)
-                canvas.drawBitmap(bg, null, rect, bitmapPaint)
-            }
+        assets.savannaBg?.let { bg ->
+            rect.set(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)
+            bitmapPaint.alpha = stage.sceneryAlpha
+            canvas.drawBitmap(bg, null, rect, bitmapPaint)
+            bitmapPaint.alpha = 255
         }
-
-        // Subtle savanna meadow floor accent along very bottom
-        paint.color = 0xAA14532D.toInt()
-        canvas.drawRect(0f, 1028f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
-        strokePaint.color = 0x994ADE80.toInt()
-        strokePaint.strokeWidth = 4f
-        canvas.drawLine(0f, 1028f, GameSpace.WIDTH, 1028f, strokePaint)
-
-        // Outer golden camera viewfinder corner brackets
-        strokePaint.color = 0xAAFACC15.toInt()
-        strokePaint.strokeWidth = 5f
-        val arm = 48f
-        // Top-left & bottom-left
-        canvas.drawLine(36f, 134f, 36f + arm, 134f, strokePaint)
-        canvas.drawLine(36f, 134f, 36f, 134f + arm, strokePaint)
-        canvas.drawLine(36f, 940f, 36f + arm, 940f, strokePaint)
-        canvas.drawLine(36f, 940f - arm, 36f, 940f, strokePaint)
-        // Top-right & bottom-right
-        canvas.drawLine(GameSpace.WIDTH - 36f - arm, 134f, GameSpace.WIDTH - 36f, 134f, strokePaint)
-        canvas.drawLine(GameSpace.WIDTH - 36f, 134f, GameSpace.WIDTH - 36f, 134f + arm, strokePaint)
-        canvas.drawLine(GameSpace.WIDTH - 36f - arm, 922f, GameSpace.WIDTH - 36f, 922f, strokePaint)
-        canvas.drawLine(GameSpace.WIDTH - 36f, 922f - arm, GameSpace.WIDTH - 36f, 922f, strokePaint)
-
-        // Brief warm camera shutter flash veil on snapshot
-        if (logic.snapFlashMs > 0L) {
-            val alpha = ((logic.snapFlashMs / 240f) * 85f).toInt().coerceIn(0, 85)
-            paint.color = Color.argb(alpha, 254, 249, 195)
-            canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
+        stage.shade(canvas)
+        // Sunlit pollen drifts across the distant valley on the simulation clock.
+        for (i in 0..21) {
+            val t = (playTimeMs * .00012f + i * .137f) % 1f
+            paint.color = Color.argb((sin(t * Math.PI) * 136).toInt(), 255, 224, 140)
+            canvas.drawCircle((i * 327f + 180f * t) % GameSpace.WIDTH, 915f - t * 620f, 2f + i % 4, paint)
         }
     }
 
     private fun drawSafariTargetCard(canvas: Canvas) {
         val animal = logic.currentAnimal
-        val left = 26f
-        val top = 218f
-        val right = 342f
-        // The pose diagram stays; the words only coach the first few cards of each animal, then the card shrinks.
         val showCue = hints.show("safari-cue-${animal.name}", logic.cardNumber)
-        val bot = if (showCue) 612f else 566f
-        val cardCx = (left + right) * 0.5f
-
-        ArcadeArt.drawGlassPill(canvas, left, top, right, bot, 28f, 0xDF0D1C14.toInt(), animal.color, 3.5f)
-
-        // Soft aura behind 3D animal sprite
-        paint.color = ColorUtils.setAlphaComponent(animal.color, 44)
-        canvas.drawCircle(cardCx, top + 84f, 66f, paint)
-
-        val bob = sin(playTimeMs * 0.006f) * 5f
+        val shade = ColorUtils.setAlphaComponent(animal.color, 145)
+        // Keep the upper strip clear of the outside players in a four-person round.
+        ArcadeArt.drawGlassPill(canvas, 570f, 181f, 1350f, 335f, 34f, 0xEB092728.toInt(), animal.color, 3f)
+        val bob = sin(playTimeMs * .006f) * 4f
+        paint.color = ColorUtils.setAlphaComponent(animal.color, 48)
+        canvas.drawCircle(657f, 257f, 64f, paint)
         val sprite = assets.spriteFor(animal)
         if (sprite != null) {
-            spriteRect.set(cardCx - 60f, top + 22f + bob, cardCx + 60f, top + 142f + bob)
+            spriteRect.set(592f, 192f + bob, 722f, 322f + bob)
             canvas.drawBitmap(sprite, null, spriteRect, bitmapPaint)
         } else {
-            ArcadeArt.drawOutlinedText(canvas, animal.emoji, cardCx, top + 114f + bob, 78f, Color.WHITE, outlineWidth = 4f)
+            drawDisplayText(canvas, animal.emoji, 657f, 283f, 78f, Color.WHITE)
         }
-
-        val animalTitle = if (AppLocale.isPersian) animal.title else animal.title.uppercase()
-        drawDisplayText(canvas, animalTitle, cardCx, top + 174f, 24f, animal.color, outlineWidth = 4f)
-
-        // Mini visual Stick-Figure Pose Demo diagram box
-        rect.set(left + 22f, top + 188f, right - 22f, top + 314f)
-        paint.color = 0xAA07110C.toInt()
-        canvas.drawRoundRect(rect, 18f, 18f, paint)
-        strokePaint.color = ColorUtils.setAlphaComponent(animal.color, 130)
-        strokePaint.strokeWidth = 2.5f
-        canvas.drawRoundRect(rect, 18f, 18f, strokePaint)
-        if (animal.second == null) {
-            drawPoseGuideDiagram(canvas, animal, cardCx, top + 252f, animal.color, animal.first)
-        } else {
-            val onlyPlayer = lastPoses.indices.singleOrNull { lastPoses[it] != null }
-            val target = onlyPlayer?.let(logic::targetHands)
-            val dim = ColorUtils.setAlphaComponent(animal.color, 135)
-            drawPoseGuideDiagram(canvas, animal, cardCx - 62f, top + 252f, if (target == animal.second) dim else animal.color, animal.first)
-            drawDisplayText(canvas, "→", cardCx, top + 261f, 28f, Color.WHITE)
-            drawPoseGuideDiagram(canvas, animal, cardCx + 62f, top + 252f, if (target == animal.first) dim else animal.color, animal.second)
-        }
+        drawDisplayText(canvas, animal.title, 909f, if (showCue) 244f else 271f, 35f, animal.color)
         if (showCue) {
-            val cueText = if (AppLocale.isPersian) animal.cue else animal.cue.uppercase()
-            ArcadeArt.drawOutlinedText(canvas, cueText, cardCx, top + 350f, 19f, Color.WHITE, outlineWidth = 3f)
+            drawDisplayText(canvas, animal.cue, 909f, 288f, 26f, Color.WHITE, outlineWidth = 3f)
         }
-
-        // Prompt timer progress track along bottom inner edge
-        val trackL = left + 22f
-        val trackR = right - 22f
-        paint.color = 0x8807110C.toInt()
-        rect.set(trackL, bot - 20f, trackR, bot - 12f)
-        canvas.drawRoundRect(rect, 4f, 4f, paint)
-        val remFrac = (1f - logic.promptProgress).coerceIn(0f, 1f)
-        if (remFrac > 0.01f) {
-            paint.color = animal.color
-            rect.set(trackL, bot - 20f, trackL + (trackR - trackL) * remFrac, bot - 12f)
-            canvas.drawRoundRect(rect, 4f, 4f, paint)
+        if (animal.second == null) {
+            drawPoseGuideDiagram(canvas, animal, 1208f, 248f, animal.color, animal.first)
+        } else {
+            fun active(hands: SafariHands?) = lastPoses.indices.any {
+                lastPoses[it] != null && !logic.isDone(it) && logic.targetHands(it) == hands
+            }
+            drawPoseGuideDiagram(canvas, animal, 1140f, 248f, if (active(animal.first)) animal.color else shade, animal.first)
+            drawDisplayText(canvas, "→", 1205f, 257f, 28f, Color.WHITE)
+            drawPoseGuideDiagram(canvas, animal, 1270f, 248f, if (active(animal.second)) animal.color else shade, animal.second)
         }
+        paint.color = 0x77000000
+        canvas.drawRoundRect(735f, 308f, 1314f, 318f, 5f, 5f, paint)
+        paint.color = animal.color
+        canvas.drawRoundRect(735f, 308f, 735f + 579f * (1f - logic.promptProgress), 318f, 5f, 5f, paint)
     }
 
     private fun drawPoseGuideDiagram(canvas: Canvas, animal: SafariAnimal, cx: Float, cy: Float, color: Int, hands: SafariHands?) {
@@ -355,121 +313,81 @@ internal class AnimalSafariGame(
         for (slot in 0 until playerCount) {
             val pose = lastPoses[slot] ?: continue
             val pColor = Palette.player(slot)
-            val done = slot in logic.completedSlots
+            val done = logic.isDone(slot)
             val prog = if (done) 1f else logic.holdProgress(slot)
-            val holding = logic.isHolding(slot)
-
-            // Live viewfinder reticle brackets locking around player torso while holding pose
-            if (holding || done) {
-                val tight = 1f - 0.16f * prog
-                val bx = pose.shoulderCenter.x
-                val by = pose.shoulderCenter.y + pose.torsoHeight * 0.25f
-                val hw = 108f * tight
-                val hh = 118f * tight
-                strokePaint.color = if (done) 0xFF4ADE80.toInt() else 0xFFFACC15.toInt()
-                strokePaint.strokeWidth = 5f
-                val corner = 26f
-                // Top-left, top-right, bottom-left, bottom-right brackets
-                canvas.drawLine(bx - hw, by - hh, bx - hw + corner, by - hh, strokePaint)
-                canvas.drawLine(bx - hw, by - hh, bx - hw, by - hh + corner, strokePaint)
-                canvas.drawLine(bx + hw - corner, by - hh, bx + hw, by - hh, strokePaint)
-                canvas.drawLine(bx + hw, by - hh, bx + hw, by - hh + corner, strokePaint)
-                canvas.drawLine(bx - hw, by + hh, bx - hw + corner, by + hh, strokePaint)
-                canvas.drawLine(bx - hw, by + hh - corner, bx - hw, by + hh, strokePaint)
-                canvas.drawLine(bx + hw - corner, by + hh, bx + hw, by + hh, strokePaint)
-                canvas.drawLine(bx + hw, by + hh - corner, bx + hw, by + hh, strokePaint)
+            val cx = pose.shoulderCenter.x
+            val cy = pose.shoulderCenter.y + pose.torsoHeight * .52f
+            val size = (pose.torsoHeight * .34f).coerceIn(42f, 88f)
+            val badgeY = minOf(913f, pose.hipCenter.y + .21f * pose.torsoHeight)
+            ArcadeArt.drawGlassPill(canvas, cx - 61f, badgeY - 24f, cx + 61f, badgeY + 24f,
+                20f, 0xDE0B252C.toInt(), pColor, 2f)
+            drawDisplayText(canvas, "${AppLocale.playerTag(slot)}  ${AppLocale.num(scores[slot])}",
+                cx, badgeY + 9f, 26f, pColor, outlineWidth = 3f)
+            if (!done) {
+                logic.targetHands(slot)?.let { target ->
+                    val left = target.left(pose.shoulderCenter, pose.torsoHeight)
+                    val right = target.right(pose.shoulderCenter, pose.torsoHeight)
+                    markHand(canvas, left, pose.left.hand, pose.torsoHeight, pColor)
+                    markHand(canvas, right, pose.right.hand, pose.torsoHeight, pColor)
+                }
             }
-
-            // Sleek on-floor player Hold Arc Ring cleanly below their feet
-            val px = pose.hipCenter.x.coerceIn(385f, GameSpace.WIDTH - 90f)
-            val py = if (px >= 1365f) 888f else 964f
-            ArcadeArt.drawArcRing(
-                canvas,
-                px,
-                py,
-                32f,
-                8f,
-                prog,
-                0x55FFFFFF,
-                if (done) 0xFF4ADE80.toInt() else pColor,
-            )
-            val badge = if (done) "✓" else AppLocale.playerTag(slot)
-            drawDisplayText(
-                canvas,
-                badge,
-                px,
-                py + 9f,
-                22f,
-                if (done) 0xFF4ADE80.toInt() else Color.WHITE,
-                outlineWidth = 3.5f,
-            )
+            // Every participant sees their own shutter and earns their own portrait.
+            val radius = if (done) size else size * .57f
+            paint.color = 0xC509282A.toInt()
+            canvas.drawCircle(cx, cy, radius, paint)
+            ArcadeArt.drawArcRing(canvas, cx, cy, radius, 7f, prog, 0x77FFFFFF, if (done) 0xFF67E39B.toInt() else pColor)
+            val sprite = if (done) assets.spriteFor(logic.currentAnimal) else null
+            if (sprite != null) {
+                val t = logic.rewardAge(slot).coerceIn(0f, 1f)
+                val r = radius * (.92f + .13f * sin(t * Math.PI).toFloat())
+                spriteRect.set(cx - r, cy - r, cx + r, cy + r)
+                canvas.drawBitmap(sprite, null, spriteRect, bitmapPaint)
+            } else {
+                val second = logic.currentAnimal.second
+                val status = if (second == null) "${(prog * 100).toInt()}%"
+                    else if (logic.targetHands(slot) == second) "2/2" else "1/2"
+                drawDisplayText(canvas, status, cx, cy + 9f, 25f, Color.WHITE)
+            }
         }
     }
 
-    private fun drawBottomSafariAlbum(canvas: Canvas) {
-        val left = 1408f
-        val top = 948f
-        val right = 1894f
-        val bot = 1052f
-        ArcadeArt.drawGlassPill(canvas, left, top, right, bot, 26f, 0xE20B1710.toInt(), 0xFFFACC15.toInt(), 3f)
-
-        val bob = sin(playTimeMs * 0.01f) * 3f
-        val cam = assets.camera
-        if (cam != null) {
-            spriteRect.set(left + 14f, top + 16f + bob, left + 78f, top + 80f + bob)
-            canvas.drawBitmap(cam, null, spriteRect, bitmapPaint)
-        } else {
-            paint.color = 0xFFFACC15.toInt()
-            canvas.drawCircle(left + 46f, top + 48f + bob, 22f, paint)
-        }
-
-        drawDisplayText(
-            canvas,
-            tr("SAFARI ALBUM", "آلبوم سافاری"),
-            left + 88f,
-            top + 36f,
-            22f,
-            0xFFFACC15.toInt(),
-            Paint.Align.LEFT,
-            outlineWidth = 3.5f,
-        )
-        ArcadeArt.drawOutlinedText(
-            canvas,
-            tr(
-                "${logic.masteredAnimals.size}/${SafariAnimal.entries.size} STAMPS",
-                "${AppLocale.num(logic.masteredAnimals.size)}/${AppLocale.num(SafariAnimal.entries.size)} مُهر",
-            ),
-            right - 18f,
-            top + 36f,
-            18f,
-            0xFFBBF7D0.toInt(),
-            Paint.Align.RIGHT,
-            outlineWidth = 3f,
-        )
-
-        // 6 mini animal stamp slots inside the pill
-        val animals = logic.stampPage
-        val startX = left + 112f
-        val slotGap = 62f
-        val cy = top + 74f
-        for ((idx, animal) in animals.withIndex()) {
-            val cx = startX + idx * slotGap
-            val unlocked = animal in logic.masteredAnimals
-            val active = animal == logic.currentAnimal
-            paint.color = if (unlocked) ColorUtils.setAlphaComponent(animal.color, 64) else 0x55000000
-            canvas.drawCircle(cx, cy, 21f, paint)
-            strokePaint.color = when {
-                active -> Color.WHITE
-                unlocked -> animal.color
-                else -> 0x44FFFFFF
+    private fun markHand(canvas: Canvas, target: Point, hand: Point?, torso: Float, color: Int) {
+        val reached = hand != null && hand.distanceTo(target) <= torso * logic.tolerance
+        val tint = if (reached) 0xFF76F7B5.toInt() else color
+        strokePaint.strokeWidth = 4f
+        strokePaint.color = ColorUtils.setAlphaComponent(tint, 220)
+        if (!reached && hand != null) {
+            paint.color = ColorUtils.setAlphaComponent(tint, 160)
+            for (step in 1..4) {
+                val t = (step + (playTimeMs % 480) / 480f) / 6f
+                canvas.drawCircle(hand.x + (target.x - hand.x) * t, hand.y + (target.y - hand.y) * t, 5f, paint)
             }
-            strokePaint.strokeWidth = if (active) 3.5f else 2f
-            canvas.drawCircle(cx, cy, 21f, strokePaint)
+        }
+        val radius = torso * logic.tolerance * .42f
+        paint.color = ColorUtils.setAlphaComponent(tint, 74)
+        canvas.drawCircle(target.x, target.y, radius, paint)
+        canvas.drawCircle(target.x, target.y, radius, strokePaint)
+    }
 
-            val sprite = assets.spriteFor(animal)
-            if (sprite != null) {
-                bitmapPaint.alpha = if (unlocked) 255 else if (active) 200 else 80
-                spriteRect.set(cx - 17f, cy - 17f, cx + 17f, cy + 17f)
+    private fun drawBottomSafariAlbum(canvas: Canvas) {
+        val album = logic.stampPage
+        ArcadeArt.drawGlassPill(canvas, 608f, 970f, 1312f, 1067f, 26f, 0xDB092728.toInt(), 0xFFFFCF63.toInt(), 3f)
+        assets.camera?.let {
+            spriteRect.set(624f, 985f, 688f, 1049f)
+            canvas.drawBitmap(it, null, spriteRect, bitmapPaint)
+        }
+        drawDisplayText(canvas, "${logic.masteredAnimals.size}/${SafariAnimal.entries.size}", 752f, 1029f, 29f, Color.WHITE)
+        for ((idx, animal) in album.withIndex()) {
+            val cx = 852f + idx * 81f
+            val unlocked = animal in logic.masteredAnimals
+            paint.color = if (unlocked) ColorUtils.setAlphaComponent(animal.color, 86) else 0x99000000.toInt()
+            canvas.drawCircle(cx, 1018f, 34f, paint)
+            strokePaint.color = if (animal == logic.currentAnimal) Color.WHITE else if (unlocked) animal.color else 0x44FFFFFF
+            strokePaint.strokeWidth = 3f
+            canvas.drawCircle(cx, 1018f, 34f, strokePaint)
+            assets.spriteFor(animal)?.let { sprite ->
+                bitmapPaint.alpha = if (unlocked) 255 else if (animal == logic.currentAnimal) 200 else 65
+                spriteRect.set(cx - 30f, 988f, cx + 30f, 1048f)
                 canvas.drawBitmap(sprite, null, spriteRect, bitmapPaint)
                 bitmapPaint.alpha = 255
             }

@@ -411,23 +411,24 @@ class PlayabilitySimulationTest {
                     left = body.left.copy(hand = Point(620f, shY)),
                     right = body.right.copy(hand = Point(1300f, shY)),
                 )
-                SafariAnimal.FROG -> body.copy(hipCenter = Point(body.hipCenter.x, body.hipCenter.y + 55f))
+                SafariAnimal.FROG -> body.copy(
+                    hipCenter = Point(960f, 850f),
+                    left = Arm(Point(860f, shY + 160f), Point(825f, 845f)),
+                    right = Arm(Point(1060f, shY + 160f), Point(1095f, 845f)),
+                )
                 SafariAnimal.FLAMINGO -> MotionPose(
                     Arm(Point(890f, shY), Point(640f, shY)),
                     Arm(Point(1110f, shY), Point(1340f, shY)),
                     body.hipCenter, body.torsoHeight,
-                )
-                SafariAnimal.ELEPHANT -> body.copy(
-                    right = body.right.copy(hand = Point(body.shoulderCenter.x, shY + 140f)),
                 )
                 SafariAnimal.GIRAFFE -> body.copy(
                     left = body.left.copy(hand = Point(820f, shY - 120f)),
                     right = body.right.copy(hand = Point(1100f, shY - 120f)),
                 )
                 SafariAnimal.CRAB -> body.copy(
-                    left = body.left.copy(hand = Point(640f, shY)),
-                    right = body.right.copy(hand = Point(1280f, shY)),
-                    hipCenter = Point(body.hipCenter.x, body.hipCenter.y + 40f),
+                    left = Arm(Point(860f, shY + 160f), Point(640f, shY + 80f)),
+                    right = Arm(Point(1060f, shY + 160f), Point(1280f, shY + 80f)),
+                    hipCenter = Point(960f, 850f),
                 )
                 else -> {
                     val hands = checkNotNull(safari.targetHands(0))

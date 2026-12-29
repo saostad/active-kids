@@ -204,6 +204,7 @@ data class AppSettings(
     val freezeSeconds: Float = 2.5f,
     val freezeReactionSeconds: Float = 0.75f,
     val freezeTolerancePercent: Float = 40f,
+    val safariBendPercent: Int = 30,
     val safariStepSeconds: Float = 0.2f,
     val safariPhotoSeconds: Float = 1f,
     val safariPoseTolerancePercent: Float = 38f,
@@ -1097,6 +1098,9 @@ object SettingSpecs {
                 15f..55f, 5f, " %", { it.coasterDuckPercent.toFloat() }, { s, v -> s.copy(coasterDuckPercent = v.roundToInt()) }),
         )),
         SettingSectionSpec("Animal Safari", "Animal Safari", "سافاری حیوانات", listOf(
+            gameNumber("safariBendPercent", "Knee bend", "Depth of the frog and crab crouch, relative to standing leg length.",
+                "عمق نشستن", "میزان خم شدن زانو برای قورباغه و خرچنگ نسبت به طول پا در حالت ایستاده.",
+                15f..55f, 5f, " %", { it.safariBendPercent.toFloat() }, { s, v -> s.copy(safariBendPercent = v.roundToInt()) }),
             gameNumber("safariStepSeconds", "Movement step time", "How long each part of a two-step gesture must match.",
                 "زمان هر مرحله حرکت", "مدتی که هر بخش از یک حرکت دومرحله‌ای باید تطبیق داشته باشد.",
                 0.1f..0.5f, 0.05f, " s", { it.safariStepSeconds }, { s, v -> s.copy(safariStepSeconds = v) }),

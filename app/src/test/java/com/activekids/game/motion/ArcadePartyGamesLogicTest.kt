@@ -687,7 +687,10 @@ class ArcadePartyGamesLogicTest {
     @Test
     fun animalSafariTracksMasteredAlbumStampsAndAwardsFullAlbumBonus() {
         val logic = AnimalSafariLogic(playerCount = 1, difficulty = GameDifficulty.MEDIUM, random = Random(47))
-        logic.calibrate(0, neutralPose)
+        logic.calibrate(0, neutralPose.copy(
+            left = neutralPose.left.copy(hand = Point(855f, 690f)),
+            right = neutralPose.right.copy(hand = Point(1065f, 690f)),
+        ))
         val shY = neutralPose.shoulderCenter.y
         var albumCompleteSeen = false
         var steps = 0
@@ -697,24 +700,25 @@ class ArcadePartyGamesLogicTest {
                     left = Arm(Point(860f, shY), Point(610f, shY)),
                     right = Arm(Point(1060f, shY), Point(1310f, shY)),
                 )
-                SafariAnimal.FROG -> neutralPose.copy(hipCenter = Point(960f, neutralPose.hipCenter.y + 55f))
+                SafariAnimal.FROG -> neutralPose.copy(
+                    hipCenter = Point(960f, 850f),
+                    left = Arm(Point(860f, shY + 160f), Point(825f, 845f)),
+                    right = Arm(Point(1060f, shY + 160f), Point(1095f, 845f)),
+                )
                 SafariAnimal.FLAMINGO -> MotionPose(
                     left = Arm(Point(860f, shY), Point(640f, shY)),
                     right = Arm(Point(1100f, shY), Point(1360f, shY)),
                     hipCenter = neutralPose.hipCenter,
                     torsoHeight = neutralPose.torsoHeight,
                 )
-                SafariAnimal.ELEPHANT -> neutralPose.copy(
-                    right = Arm(Point(1060f, shY), Point(960f, shY + 140f)),
-                )
                 SafariAnimal.GIRAFFE -> neutralPose.copy(
                     left = Arm(Point(860f, shY), Point(820f, shY - 120f)),
                     right = Arm(Point(1060f, shY), Point(1100f, shY - 120f)),
                 )
                 SafariAnimal.CRAB -> neutralPose.copy(
-                    left = Arm(Point(860f, shY), Point(640f, shY)),
-                    right = Arm(Point(1060f, shY), Point(1280f, shY)),
-                    hipCenter = Point(960f, neutralPose.hipCenter.y + 30f),
+                    left = Arm(Point(860f, shY + 160f), Point(640f, shY + 80f)),
+                    right = Arm(Point(1060f, shY + 160f), Point(1280f, shY + 80f)),
+                    hipCenter = Point(960f, 850f),
                 )
                 else -> {
                     val hands = checkNotNull(logic.targetHands(0))
@@ -730,6 +734,7 @@ class ArcadePartyGamesLogicTest {
         }
         assertTrue("Expected mastering all animals to complete album", albumCompleteSeen)
         assertEquals(1, logic.albumCompleteCount)
+        assertEquals(SafariAnimal.entries.size, logic.masteredAnimals.size)
         assertEquals(SafariAnimal.entries.size, logic.masteredTotal)
     }
 }

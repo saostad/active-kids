@@ -655,20 +655,35 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 buildStandingPose(cx, baseHipY, torso, reach(0), reach(1), mirror)
             }
             is AnimalSafariGame -> {
-                val shY = baseHipY - torso
-                when (game.activeAnimalForSim) {
-                    SafariAnimal.EAGLE -> buildStandingPose(baseCx, baseHipY, torso, Point(baseCx - torso * 0.95f, shY), Point(baseCx + torso * 0.95f, shY), mirror)
-                    SafariAnimal.FROG -> buildStandingPose(baseCx, baseHipY + torso * 0.24f, torso, Point(baseCx - torso * 0.4f, baseHipY + torso * 0.1f), Point(baseCx + torso * 0.4f, baseHipY + torso * 0.1f), mirror)
-                    SafariAnimal.FLAMINGO -> buildStandingPose(baseCx, baseHipY, torso, Point(baseCx - torso * 0.85f, shY), Point(baseCx + torso * 0.85f, shY), mirror, shoulderShiftX = torso * 0.14f)
-                    SafariAnimal.ELEPHANT -> buildStandingPose(baseCx, baseHipY, torso, Point(baseCx - torso * 0.45f, shY + torso * 0.3f), Point(baseCx, shY + torso * 0.65f), mirror)
-                    SafariAnimal.GIRAFFE -> buildStandingPose(baseCx, baseHipY, torso, Point(baseCx - torso * 0.4f, shY - torso * 0.48f), Point(baseCx + torso * 0.4f, shY - torso * 0.48f), mirror)
-                    SafariAnimal.CRAB -> buildStandingPose(baseCx, baseHipY + torso * 0.16f, torso, Point(baseCx - torso * 0.85f, shY), Point(baseCx + torso * 0.85f, shY), mirror)
-                    else -> {
-                        val hands = checkNotNull(game.targetHandsForSim(slot))
-                        val center = Point(baseCx, shY)
-                        buildStandingPose(baseCx, baseHipY, torso, hands.left(center, torso), hands.right(center, torso), mirror)
+                val animal = game.activeAnimalForSim
+                val body = minOf(torso, GameSpace.WIDTH / (totalPlayers * 2.65f))
+                val mid = if (totalPlayers > 1) (slot + .5f) * GameSpace.WIDTH / totalPlayers else baseCx
+                val age = game.cardAgeForSim - slot * 95
+                val ready = age >= 450L
+                val squat = ready && (animal == SafariAnimal.FROG || animal == SafariAnimal.CRAB)
+                val hip = baseHipY + if (squat) body * .61f else 0f
+                val shoulders = Point(mid, hip - body)
+                val feetY = baseHipY + 1.28f * body + 12f
+                val lift = if (animal == SafariAnimal.FLAMINGO && ready) .46f * body else 0f
+                fun palm(hand: Int): Point {
+                    val side = if (hand == 0) -1 else 1
+                    val target = when {
+                        !ready -> Point(mid + side * body * .42f, hip)
+                        animal == SafariAnimal.EAGLE || animal == SafariAnimal.FLAMINGO ->
+                            Point(mid + side * body * .95f, shoulders.y)
+                        animal == SafariAnimal.FROG -> Point(mid + side * body * .48f, hip)
+                        animal == SafariAnimal.GIRAFFE -> Point(mid + side * body * .4f, shoulders.y - body * .74f)
+                        animal == SafariAnimal.CRAB -> Point(mid + side * body * .85f, shoulders.y - body * .36f)
+                        else -> {
+                            val hands = checkNotNull(game.targetHandsForSim(mid))
+                            if (hand == 0) hands.left(shoulders, body) else hands.right(shoulders, body)
+                        }
                     }
+                    return smoothHand(slot, hand, target.x, target.y, body * .15f)
                 }
+                buildStandingPose(mid, hip, body, palm(0), palm(1), mirror,
+                    leftFootTarget = Point(mid - .39f * body, feetY),
+                    rightFootTarget = Point(mid + .39f * body, feetY - lift))
             }
             is FreezeDanceGame -> {
                 if (game.isFreezing) {

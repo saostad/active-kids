@@ -37,7 +37,8 @@ internal enum class SafariAnimal(
     EAGLE("Soaring Eagle", "عقاب تیزپرواز", "Spread your wings!", "بال‌هایت را باز کن!", "🦅", 0xFF38BDF8.toInt(), Sfx.SAFARI_EAGLE),
     FROG("Leaping Frog", "قورباغه جهنده", "Squat low or hop!", "بشین یا بپر بالا!", "🐸", 0xFF4ADE80.toInt(), Sfx.SAFARI_FROG),
     FLAMINGO("Pink Flamingo", "فلامینگوی صورتی", "Stand on one leg!", "روی یک پا بایست!", "🦩", 0xFFF472B6.toInt(), Sfx.SAFARI_FLAMINGO),
-    ELEPHANT("Jungle Elephant", "فیل جنگلی", "Swing your trunk!", "خرطومت را تکان بده!", "🐘", 0xFF94A3B8.toInt(), Sfx.SAFARI_ELEPHANT),
+    ELEPHANT("Jungle Elephant", "فیل جنگلی", "Swing your trunk!", "خرطومت را تکان بده!", "🐘", 0xFF94A3B8.toInt(), Sfx.SAFARI_ELEPHANT,
+        SafariHands(-.78f, -.16f, -.35f, .76f), SafariHands(-.78f, -.16f, .7f, .76f)),
     GIRAFFE("Tall Giraffe", "زرافه قدبلند", "Reach both hands high!", "دو دست را ببر بالا!", "🦒", 0xFFFACC15.toInt(), Sfx.SAFARI_GIRAFFE),
     CRAB("Beach Crab", "خرچنگ ساحلی", "Claws wide, knees bent!", "چنگال باز، زانو خم!", "🦀", 0xFFFB7185.toInt(), Sfx.SAFARI_CRAB),
     LION("Roaring Lion", "شیر غران", "Paws up, then spread!", "پنجه‌ها بالا، بعد باز!", "🦁", 0xFFFFB340.toInt(), Sfx.SAFARI_LION,
@@ -101,13 +102,17 @@ internal class AnimalSafariLogic(
         GameDifficulty.HARD -> 8_000L
     }
 
-    private val tolerance = settings.safariPoseTolerancePercent / 100f
+    val tolerance = settings.safariPoseTolerancePercent / 100f
     private val stepMs = (settings.safariStepSeconds * 1_000).toLong()
     private val photoMs = (settings.safariPhotoSeconds * 1_000).toLong()
     private val cardHoldMs get() = if (currentAnimal.second == null) holdRequiredMs else stepMs * 2
     private var deck = SafariAnimal.entries.shuffled(random)
-    private val baselineHipY = FloatArray(4) { Float.NaN }
-    private val torsoHeights = FloatArray(4) { 200f }
+    private val motion = Array(4) { BodyMotion() }
+    private val tuning = settings.bodyMotionTuning.copy(sitDepth = settings.safariBendPercent / 100f)
+    private val consecutive = IntArray(4)
+    private val earnedAt = LongArray(4)
+    private val lastSnapshot = arrayOfNulls<MotionPose>(4)
+    private var albumFinished = false
     private val holdMs = LongArray(4)
     private val completedThisCard = BooleanArray(4)
     private val _events = mutableListOf<SafariEvent>()
@@ -129,8 +134,6 @@ internal class AnimalSafariLogic(
         private set
     var albumCompleteCount = 0
         private set
-    var snapFlashMs = 0L
-        private set
 
     /** Counts every card dealt this round, so a repeat of the same animal is a new card. */
     var cardNumber = 0
@@ -145,6 +148,10 @@ internal class AnimalSafariLogic(
     fun targetHands(slot: Int): SafariHands? = if (holdMs[slot] >= stepMs) {
         currentAnimal.second ?: currentAnimal.first
     } else currentAnimal.first
+
+    val cardAgeMs get() = promptElapsedMs
+    fun isDone(slot: Int) = completedThisCard[slot]
+    fun rewardAge(slot: Int) = (elapsedMs - earnedAt[slot]).toFloat() / photoMs
 
     val completedSlots: Set<Int> get() = (0 until playerCount.coerceIn(1, 4)).filterTo(mutableSetOf()) { completedThisCard[it] }
     val masteredAnimals: Set<SafariAnimal> get() = _masteredAnimals
@@ -161,10 +168,23 @@ internal class AnimalSafariLogic(
 
     fun calibrate(slot: Int, pose: MotionPose) {
         if (slot !in 0 until playerCount.coerceIn(1, 4)) return
-        if (!baselineHipY[slot].isFinite() || elapsedMs == 0L) {
-            baselineHipY[slot] = pose.hipCenter.y
-            torsoHeights[slot] = pose.torsoHeight.coerceAtLeast(1f)
+        if (!motion[slot].anchored) motion[slot].update(0L, pose, tuning, airborne = false)
+    }
+
+    /** One held gesture should only stamp one animal, even if another card has similar targets. */
+    private fun newGesture(slot: Int, pose: MotionPose): Boolean {
+        val old = lastSnapshot[slot] ?: return true
+        val torso = minOf(old.torsoHeight, pose.torsoHeight)
+        fun moved(a: Point?, b: Point?): Boolean {
+            if (a == null || b == null) return false
+            val dx = (a.x - old.shoulderCenter.x) - (b.x - pose.shoulderCenter.x)
+            val dy = (a.y - old.shoulderCenter.y) - (b.y - pose.shoulderCenter.y)
+            return kotlin.math.hypot(dx, dy) >= torso * tolerance * .5f
         }
+        return motion[slot].takeoff || moved(old.left.hand, pose.left.hand) ||
+            moved(old.right.hand, pose.right.hand) || moved(old.leftLeg?.ankle, pose.leftLeg?.ankle) ||
+            moved(old.rightLeg?.ankle, pose.rightLeg?.ankle) ||
+            abs(old.hipCenter.y - pose.hipCenter.y) >= torso * tolerance
     }
 
     fun advance(dtMs: Long, poses: Map<Int, MotionPose>): IntArray {
@@ -173,16 +193,13 @@ internal class AnimalSafariLogic(
         val gained = IntArray(count)
         val clampedDt = dtMs.coerceAtLeast(0L)
         elapsedMs += clampedDt
-        if (snapFlashMs > 0L) snapFlashMs = (snapFlashMs - clampedDt).coerceAtLeast(0L)
         if (clampedDt == 0L) return gained
 
         promptElapsedMs += clampedDt
         if (advanceCooldownMs > 0L) {
             advanceCooldownMs = (advanceCooldownMs - clampedDt).coerceAtLeast(0L)
-            if (advanceCooldownMs == 0L) {
-                nextAnimal()
-                return gained
-            }
+            if (advanceCooldownMs == 0L) nextAnimal()
+            return gained
         }
 
         val animal = currentAnimal
@@ -192,11 +209,14 @@ internal class AnimalSafariLogic(
             val pose = poses[slot]
             if (pose == null) {
                 holdingMask[slot] = false
+                if (!completedThisCard[slot]) holdMs[slot] = 0
+                motion[slot].reset()
                 continue
             }
             activeHumans++
-            calibrate(slot, pose)
+            motion[slot].update(clampedDt, pose, tuning, airborne = false)
 
+            if (newGesture(slot, pose)) lastSnapshot[slot] = null
             if (completedThisCard[slot]) {
                 holdingMask[slot] = true
                 activeCompleted++
@@ -205,31 +225,37 @@ internal class AnimalSafariLogic(
 
             val moving = animal.second != null
             val secondStep = moving && holdMs[slot] >= stepMs
-            if (matchesAnimal(slot, pose, animal)) {
+            if (lastSnapshot[slot] == null && matchesAnimal(slot, pose, animal)) {
                 holdingMask[slot] = true
-                holdMs[slot] += clampedDt
+                // A hop is a single takeoff, never a request to stay airborne for the hold time.
+                if (animal == SafariAnimal.FROG && motion[slot].takeoff) holdMs[slot] = cardHoldMs
+                else holdMs[slot] += clampedDt
                 if (moving && !secondStep) holdMs[slot] = minOf(stepMs, holdMs[slot])
                 if (holdMs[slot] >= cardHoldMs) {
                     val firstStamp = completedThisCard.none { it }
                     completedThisCard[slot] = true
+                    lastSnapshot[slot] = pose
                     activeCompleted++
                     masteredTotal++
-                    streak++
+                    earnedAt[slot] = elapsedMs
+                    val personal = ++consecutive[slot]
+                    streak = consecutive.max()
                     bestStreak = maxOf(bestStreak, streak)
-                    val pts = 2 + if (streak >= 4) 1 else 0
+                    val pts = 2 + if (personal >= 4) 1 else 0
                     gained[slot] += pts
-                    snapFlashMs = 240L
-                    _events += SafariEvent(SafariEventType.ANIMAL_MASTERED, slot, animal, points = pts, streak = streak)
-                    if (firstStamp) _masteredAnimals += animal
-                    if (_masteredAnimals.size == SafariAnimal.entries.size) {
-                        albumCompleteCount++
-                        gained[slot] += 4
-                        _events += SafariEvent(SafariEventType.ALBUM_COMPLETE, slot, animal, points = 4, streak = streak)
-                        _masteredAnimals.clear()
+                    _events += SafariEvent(SafariEventType.ANIMAL_MASTERED, slot, animal, points = pts, streak = personal)
+                    if (firstStamp) {
+                        _masteredAnimals += animal
+                        if (_masteredAnimals.size == SafariAnimal.entries.size) {
+                            albumFinished = true
+                            albumCompleteCount++
+                            _events += SafariEvent(SafariEventType.ALBUM_COMPLETE, slot, animal, points = 4, streak = streak)
+                        }
+                        if (personal in MILESTONE_STREAKS) {
+                            _events += SafariEvent(SafariEventType.STREAK_MILESTONE, slot, animal, streak = personal)
+                        }
                     }
-                    if (streak in MILESTONE_STREAKS) {
-                        _events += SafariEvent(SafariEventType.STREAK_MILESTONE, slot, animal, streak = streak)
-                    }
+                    if (albumFinished) gained[slot] += 4
                 }
             } else {
                 holdingMask[slot] = false
@@ -241,13 +267,18 @@ internal class AnimalSafariLogic(
             _events += SafariEvent(SafariEventType.CARD_COMPLETE, animal = animal)
             advanceCooldownMs = photoMs
         } else if (advanceCooldownMs < 0L && promptElapsedMs >= promptLimitMs) {
-            if (completedSlots.isEmpty()) streak = 0
             nextAnimal()
         }
         return gained
     }
 
     private fun nextAnimal() {
+        for (slot in consecutive.indices) if (!completedThisCard[slot]) consecutive[slot] = 0
+        streak = consecutive.max()
+        if (albumFinished) {
+            _masteredAnimals.clear()
+            albumFinished = false
+        }
         val previous = currentAnimal
         animalIndex++
         if (animalIndex == deck.size) {
@@ -269,36 +300,27 @@ internal class AnimalSafariLogic(
     }
 
     private fun matchesAnimal(slot: Int, pose: MotionPose, animal: SafariAnimal): Boolean {
-        val torso = torsoHeights[slot].coerceAtLeast(1f)
+        val torso = pose.torsoHeight.coerceAtLeast(1f)
         val lh = pose.left.hand
         val rh = pose.right.hand
         val shY = pose.shoulderCenter.y
-        val shX = pose.shoulderCenter.x
         val wingSpan = if (lh != null && rh != null) abs(rh.x - lh.x) / torso else 0f
-        val hipDrop = (pose.hipCenter.y - baselineHipY[slot]) / torso
-        val hipLift = (baselineHipY[slot] - pose.hipCenter.y) / torso
-
         return when (animal) {
             SafariAnimal.EAGLE -> lh != null && rh != null &&
                 wingSpan >= 1.40f &&
                 abs(lh.y - shY) <= torso * 0.58f &&
                 abs(rh.y - shY) <= torso * 0.58f
-            SafariAnimal.FROG -> hipDrop >= 0.12f || hipLift >= 0.12f
+            SafariAnimal.FROG -> motion[slot].sitting || motion[slot].takeoff
             SafariAnimal.FLAMINGO -> {
                 val la = pose.leftLeg?.ankle ?: pose.leftLeg?.foot
                 val ra = pose.rightLeg?.ankle ?: pose.rightLeg?.foot
                 val liftedLeg = la != null && ra != null && abs(la.y - ra.y) >= torso * 0.15f
                 val balanceArms = wingSpan >= 1.15f && abs(pose.lean) >= 0.05f
-                liftedLeg || balanceArms
+                if (la != null && ra != null) liftedLeg else balanceArms
             }
-            SafariAnimal.ELEPHANT -> listOfNotNull(lh, rh).any { h ->
-                abs(h.x - shX) <= torso * 0.48f && h.y >= shY + torso * 0.35f
-            }
-            SafariAnimal.GIRAFFE -> {
-                val upCount = listOfNotNull(lh, rh).count { h -> shY - h.y >= torso * 0.25f }
-                upCount >= 2 || (upCount == 1 && (lh == null || rh == null))
-            }
-            SafariAnimal.CRAB -> wingSpan >= 1.25f && hipDrop >= 0.06f
+            SafariAnimal.GIRAFFE -> lh != null && rh != null &&
+                shY - maxOf(lh.y, rh.y) >= torso * .25f
+            SafariAnimal.CRAB -> wingSpan >= 1.25f && motion[slot].sitting
             else -> checkNotNull(targetHands(slot)).matches(pose, tolerance)
         }
     }
