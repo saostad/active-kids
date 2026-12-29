@@ -453,9 +453,7 @@ internal class TrailFlightRun(
     var gained = 0
         private set
 
-    private var neutralLean = 0f
-    private var neutralHipX = 0f
-    private var calibrated = false
+    private val steering = FlightSteering(rules)
     private val chase = FlightChase(rules)
     private val wake = FlightWake()
     private val size = rules.jetSizePercent / 100f
@@ -484,10 +482,7 @@ internal class TrailFlightRun(
 
     fun calibrate(pose: MotionPose) {
         moves.calibrate(pose)
-        if (!pose.measuredTorso) return
-        neutralLean = pose.lean
-        neutralHipX = pose.hipCenter.x
-        calibrated = true
+        steering.calibrate(pose)
     }
 
     fun advanceBoarding(dtMs: Long, progress: Float, prevProgress: Float) {
@@ -621,21 +616,13 @@ internal class TrailFlightRun(
     }
 
     fun advanceFlight(dtMs: Long, pose: MotionPose): FlightTickOutcome {
-        if (!calibrated && pose.measuredTorso) calibrate(pose)
         val prevScore = race.score
         val prevHits = race.hits
         val prevNearMisses = race.nearMisses
         val prevCheckpoint = race.checkpoint
         val prevBoosting = race.boosting
 
-        // Dual control: torso lean steers primarily, while stepping sideways also gently assists steering.
-        // A shoulder-only pose may put synthetic hips directly under the shoulders.
-        // Hold the current lane until steering can actually be measured again.
-        val combinedLean = if (pose.measuredTorso && pose.measuredHip && pose.torsoHeight > 1f) {
-            val step = (pose.hipCenter.x - neutralHipX) / pose.torsoHeight
-            pose.lean - neutralLean + step * STEP_ASSIST_WEIGHT * race.fullLean
-        } else race.position * race.fullLean
-        race.advance(dtMs, combinedLean, race.armsOut(pose))
+        race.advance(dtMs, steering.read(dtMs, pose, race), race.armsOut(pose))
 
         if (dtMs > 0L) {
             chase.advance(dtMs, race.position, moves.lift, race.boosting)
@@ -1050,7 +1037,6 @@ internal class TrailFlightRun(
         private const val RUNWAY_START = 16f
         private const val JET_ANCHOR = 52f
         private const val LEAP_GAP = 3.6f
-        private const val STEP_ASSIST_WEIGHT = 0.55f
         private const val CORAL = 0xFFFF563B.toInt()
     }
 }

@@ -88,3 +88,55 @@ internal class FlightWake {
         const val POINTS = 16
     }
 }
+
+/**
+ * A side step and a lean are different gestures. For the first few camera samples of
+ * a step the shoulders lag behind the hips. Cancel only the part of the apparent
+ * counter-lean that the recent hip displacement actually accounts for.
+ */
+internal class FlightSteering(settings: AppSettings) {
+    private val lookAheadMs = settings.runnerSteerLeadMs.toLong()
+    private val stepGain = settings.jetStepAssistPercent / 100f
+    private class Sample(val time: Long, val x: Float)
+    private val hips = ArrayDeque<Sample>()
+    private var clock = 0L
+    private var origin = 0f
+    private var neutral = 0f
+    private var calibrated = false
+
+    fun calibrate(pose: MotionPose) {
+        if (!pose.measuredTorso || !pose.measuredHip) return
+        origin = pose.hipCenter.x
+        neutral = pose.lean
+        calibrated = true
+        hips.clear()
+        hips.addLast(Sample(clock, origin))
+    }
+
+    fun read(dtMs: Long, pose: MotionPose, race: JetstreamRace): Float {
+        if (!calibrated) calibrate(pose)
+        // A shoulder-only pose can contain synthetic hips directly under the shoulders.
+        if (!pose.measuredTorso || !pose.measuredHip || pose.torsoHeight <= 1f) {
+            hips.clear()
+            return race.position * race.fullLean
+        }
+        clock += dtMs
+        val x = pose.hipCenter.x
+        val torso = pose.torsoHeight
+        val step = (x - origin) / torso
+        val lean = pose.lean - neutral
+        if (lookAheadMs == 0L || stepGain == 0f) return lean + step * stepGain * race.fullLean
+        val start = clock - lookAheadMs
+        // Keep the preceding sample too. Even slow cameras can straddle the start
+        // of the window, and interpolation avoids a second jump as a sample leaves.
+        while (hips.size > 1 && hips[1].time <= start) hips.removeFirst()
+        hips.addLast(Sample(clock, x))
+        val a = hips.first()
+        val b = hips.getOrNull(1)
+        val before = if (b == null || start <= a.time) a.x
+            else a.x + (b.x - a.x) * (start - a.time) / (b.time - a.time)
+        val movement = (x - before) / torso
+        val counter = if (movement * lean < 0f) lean.coerceIn(-abs(movement), abs(movement)) else 0f
+        return (lean - counter) + step * stepGain * race.fullLean
+    }
+}

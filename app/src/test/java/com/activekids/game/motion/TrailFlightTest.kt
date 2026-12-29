@@ -243,6 +243,55 @@ class TrailFlightTest {
     }
 
     @Test
+    fun shouldersTrailingTheHipsDoNotSteerTheJetBackwards() {
+        // The hips start a step before the shoulders. A lean by itself must still work.
+        for (sampleMs in listOf(17L, 33L, 53L, 66L)) for (direction in listOf(-1f, 1f)) {
+            val p = party(custom = settings.copy(jetBoardingSeconds = 0f))
+            p.tick(pose())
+            fun x(time: Long): Float {
+                val t = (time / 450f).coerceIn(0f, 1f)
+                return direction * 220f * t * t * (3f - 2f * t)
+            }
+            var first = 0L
+            val positions = ArrayList<Float>()
+            for (i in 1L..60L) {
+                val time = i * 1000L / 60
+                val sample = time / sampleMs * sampleMs
+                val hip = x(sample)
+                val lean = x(sample - 80L) - hip
+                val pose = pose(960f + hip, lean).copy(sampleIntervalMs = sampleMs)
+                p.tick(pose, ms = time - (i - 1L) * 1000L / 60)
+                val frame = p.frame(0)
+                positions += frame.jetX * direction
+                if (first == 0L && positions.last() > .10f) first = time
+            }
+            println("Flight step sample=${sampleMs}ms direction=$direction first=${first}ms min=${positions.min()}")
+            assertTrue("sample $sampleMs, reverse ${positions.min()}, first $first", positions.min() >= -.01f)
+            assertTrue("sample $sampleMs, first $first", first in 1L..180L)
+            assertTrue("sample $sampleMs, step ${positions.last()}", positions.last() > 1f)
+        }
+    }
+
+    @Test
+    fun intentionalLeanStillSteersAndReturningFromAStepDoesNotKickOutward() {
+        val p = party(custom = settings.copy(jetBoardingSeconds = 0f))
+        p.tick(pose())
+        repeat(32) { p.tick(pose(1160f)) }
+        val start = p.frame(0).jetX
+        repeat(8) { i ->
+            // On the way back the shoulders are still farther out than the hips.
+            p.tick(pose(1160f - (i + 1) * 25f, minOf(i + 1, 2) * 25f), ms = 50)
+            assertTrue(p.frame(0).jetX <= start + .01f)
+        }
+        repeat(12) { p.tick(pose(leanX = -70f)) }
+        assertTrue(p.frame(0).jetX < -1f)
+        val leanOnly = party(custom = settings.copy(jetBoardingSeconds = 0f, jetStepAssistPercent = 0f))
+        leanOnly.tick(pose())
+        repeat(6) { leanOnly.tick(pose(1170f)) }
+        assertEquals(0f, leanOnly.frame(0).position, 0f)
+    }
+
+    @Test
     fun projectedJetDoesNotBounceBetweenNineteenHzSamples() {
         // Reproduce a slow sideways lean on a 60 Hz TV and a 120 Hz panel.
         // Check the actual camera-relative jet position, not only the camera filter.
