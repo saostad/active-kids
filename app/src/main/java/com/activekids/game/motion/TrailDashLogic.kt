@@ -826,7 +826,7 @@ internal class TrailDashLogic(
         // on the way down, so nearby racers can see the arc before overtaking.
         val braking = when {
             struck == null -> 0f
-            struck.knockedBy == TrailThrow.BOMB -> TrailSection.smooth(struck.knockPhase * 2f)
+            struck.knockedBy?.explosive == true -> TrailSection.smooth(struck.knockPhase * struck.knockPhase * 2f)
             else -> 1f
         }
         drag += (1f - (1f - KNOCKED_DRAG) * braking - drag) * (dtMs / (dtMs + if (held) FALL_MS else RATE_FOLLOW_MS))
@@ -1076,7 +1076,12 @@ internal class TrailDashLogic(
             val liftAboveBase = (baseY - hipCenter.y) / torso
             val jumpDetected = if (pose != null) {
                 r.motion.update(dtMs, pose, motionTuning, airborne)
-                r.takeoff.update(dtMs, pose, r.motion, motionTuning, jumpFraction, jumpRules, airborne || r.knockedMs > 0L)
+                // A second real push can arrive while the animation is finishing.
+                // Require a confirmed landing in TrailTakeoff before accepting it.
+                val tail = r.leapMs - (elapsedMs - r.jumpStartedAtMs)
+                val finishing = pose.captureMs != null && !r.sprung && tail in 1L..motionTuning.leadMs
+                r.takeoff.update(dtMs, pose, r.motion, motionTuning, jumpFraction, jumpRules,
+                    airborne || r.knockedMs > 0L, finishing = finishing && r.knockedMs == 0L)
             } else {
                 // The point-only simulator has no limbs or shoulders.
                 if (liftAboveBase <= 0f) r.jumpArmed = true
@@ -1094,7 +1099,7 @@ internal class TrailDashLogic(
                 // A live camera estimate describes an earlier instant. Show the rise
                 // immediately while preserving the full gameplay and landing window.
                 r.hopLeadMs = if (pose?.captureMs == null) 0L else
-                    minOf(motionTuning.leadMs, pose.sampleIntervalMs ?: 0L)
+                    minOf(motionTuning.leadMs, pose.captureAgeMs ?: pose.sampleIntervalMs ?: 0L)
                 r.sprung = spring != null
                 r.leapMs = if (r.sprung) SPRING_MS else jumpMs
                 if (r.sprung) _events += TrailEvent(TrailEventType.SPRING, r.lane, slot = r.slot)

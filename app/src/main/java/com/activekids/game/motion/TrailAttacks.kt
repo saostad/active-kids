@@ -29,7 +29,7 @@ internal class TrailAttacks(settings: AppSettings) {
         moveTo(0f,-26f); lineTo(23f,-17f); quadTo(23f,15f,0f,27f)
         quadTo(-23f,15f,-23f,-17f); close()
     }
-    private val TrailAttack.blast get() = kind == TrailThrow.BOMB && result == TrailAttack.Result.HIT
+    private val TrailAttack.blast get() = kind.explosive && result == TrailAttack.Result.HIT
     private val TrailAttack.displayMs get() = if (blast) maxOf(knockMs, duration) else duration
     val current get() = pending.firstOrNull { it.blast } ?: pending.firstOrNull { it.result != null } ?: pending.firstOrNull()
 
@@ -51,7 +51,7 @@ internal class TrailAttacks(settings: AppSettings) {
         paint.color = 0xEE251427.toInt()
         drawRoundRect(-132f, -47f, 132f, 47f, 46f, 46f, paint)
         val from = -90f * direction
-        assets.icon(TrailThrow.BOMB)?.let {
+        assets.icon(shot.kind)?.let {
             bounds.set(from - 30f, -30f, from + 30f, 30f)
             drawBitmap(it, null, bounds, paint)
         }

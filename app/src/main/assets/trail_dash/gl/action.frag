@@ -41,6 +41,13 @@ void main() {
         core = 1.-smoothstep(.12,.77,d);
         if (shape==6) hue *= mix(.74,1.1,step(0.,uv.y-.42*uv.x));
         opacity = .96;
+    } else if (shape == 8) {
+        float angle = atan(uv.y,uv.x);
+        float ray = .5+.5*cos(13.*angle + 1.2*sin(7.*angle));
+        float band = abs(r - .68 - .21*ray*ray);
+        outer = (1.-smoothstep(.05,.14,band)) * smoothstep(.16,.81,ray);
+        core = 1.-smoothstep(.016,.05,band);
+        opacity = .95;
     } else { discard; }
     float coverage = tint.a*outer;
     color = vec4(coverage*mix(hue,vec3(1.,.99,.93),core),coverage*opacity);

@@ -1,11 +1,37 @@
-"""Original relay crates for both Trail Dash renderers. Rebuild from the project root with
+"""Original relay crates and live ordnance for both Trail Dash renderers. Rebuild from the project root with
 python3 -B tools/blender/trail_supplies.py. Preserve the existing rig and every other mesh."""
 import math
 
 
+def armed_bomb(Mesh, rgb):
+    """The lit, hazardous version only. The pocket icon keeps the unarmed toy."""
+    m = Mesh()
+    ink, coal, ember, gold = map(rgb, ("100d22", "25263b", "ff3014", "ffb719"))
+    m.ball((0, .54, 0), .55, coal, (24, 16), .8)
+    m.tube([(0, .44, 0), (0, .59, 0)], [.552, .557], ember, 24, .36, .56)
+    m.tube([(0, 1.04, 0), (0, 1.17, 0)], [.22, .18], ink, 12, .8)
+    m.tube([(0, 1.10, 0), (0, 1.15, 0)], [.211, .20], gold, 12, .55, .7)
+    m.tube([(0, 1.15, 0), (.02, 1.30, 0), (.16, 1.44, 0), (.35, 1.44, 0)],
+           [.065, .05, .047, .044], gold, 8, .26, .4)
+    for i in range(10):
+        a = math.tau * i / 10
+        length = .29 if i % 2 else .21
+        m.tube([(.35, 1.44, 0), (.35 + length * math.cos(a), 1.44 + length * math.sin(a), .04)],
+               [.081, .003], ember if i % 2 else gold, 5, .1, 1.)
+    m.ball((.35, 1.44, 0), .116, rgb("fffca6"), (10, 6), .1, 1.)
+    # Forward and rear faces remain readable in both flight directions.
+    for d in (-1, 1):
+        for r, z, color, glow in ((.655, .555, ink, 0.), (.595, .565, ember, .75), (.443, .575, rgb("fff2ac"), .9)):
+            m.face([(0, .427 + 1.1*r, d*z), (d*r, .427 - .55*r, d*z),
+                    (-d*r, .427 - .55*r, d*z)], color, gloss=.08, glow=glow, away=(0, 0, d))
+        m.box((0, .578, .595*d), (.132, .345, .035), ink, bevel=.012, gloss=0.)
+        m.ball((0, .293, .595*d), (.081, .081, .028), ink, (8, 6), .0)
+    return m
+
+
 def build(Mesh, rgb):
-    models = {}
-    for i, (enamel, light) in enumerate((("3279e1", "6ffff0"), ("9038c7", "ffa949"), ("cc3c67", "ffe668"))):
+    models = {"throw_bomb": armed_bomb(Mesh, rgb)}
+    for i, (enamel, light) in enumerate((("175fd6", "5fffe1"), ("2644b7", "78efff"), ("008481", "69ffaa"))):
         m = Mesh()
         models[f"relay_{i}"] = m
         ink, rim, pearl = map(rgb, ("0b2447", light, "fffceb"))
@@ -28,6 +54,12 @@ def build(Mesh, rgb):
             points.extend([(.032, -.048, z), (0, -.101, z), (0, -.138, z)])
             m.tube(points, [radius] * len(points), color, 8, .35, power)
             m.ball((0, -.336, z), (radius*1.18, radius*1.18, radius), color, (10, 6), .36, power)
+        # A raised mint tab is also used on the inventory. Keep the mystery
+        # mark unobstructed and put the plus across the corner silhouette.
+        m.box((.53, .49, -.52), (.595, .595, .11), ink, bevel=.052, gloss=.34)
+        m.box((.53, .49, -.579), (.51, .51, .10), rgb("05a75c"), bevel=.047, glow=.5)
+        for w, h in ((.386, .118), (.118, .386)):
+            m.box((.53, .49, -.636), (w, h, .044), pearl, bevel=.018, glow=1.)
     return models
 
 

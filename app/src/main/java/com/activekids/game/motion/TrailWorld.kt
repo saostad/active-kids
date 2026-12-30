@@ -502,7 +502,10 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                 if (item.side in minOf(cameraSide, runnerSide) - LANE / 2f..maxOf(cameraSide, runnerSide) + LANE / 2f) continue
             }
             // Things rise out of the distance instead of popping up.
-            val remaining = if (item.mesh == "ring" && s < at) smooth(1f - (at - s) / LANE) else 1f
+            // A missed mine can still hit the next racer. Fade it only in
+            // the view that has passed it, before it fills the chase camera.
+            val passed = s < at && (item.mesh == "ring" || item.mesh == TrailThrow.BOMB.mesh)
+            val remaining = if (passed) smooth(1f - (at - s) / LANE) else 1f
             if (remaining == 0f) continue
             val size = item.size * grown(s) * remaining
             scene.put(item.mesh, item.side, item.height, s, size, item.yaw, Scene.on(item.road), item.glow, item.spin, item.wing, item.stride, item.sway, item.stretch)
@@ -523,7 +526,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             val c = TrailLook.linear(r.accent)
             val x = r.side + plan.offset(r.road, base + s)
             val y = r.hop + plan.height(r.road, base + s)
-            if (r.highlighted && effects != null) actions = effects.ground(plan, base, x, y, s, r)
+            if (r.highlighted && effects != null) actions = effects.ground(plan, base, x, y, s, r, runners)
             if (r.jetScale == 0f) shadow(r.road, r.side, s, 0.85f * r.scale * (1f - 0.12f * r.hop.coerceAtMost(5f)), -0.62f * (1f - 0.22f * r.hop).coerceAtLeast(0.2f))
             val inCart = zoneAt(base + s) == TrailZone.COPPER_MINE
             if (inCart) scene.put("z7d", r.side, r.hop, s, ground = Scene.on(r.road), yaw = r.bank * .12f)
@@ -599,7 +602,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                 scene.halo(x, y + .8f, s, 1.65f, 0xFF761C, .68f * strength)
                 wakeOf(r.slot, base, at, .63f * strength, TrailLook.linear(0xFF970B), streaks)
             }
-            if (r.tumble != null) for (i in 0 until 4) {
+            if (!r.blasted && r.tumble != null) for (i in 0 until 4) {
                 val a = timeMs / 110f + i * PI.toFloat() / 2f
                 scene.halo(x + 0.75f * cos(a), y + 1.55f + 0.12f * sin(a * 2f), s + 0.75f * sin(a), 0.34f, 0xFFE45A, 1.3f)
             }

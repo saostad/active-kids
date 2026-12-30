@@ -37,7 +37,7 @@ internal interface TrailRacer {
     val running get() = !out && !away
     val racing get() = running && finishTimeMs == null
     val blastProgress: Float get() = when (this) {
-        is TrailRun -> if (runner.knockedBy == TrailThrow.BOMB) runner.knockPhase else 1f
+        is TrailRun -> if (runner.knockedBy?.explosive == true) runner.knockPhase else 1f
         is TrailFlightRun -> blastPhase
         else -> 1f
     }

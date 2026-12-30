@@ -915,7 +915,7 @@ internal class TrailFlightRun(
     fun tagged(kind: TrailThrow, force: Float = 1f) {
         momentum.crash()
         val duration = (knockMs * kotlin.math.sqrt(force)).toLong().coerceAtLeast(1L)
-        if (kind == TrailThrow.BOMB) {
+        if (kind.explosive) {
             blastDuration = duration
             blastMs = duration
         }
@@ -959,7 +959,7 @@ internal class TrailFlightRun(
         val rise = sector.rise(at, ahead, (race.remaining + race.sincePass) * SCALE) + (friend.bridge?.height ?: 0f) - (bridge?.height ?: 0f)
         val y = -3.91f + friend.altitude - chase.elevation + rise + (if (wing == 0) 5.2f else 2.3f) * near + abs(side - lane) * .42f
         val otherSize = friend.size * .82f * ((z - 5f) / 6f).coerceIn(0f, 1f)
-        return FlightRival(friend.slot, friend.accent.toInt(), x, y, z, otherSize, friend.bank + friend.race.spin + friend.blastSpin, friend.chase.pitch)
+        return FlightRival(friend.slot, friend.accent.toInt(), x, y, z, otherSize, friend.bank + friend.race.spin + friend.blastSpin, friend.chase.pitch, friend.blastPhase)
     }
 
     fun flightFrame(sector: RallySector, elapsedMs: Long, flash: Float, pilots: List<TrailFlightRun>): RallyFrame {
@@ -984,7 +984,7 @@ internal class TrailFlightRun(
             bridge = bridge,
             hit = collision,
             impactAge = impactAge,
-            actions = effects.flight(race.rollFraction.takeIf { race.rolling }, race.boosting, race.skimming, bank + race.spin),
+            actions = effects.flight(race.rollFraction.takeIf { race.rolling }, race.boosting, race.skimming, bank + race.spin, visible),
             gateNumber = race.checkpoint,
             time = elapsedMs / 1000f,
             distance = race.distance * SCALE,
@@ -1166,7 +1166,7 @@ internal class TrailFlightRun(
                 }
             }
             ArcadeArt.drawGlassPill(canvas, mid - 180f, y - 43f, mid + 180f, y + 43f, 34f, 0xDF081428.toInt(), color, 3f)
-            drawWeapon(canvas, shot.kind, mid - 130f, y, 32f, 1f - shot.progress, color)
+            drawThreat(canvas, shot.kind, mid - 130f, y, 32f, 1f - shot.progress, color)
             ArcadeArt.drawDisplayText(canvas, if (crowded) action else "${racerTag(shot.by)}  $action", mid + 30f, y + 14f, 38f, color, outlineWidth = 4f)
         } else if (risk && hints.show("flight_dodge", race.checkpoint)) {
             val direction = when {
@@ -1217,7 +1217,7 @@ internal class TrailFlightRun(
             val x = if (onRight) width - pad - 56f else pad + 56f
             val y = 205f
             val reveal = TrailMotion.arc(revealLeft.toFloat() / boxReveal)
-            drawWeapon(canvas, held, x, y, 48f * (1f + .34f * reveal), if (moves.ready) 1f else 0f, held.accentColor)
+            assets.drawSupply(canvas, held, x, y, 48f * (1f + .34f * reveal), if (moves.ready) 255 else 130, bitmapPaint, rect)
             if (moves.reserve > 0) ArcadeArt.drawDisplayText(canvas, AppLocale.num(moves.reserve + 1),
                 x + 38f, y + 48f, 32f, Color.WHITE, outlineWidth = 5f)
             val direction = if (onRight) -1f else 1f
@@ -1328,10 +1328,14 @@ internal class TrailFlightRun(
         }
     }
 
-    private fun drawWeapon(canvas: Canvas, kind: TrailThrow, x: Float, y: Float, r: Float, share: Float, color: Int) {
+    private fun drawThreat(canvas: Canvas, kind: TrailThrow, x: Float, y: Float, r: Float, share: Float, color: Int) {
         paint.color = 0xDF071228.toInt()
         canvas.drawCircle(x, y, r, paint)
         ArcadeArt.drawArcRing(canvas, x, y, r, 7f, share, 0x75FFFFFF, color)
+        if (kind == TrailThrow.BOMB) {
+            ArcadeArt.drawDisplayText(canvas, "!", x, y + .6f * r, r * 1.8f, color, outlineWidth = 3f)
+            return
+        }
         assets.icon(kind)?.let {
             rect.set(x - r * .84f, y - r * .84f, x + r * .84f, y + r * .84f)
             canvas.drawBitmap(it, null, rect, bitmapPaint)

@@ -29,9 +29,10 @@ class TrailResponseTest {
     fun takeoffDoesNotWaitForTheSmoothedFeetAndOnlyFiresOnce() {
         val tx = FrameTransform(1920f, 1080f, 640f, 480f, false)
         val settings = AppSettings()
-        fun playHop(every: Long, phase: Long, immediate: Boolean, dip: Float): Int {
+        fun playHop(every: Long, phase: Long, immediate: Boolean, dip: Float, lead: Int = settings.motionLeadMs): Int {
             val smoother = PoseSmoother(beta = settings.motionResponse)
-            val trail = TrailDashLogic(60_000, 60_000, .55f, .25f, 600, enableAdvancedFeatures = true)
+            val trail = TrailDashLogic(60_000, 60_000, .55f, .25f, 600, enableAdvancedFeatures = true,
+                motionTuning = settings.copy(motionLeadMs = lead).bodyMotionTuning)
             var previous: MotionPose? = null
             var due = -1000L + phase
             var jump: Int? = null
@@ -54,7 +55,7 @@ class TrailResponseTest {
                         }
                         Landmark(if (i % 2 == 0) .55f else .45f, y, .95f)
                     }
-                    val person = smoother.smooth(listOf(TrackedPlayer(0, marks)), time + 2000, keepTakeoff = immediate).single()
+                    val person = smoother.smooth(listOf(TrackedPlayer(0, marks)), time + 2000, keepTakeoff = immediate, captureAgeMs = 155L).single()
                     val pose = person.forTakeoff(checkNotNull(person.motionPose(tx, .5f)), tx, .5f)
                     if (previous == null) trail.calibrate(0, pose)
                     previous = pose
@@ -65,10 +66,24 @@ class TrailResponseTest {
                 trail.advance(8L, checkNotNull(previous))
                 if (before != runner.jumpStartedAtMs) {
                     assertEquals("Duplicate takeoff", null, jump)
+                    if (immediate) assertEquals(lead.toLong(), runner.hopLeadMs)
                     jump = time.toInt()
                 }
             }
             return checkNotNull(jump) { "No jump at $every ms" }
+        }
+        // Intervals seen during a real TV race. Shift the shutter through the
+        // entire takeoff, including a push with very little knee bend.
+        for (lead in listOf(80, 120)) {
+            val measured = mutableListOf<Int>()
+            for (interval in listOf(67L, 84L, 100L, 117L)) for (dip in listOf(.31f, .18f, .095f)) {
+                val delays = (0L until interval step 8).map { playHop(interval, it, true, dip, lead) }
+                measured += delays
+                assertTrue("Anticipated too early $delays", delays.min() >= -lead)
+                assertTrue("Waited another camera frame $delays", delays.max() <= interval + 16L)
+            }
+            assertTrue("Late takeoffs at $lead ms", measured.average() <= if (lead == 80) 24.0 else 20.0)
+            println("TV hops lead=$lead n=${measured.size} avg=${measured.average()} latest=${measured.max()} first=${measured.min()}")
         }
         for (tracker in trackers) for (dip in listOf(.31f, .18f)) {
             val delays = (0 until tracker.everyMs step 8L).map { phase ->

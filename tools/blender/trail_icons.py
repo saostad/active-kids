@@ -40,7 +40,7 @@ def shown(name, m):
 
 
 def render(folder):
-    meshes = trail_world.scenery()
+    meshes = trail_world.scenery(for_icons=True)
     for name, (icon, tilt, turn) in LOOKS.items():
         scene = kit.reset_scene(192, 192, 48)
         scene.render.image_settings.file_format = "PNG"

@@ -23,6 +23,7 @@ internal data class MotionPose(
     val measuredHip: Boolean = measuredTorso,
     val takeoffSample: MotionPose? = null,
     val captureMs: Long? = null,
+    val captureAgeMs: Long? = null,
 )
 
 internal val MotionPose.hasFullBody get() =
@@ -170,5 +171,5 @@ internal fun TrackedPlayer.forTakeoff(filtered: MotionPose, transform: FrameTran
     if (isCoasting) return filtered.copy(measuredTorso = false, measuredHip = false)
     val source = takeoffLandmarks ?: return filtered
     val measured = copy(landmarks = source).motionPose(transform, visibility)
-    return filtered.copy(takeoffSample = measured, captureMs = captureMs)
+    return filtered.copy(takeoffSample = measured, captureMs = captureMs, captureAgeMs = captureAgeMs)
 }

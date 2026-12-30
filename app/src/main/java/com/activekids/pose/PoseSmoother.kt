@@ -56,7 +56,7 @@ class PoseSmoother(
         tracks.clear()
     }
 
-    fun smooth(players: List<TrackedPlayer>, timestampMs: Long, keepTakeoff: Boolean = false): List<TrackedPlayer> {
+    fun smooth(players: List<TrackedPlayer>, timestampMs: Long, keepTakeoff: Boolean = false, captureAgeMs: Long? = null): List<TrackedPlayer> {
         tracks.entries.removeIf { timestampMs - it.value.lastTsMs > expireMs }
         return players.map { player ->
             val track = if (player.isCoasting) tracks[player.trackId] else {
@@ -81,7 +81,8 @@ class PoseSmoother(
             val live = keepTakeoff && !player.isCoasting
             player.copy(landmarks = filtered, sampleIntervalMs = interval,
                 takeoffLandmarks = if (live) player.landmarks else null,
-                captureMs = if (live) timestampMs else null)
+                captureMs = if (live) timestampMs else null,
+                captureAgeMs = if (live) captureAgeMs else null)
         }
     }
 

@@ -528,6 +528,29 @@ class TrailDashLogicTest {
     }
 
     @Test
+    fun aSecondPushAfterLandingCanBeatTheEndOfTheAnimation() {
+        val settings = AppSettings(motionLeadMs = 120)
+        for (dt in listOf(8L, 16L)) {
+            val trail = TrailDashLogic(60_000, 60_000, .55f, .25f, 600, enableAdvancedFeatures = true,
+                motionTuning = settings.bodyMotionTuning)
+            val player = TrailComputer(0, settings, 7, 60_000)
+            trail.calibrate(0, player.pose())
+            val runner = checkNotNull(trail.runner(0))
+            val jumps = mutableListOf<Long>()
+            for (t in 0L..2300L step 64L) {
+                val raw = player.pose(up = t in 512L until 768L || t in 1024L until 1280L)
+                val sample = raw.copy(captureMs = t, sampleIntervalMs = 64L, captureAgeMs = 155L, takeoffSample = raw)
+                repeat((64L / dt).toInt()) { tick ->
+                    val last = runner.jumpStartedAtMs
+                    trail.advance(dt, sample)
+                    if (last != runner.jumpStartedAtMs) jumps += t + tick * dt
+                }
+            }
+            assertEquals(listOf(512L, 1024L), jumps)
+        }
+    }
+
+    @Test
     fun estimatedHipsOrOneRaisedFootCannotLaunchARunner() {
         val pilot = TrailComputer(0, AppSettings(), 1, 60_000)
         val rest = pilot.pose()

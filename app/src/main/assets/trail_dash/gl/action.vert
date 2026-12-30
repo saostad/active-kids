@@ -126,9 +126,10 @@ void main() {
         if (i<7 && boom) {
             // Layered fire and smoke. Each lobe has a separate centre and age.
             shape = 5;
-            pos *= .67;
-            pos.y += p*p*1.6;
-            radius = vec2(.62+.55*h.y)*(.65+ease);
+            // Push smoke sideways, leaving the somersault clear above it.
+            pos.x *= .91;
+            pos.y = .53 * pos.y + p*p*.64;
+            radius = vec2(.59+.52*h.y)*(.61+ease);
             hue = mix(vec3(1.,.46,.05),vec3(.16,.105,.135),smoothstep(.23,.82,p+h.y*.12));
             alpha *= .87;
         } else if (i<5 && kind==5) {
@@ -147,6 +148,31 @@ void main() {
                 radius = vec2(.58+1.15*ease);
                 alpha *= 1.-smoothstep(.025,.38,p);
             }
+        }
+    } else if (kind==10) {
+        // A pressure front expands off the body. Embers lag the vertical
+        // velocity on the way up, then peel outwards as the victim falls.
+        float burst = 1.-(1.-t)*(1.-t);
+        float lag = fract(h.z + t*2.7);
+        float angle = a + eventFx.w + signX*t*2.;
+        vec2 radial = vec2(cos(angle),sin(angle));
+        float speed = 1.-2.*t;
+        float spread = .56 + lag*(.45+.82*h.y);
+        pos = vec3(radial*spread, .58 + h.y - lag*.8);
+        pos.y -= speed*lag*lag*3.15;
+        shape = i%3==0 ? 0 : 1;
+        radius = shape==0 ? vec2(.32) : vec2(.21+.42*abs(speed),.066);
+        turn = angle;
+        if (shape==1) turn = atan(radial.y-speed*lag*3.,radial.x);
+        hue = mix(vec3(1.,.055,.006),gold,1.-lag);
+        alpha = (1.-lag*lag)*(1.-smoothstep(.47,.95,t));
+        if (i==0) {
+            pos = vec3(0.,0.,.68);
+            shape = 8;
+            radius = vec2(1.+burst*3.8);
+            turn = 0.;
+            hue = orange;
+            alpha = 1.-smoothstep(.06,.32,t);
         }
     } else if (kind==9) {
         // Mirrored streamers run from the slipstream ahead towards the outer edges.
@@ -173,14 +199,15 @@ void main() {
     if (tint.a<.012) { gl_Position = vec4(2.,2.,2.,1.); return; }
     vec2 offset = rotateFx(turn)*(q*radius);
     if (jet) {
-        float scale = uJet.z * (kind==2 ? 2.9 : 2.0);
+        float scale = kind==10 ? 2.*site.w : uJet.z * (kind==2 ? 2.9 : 2.0);
         vec3 local = pos*scale;
         if (kind==3 || kind==4 || kind==2) {
             if (kind==3) local.z -= 1.3*uJet.z;
             local.xy = rotateFx(uAttitude.x)*local.xy;
             local.yz = rotateFx(-uAttitude.y)*local.yz;
         }
-        vec3 p = vec3(uJet.xy,13.)+site.xyz+local;
+        // Launched rivals already use the camera coordinates of their jet.
+        vec3 p = (kind==10 ? site.xyz : vec3(uJet.xy,13.)+site.xyz)+local;
         vec2 xy = rotateFx(uJet.w)*(p.xy+offset*scale)*uOptics.x;
         gl_Position = vec4(xy*vec2(1.,uOptics.y)+uOptics.zw*p.z,0.,p.z);
     } else {

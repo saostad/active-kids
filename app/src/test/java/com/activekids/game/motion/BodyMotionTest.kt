@@ -158,19 +158,49 @@ class BodyMotionTest {
         }
     }
 
+    private fun groundedMoves(child: Child, camera: Camera) =
+        listOf<Pair<String, (Float) -> MotionPose>>(
+            "half squat" to { t -> child.pose(camera, hip = child.standingHip - child.stature * 0.13f * sin(Math.PI.toFloat() * t)) },
+            "bow" to { t -> child.pose(camera, lean = 1.2f * sin(Math.PI.toFloat() * t)) },
+            "side step" to { t -> child.pose(camera, x = 0.4f * sin(Math.PI.toFloat() * t)) },
+            "march" to { t ->
+                val lift = child.stature * 0.12f * sin(Math.PI.toFloat() * t)
+                val stand = child.pose(camera)
+                stand.copy(leftLeg = child.pose(camera, feet = lift).leftLeg)
+            },
+        )
+
+    @Test
+    fun trailDoesNotPredictJumpsFromGroundedMovementsAtTvTrackingRates() {
+        val settings = AppSettings(motionLeadMs = 120)
+        everywhere(listOf(67L, 84L, 100L, 117L)) { camera, child, interval, where ->
+            for ((name, move) in groundedMoves(child, camera)) for (duration in listOf(750, 900, 1200)) {
+                val trail = TrailDashLogic(60_000, 60_000, .55f, .25f, 600, enableAdvancedFeatures = true,
+                    motionTuning = settings.bodyMotionTuning)
+                val rest = child.pose(camera)
+                trail.calibrate(0, rest)
+                val runner = checkNotNull(trail.runner(0))
+                val start = runner.jumpStartedAtMs
+                var frame = rest
+                var due = 0L
+                for (t in 0L..2200L step 16L) {
+                    if (t >= due) {
+                        val raw = if (due in 700..700 + duration) move((due - 700) / duration.toFloat()) else rest
+                        val measured = raw.copy(sampleIntervalMs = interval)
+                        frame = measured.copy(takeoffSample = measured, captureMs = due, captureAgeMs = 155)
+                        due += interval
+                    }
+                    trail.advance(16, frame)
+                    assertEquals("$name at $t ms, $where, ${runner.takeoff.source}", start, runner.jumpStartedAtMs)
+                }
+            }
+        }
+    }
+
     @Test
     fun `half squats bends and marching press nothing`() {
         everywhere(listOf(16L, 33L)) { camera, child, frameMs, where ->
-            val moves = listOf<Pair<String, (Float) -> MotionPose>>(
-                "half squat" to { t -> child.pose(camera, hip = child.standingHip - child.stature * 0.13f * sin(Math.PI.toFloat() * t)) },
-                "bow" to { t -> child.pose(camera, lean = 1.2f * sin(Math.PI.toFloat() * t)) },
-                "side step" to { t -> child.pose(camera, x = 0.4f * sin(Math.PI.toFloat() * t)) },
-                "march" to { t ->
-                    val lift = child.stature * 0.12f * sin(Math.PI.toFloat() * t)
-                    val stand = child.pose(camera)
-                    stand.copy(leftLeg = child.pose(camera, feet = lift).leftLeg)
-                },
-            )
+            val moves = groundedMoves(child, camera)
             for ((name, move) in moves) {
                 val session = Session(frameMs)
                 session.play(700L) { child.pose(camera) }

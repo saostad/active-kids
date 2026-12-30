@@ -56,12 +56,17 @@ class TrailCameraSweepTest {
 
     @Test
     fun bothPoseFormatsWithSlowSamplesAndFastPictures() {
+        for (lead in listOf(AppSettings().motionLeadMs, 120)) sweep(AppSettings(motionLeadMs = lead))
+    }
+
+    private fun sweep(settings: AppSettings) {
         for (yolo in listOf(true, false)) for (height in listOf(1.05f, 1.25f, 1.8f)) for (feet in listOf(true, false)) {
             for (every in listOf(67L, 83L, 100L, 117L)) for (phase in 0L until every step 8L)
                 for (dt in listOf(8L, 16L)) for (dip in listOf(false, true)) {
                     val random = Random(phase.toInt())
-                    val smoother = PoseSmoother(beta = AppSettings().motionResponse)
+                    val smoother = PoseSmoother(beta = settings.motionResponse)
                     val trail = TrailDashLogic(60000, 60000, .55f, .25f, 600, enableAdvancedFeatures = true,
+                        motionTuning = settings.bodyMotionTuning,
                         plan = TrailPlan(1, .03f, 90f, 0f, 0f, lanes = TrailLane.wide))
                     var due = -1000L + phase
                     var pose: MotionPose? = null
@@ -69,7 +74,7 @@ class TrailCameraSweepTest {
                     for (t in -1000L..1100L step dt) {
                         if (pose == null || t >= due) {
                             val marks = landmarks(t, height, yolo, feet, random, dip)
-                            val person = smoother.smooth(listOf(TrackedPlayer(0, marks)), t + 2000L, keepTakeoff = true).single()
+                            val person = smoother.smooth(listOf(TrackedPlayer(0, marks)), t + 2000L, keepTakeoff = true, captureAgeMs = 155L).single()
                             val live = person.forTakeoff(checkNotNull(person.motionPose(transform, .5f)), transform, .5f)
                             if (pose == null) trail.calibrate(0, live)
                             pose = live
@@ -80,7 +85,7 @@ class TrailCameraSweepTest {
                         trail.advance(dt, pose)
                         if (before != runner.jumpStartedAtMs) hops++
                     }
-                    assertEquals("yolo=$yolo height=$height feet=$feet interval=$every phase=$phase dt=$dt dip=$dip", 1, hops)
+                    assertEquals("lead=${settings.motionLeadMs} yolo=$yolo height=$height feet=$feet interval=$every phase=$phase dt=$dt dip=$dip", 1, hops)
                 }
         }
     }

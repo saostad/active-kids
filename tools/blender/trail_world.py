@@ -713,7 +713,7 @@ def cloud():
     return m
 
 
-def scenery():
+def scenery(for_icons=False):
     red, sand, plum = rgb("c4482a"), rgb("f0a45c"), rgb("7f2f3c")
     grass, earth, soil = rgb("4fc43c"), rgb("d9853b"), rgb("94501f")
     return {
@@ -727,7 +727,8 @@ def scenery():
         "z6a": lantern_post(), "z6b": pagoda(), "z6c": boat(), "z6d": lantern_post(), "z6e": pine(5.8, False), "z6f": tuft(rgb("2b6b5e"), rgb("ff9fb0")),
         **trail_rail.build(Mesh, rgb),
         **trail_islands.build(Mesh, rgb),
-        **trail_supplies.build(Mesh, rgb),
+        # Only the unarmed inventory icon keeps the toy from trail_creatures.
+        **({} if for_icons else trail_supplies.build(Mesh, rgb)),
         **trail_storm.build(Mesh, rgb),
         "z8a": tower(2, 17, rgb("ff62bd")), "z8b": halo(rgb("59e6ff")), "z8c": tower(5, 11, rgb("ffd35c")), "z8d": halo(rgb("ff62bd")), "z8e": tower(11, 24, rgb("8f7dff"), rgb("191d42")), "z8f": ice(14, rgb("7f8dff"), .6, 3, .9),
     }

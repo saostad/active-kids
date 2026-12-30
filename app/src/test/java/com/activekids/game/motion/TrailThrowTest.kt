@@ -19,6 +19,10 @@ class TrailThrowTest {
     private val base = AppSettings(runnerOpeningThrows = 0, runnerRaceSize = 1).effectiveFor(GameKind.TRAIL_DASH)
     private val torso = 220f
 
+    private fun TrailFrame.launchCount() = (actions.indices step TrailEffects.FLOATS).count {
+        actions[it + 4] == TrailEffects.Kind.LAUNCHED.ordinal.toFloat()
+    }
+
     /** [up] and [down] move the whole body, [foot] lifts one foot, all in torso heights. */
     private fun pose(slot: Int, lane: Float = 0f, up: Float = 0f, down: Float = 0f, foot: Float = 0f): MotionPose {
         val x = 400f + 400f * slot + lane * torso * 0.8f
@@ -184,6 +188,18 @@ class TrailThrowTest {
             assertTrue(path.at in front.previousCourse..front.trail.course)
             assertTrue(front.runner.knockedMs > 0L)
             for (other in listOf(0, 1, 3)) assertEquals(0, match.count(TrailEventType.KNOCKED, other))
+            repeat(20) { tick() }
+            val frame = checkNotNull(me.frame)
+            assertTrue("$kind should lift the victim where the thrower sees it", frame.runners.any {
+                it.character == front.character.ordinal && it.highlighted && it.place[1] > 1f && it.place[7] < 0f
+            })
+            assertEquals(1, frame.launchCount())
+            // The target started with turbo. After the apex it must lose
+            // ground even to the unboosted pursuer.
+            repeat(30) { tick() }
+            assertTrue("$kind on $count lanes", front.trail.courseRate < me.trail.courseRate)
+            repeat(40) { tick() }
+            assertEquals(0, checkNotNull(me.frame).launchCount())
         }
     }
 
@@ -231,7 +247,9 @@ class TrailThrowTest {
             m.party.advance(0, mapOf(0 to pose(0)))
             assertEquals(snapshot, victims.map { it.blastProgress })
             m.play(480L, 1)
-            val bodies = checkNotNull(m.run(0).frame).runners
+            val screen = checkNotNull(m.run(0).frame)
+            assertEquals(victims.size, screen.launchCount())
+            val bodies = screen.runners
             for (victim in victims) {
                 assertTrue(victim.trail.courseRate < m.run(0).trail.courseRate)
                 assertTrue("The airborne bot must be visible", bodies.any {

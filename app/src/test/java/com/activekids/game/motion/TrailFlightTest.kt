@@ -140,6 +140,10 @@ class TrailFlightTest {
             assertEquals(TrailAttack.Result.HIT, shot.result)
             assertTrue(target.race.slowed)
             assertFalse(source.race.slowed)
+            assertTrue(target.blastPhase < 1f)
+            repeat(4) { p.tick(me, ahead) }
+            assertTrue(p.frame(1).lift > 0f)
+            assertTrue(p.frame(0).rivals.any { it.slot == 1 && it.blastPhase < 1f })
         }
     }
 

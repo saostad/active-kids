@@ -158,6 +158,8 @@ class TrailWorldTest {
         }
         assertTrue(visible("ring", 0f, 1f))
         assertTrue(!visible("ring", 0f, -5f))
+        assertTrue(visible(TrailThrow.BOMB.mesh, 0f, 1f))
+        assertTrue(!visible(TrailThrow.BOMB.mesh, 0f, -5f))
     }
 
     @Test

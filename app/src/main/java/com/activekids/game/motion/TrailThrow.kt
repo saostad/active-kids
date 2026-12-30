@@ -10,6 +10,7 @@ internal enum class TrailThrow(private val enLabel: String, private val faLabel:
     ROCKET("ROCKET", "موشک", 0xFF4ADE80.toInt(), "throw_rocket", TrailObstacleKind.VINE),
     BOMB("BOMB", "بمب", 0xFFF472B6.toInt(), "throw_bomb", TrailObstacleKind.BOULDER);
 
+    val explosive get() = this == BOMB || this == ROCKET
     val label: String get() = tr(enLabel, faLabel)
     val launchSound get() = when (this) {
         BALL -> Sfx.BALL_FLY

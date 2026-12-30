@@ -14,6 +14,7 @@ data class TrackedPlayer(
     /** The same assigned person before smoothing, only for timing a Trail Dash push-off. */
     val takeoffLandmarks: List<Landmark>? = null,
     val captureMs: Long? = null,
+    val captureAgeMs: Long? = null,
 )
 
 /**

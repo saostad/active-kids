@@ -48,6 +48,7 @@ internal enum class RallySector(
 /** A nearby jet in the observing pilot's chase camera. The HUD projects this same centre. */
 internal data class FlightRival(
     val slot: Int, val color: Int, val x: Float, val y: Float, val z: Float, val size: Float, val bank: Float, val pitch: Float,
+    val blastPhase: Float = 1f,
 )
 
 /** A three-way choice before the gate. Draw and collect from the same swept position. */
@@ -448,7 +449,7 @@ internal class JetstreamCourse(
                 }
                 val backward = shot.incoming || (source != null && target != null && source.z > target.z)
                 glUniform4f(cargo.craft, x, y + lift, z, if (backward) -1f else 1f)
-                glUniform1f(cargo.lift, if (shot.kind == TrailThrow.ROCKET) 0f else t * 12f)
+                glUniform1f(cargo.lift, if (shot.kind == TrailThrow.BALL) t * 12f else 0f)
                 drawCargo(shot.kind.mesh, cargo.scale)
             }
         }

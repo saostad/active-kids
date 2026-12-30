@@ -10,7 +10,7 @@ import kotlin.math.abs
  */
 internal class TrailEffects(settings: AppSettings) {
     // Ordinals are the effect IDs in action.vert.
-    enum class Kind { LIFT, LAND, TRICK, BOOST, SKID, CONTACT, BLAST, COLLECT, IGNITE, DRAFT }
+    enum class Kind { LIFT, LAND, TRICK, BOOST, SKID, CONTACT, BLAST, COLLECT, IGNITE, DRAFT, LAUNCHED }
     private class Source(
         val x: Float, val y: Float, val at: Float, val road: TrailRoad, val speed: Float,
         val size: Float, val strength: Float, val tilt: Float,
@@ -44,7 +44,8 @@ internal class TrailEffects(settings: AppSettings) {
         emit(kind, x, y, 0f, TrailRoad.MAIN, 0f, strength = strength)
 
     /** The side and height of the runner in the rendered view already include fork offsets. */
-    fun ground(plan: TrailPlan, base: Float, x: Float, y: Float, z: Float, runner: TrailWorld.RunnerView): FloatArray {
+    fun ground(plan: TrailPlan, base: Float, x: Float, y: Float, z: Float,
+               runner: TrailWorld.RunnerView, runners: List<TrailWorld.RunnerView>): FloatArray {
         if (intensity <= 0f) return EMPTY
         val batch = Floats(8 * Kind.entries.size)
         for (kind in Kind.entries) {
@@ -56,6 +57,16 @@ internal class TrailEffects(settings: AppSettings) {
             if (clear <= 0f) continue
             batch.add(e.x + plan.offset(e.road, s), e.y + plan.height(e.road, s), s - base, e.size,
                 kind.ordinal.toFloat(), e.age.toFloat() / duration, e.strength * intensity * clear, e.tilt)
+        }
+        // The explosion stays at contact. Each visible victim also carries a
+        // separate trail for its own flight, even in a multi-racer blast.
+        for (victim in runners) {
+            if (!victim.blasted || victim.tumble == null || victim.blink) continue
+            val at = z - victim.behind
+            if (at !in 1f..TrailWorld.LAST) continue
+            batch.add(victim.side + plan.offset(victim.road, base + at),
+                victim.hop + plan.height(victim.road, base + at) + .8f * victim.scale,
+                at, victim.scale, Kind.LAUNCHED.ordinal.toFloat(), victim.tumble, intensity, victim.slot.toFloat())
         }
         val clock = time / 1000f
         val scale = runner.scale
@@ -78,12 +89,17 @@ internal class TrailEffects(settings: AppSettings) {
         return batch.toArray()
     }
 
-    fun flight(roll: Float?, boosting: Boolean, skimming: Boolean, bank: Float): FloatArray {
+    fun flight(roll: Float?, boosting: Boolean, skimming: Boolean, bank: Float,
+               rivals: List<FlightRival> = emptyList()): FloatArray {
         if (intensity <= 0f) return EMPTY
         val batch = Floats(8 * Kind.entries.size)
         for (kind in Kind.entries) {
             val e = sources[kind.ordinal] ?: continue
             batch.add(e.x, e.y, 0f, 1f, kind.ordinal.toFloat(), e.age.toFloat() / duration, e.strength * intensity, e.tilt)
+        }
+        for (jet in rivals) if (jet.blastPhase < 1f) {
+            batch.add(jet.x, jet.y, jet.z, jet.size, Kind.LAUNCHED.ordinal.toFloat(),
+                jet.blastPhase, intensity, jet.slot.toFloat())
         }
         if (draft > 0) batch.add(0f, 0f, 0f, 1f, Kind.DRAFT.ordinal.toFloat(),
             time / 1000f, draft * intensity, 0f)
