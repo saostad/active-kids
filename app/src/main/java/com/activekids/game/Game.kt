@@ -8,6 +8,7 @@ import com.activekids.game.bubblepop.HandPoint
 import com.activekids.game.motion.AnimalSafariGame
 import com.activekids.game.motion.BalloonVolleyGame
 import com.activekids.game.motion.CoasterRushGame
+import com.activekids.game.motion.DawnwingGame
 import com.activekids.game.motion.FloorIsLavaGame
 import com.activekids.game.motion.FreezeDanceGame
 import com.activekids.game.motion.FruitNinjaGame
@@ -198,6 +199,12 @@ enum class GameKind(
         "Collect five crystals in Sky Relay, or bring your own Sega game. Step, jump and duck.",
         "در Sky Relay پنج بلور جمع کن یا بازی سگای خودت را بیاور. قدم بردار، بپر و خم شو.",
         "RETRO SEGA", "سگا کلاسیک", 1, 0xFF2563EB.toInt(), 0xFFFACC15.toInt(),
+    ),
+    DAWNWING(
+        "Dawnwing", "بال سپیده",
+        "Lift or lower both hands to fly. Bring them together to fire at the gold locks. Free the hatchlings and dodge red thorns!",
+        "با دست‌هایت بالا و پایین برو. دست‌ها را به هم نزدیک کن تا قفل طلایی بشکند. بچه‌اژدهاها را نجات بده و از خار قرمز دور شو!",
+        "SKY RESCUE", "نجات هوایی", 2, 0xFF43E9DC.toInt(), 0xFFFFB64D.toInt(),
     );
 
     val title: String get() = tr(enTitle, faTitle)
@@ -229,7 +236,7 @@ enum class GameKind(
             BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.DREAM
             TAEKWONDO_DOJO -> SoundFx.Music.DOJO_PULSE
             ZOMBIE_STREET -> SoundFx.Music.MIDNIGHT_ROAD
-            FREEZE_DANCE, MAGIC_PIANO, RETRO_SONIC -> null
+            FREEZE_DANCE, MAGIC_PIANO, RETRO_SONIC, DAWNWING -> null
         }
 
     internal val backgroundPlaylist: List<SoundFx.Music>
@@ -239,7 +246,7 @@ enum class GameKind(
             BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.PARTY_PLAYLIST
             TAEKWONDO_DOJO -> SoundFx.Music.GROOVE_PLAYLIST
             ZOMBIE_STREET -> SoundFx.Music.MIDNIGHT_PLAYLIST
-            FREEZE_DANCE, MAGIC_PIANO, RETRO_SONIC -> emptyList()
+            FREEZE_DANCE, MAGIC_PIANO, RETRO_SONIC, DAWNWING -> emptyList()
         }
 
     fun create(
@@ -287,6 +294,7 @@ enum class GameKind(
             ANIMAL_SAFARI -> AnimalSafariGame(tuned, sound, context)
             FREEZE_DANCE -> FreezeDanceGame(tuned, sound, context)
             PENGUIN_PARADE -> PenguinParadeGame(tuned, sound, context)
+            DAWNWING -> DawnwingGame(tuned, sound, context)
             METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context)
             ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = zombieStartIndoors)
             DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound, context)
@@ -369,6 +377,11 @@ fun AppSettings.effectiveFor(kind: GameKind): AppSettings {
             penguinSteerSpeed = sScale("penguinSteerSpeed", 0.90f, 1.20f),
             mistakeLimit = sShift("mistakeLimit", 3f, -3f).roundToInt(),
         )
+        GameKind.DAWNWING -> copy(mechanics = mechanics.copy(dawn = mechanics.dawn.copy(
+            approach = sScale("dawnApproach", 1.2f, .85f),
+            assist = sScale("dawnAssist", 1.3f, .7f).roundToInt(),
+            mines = if (mechanics.dawn.mines == 0) 0 else sShift("dawnMines", 1f, -1f).roundToInt().coerceAtLeast(1),
+        )))
         GameKind.METEOR_SHIELD -> copy(
             meteorTravelSeconds = sScale("meteorTravelSeconds", 1.35f, 0.68f),
             meteorSpacingSeconds = sScale("meteorSpacingSeconds", 1.35f, 0.68f),

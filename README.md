@@ -157,6 +157,16 @@ the [playtest log](PLAYTESTS.md).
   to render them with the Jetstream instruments.
   Up to four players can run or fly together. The screen splits into one view per player as they join,
   and everybody takes their own roads or flight paths.
+- **Dawnwing** (بال سپیده) is a side-scrolling rescue flight for one or two people.
+  From the initial grid, go left once and pick the lower-left dragon. Raise a hand to start.
+  Spread both hands, then lift or lower them together to fly. When the gold lock lights up,
+  bring your hands together to breathe a spark. Open your arms before shooting again.
+  Dodge the red thorns. The meadow teaches aiming, the crystal hollow adds moving cages,
+  and the forge has two seals. Friends can split the two hits and share the rescue goal
+  and hearts. Each dragon also shows its own rescues in co-op.
+  Settings → Game rules → Dawnwing adjusts hand height and spacing, aim assist, flight
+  response, obstacles and rescue timing. The new [art](tools/dawnwing_art.py) and
+  [three scores and effects](tools/audio/dawnwing.py) can be rebuilt independently.
 - **Magic Piano** plays a short phrase and then asks for the same keys. Only the reply counts.
   Set **Echo phrase length** to zero for the original song chart.
 - **Fruit Punch** can extend a combo to two nearby fruit. **Chain reactions** controls the number

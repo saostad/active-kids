@@ -19,6 +19,8 @@ import com.activekids.game.motion.AnimalSafariGame
 import com.activekids.game.motion.BalloonVolleyGame
 import com.activekids.game.motion.CoasterAction
 import com.activekids.game.motion.CoasterRushGame
+import com.activekids.game.motion.DawnFlight
+import com.activekids.game.motion.DawnwingGame
 import com.activekids.game.motion.FlightTrick
 import com.activekids.game.motion.FloorIsLavaGame
 import com.activekids.game.motion.FloorIsLavaLogic
@@ -786,6 +788,27 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                     return Point(shoulder.x + (wrist.x - shoulder.x) * scale, shoulder.y + (wrist.y - shoulder.y) * scale)
                 }
                 buildStandingPose(cx, hipY, torso, tap(0), tap(1), mirror)
+            }
+            is DawnwingGame -> {
+                val f = game.flight
+                val dragon = f.dragons.getOrNull(slot) ?: f.dragons.first()
+                val goal = f.targets.firstOrNull { !it.thorn && f.x(it) > dragon.nose && f.time - it.spawnMs > 360L }
+                val hazard = f.targets.firstOrNull { it.thorn && f.x(it) > dragon.x - 40f }
+                // One deliberate miss, then recover. Alternate the lead in co-op.
+                val error = hazard?.id == f.rules.intro && slot == 0
+                val lead = goal == null || (goal.id % totalPlayers == slot) || goal.seals > 1
+                val level = when {
+                    error -> checkNotNull(hazard).lane.toFloat()
+                    goal != null && lead -> (f.aimY(dragon, goal) - DawnFlight.MID) / DawnFlight.LANE
+                    hazard != null -> if (hazard.lane == 1) -1f else 1f
+                    else -> .42f * sin(t * 2f + slot)
+                }
+                val phase = (f.time - (goal?.spawnMs ?: 0L) - slot * 90L) % 1000L
+                val close = goal != null && lead && !error && phase in 735L..970L
+                val dx = torso * (if (close) .06f else .76f)
+                val y = baseHipY + torso * (f.rules.neutral / 100f - 1f + level * f.rules.reach / 200f)
+                buildStandingPose(baseCx, baseHipY, torso,
+                    smoothHand(slot, 0, baseCx - dx, y, 52f), smoothHand(slot, 1, baseCx + dx, y, 52f), mirror)
             }
             is MeteorShieldGame -> {
                 val defenders = game.defendersForSim

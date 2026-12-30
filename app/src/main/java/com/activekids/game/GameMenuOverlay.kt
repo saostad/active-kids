@@ -903,6 +903,11 @@ internal class GameMenuOverlay(private val context: Context? = null) {
                 GameDifficulty.MEDIUM -> tr("Standard ice course", "مسیر یخی استاندارد")
                 GameDifficulty.HARD -> tr("Fast slide · Sharp turns", "سرعت بالا · پیچ‌های تند")
             }
+            GameKind.DAWNWING -> when (level) {
+                GameDifficulty.EASY -> tr("Gentle flight · Wide aim", "پرواز آرام · نشانه‌گیری آسان")
+                GameDifficulty.MEDIUM -> tr("Moving locks · Thorn traps", "قفل متحرک · خارهای قرمز")
+                GameDifficulty.HARD -> tr("Fast flight · Precise aim", "پرواز سریع · نشانه‌گیری دقیق")
+            }
             GameKind.METEOR_SHIELD -> when (level) {
                 GameDifficulty.EASY -> tr("Slower, bigger meteors", "شهاب‌سنگ‌های آرام‌تر و بزرگ‌تر")
                 GameDifficulty.MEDIUM -> tr("Standard meteor shower", "بارش شهابی استاندارد")

@@ -144,6 +144,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         COASTER_THRILL, COASTER_DOUBLE, COASTER_MISS,
         JET_START, JET_LAUNCH, JET_WIN, JET_LOSS, JET_RING_LOW, JET_RING_MID, JET_RING_HIGH,
         TAEKWONDO_PADDLE, TAEKWONDO_BOARD_CRACK, TAEKWONDO_BLOCK, TAEKWONDO_DRUM,
+        DAWN_SPARK, DAWN_CRACK, DAWN_FREE, DAWN_BUMP,
         PIANO_TAP, PIANO_MISS,
         ROCKET_HIT, ROCKET_FLY, BOMB_FALL, BALL_FLY, TRAIL_PASS, TRAIL_GUARD, BALL_HIT, CRASH, SMASH, TRAIL_BOMB, REEF_POP, REEF_PAIR, REEF_SPIKE,
     }
@@ -203,7 +204,10 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         DASH_10_3(R.raw.music_dash_10_3, "Beacon Rush"),
         DASH_11_1(R.raw.music_dash_11_1, "Skyline Relay"),
         DASH_11_2(R.raw.music_dash_11_2, "Altitude"),
-        DASH_11_3(R.raw.music_dash_11_3, "Above the World");
+        DASH_11_3(R.raw.music_dash_11_3, "Above the World"),
+        DAWN_MEADOW(R.raw.music_dawn_meadow, "Windmill Dawn"),
+        DAWN_HOLLOW(R.raw.music_dawn_hollow, "Glass Fireflies"),
+        DAWN_FORGE(R.raw.music_dawn_forge, "The Copper Nest");
 
         companion object {
             // In stage order. A one-track playlist loops without drawing from the shuffle bag.
@@ -931,6 +935,10 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     }
 
     private fun assetPcmPath(sfx: Sfx): String? = when (sfx) {
+        Sfx.DAWN_SPARK -> "dawnwing/spark.pcm"
+        Sfx.DAWN_CRACK -> "dawnwing/crack.pcm"
+        Sfx.DAWN_FREE -> "dawnwing/free.pcm"
+        Sfx.DAWN_BUMP -> "dawnwing/bump.pcm"
         Sfx.STREET_SHOT -> "zombie_street/shot.pcm"
         Sfx.STREET_EMPTY -> "zombie_street/empty.pcm"
         Sfx.STREET_RELOAD -> "zombie_street/reload.pcm"
@@ -1013,6 +1021,10 @@ internal object SoundSamples {
     private const val AMPLITUDE = 20000.0
 
     fun render(sfx: SoundFx.Sfx): ShortArray = when (sfx) {
+        SoundFx.Sfx.DAWN_SPARK -> chirp(440.0, 125.0, 210)
+        SoundFx.Sfx.DAWN_CRACK -> stoneCrack(160)
+        SoundFx.Sfx.DAWN_FREE -> sequence(660.0 to 90, 830.0 to 90, 990.0 to 140)
+        SoundFx.Sfx.DAWN_BUMP -> punch(155)
         SoundFx.Sfx.STREET_SHOT -> stoneCrack(240)
         SoundFx.Sfx.STREET_EMPTY -> snare(75)
         SoundFx.Sfx.STREET_RELOAD -> sequence(740.0 to 75, 410.0 to 85)

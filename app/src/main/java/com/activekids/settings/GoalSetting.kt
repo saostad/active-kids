@@ -21,7 +21,8 @@ enum class GoalSetting(private val enTitle: String, private val faTitle: String,
     DUCK_POND("Duck Pond", "برکه اردک‌ها", 7),
     TAEKWONDO_DOJO("Taekwondo Dojo", "دوجوی تکواندو", 8),
     MAGIC_PIANO("Magic Piano", "پیانوی جادویی", 24),
-    RETRO_SONIC("Sega Genesis", "سگا جنسیس", 10);
+    RETRO_SONIC("Sega Genesis", "سگا جنسیس", 10),
+    DAWNWING("Dawnwing", "بال سپیده", 10);
 
     val title: String get() = tr(enTitle, faTitle)
 
@@ -30,11 +31,13 @@ enum class GoalSetting(private val enTitle: String, private val faTitle: String,
     internal val spec get() = NumberSpec(
         key = "goal_$name",
         enLabel = enTitle,
-        enHelp = if (this == MAGIC_PIANO) "Successful notes per minute. Sustains and combos add score only."
+        enHelp = if (this == DAWNWING) "Hatchlings to rescue per minute. Both players share this goal."
+            else if (this == MAGIC_PIANO) "Successful notes per minute. Sustains and combos add score only."
             else "Goal points per minute. Shorter rounds need fewer points.",
         min = 1f, max = 60f, step = 1f,
         faLabel = faTitle,
-        faHelp = if (this == MAGIC_PIANO) "تعداد نت درست در دقیقه. نگه داشتن و زنجیره به امتیاز اضافه می‌کنند."
+        faHelp = if (this == DAWNWING) "تعداد بچه‌اژدهاهایی که باید با هم در هر دقیقه نجات دهید."
+            else if (this == MAGIC_PIANO) "تعداد نت درست در دقیقه. نگه داشتن و زنجیره به امتیاز اضافه می‌کنند."
             else "امتیاز هدف در هر دقیقه. دورهای کوتاه‌تر به امتیاز کمتری نیاز دارند.",
         read = { rate(it).toFloat() },
         write = { settings, value -> settings.copy(goalRates = settings.goalRates + (name to value.roundToInt())) },

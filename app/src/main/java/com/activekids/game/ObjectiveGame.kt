@@ -9,6 +9,7 @@ import androidx.core.graphics.ColorUtils
 import com.activekids.audio.SoundFx
 import com.activekids.audio.VoiceCue
 import com.activekids.game.motion.CoasterCourse
+import com.activekids.game.motion.DawnFlight
 import com.activekids.game.motion.HorseJumpCourse
 import com.activekids.game.motion.MagicPianoLibrary
 import com.activekids.game.motion.MagicPianoGame
@@ -175,6 +176,7 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
             val travel = ms(tuned.penguinTravelSeconds)
             opportunities(travel, PenguinParadeLogic.rowSpacingMs(travel, tuned.penguinSteerSpeed))
         }
+        GameKind.DAWNWING -> DawnFlight.capacity(duration, tuned.mechanics.dawn)
         GameKind.METEOR_SHIELD -> opportunities(ms(tuned.meteorTravelSeconds), ms(tuned.meteorSpacingSeconds))
         GameKind.ZOMBIE_STREET -> {
             val interval = ms(tuned.zombieIntervalSeconds)
@@ -208,7 +210,7 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
     val scaledTarget = ceil(GoalSetting.valueOf(name).target(tuned) * diff.goalMultiplier * speedGoalScale * durationFraction).toInt().coerceAtLeast(1)
     return RoundGoal(
         target = minOf(scaledTarget, limit.coerceAtLeast(1)),
-        shared = this == GameKind.METEOR_SHIELD || this == GameKind.SOCCER_GOALIE || this == GameKind.MAGIC_PIANO,
+        shared = this == GameKind.DAWNWING || this == GameKind.METEOR_SHIELD || this == GameKind.SOCCER_GOALIE || this == GameKind.MAGIC_PIANO,
         mistakeLimit = when (this) {
             GameKind.MAGIC_PIANO -> (tuned.mistakeLimit + when (tuned.pianoSpeedLevel) {
                 PianoSpeedLevel.EASY -> 4
@@ -220,7 +222,7 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
             GameKind.TRAIL_DASH, GameKind.HORSE_JUMP,
             GameKind.COASTER_RUSH,
             GameKind.FRUIT_NINJA, GameKind.SOCCER_GOALIE, GameKind.FLOOR_IS_LAVA, GameKind.BALLOON_VOLLEY,
-            GameKind.PENGUIN_PARADE, GameKind.METEOR_SHIELD -> tuned.mistakeLimit
+            GameKind.PENGUIN_PARADE, GameKind.METEOR_SHIELD, GameKind.DAWNWING -> tuned.mistakeLimit
             GameKind.DUCK_POND, GameKind.ZOMBIE_STREET -> tuned.mistakeLimit
             else -> null
         },
@@ -371,8 +373,8 @@ internal class ObjectiveGame(
                 eliminatedBannerText = tr("💔 $who OUT OF HEARTS!  KEEP GOING!", "💔 قلب‌های $who تمام شد!  ادامه بده!")
                 eliminatedBannerMs = 2_600L
                 if (settings.soundOn) sound.play(SoundFx.Sfx.LOSS)
-            } else if (heartLost && settings.soundOn && trail == null && kind != GameKind.FRUIT_NINJA) {
-                // Trail Dash and Fruit Punch already play the impact at contact.
+            } else if (heartLost && settings.soundOn && trail == null && kind != GameKind.FRUIT_NINJA && kind != GameKind.DAWNWING) {
+                // Trail Dash, Dawnwing and Fruit Punch already play the impact at contact.
                 sound.play(SoundFx.Sfx.HIT)
             }
         }
@@ -468,7 +470,10 @@ internal class ObjectiveGame(
             } else {
                 drawLiveGoalPill(canvas)
                 drawGoalMetToast(canvas)
-                drawLiveRightPill(canvas)
+                if (kind == GameKind.DAWNWING && goal.mistakeLimit != null) {
+                    TrailHearts.draw(canvas, 1896f, 62f, true, checkNotNull(objective.remainingMistakes),
+                        goal.mistakeLimit, objective.practiceSecondsLeft, objective.recoverySecondsLeft())
+                } else drawLiveRightPill(canvas)
             }
             if (!split) drawPlayerEliminatedToast(canvas)
             returnPrompt?.let {

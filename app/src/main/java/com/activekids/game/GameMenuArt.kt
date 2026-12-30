@@ -367,6 +367,17 @@ internal object GameMenuArt {
                     canvas.drawBitmap(hero, null, spriteRect, bitmapPaint)
                 }
             }
+            GameKind.DAWNWING -> {
+                if (drawFigure(canvas, context, kind, cx, cy, radius, bob)) return
+                fill.color = kind.accentColor
+                path.rewind()
+                path.moveTo(cx, cy + radius * .6f)
+                path.lineTo(cx - radius * .82f, cy - radius * .53f)
+                path.lineTo(cx, cy - radius * .12f)
+                path.lineTo(cx + radius * .82f, cy - radius * .53f)
+                path.close()
+                canvas.drawPath(path, fill)
+            }
             GameKind.METEOR_SHIELD -> {
                 val assets = MeteorShieldAssets.load(context)
                 val stationBmp = assets.station
