@@ -567,6 +567,7 @@ internal class TrailFlightRun(
     private val style = rules.runnerStylePercent / 100f
     private val runnerScale = rules.runnerSizePercent / 100f
     private val size = rules.jetSizePercent / 100f
+    private val projectileScale = rules.mechanics.runnerProjectilePercent / 100f
     // Keep enough room for the runner in the cockpit on the runway.
     private val boardingScale = .5f + size * .5f
     private val cameraPosition get() = bridge?.lane(chase.position) ?: chase.position
@@ -937,10 +938,10 @@ internal class TrailFlightRun(
 
     /** Compress long gaps for readability. When pilots fly the same line, fan out
      * the nearby silhouettes so that neither jet covers the player's controls. */
-    private fun rival(friend: TrailFlightRun, count: Int, sector: RallySector): FlightRival? {
+    private fun rival(friend: TrailFlightRun, count: Int, sector: RallySector, forShot: Boolean = false): FlightRival? {
         val gap = (friend.race.distance - race.distance) * SCALE
         val z = 13f + gap / (1f + abs(gap) / 80f)
-        if (z <= 5f) return null
+        if (z <= 5f && !forShot) return null
         val overlap = (1f - abs(friend.cameraPosition - cameraPosition) * 2f).coerceAtLeast(0f)
         val near = overlap * (1f - gap.coerceAtLeast(0f) / 24f).coerceAtLeast(0f)
         val wing = if (count == 2) {
@@ -958,7 +959,7 @@ internal class TrailFlightRun(
         val x = lane - 9.55f * cameraPosition + sector.bend(at + ahead) - sector.bend(at) - sector.heading(at) * ahead
         val rise = sector.rise(at, ahead, (race.remaining + race.sincePass) * SCALE) + (friend.bridge?.height ?: 0f) - (bridge?.height ?: 0f)
         val y = -3.91f + friend.altitude - chase.elevation + rise + (if (wing == 0) 5.2f else 2.3f) * near + abs(side - lane) * .42f
-        val otherSize = friend.size * .82f * ((z - 5f) / 6f).coerceIn(0f, 1f)
+        val otherSize = friend.size * .82f * if (forShot) 1f else ((z - 5f) / 6f).coerceIn(0f, 1f)
         return FlightRival(friend.slot, friend.accent.toInt(), x, y, z, otherSize, friend.bank + friend.race.spin + friend.blastSpin, friend.chase.pitch, friend.blastPhase)
     }
 
@@ -991,6 +992,7 @@ internal class TrailFlightRun(
             position = race.position,
             cameraPosition = cameraPosition,
             jetScale = size,
+            projectileScale = projectileScale,
             skimming = race.skimming,
             pitch = chase.pitch + .26f * kick + character.bound * .12f * style * sin(elapsedMs * .004f * character.cadence),
             wake = wake.snapshot(),
@@ -1023,12 +1025,15 @@ internal class TrailFlightRun(
             boxes = boxRow()?.let { FlightBoxes(it * SCALE) },
             shots = if (racing) pilots.mapNotNull { target ->
                 val shot = target.moves.incoming ?: return@mapNotNull null
-                val to = visible.firstOrNull { it.slot == target.slot }
-                val from = if (shot.by != slot && target !== this) {
-                    // An observed weapon must start at the actual rival, never at our nose.
-                    if (to == null) return@mapNotNull null
-                    visible.firstOrNull { it.slot == shot.by } ?: return@mapNotNull null
-                } else null
+                // A jet hidden behind the camera still has a real position.
+                // Only our own end of the path uses the local aircraft.
+                fun endpoint(friend: TrailFlightRun) = visible.firstOrNull { it.slot == friend.slot }
+                    ?: rival(friend, pilots.size, sector, forShot = true)
+                val to = if (target === this) null else endpoint(target)
+                val from = if (shot.by == slot) null else {
+                    val shooter = pilots.firstOrNull { it.slot == shot.by } ?: return@mapNotNull null
+                    endpoint(shooter)
+                }
                 FlightProjectile(shot.kind, shot.progress, target === this, shot.aim, to, from, shot.direct)
             } else emptyList(),
         ).also { view = it }

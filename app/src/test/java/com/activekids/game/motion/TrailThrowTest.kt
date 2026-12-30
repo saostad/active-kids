@@ -144,6 +144,36 @@ class TrailThrowTest {
     }
 
     @Test
+    fun everyWeaponSkimsTheRoadFromTheKickInBothViews() {
+        for (kind in TrailThrow.entries) for (from in listOf(0, 1)) {
+            val m = Match()
+            m.play(250)
+            m.lead(1)
+            val source = m.run(from)
+            val target = m.run(1 - from)
+            val shot = target.trail.receive(kind, from, source.trail.course, 0f)
+            var samples = 0
+            repeat(240) {
+                if (shot in target.trail.incoming) {
+                    val model = target.show(shot)
+                    for (item in target.thrown(source) + model) {
+                        assertTrue("$kind $from at ${shot.ageMs} ms above the road: ${item.height}",
+                            item.height in 0f..(.56f * item.size))
+                        if (kind == TrailThrow.BOMB) assertTrue(item.height < .03f)
+                    }
+                    if (samples == 0) {
+                        assertEquals(source.distance, model.at, .01f)
+                        assertTrue("Clear the kicking foot", abs(model.side) in .2f..TrailWorld.LANE / 2)
+                    }
+                    samples++
+                    m.step(pose(0), pose(1))
+                }
+            }
+            assertTrue(samples > 20)
+        }
+    }
+
+    @Test
     fun firstBodyInTheFiringLaneStopsBombsAndRockets() {
         for (count in listOf(3, 5)) for (kind in listOf(TrailThrow.BOMB, TrailThrow.ROCKET)) {
             val match = Match(settings = base.copy(runnerApproachSeconds = 6f,
@@ -178,7 +208,8 @@ class TrailThrowTest {
                 val model = front.show(shot)
                 assertTrue("Overshot the first body", model.at <= front.distance)
                 assertTrue("Overhead $kind at ${model.height}", model.height in 0f..1.3f)
-                assertEquals(0f, model.side, .001f)
+                assertTrue("The shot must stay in the firing lane", abs(model.side) <= TrailSection.LANE_LINE)
+                assertTrue(model.height <= .55f * model.size)
                 frames++
                 tick()
             }

@@ -47,15 +47,15 @@ class TrailMotionTest {
     }
 
     @Test
-    fun thrownItemsMeetTheLaneAtTheirOwnHeightsAndRocketsStayFlat() {
-        for (kind in TrailThrow.entries) {
-            assertEquals(.5f, TrailMotion.launch(kind, 0f, 0f, 16f), .0001f)
-            assertEquals(0f, TrailMotion.flightLift(kind, 1f), .0001f)
+    fun allThreeWeaponsTouchTheRoadAtEveryAvailableScale() {
+        for (percent in 60..110 step 5) {
+            val scale = percent / 100f
+            assertEquals(.53f * scale, TrailMotion.roadHeight(TrailThrow.BALL, scale), .001f)
+            assertEquals(.54f * scale, TrailMotion.roadHeight(TrailThrow.ROCKET, scale), .001f)
+            assertEquals(.01f * scale, TrailMotion.roadHeight(TrailThrow.BOMB, scale), .001f)
         }
-        fun height(kind: TrailThrow) = TrailMotion.launch(kind, .5f, .45f, 16f)
-        assertTrue(height(TrailThrow.BOMB) > height(TrailThrow.BALL))
-        assertTrue(height(TrailThrow.BALL) > height(TrailThrow.ROCKET))
-        assertEquals(.62f, TrailMotion.launch(TrailThrow.BALL, 1f, 3f, 16f), .0001f)
-        assertEquals(.26f, TrailMotion.launch(TrailThrow.BOMB, 1f, 3f, 16f), .0001f)
+        for (target in listOf(-2f, 0f, 2f)) {
+            assertEquals(target, TrailMotion.kickSide(0f, target, 1f, .9f), .001f)
+        }
     }
 }

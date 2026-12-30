@@ -265,7 +265,9 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
                 val closing = line.rate - target.trail.courseRate
                 if (closing > 0f) shot.arrivesAtMs = (target.trail.course +
                     (target.trail.course - next) * target.trail.courseRate / closing).toLong()
-                val progress = (next - shot.fromCourseMs) / (target.trail.course - shot.fromCourseMs)
+                // Progress is the fraction of the gap closed. The distance
+                // both racers ran during the chase is not projectile travel.
+                val progress = 1.0 - (target.trail.course - next) / shot.initialGap
                 line.progress = maxOf(line.progress, progress.toFloat())
                 shot.trace?.progress = line.progress
                 continue

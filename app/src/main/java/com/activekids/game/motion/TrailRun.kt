@@ -569,31 +569,24 @@ internal class TrailRun(
         }
     }
 
-    /**
-     * What is on its way to this runner as [eye] sees it. When this runner is behind, it would come down in front of
-     * [eye] and look like a danger to them, so only whoever kicked it sees it, flying back past the camera.
-     */
-    fun thrown(eye: TrailRun): List<TrailWorld.Item> = when {
-        !running -> emptyList()
-        eye === this -> trail.incoming.filterNot { it.shared && it.landingRoad != null }.map(::show)
-        distance > eye.distance -> trail.incoming.mapNotNull { shot ->
-            if (shot.landingRoad != null) return@mapNotNull null // drawn once by the shared course
-            if (shot.by == eye.slot) return@mapNotNull show(shot)
-            // Follow the actual exchange out in the pack. Keep it away from
-            // the observer's feet, where only their own hazards should appear.
+    /** All views share the same path. A kick backwards leaves the foot on
+     * the road behind its owner. Never substitute an overhead animation. */
+    fun thrown(eye: TrailRun): List<TrailWorld.Item> {
+        if (!running) return emptyList()
+        return trail.incoming.mapNotNull { shot ->
+            if (shot.shared && shot.landingRoad != null) return@mapNotNull null
             val item = show(shot)
             val gap = item.at - eye.distance
-            if (gap !in TrailWorld.LANE..SEEN_AHEAD) return@mapNotNull null
-            // Perspective makes a rival's ball enormous as the camera passes it.
-            // Taper only observed weapons. The player's own threats keep full size.
-            if (gap < TrailWorld.VIEW_BEHIND) item.moved(size = item.size * gap / TrailWorld.VIEW_BEHIND) else item
-        }
-        else -> trail.incoming.filter { it.by == eye.slot && it.flown < BACK_FLIGHT }.map {
-            val f = it.flown / BACK_FLIGHT
-            TrailWorld.Item(
-                it.kind.mesh, it.fromSide * TrailWorld.LANE, 0.5f + 9f * f, eye.distance + 1f - 5f * f * f, 1.15f,
-                spin = if (it.kind == TrailThrow.BALL) -9f * f else 0f, road = eye.trail.road,
-            )
+            when {
+                eye === this -> item.takeIf { gap >= -SEEN_BEHIND }
+                shot.by == eye.slot -> item.takeIf { gap >= -SEEN_BEHIND && (!shot.backward || gap <= 0f) }
+                distance <= eye.distance || gap !in TrailWorld.LANE..SEEN_AHEAD -> null
+                gap < TrailWorld.VIEW_BEHIND -> {
+                    val size = item.size * gap / TrailWorld.VIEW_BEHIND
+                    item.moved(size = size, height = TrailMotion.roadHeight(shot.kind, size))
+                }
+                else -> item
+            }
         }
     }
 
@@ -604,7 +597,7 @@ internal class TrailRun(
         TrailThrow.BOMB -> 0f
     }
 
-    /** Flies from the friend's foot over the runner's head, comes down ahead of them and is then on the road like an obstacle. */
+    /** Burst at the shared contact point in every nearby view. */
     fun explode(shot: TrailIncoming) {
         val at = shot.direct?.let { (it.at * metresPerMs).toFloat() } ?: metres(shot.arrivesAtMs)
         if (at - distance !in -SEEN_BEHIND..SEEN_AHEAD) return
@@ -614,35 +607,47 @@ internal class TrailRun(
         sparks.road = road
     }
 
-    fun show(it: TrailIncoming): TrailWorld.Item {
-        val direct = it.direct
-        if (direct != null && it.landingRoad == null) {
-            val progress = direct.progress
-            val rocket = it.kind == TrailThrow.ROCKET
-            val height = if (rocket) 1.15f else .5f + .38f * TrailMotion.arc(progress)
-            return TrailWorld.Item(it.kind.mesh,
-                (it.fromSide + (it.side - it.fromSide) * progress) * TrailWorld.LANE,
-                height, (direct.at * metresPerMs).toFloat(), 1.05f,
-                yaw = if (rocket) PI.toFloat() else 0f, spin = if (rocket) 0f else .17f * sin(PI.toFloat() * progress),
-                glow = if (rocket) .35f else 0f, halo = if (rocket) it.kind.accentColor.toLong() and 0xFFFFFF else 0xFF3B10, haloSize = 1.35f, road = direct.road)
+    fun show(shot: TrailIncoming): TrailWorld.Item {
+        val direct = shot.direct?.takeIf { shot.landingRoad == null }
+        val mine = shot.kind == TrailThrow.BOMB
+        val t = when {
+            direct != null -> direct.progress
+            shot.landingRoad != null || shot.result != null -> 1f
+            mine -> shot.flown
+            else -> shot.travel
         }
-        val there = metres(it.arrivesAtMs)
-        val ahead = (there - distance).coerceAtLeast(0f)
-        val t = it.ageMs / 1000f
-        val near = ((40f - ahead) / 30f).coerceIn(0f, 1f)
-        val f = it.flown
-        val height = TrailMotion.launch(it.kind, f, t, settings.runnerGravity)
-        val from = (it.fromCourseMs * metresPerMs).toFloat()
-        val turned = ((f - 0.65f) / 0.35f).coerceIn(0f, 1f)
+        val from = (shot.fromCourseMs * metresPerMs).toFloat()
+        val goal = metres(shot.arrivesAtMs)
+        // Straight shots use the exact swept position tested by TrailParty.
+        // Other shots run to their reserved contact point, without first
+        // overshooting it and turning around above the intended victim.
+        val at = if (direct != null) (direct.at * metresPerMs).toFloat() else from + (goal - from) * t
+        val size = settings.mechanics.runnerProjectilePercent / 100f
+        val foot = TrailSection.LANE_LINE * runnerScale.coerceAtMost(1f)
+        val x = TrailMotion.kickSide(shot.fromSide * TrailWorld.LANE, shot.side * TrailWorld.LANE, t, foot)
+        val travelled = at - from
+        val time = shot.ageMs * .001f
+        val color = when (shot.kind) {
+            TrailThrow.BALL -> 0xFFAA33L
+            TrailThrow.ROCKET -> 0x64FF8CL
+            TrailThrow.BOMB -> 0xFF360CL
+        }
+        // Use the same ribbon that supports the road beneath the projectile
+        // at this instant, including ramps and the approach to a fork.
+        val road = shot.landingRoad ?: direct?.road ?: trail.roadAt((at / metresPerMs).toLong())
+        val wake = if (t < 1f && settings.mechanics.runnerEffectsPercent > 0) {
+            val span = abs(travelled).coerceAtMost(TrailWorld.LANE * 2f)
+            val along = if (travelled < 0f) span else -span
+            val previous = if (span > 0f) t * (1f - span / abs(travelled)) else 0f
+            val tail = TrailMotion.kickSide(shot.fromSide * TrailWorld.LANE, shot.side * TrailWorld.LANE, previous, foot)
+            TrailWorld.Skid(tail, along, settings.mechanics.runnerEffectsPercent / 100f)
+        } else null
         return TrailWorld.Item(
-            it.kind.mesh, (it.fromSide + (it.side - it.fromSide) * f) * TrailWorld.LANE, height,
-            from + (there + ahead * comesBy(it.kind) - from) * f, if (it.kind == TrailThrow.BALL) 1.25f else 1.15f,
-            // A rocket flies nose first and turns round to its target.
-            yaw = if (it.kind == TrailThrow.ROCKET) PI.toFloat() * (1f - turned) else 0f,
-            spin = when { it.kind == TrailThrow.BALL -> -ahead * 1.1f; it.kind == TrailThrow.BOMB && f < 1f -> .17f * sin(PI.toFloat() * f); else -> 0f },
-            halo = 0xFF3B30, haloSize = 1.9f + 0.4f * sin(t * 14f),
-            road = it.landingRoad ?: trail.bombRoad(it),
-            stretch = if (it.kind == TrailThrow.BOMB) 0.12f * near * sin(t * 26f) else 0f,
+            shot.kind.mesh, x, TrailMotion.roadHeight(shot.kind, size), at, size,
+            yaw = if (shot.kind == TrailThrow.ROCKET && !shot.backward) PI.toFloat() else 0f,
+            spin = if (shot.kind == TrailThrow.BALL) -travelled / (.5f * size) else 0f,
+            halo = color, haloSize = size * (if (mine) 1.22f + .16f * sin(time * 14f) else .8f),
+            road = road, shadow = .66f, skid = wake,
         )
     }
 
@@ -980,7 +985,8 @@ internal class TrailRun(
             TrailEventType.THROWN -> {
                 val kind = ev.throwable ?: return false
                 kickMs = KICK_SHOWN_MS
-                sparks.burst(24, x, 0.6f, at + 0.6f, kind.accentColor.toLong() and 0xFFFFFF, 7f, 0.2f, 420f, along = speed * 1.3f)
+                sparks.burst(12, x, .1f, at, kind.accentColor.toLong() and 0xFFFFFF, 2f, .1f,
+                    settings.mechanics.runnerEffectLifeMs.toFloat(), along = speed)
                 return false
             }
             TrailEventType.INCOMING -> {
@@ -1295,7 +1301,6 @@ internal class TrailRun(
         private const val FIRST_LINE = 295f
         private const val HOP_METRES = 2.15f
         /** How high a bomb throws a runner, and how high things fly on their way to a friend. */
-        private const val BACK_FLIGHT = 0.5f
         private const val KICK_SHOWN_MS = 340L
         private const val MAGNET_METRES = 16f
         private const val ZONE_TITLE_MS = 2_600L

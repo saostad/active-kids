@@ -65,7 +65,26 @@ internal class FlightBoxes(val ahead: Float) {
 internal data class FlightProjectile(
     val kind: TrailThrow, val progress: Float, val incoming: Boolean, val aim: Float,
     val target: FlightRival? = null, val source: FlightRival? = null, val direct: Boolean = false,
-)
+) {
+    class Position(val x: Float, val y: Float, val z: Float, val direction: Float)
+
+    /** Release from under a banked wing, then close directly on the other
+     * aircraft. Preserve the locked aim when the pilot moves out of the way. */
+    fun position(frame: RallyFrame): Position {
+        val bank = source?.bank ?: frame.bank
+        val scale = source?.size ?: frame.jetScale
+        val wing = if ((target?.x ?: frame.jetX) < (source?.x ?: frame.jetX)) -1f else 1f
+        val x = (source?.x ?: frame.jetX) + (wing * 1.85f * cos(bank) + .42f * sin(bank)) * scale
+        val y = (source?.y ?: frame.jetY) + (wing * 1.85f * sin(bank) - .42f * cos(bank)) * scale
+        val z = source?.z ?: 13f
+        val tx = target?.x ?: (12f * aim - 9.55f * frame.cameraPosition)
+        val ty = target?.y ?: flightHeight(-frame.cameraLift, frame.time)
+        val tz = target?.z ?: 13f
+        // The rocket model points along -Z. The runway extends along +Z.
+        return Position(x + (tx - x) * progress, y + (ty - y) * progress, z + (tz - z) * progress,
+            if (tz >= z) -1f else 1f)
+    }
+}
 
 private val DEFAULT_JET_SCALE = AppSettings().jetSizePercent / 100f
 
@@ -88,6 +107,7 @@ internal data class RallyFrame(
     val pulse: Float = 0f,
     val span: Float = 0f,
     val jetScale: Float = DEFAULT_JET_SCALE,
+    val projectileScale: Float = 1f,
     val skimming: Boolean = false,
     val pitch: Float = 0f,
     val wake: FloatArray = floatArrayOf(),
@@ -423,33 +443,19 @@ internal class JetstreamCourse(
                 val x = frame.jetX + (lane - 12f * frame.cameraPosition) * t +
                     frame.sector.bend(frame.distance + ahead) - frame.sector.bend(frame.distance) - frame.heading * ahead
                 val y = frame.jetY * (1f - t) - 3.91f * t + frame.sector.rise(frame.distance, ahead, frame.span)
-                glUniform4f(cargo.craft, x, y, 13f + ahead, 1f)
+                glUniform4f(cargo.craft, x, y, 13f + ahead, -frame.projectileScale)
                 glUniform1f(cargo.lift, 0f)
                 drawCargo(TrailThrow.ROCKET.mesh, cargo.scale)
             }
             for (shot in frame.shots) {
-                val t = shot.progress
-                val target = shot.target
-                val source = shot.source
-                // Rivals share the canyon depth range, including occlusion by the player's jet.
-                if (source != null) glDepthRangef(.5f, 1f) else glDepthRangef(0f, .5f)
-                val fromZ = source?.z ?: 13f
-                val z = if (shot.incoming) 14f + 42f * (1f - t) else fromZ + ((target?.z ?: 93f) - fromZ) * t
-                val x = if (shot.incoming) 12f * shot.aim - 9.55f * frame.cameraPosition
-                    else (source?.x ?: frame.jetX) * (1f - t) + (target?.x ?: 0f) * t
-                val y = if (!shot.incoming) (source?.y ?: frame.jetY) * (1f - t) + (target?.y ?: frame.jetY) * t else when (shot.kind) {
-                    TrailThrow.BALL -> -4f
-                    TrailThrow.ROCKET -> -2.7f
-                    TrailThrow.BOMB -> -5.3f
-                }
-                val lift = when {
-                    shot.direct -> TrailMotion.flightLift(TrailThrow.ROCKET, t)
-                    !shot.incoming && shot.kind == TrailThrow.BOMB -> TrailMotion.flightLift(shot.kind, 0f) * TrailMotion.arc(t)
-                    else -> TrailMotion.flightLift(shot.kind, if (shot.incoming) t else 1f - t)
-                }
-                val backward = shot.incoming || (source != null && target != null && source.z > target.z)
-                glUniform4f(cargo.craft, x, y + lift, z, if (backward) -1f else 1f)
-                glUniform1f(cargo.lift, if (shot.kind == TrailThrow.BALL) t * 12f else 0f)
+                val point = shot.position(frame)
+                if (point.z <= 5f) continue
+                if (shot.incoming || shot.source == null) glDepthRangef(0f, .5f) else glDepthRangef(.5f, 1f)
+                // A shot approaching from behind crosses the camera first.
+                // Keep its apparent size bounded until it reaches our wing.
+                val scale = frame.projectileScale * (point.z / 13f).coerceAtMost(1f)
+                glUniform4f(cargo.craft, point.x, point.y, point.z, point.direction * scale)
+                glUniform1f(cargo.lift, if (shot.kind == TrailThrow.BALL) shot.progress * 12f else 0f)
                 drawCargo(shot.kind.mesh, cargo.scale)
             }
         }

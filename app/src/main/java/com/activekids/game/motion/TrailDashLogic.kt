@@ -1202,7 +1202,7 @@ internal class TrailDashLogic(
         }
         val arrives = if (direct == null) (0L..LATEST_MS step 120L).map { soonest + it }.maxBy(::room)
             else (course + (course - fromCourseMs) * courseRate / (direct.rate - courseRate)).toLong()
-        val shot = TrailIncoming(kind, by, fromCourseMs, fromSide, arrives, leader.lane, direct)
+        val shot = TrailIncoming(kind, by, fromCourseMs, fromSide, arrives, leader.lane, direct, initialGap = course - fromCourseMs)
         _incoming += shot
         _events += TrailEvent(TrailEventType.INCOMING, leader.lane, slot = leader.slot, throwable = kind, friend = by)
         return shot
@@ -1228,7 +1228,8 @@ internal class TrailDashLogic(
             val step = dtMs * INCOMING_LANES_PER_MS
             if (it.landingRoad == null) it.side += (it.lane.offset - it.side).coerceIn(-step, step)
             val remaining = (it.arrivesAtMs - courseMs).coerceAtLeast(0L) / courseRate
-            it.trace?.let { mark -> mark.progress = maxOf(mark.progress, it.ageMs / (it.ageMs + remaining).coerceAtLeast(1f)) }
+            it.travel = maxOf(it.travel, it.ageMs / (it.ageMs + remaining).coerceAtLeast(1f))
+            it.trace?.progress = it.travel
             if (it.shared || it.arrivesAtMs > courseMs) continue
             each.remove()
             for (r in sortedRunners) if (!r.eliminated) meet(r, it, practice = it.protectedLaunch)

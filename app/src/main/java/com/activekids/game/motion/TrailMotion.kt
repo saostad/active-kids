@@ -65,19 +65,22 @@ internal object TrailMotion {
         return sin(PI.toFloat() * 2f * p) * (1f - p) * (1f - p)
     }
 
-    fun flightLift(kind: TrailThrow, progress: Float): Float = when (kind) {
-        TrailThrow.BALL -> 3.5f * arc(progress)
-        TrailThrow.ROCKET -> .48f * arc(progress)
-        TrailThrow.BOMB -> 6.5f * (1f - progress * progress)
+    /** Origins in trail_creatures and trail_supplies differ. The ball pivots
+     * about its centre, the rocket clears its fins, the mine rests on its base. */
+    fun roadHeight(kind: TrailThrow, scale: Float): Float = scale * when (kind) {
+        TrailThrow.BALL -> .53f
+        TrailThrow.ROCKET -> .54f
+        TrailThrow.BOMB -> .01f
     }
 
-    fun launch(kind: TrailThrow, phase: Float, ageSeconds: Float, gravity: Float): Float {
-        val t = phase.coerceIn(0f, 1f)
-        val after = (ageSeconds - TrailIncoming.FLIGHT_MS / 1000f).coerceAtLeast(0f)
-        return when (kind) {
-            TrailThrow.BALL -> .5f + .12f * t + 3.4f * arc(t) + bounce(after, 0f, 5f, gravity, .55f)
-            TrailThrow.BOMB -> .5f - .24f * t + 5f * arc(t) + bounce(after, 0f, 1.9f, gravity, .22f)
-            TrailThrow.ROCKET -> .5f + 1.1f * (1f - (1f - t) * (1f - t)) + .20f * arc(t)
-        }
+    /** A kick leaves the near side of the boot. Keep its silhouette clear
+     * of the runner, then converge on the actual collision line. */
+    fun kickSide(start: Float, target: Float, t: Float, foot: Float): Float {
+        val centre = start + (target - start) * TrailSection.smooth(t)
+        // As the camera looks straight down the lane, aligning too soon
+        // would hide a projectile behind the runner's back on approach.
+        val sign = if (target < start) -1f else 1f
+        val clearance = (.56f + .44f * TrailSection.smooth(t * 2f)) * TrailSection.smooth((1f - t) * 4f)
+        return centre + sign * foot * clearance
     }
 }

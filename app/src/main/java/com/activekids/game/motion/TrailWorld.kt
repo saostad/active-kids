@@ -366,20 +366,24 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         val blasted: Boolean = false,
     )
 
-    /** A thing with a place on a road, [at] metres from the start of the course. The last four bend its moving parts, see thing.vert. */
+    /** Tail of a moving projectile, relative to its current road position. */
+    class Skid(val side: Float, val along: Float, val strength: Float)
+
+    /** A thing with a place on a road, [at] metres from the start of the course. */
     class Item(
         val mesh: String, val side: Float, val height: Float, val at: Float, val size: Float = 1f, val yaw: Float = 0f, val spin: Float = 0f, val glow: Float = 0f,
         val halo: Long? = null, val haloSize: Float = 0f, val road: TrailRoad = TrailRoad.MAIN, val shadow: Float = 1.15f, val bubble: Boolean = false,
         val wing: Float = 0f, val stride: Float = 0f, val sway: Float = 0f, val stretch: Float = 0f,
         /** The middle of its bubble above [height]. */
         val middle: Float = 0.62f,
+        val skid: Skid? = null,
     ) {
         val railVehicle get() = mesh == "block5" || mesh == "block7"
 
         fun moved(
             side: Float = this.side, height: Float = this.height, at: Float = this.at, size: Float = this.size, spin: Float = this.spin,
             wing: Float = this.wing, stretch: Float = this.stretch, glow: Float = this.glow,
-        ) = Item(mesh, side, height, at, size, yaw, spin, glow, halo, haloSize, road, shadow, bubble, wing, stride, sway, stretch, middle)
+        ) = Item(mesh, side, height, at, size, yaw, spin, glow, halo, haloSize, road, shadow, bubble, wing, stride, sway, stretch, middle, skid)
     }
 
     /** A level at one time of day. */
@@ -513,6 +517,19 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             item.halo?.let {
                 val x = item.side + plan.offset(item.road, item.at)
                 val y = item.height + plan.height(item.road, item.at)
+                val skid = item.skid
+                if (skid != null && skid.along != 0f) {
+                    val end = (s + skid.along).coerceIn(1f, LAST)
+                    val tx = skid.side + plan.offset(item.road, base + end)
+                    val ty = plan.height(item.road, base + end)
+                    val rgb = TrailLook.linear(it)
+                    // A short ground reflection and a white-hot core run from
+                    // the release point. Neither extends through the victim.
+                    streaks.add(x, y + .09f, s, .29f * size, tx, ty + .06f, end, .07f)
+                    streaks.add(rgb[0], rgb[1], rgb[2], skid.strength * remaining)
+                    streaks.add(x, y + .13f, s, .085f * size, tx, ty + .1f, end, .02f)
+                    streaks.add(1f, .96f, .78f, skid.strength * remaining)
+                }
                 if (item.bubble) scene.halo(x, y + item.middle * size, s, item.haloSize * grown(s), it, SHIELD + 0.75f)
                 else scene.halo(x, y + item.haloSize * 0.6f, s, item.haloSize * grown(s) * remaining, it, 0.30f)
             }

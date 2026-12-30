@@ -11,7 +11,8 @@ void main() {
     p.yz = turn(lift) * p.yz;
     n.yz = turn(lift) * n.yz;
     p.xz *= craft.w;
-    n.xz *= craft.w;
+    p.y *= abs(craft.w);
+    n.xz *= sign(craft.w);
     float light = max(0.,dot(n,normalize(vec3(.62,.84,-.39))));
     hull = paint.rgb*(.66+.85*light+paint.a) + vec3(1.,.32,.04)*pow(1.-abs(n.z),3.);
     gl_Position = project(craft.xyz + 2.5*p);

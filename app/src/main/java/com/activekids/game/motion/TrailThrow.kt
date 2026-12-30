@@ -39,6 +39,7 @@ internal class TrailIncoming(
     var arrivesAtMs: Long,
     lane: TrailLane,
     val direct: Direct? = null,
+    val initialGap: Double = 0.0,
 ) {
     /** The shot and every runner use the same course coordinates. A fast
      * projectile can pass several bodies in a frame, so sweep the whole segment. */
@@ -65,7 +66,12 @@ internal class TrailIncoming(
         internal set
     var ageMs = 0L
         internal set
-    /** 0 at the foot that kicked it, 1 once it is down on the road ahead of the runner. */
+    // The visible flight belongs to the shot even when a computer fired it
+    // and nobody has an on-screen shot indicator.
+    val backward get() = initialGap < 0.0
+    var travel = 0f
+        internal set
+    /** Fraction of the run to the drop point for a mine, or the end of the wind-up for other items. */
     val flown get() = direct?.progress ?: (ageMs / FLIGHT_MS).coerceAtMost(1f)
 
     companion object {
