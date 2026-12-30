@@ -8,8 +8,10 @@ becomes the parent control panel. ESP32 accessories (wristbands, hit pads, LED t
 
 Everything runs on the phone. Video is never saved or uploaded.
 
-See the [game design and playtest guide](GAME_DESIGN.md) for the reference clips, lessons from
-Trail Dash and the checklist for reviewing each game on the emulator and TV.
+Start a new game with the [design brief](GAME_DESIGN.md#brief). Use the
+[design guide](GAME_DESIGN.md) for movement, visuals, sound and reference clips,
+then check the [playtest checklist](GAME_DESIGN.md#review) and record the evidence in
+the [playtest log](PLAYTESTS.md).
 
 ## What works now
 
@@ -111,9 +113,11 @@ Trail Dash and the checklist for reviewing each game on the emulator and TV.
   Everyone else is ordered by distance left. Every finisher opens the next act.
   Computer racers have the same heart and recovery rules. A racer with zero hearts
   drops out, stops attacking and appears as out of the race in the results.
-  In races with opponents, three glowing **?** boxes appear across the lanes on foot and
-  in flight. Collect one to equip a ball, rocket or bomb immediately. Your previous item
-  becomes next in line. Each racer chooses independently. Change **Question box rows**
+  In races with opponents, a row of **?** boxes with a green **+** has one box per
+  running lane (five by default, three in Settings) or three choices in flight.
+  A live bomb has a lit fuse and a warning triangle. Collect a box to equip a ball,
+  rocket or bomb immediately. Your previous item becomes next in line. Each racer
+  chooses independently. Change **Question box rows**
   in Trail Dash settings to adjust spacing or turn them off. A spring only boosts a jump
   you start as you approach it. Running over a spring no longer launches you automatically.
   **Starting throws** gives each racer 12 throws by default. Kick once per throw.
@@ -134,7 +138,9 @@ Trail Dash and the checklist for reviewing each game on the emulator and TV.
   It uses local split times for each act, difficulty, distance and starting point.
   A checkpoint run has its own record. A second human joining disables the comparison.
   Set **Best pace marker** to zero to stop recording and displaying splits.
-  The target portrait shows a check for a hit, an arrow for a dodge and a shield for a block.
+  Shots leave the runner's foot and follow the road. Jets fire from under a wing.
+  An aligned bomb or rocket can hit the first opponent in its path. **Projectile size**
+  controls the visible scale. The shot indicator distinguishes hits, dodges and blocks.
   Jump over balls, duck under rockets and avoid bombs. The first opponent to touch a
   landed bomb on its road sets it off. Nearby racers on the same route can also be thrown
   into the air and slowed. The thrower is exempt. **Bomb radius** starts at 4.5 metres.
