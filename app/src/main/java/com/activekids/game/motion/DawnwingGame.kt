@@ -21,6 +21,7 @@ import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.TrackedPlayer
+import com.activekids.game.levelScore
 import com.activekids.settings.AppSettings
 import java.io.IOException
 import kotlin.concurrent.thread
@@ -81,7 +82,7 @@ internal class DawnwingGame(settings: AppSettings, sound: SoundFx, context: Cont
         PorterDuffColorFilter(it, PorterDuff.Mode.SRC_IN)
     }
     private val themes = listOf(SoundFx.Music.DAWN_MEADOW, SoundFx.Music.DAWN_HOLLOW, SoundFx.Music.DAWN_FORGE)
-        .map { listOf(it) }
+        .map { kind.levelScore(settings, it) }
     override val currentMusicPlaylist get() = if (musicActive) themes[flight.sky.ordinal] else emptyList()
     override val currentMusic get() = currentMusicPlaylist.firstOrNull()
     override val mistakes get() = flight.mistakes

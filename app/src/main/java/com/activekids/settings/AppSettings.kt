@@ -6,6 +6,22 @@ import com.activekids.i18n.tr
 import java.util.Locale
 import kotlin.math.roundToInt
 
+enum class Soundtrack(private val en: String, private val fa: String) {
+    APP("App language", "زبان برنامه"),
+    PERSIAN("Persian", "فارسی"),
+    ENGLISH("English", "انگلیسی"),
+    CLASSIC("Classic", "قبلی");
+
+    val label get() = tr(en, fa)
+
+    fun language(app: AppLanguage): AppLanguage? = when (this) {
+        APP -> app
+        PERSIAN -> AppLanguage.PERSIAN
+        ENGLISH -> AppLanguage.ENGLISH
+        CLASSIC -> null
+    }
+}
+
 enum class CameraChoice(private val enLabel: String, private val faLabel: String) {
     REAR_WIDEST("Rear, widest (ultrawide)", "پشت، فوق‌عریض (اولتراواید)"),
     REAR("Rear, main", "پشت، اصلی"),
@@ -147,6 +163,7 @@ data class GameMechanics(
 /** Every tunable that changes how the app behaves. Defaults live here; the Settings screen edits them. */
 data class AppSettings(
     val language: AppLanguage = AppLanguage.DEFAULT,
+    val soundtrack: Soundtrack = Soundtrack.APP,
     val camera: CameraChoice = CameraChoice.REAR_WIDEST,
     val resolution: AnalysisResolution = AnalysisResolution.HD,
     val cameraFps: Int = 60,
@@ -190,7 +207,7 @@ data class AppSettings(
     val pianoWindowMs: Int = 190,
     val pianoScreenLeadMs: Int = 150,
     val pianoTvLeadMs: Int = 150,
-    val pianoSong: PianoSong = PianoSong.NO_BATIDAO,
+    val pianoSong: PianoSong = PianoSong.opening(soundtrack.language(language)),
     val pianoSpeedLevel: PianoSpeedLevel = PianoSpeedLevel.NORMAL,
     val taekwondoRepsPerMove: Int = 4,
     val taekwondoDemoSeconds: Int = 5,

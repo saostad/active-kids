@@ -161,7 +161,9 @@ class GenesisRomLibrary(private val rootDir: File, private val includePractice: 
         )
     }
 
-    private fun stateFileFor(id: String): File = File(romsDir, "$id.state")
+    // The new cartridge has different instruction addresses and keeps START state with the emulator snapshot.
+    // Retain the v1 file on disk. Never feed an old program counter to the new cartridge.
+    private fun stateFileFor(id: String): File = File(romsDir, if (id == PRACTICE_ID) "activekids_sky_relay_v2.state" else "$id.state")
 
     private fun queryDisplayName(context: Context, uri: Uri): String? =
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->

@@ -17,6 +17,21 @@ import kotlin.random.Random
 
 /** Rounds of Trail Dash with several players, each on a road and a part of the screen of their own. */
 class TrailPartyTest {
+    @Test
+    fun numericRankStaysClearOfTheSharedDistanceCard() {
+        fun affected(count: Int) = TrailScreens.places(count).mapIndexedNotNull { slot, view ->
+            val clearance = TrailScreens.rankInset(count, view)
+            if (clearance > 0f) {
+                assertTrue(clearance >= TrailScreens.SHARED_HALF_WIDTH)
+                slot
+            } else null
+        }
+        assertTrue(affected(1).isEmpty())
+        assertEquals(listOf(0), affected(2))
+        assertTrue(affected(3).isEmpty())
+        assertEquals(listOf(2), affected(4))
+    }
+
     private val settings = AppSettings(runnerRaceSize = 1).effectiveFor(GameKind.TRAIL_DASH)
     private val torso = 220f
 

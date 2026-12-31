@@ -53,7 +53,7 @@ static void init(void) {
     PSG = 0xff;
 }
 
-enum { DOWN = 2, LEFT = 4, RIGHT = 8, B = 16, START = 128 };
+enum { DOWN = 2, LEFT = 4, RIGHT = 8, B = 16, EXTERNAL_MUSIC = 32, START = 128 };
 static u16 buttons(void) {
     PAD = 0;
     __asm__ volatile ("nop\n\tnop\n\tnop" ::: "memory");
@@ -199,7 +199,9 @@ static void advance(u16 held, u16 pressed) {
         tone(1, 480, 11);
         ring = 6;
     }
-    if (tick % BEAT_FRAMES == 0) {
+    /* Active Kids holds C during vocal playback. Crystal, impact and jump cues stay on voice 1. */
+    if (held & EXTERNAL_MUSIC) mute = 0;
+    else if (tick % BEAT_FRAMES == 0) {
         tone(0, notes[melody++ & 31], 11);
         mute = 8;
     }

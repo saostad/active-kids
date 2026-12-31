@@ -78,6 +78,8 @@ interface Game {
     /** The filmed ride is on screen and supplies its own visual feedback for movement. */
     val firstPersonRideActive: Boolean get() = false
     val musicActive: Boolean get() = false
+    /** Hold the playback position during an in-game rest without silencing effects or the coach. */
+    val holdMusic: Boolean get() = false
     val currentMusic: SoundFx.Music? get() = if (musicActive) kind.backgroundMusic else null
     val currentMusicPlaylist: List<SoundFx.Music> get() = if (musicActive) kind.backgroundPlaylist else emptyList()
     fun update(dtMs: Long, players: List<TrackedPlayer>, transform: FrameTransform?, settings: AppSettings)

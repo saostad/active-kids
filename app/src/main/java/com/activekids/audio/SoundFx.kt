@@ -15,6 +15,7 @@ import android.os.SystemClock
 import com.activekids.R
 import com.activekids.core.NoticeCenter
 import com.activekids.i18n.AppLocale
+import com.activekids.i18n.AppLanguage
 import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
 import java.io.IOException
@@ -38,9 +39,20 @@ internal class MusicJukebox(private val random: Random = Random.Default) {
     /** Switches playlist when it changed; returns true when playback should load a new track. */
     fun setPlaylist(playlist: List<SoundFx.Music>): Boolean {
         if (playlist == activePlaylist) return false
+        // A new sky can change the instrumental while the same opening song is still playing.
+        val sameSong = playlist.firstOrNull()?.language != null && activePlaylist.firstOrNull() == playlist.first()
+        val keepOpening = sameSong && currentTrack == playlist.first()
         activePlaylist = playlist
         bag.clear()
         completedLoops = 0
+        if (keepOpening) {
+            bag.addAll(playlist.drop(1))
+            return false
+        }
+        if (sameSong && playlist.size > 1) {
+            // Already in the instrumental section. Follow the new sky without replaying the intro.
+            bag.addAll(playlist.drop(1))
+        }
         if (playlist.isEmpty()) {
             currentTrack = null
             return true
@@ -61,6 +73,8 @@ internal class MusicJukebox(private val random: Random = Random.Default) {
     }
 
     private fun drawNext(playlist: List<SoundFx.Music>) {
+        // The vocal comes first, followed by this level's own instrumental. Classic playlists shuffle.
+        if (bag.isEmpty() && playlist.first().language != null) bag.addAll(playlist)
         if (bag.isEmpty()) {
             val fresh = playlist.shuffled(random).toMutableList()
             if (playlist.size > 1 && fresh.first() == lastPlayed) {
@@ -149,7 +163,55 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         ROCKET_HIT, ROCKET_FLY, BOMB_FALL, BALL_FLY, TRAIL_PASS, TRAIL_GUARD, BALL_HIT, CRASH, SMASH, TRAIL_BOMB, REEF_POP, REEF_PAIR, REEF_SPIKE,
     }
 
-    enum class Music(internal val resource: Int, val title: String = "") {
+    enum class Music(internal val resource: Int, val title: String = "", val language: AppLanguage? = null) {
+        SONG_BUBBLE_POP_FA(R.raw.music_kids_bubble_pop_fa, "جشن زیر آب", AppLanguage.PERSIAN),
+        SONG_BUBBLE_POP_EN(R.raw.music_kids_bubble_pop_en, "Bubble Band", AppLanguage.ENGLISH),
+        SONG_TRAIL_DASH_FA(R.raw.music_kids_trail_dash_fa, "شونه به شونه", AppLanguage.PERSIAN),
+        SONG_TRAIL_DASH_EN(R.raw.music_kids_trail_dash_en, "Side by Side", AppLanguage.ENGLISH),
+        SONG_HORSE_JUMP_FA(R.raw.music_kids_horse_jump_fa, "تق‌تق سم", AppLanguage.PERSIAN),
+        SONG_HORSE_JUMP_EN(R.raw.music_kids_horse_jump_en, "Hoofbeats", AppLanguage.ENGLISH),
+        SONG_COASTER_RUSH_FA(R.raw.music_kids_coaster_rush_fa, "روی ریل باد", AppLanguage.PERSIAN),
+        SONG_COASTER_RUSH_EN(R.raw.music_kids_coaster_rush_en, "Ribbons of Rail", AppLanguage.ENGLISH),
+        SONG_FRUIT_NINJA_FA(R.raw.music_kids_fruit_ninja_fa, "رنگی‌رنگی", AppLanguage.PERSIAN),
+        SONG_FRUIT_NINJA_EN(R.raw.music_kids_fruit_ninja_en, "Summer Splash", AppLanguage.ENGLISH),
+        SONG_SOCCER_GOALIE_FA(R.raw.music_kids_soccer_goalie_fa, "منم دروازه‌بان", AppLanguage.PERSIAN),
+        SONG_SOCCER_GOALIE_EN(R.raw.music_kids_soccer_goalie_en, "Stadium Wave", AppLanguage.ENGLISH),
+        SONG_FLOOR_IS_LAVA_FA(R.raw.music_kids_floor_is_lava_fa, "جزیرهٔ آبی", AppLanguage.PERSIAN),
+        SONG_FLOOR_IS_LAVA_EN(R.raw.music_kids_floor_is_lava_en, "River of Red", AppLanguage.ENGLISH),
+        SONG_BALLOON_VOLLEY_FA(R.raw.music_kids_balloon_volley_fa, "یه تیکه آفتاب", AppLanguage.PERSIAN),
+        SONG_BALLOON_VOLLEY_EN(R.raw.music_kids_balloon_volley_en, "On the Breeze", AppLanguage.ENGLISH),
+        SONG_ANIMAL_SAFARI_FA(R.raw.music_kids_animal_safari_fa, "رد پا", AppLanguage.PERSIAN),
+        SONG_ANIMAL_SAFARI_EN(R.raw.music_kids_animal_safari_en, "Dancing Dots", AppLanguage.ENGLISH),
+        SONG_FREEZE_DANCE_FA(R.raw.music_kids_freeze_dance_fa, "کفش ستاره‌ای", AppLanguage.PERSIAN),
+        SONG_FREEZE_DANCE_EN(R.raw.music_kids_freeze_dance_en, "Starlight Shoes", AppLanguage.ENGLISH),
+        SONG_PENGUIN_PARADE_FA(R.raw.music_kids_penguin_parade_fa, "روی یخ", AppLanguage.PERSIAN),
+        SONG_PENGUIN_PARADE_EN(R.raw.music_kids_penguin_parade_en, "Coats of Snow", AppLanguage.ENGLISH),
+        SONG_METEOR_SHIELD_FA(R.raw.music_kids_meteor_shield_fa, "سپر ماه", AppLanguage.PERSIAN),
+        SONG_METEOR_SHIELD_EN(R.raw.music_kids_meteor_shield_en, "Silver Shield", AppLanguage.ENGLISH),
+        SONG_TAEKWONDO_DOJO_FA(R.raw.music_kids_taekwondo_dojo_fa, "یه قدم جلوتر", AppLanguage.PERSIAN),
+        SONG_TAEKWONDO_DOJO_EN(R.raw.music_kids_taekwondo_dojo_en, "One Step Braver", AppLanguage.ENGLISH),
+        SONG_DUCK_POND_FA(R.raw.music_kids_duck_pond_fa, "پشت حباب", AppLanguage.PERSIAN),
+        SONG_DUCK_POND_EN(R.raw.music_kids_duck_pond_en, "Lily Pad", AppLanguage.ENGLISH),
+        SONG_ZOMBIE_STREET_FA(R.raw.music_kids_zombie_street_fa, "کفشای تابه‌تا", AppLanguage.PERSIAN),
+        SONG_ZOMBIE_STREET_EN(R.raw.music_kids_zombie_street_en, "Midnight Slippers", AppLanguage.ENGLISH),
+        SONG_RETRO_SONIC_FA(R.raw.music_kids_retro_sonic_fa, "پنج بلور", AppLanguage.PERSIAN),
+        SONG_RETRO_SONIC_EN(R.raw.music_kids_retro_sonic_en, "Five Lights", AppLanguage.ENGLISH),
+        SONG_DAWNWING_FA(R.raw.music_kids_dawnwing_fa, "تا لب خورشید", AppLanguage.PERSIAN),
+        SONG_DAWNWING_EN(R.raw.music_kids_dawnwing_en, "Wing to Wing", AppLanguage.ENGLISH),
+        BREAK_BUBBLE_POP(R.raw.music_kids_bubble_pop_break, "Reef Rhumba"),
+        BREAK_HORSE_JUMP(R.raw.music_kids_horse_jump_break, "Orchard Run"),
+        BREAK_COASTER_RUSH(R.raw.music_kids_coaster_rush_break, "Lift Hill"),
+        BREAK_FRUIT_NINJA(R.raw.music_kids_fruit_ninja_break, "Citrus Samba"),
+        BREAK_SOCCER_GOALIE(R.raw.music_kids_soccer_goalie_break, "Penalty Box"),
+        BREAK_FLOOR_IS_LAVA(R.raw.music_kids_floor_is_lava_break, "Ember Hop"),
+        BREAK_BALLOON_VOLLEY(R.raw.music_kids_balloon_volley_break, "Sea Breeze"),
+        BREAK_ANIMAL_SAFARI(R.raw.music_kids_animal_safari_break, "Canopy"),
+        BREAK_PENGUIN_PARADE(R.raw.music_kids_penguin_parade_break, "Ice Shuffle"),
+        BREAK_METEOR_SHIELD(R.raw.music_kids_meteor_shield_break, "Orbital Drift"),
+        BREAK_TAEKWONDO_DOJO(R.raw.music_kids_taekwondo_dojo_break, "Bamboo Court"),
+        BREAK_DUCK_POND(R.raw.music_kids_duck_pond_break, "Water Lilies"),
+        BREAK_ZOMBIE_STREET(R.raw.music_kids_zombie_street_break, "Crooked Lane"),
+        BREAK_RETRO_SONIC(R.raw.music_kids_retro_sonic_break, "Island Relay"),
         MIDNIGHT_ROAD(R.raw.music_zombie_1, "Midnight Road"),
         ALLEY_ECHO(R.raw.music_zombie_2, "Alley Echo"),
         FOG_SIGNAL(R.raw.music_zombie_3, "Fog Signal"),
@@ -682,10 +744,10 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         }
     }
 
-    fun setBackgroundPlaylist(playlist: List<Music>) {
-        hasMusic = playlist.isNotEmpty()
+    fun setBackgroundPlaylist(playlist: List<Music>, hold: Boolean = false) {
+        hasMusic = playlist.isNotEmpty() && !hold
         music.setPlaylist(playlist)
-        refreshMusic()
+        if (hold) music.pause() else refreshMusic()
     }
 
     fun setBackgroundMusic(theme: Music?) = setBackgroundPlaylist(theme?.let(::listOf).orEmpty())

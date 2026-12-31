@@ -12,8 +12,10 @@ import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.GameProgressRepository
 import com.activekids.game.HeartRecoveryGame
+import com.activekids.game.ObjectiveLogic
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
+import com.activekids.game.levelScore
 import com.activekids.settings.AppSettings
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -38,7 +40,7 @@ internal class TrailDashGame(
     val isFlight: Boolean get() = stage?.isFlight == true
     val isBoarding: Boolean get() = flightParty?.isBoarding == true
 
-    private val score = listOf(SoundFx.Music.DASH_ACTS[stage?.index ?: 0])
+    private val score = kind.levelScore(settings, SoundFx.Music.DASH_ACTS[stage?.index ?: 0])
     override val currentMusic get() = if (musicActive) score.first() else null
     override val currentMusicPlaylist get() = if (musicActive) score else emptyList()
 
@@ -136,9 +138,6 @@ internal class TrailDashGame(
     /** The newest picture of the world, for every display to draw. Null until the round starts. */
     val picture get() = flightParty?.picture ?: party?.picture
     private var hearts: Map<Int, Int> = emptyMap()
-    private var heartLimit = 0
-    private var warmUpSeconds = 0
-
     fun hasView(slot: Int) = split && slot in screens.shown
 
     /** The colour of a player's runner and view. */
@@ -146,8 +145,6 @@ internal class TrailDashGame(
 
     /** Several players share the screen, and each view shows its player's hearts. */
     val split get() = screens.shown.size > 1
-    val soloSlot get() = screens.shown.singleOrNull()
-
     /** Where to go on after a round that was not won: the checkpoint if it was reached, or the start of the act. */
     val again: TrailStart?
         get() = stage?.let { s ->
@@ -158,10 +155,39 @@ internal class TrailDashGame(
         for ((slot, run) in runs) run.trail.runnersMissingHearts = eligible.intersect(setOf(slot))
     }
 
-    fun showHearts(left: Map<Int, Int>, limit: Int?, warmUp: Long) {
+    fun showHearts(left: Map<Int, Int>) {
         hearts = left
-        heartLimit = limit ?: 0
-        warmUpSeconds = warmUp.toInt()
+    }
+
+    /** Ground and flight use the same upper-right instruments in every human viewport. */
+    fun drawRaceStatus(canvas: Canvas, objective: ObjectiveLogic, limit: Int?) {
+        val slots = screens.shown
+        val divided = slots.size > 1
+        for (slot in slots) {
+            val at = screens.place(slot)
+            if (screens.leaving(slot) || at[2] < TrailParty.SMALLEST || at[3] < TrailParty.SMALLEST) continue
+            val rank = flightParty?.let { it.field.rank(it.runs.getValue(slot)) }
+                ?: checkNotNull(party).race.rank(runs.getValue(slot))
+            val left = hearts[slot] ?: if (!divided) objective.remainingMistakes else null
+            val x = at[0] * GameSpace.WIDTH
+            val y = at[1] * GameSpace.HEIGHT
+            val width = at[2] * GameSpace.WIDTH
+            val height = at[3] * GameSpace.HEIGHT
+            val zoom = TrailRun.scaleFor(width, height)
+            val inset = TrailScreens.rankInset(screens.count, at)
+            val right = x + width - 38f * zoom - inset
+            val center = y + when {
+                !divided -> 51f
+                inset > 0f -> 82f
+                else -> 120f
+            } * zoom
+            canvas.withSave {
+                clipRect(x, y, x + width, y + height)
+                TrailHearts.draw(this, right, center, true, left ?: 0, if (left == null) 0 else limit ?: 0,
+                    objective.practiceSecondsLeft, objective.recoverySecondsLeft(slot),
+                    scale = if (divided) zoom * .83f else zoom, racePlace = rank)
+            }
+        }
     }
 
     override val mistakes: Int
@@ -298,7 +324,6 @@ internal class TrailDashGame(
                         this, flight.runs.getValue(slot), width, height, alone,
                         onRight = at[0] + at[2] / 2f > 0.5f,
                         onTop = at[1] + at[3] / 2f < 0.5f,
-                        hearts = hearts[slot], heartLimit = heartLimit, warmUpSeconds = warmUpSeconds,
                     )
                 }
             }
@@ -313,12 +338,11 @@ internal class TrailDashGame(
             if (!flight.isBoarding) map.getNow(null)?.draw(canvas, standings, split, pace)
             return
         }
-        val ground = checkNotNull(party)
         onEachView(canvas) { run, at ->
             run.draw(
                 this,
                 TrailScore(
-                    alone, hearts[run.slot], heartLimit, warmUpSeconds, ground.race.rank(run),
+                    alone,
                     onRight = at[0] + at[2] / 2f > 0.5f,
                 ),
             )
@@ -443,7 +467,8 @@ internal class TrailDashGame(
     private fun drawShared(canvas: Canvas) {
         val middle = GameSpace.WIDTH / 2f
         val top = if (screens.count > 2) GameSpace.HEIGHT / 2f - 78f else 0f
-        ArcadeArt.drawGlassPill(canvas, middle - 172f, top + 6f, middle + 172f, top + 156f, 34f, 0xE60A1222.toInt(), 0x997AB8FF.toInt(), 3f)
+        val half = TrailScreens.SHARED_HALF_WIDTH
+        ArcadeArt.drawGlassPill(canvas, middle - half, top + 6f, middle + half, top + 156f, 34f, 0xE60A1222.toInt(), 0x997AB8FF.toInt(), 3f)
         drawDistance(canvas, middle, top + 70f, 62f)
         if (stage == null) return
         drawAct(canvas, middle, top + 108f, 138f)

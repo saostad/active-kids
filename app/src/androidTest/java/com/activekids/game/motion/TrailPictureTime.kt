@@ -38,9 +38,11 @@ class TrailPictureTime : Instrumentation() {
     private var duels = false
     private var bridgeTiming = false
     private var flightOnly = false
+    private var gameSongs = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        gameSongs = arguments?.getString("gameSongs") == "true"
         levelCards = arguments?.getString("levelCards") == "true"
         gallery = arguments?.getString("gallery") == "true"
         directProof = arguments?.getString("directProof")?.let { TrailThrow.valueOf(it) }
@@ -58,7 +60,10 @@ class TrailPictureTime : Instrumentation() {
     override fun onStart() {
         val report = StringBuilder("\n")
         val code = try {
-            measure(report)
+            if (gameSongs) {
+                val count = com.activekids.audio.GameSongPlayback(targetContext).checkAll()
+                report.append("Prepared $count packaged game tracks.\n")
+            } else measure(report)
             Activity.RESULT_OK
         } catch (e: Throwable) {
             Log.e("TrailPictureTime", "failed", e)
@@ -247,10 +252,10 @@ class TrailPictureTime : Instrumentation() {
                 if (duels) {
                     val canvas = Canvas(image)
                     canvas.scale(w / 1920f, h / 1080f)
-                    me.draw(canvas, TrailScore(true, hearts.remaining, settings.mistakeLimit, 0, party.rank(me), false))
+                    me.draw(canvas, TrailScore(alone = true, onRight = false))
                     checkNotNull(map).draw(canvas, party.race.places, false)
                     TrailHearts.draw(canvas, 1882f, 51f, true, hearts.remaining, settings.mistakeLimit, 0,
-                        ((hearts.protectedUntilMs - time).coerceAtLeast(0L) + 999L) / 1000L)
+                        ((hearts.protectedUntilMs - time).coerceAtLeast(0L) + 999L) / 1000L, racePlace = party.race.rank(me))
                 }
                 val file = if (bridgeClip) "frame-$i.jpg" else "layer-$level.png"
                 File(folder, file).outputStream().use {
@@ -336,11 +341,11 @@ class TrailPictureTime : Instrumentation() {
             val picture = Bitmap.createBitmap(source, 0, 0, w, h, flip, false)
             val canvas = Canvas(picture)
             canvas.scale(w / 1920f, h / 1080f)
-            me.draw(canvas, TrailScore(true, null, 0, 0, party.rank(me), false))
+            me.draw(canvas, TrailScore(alone = true, onRight = false))
             if (directProof != null) {
                 map.draw(canvas, party.race.places, false)
                 TrailHearts.draw(canvas, 1882f, 51f, true, settings.mistakeLimit, settings.mistakeLimit,
-                    (settings.hazardPracticeSeconds - time / 1000L).coerceAtLeast(0))
+                    (settings.hazardPracticeSeconds - time / 1000L).coerceAtLeast(0), racePlace = party.race.rank(me))
             }
             File(folder, "frame-$i.jpg").outputStream().use {
                 check(picture.compress(Bitmap.CompressFormat.JPEG, 95, it))

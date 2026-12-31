@@ -1,6 +1,39 @@
 package com.activekids.game.motion
 
 import com.activekids.settings.AppSettings
+import com.activekids.settings.Soundtrack
+
+/** Only our cartridge reserves C for the melody switch. Imported games own the complete audio mix. */
+internal fun AppSettings.skyRelayButtons(): Int =
+    if (soundtrack == Soundtrack.CLASSIC && musicOn && musicVolumePercent > 0f) 0 else GenesisButtons.C
+
+internal fun AppSettings.cartridgeGain(practice: Boolean): Float = when {
+    !practice || skyRelayButtons() == 0 -> genesisGain
+    soundOn -> effectsVolumePercent.coerceIn(0f, 100f) / 100f
+    else -> 0f
+}
+
+/** START acts on its rising edge in the cartridge, once per emulated frame. */
+internal class SkyRelayPlayback {
+    var paused = false
+        private set
+    private var startDown = false
+
+    fun frame(buttons: Int) {
+        val down = buttons and GenesisButtons.START != 0
+        if (down && !startDown) paused = !paused
+        startDown = down
+    }
+
+    fun save(state: ByteArray): ByteArray = byteArrayOf(if (paused) 1 else 0, if (startDown) 1 else 0) + state
+
+    fun restore(data: ByteArray, load: (ByteArray) -> Boolean): Boolean {
+        if (data.size <= 2 || !load(data.copyOfRange(2, data.size))) return false
+        paused = data[0] != 0.toByte()
+        startDown = data[1] != 0.toByte()
+        return true
+    }
+}
 
 /** A console frame may span several display refreshes. GameEngine already bounds each update. */
 internal class GenesisFrameClock {

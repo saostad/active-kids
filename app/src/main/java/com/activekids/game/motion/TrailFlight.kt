@@ -417,9 +417,6 @@ internal class TrailFlightParty(
         alone: Boolean,
         onRight: Boolean,
         onTop: Boolean,
-        hearts: Int?,
-        heartLimit: Int,
-        warmUpSeconds: Int,
     ) {
         val scale = TrailRun.scaleFor(tileWidth, tileHeight)
         val virtualW = tileWidth / scale
@@ -432,8 +429,6 @@ internal class TrailFlightParty(
                 run.drawFlightHud(
                     this, virtualW, virtualH, alone, onRight, onTop,
                     sector = run.race.sector,
-                    place = field.rank(run),
-                    hearts = hearts, heartLimit = heartLimit, warmUpSeconds = warmUpSeconds,
                     checkpointBannerMs = checkpointBannerMs, hints = hints,
                 )
             }
@@ -1070,10 +1065,6 @@ internal class TrailFlightRun(
         onRight: Boolean,
         onTop: Boolean,
         sector: RallySector,
-        place: Int,
-        hearts: Int?,
-        heartLimit: Int,
-        warmUpSeconds: Int,
         checkpointBannerMs: Long,
         hints: HintBudget,
     ) {
@@ -1103,16 +1094,9 @@ internal class TrailFlightRun(
         val textX = if (mirrorHeader) width - pad - sz - 14f else pad + sz + 14f
         val headerAlign = if (mirrorHeader) Paint.Align.RIGHT else Paint.Align.LEFT
         if (alone) {
-            if (place > 0) ArcadeArt.drawDisplayText(canvas, TrailRun.placeName(place), textX, 72f, 48f,
-                if (place == 1) 0xFFFFD84A.toInt() else Color.WHITE, headerAlign, outlineWidth = 5f)
-            if (!crowded) ArcadeArt.drawDisplayText(canvas, sector.title, textX, 114f, 28f, 0xFFBAE6FD.toInt(), headerAlign, outlineWidth = 4f)
+            if (!crowded) ArcadeArt.drawDisplayText(canvas, sector.title, textX, 70f, 28f, 0xFFBAE6FD.toInt(), headerAlign, outlineWidth = 4f)
         } else {
-            val tag = if (place > 0) "${AppLocale.playerTag(slot)}  ·  ${TrailRun.placeName(place)}"
-                else AppLocale.playerTag(slot)
-            ArcadeArt.drawDisplayText(canvas, tag, textX, 62f, 36f, accent.toInt(), headerAlign, outlineWidth = 5f)
-            hearts?.let { left ->
-                TrailHearts.draw(canvas, textX, 104f, mirrorHeader, left, heartLimit, warmUpSeconds.toLong(), scale = .73f)
-            }
+            ArcadeArt.drawDisplayText(canvas, AppLocale.playerTag(slot), textX, 62f, 36f, accent.toInt(), headerAlign, outlineWidth = 5f)
         }
 
         // Obstacle lane radar (warns even around canyon bends).

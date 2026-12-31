@@ -63,6 +63,7 @@ import com.activekids.settings.PoseBackend
 import com.activekids.settings.PoseModel
 import com.activekids.settings.Processor
 import com.activekids.settings.SettingSectionSpec
+import com.activekids.settings.Soundtrack
 import com.activekids.settings.SettingSpecs
 import com.activekids.settings.SettingsRepository
 import com.activekids.settings.StatsPeriod
@@ -536,6 +537,13 @@ fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, flo
                     }
                     item { SwitchRow(tr("Sound effects", "افکت‌های صوتی"), s.soundOn) { v -> update { it.copy(soundOn = v) } } }
                     item { SwitchRow(tr("Background music", "موسیقی پس‌زمینه"), s.musicOn) { v -> update { it.copy(musicOn = v) } } }
+                    if (s.musicOn) {
+                        item("soundtrack") {
+                            ChoiceRow(tr("Game songs", "ترانه‌های بازی"), Soundtrack.entries, s.soundtrack, { it.label }) { v ->
+                                update { it.copy(soundtrack = v) }
+                            }
+                        }
+                    }
                     item {
                         SwitchRow(
                             tr("Voice coach (English & Persian)", "صدای مربی (فارسی و انگلیسی)"),

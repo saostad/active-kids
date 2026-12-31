@@ -153,7 +153,7 @@ the [playtest log](PLAYTESTS.md).
   **Character style** adjusts stride and computer tactics. Orbit, Pip, Ember, Nori, Lumi,
   Echo, Pebble and Kite each have their own rigged motion, jump shell and runway aircraft.
   To rebuild these runners and their portraits, run `python3 tools/blender/trail_cast.py`.
-  Each of the 33 acts loops its own instrumental track. See `tools/audio/trail_score.py`
+  Each of the 33 acts pairs the racing song with its own instrumental. See `tools/audio/trail_score.py`
   to render them with the Jetstream instruments.
   Up to four players can run or fly together. The screen splits into one view per player as they join,
   and everybody takes their own roads or flight paths.
@@ -168,10 +168,11 @@ the [playtest log](PLAYTESTS.md).
   response, obstacles and rescue timing. The new [art](tools/dawnwing_art.py) and
   [three scores and effects](tools/audio/dawnwing.py) can be rebuilt independently.
 - **Magic Piano** plays a short phrase and then asks for the same keys. Only the reply counts.
+  Choose **بارون روی کلیدها** or **Raindrop Keys** for the Persian or English song.
   Set **Echo phrase length** to zero for the original song chart.
 - **Fruit Punch** can extend a combo to two nearby fruit. **Chain reactions** controls the number
   of links and **Chain reach** sets the maximum distance. Bombs and special fruit are excluded.
-- **Freeze Dance**: dance to a synthesized beat, then hold still when the music stops. Up to four players.
+- **Freeze Dance** keeps the song in place while up to four dancers hold still.
 - **Penguin Parade**: lean with both feet planted to collect fish and avoid snowbanks. Solo.
 - **Meteor Shield**: block meteors with your hands. Two players each defend a side of the moon base.
 - **Round goals**: timed games show their score target, timer and outcome. Trail Dash uses a finish line.
@@ -272,9 +273,25 @@ distance to the TV in metres. Check the pause with an adult before play.
 In **Settings → Camera & tracking**, increase **Player tracking loss tolerance** if short tracking gaps prompt you to raise a hand. It defaults to 2 seconds and applies across games.
 **Player lock strength** controls how cautious matching is during overlaps.
 
-Games have original looping music and distinct cues for countdowns, actions, and results.
-Freeze Dance uses music tied to its game timing. The music and effects
-switches and volume sliders are under **Settings → Display & sound**.
+### Game songs
+
+In **Settings → Display & sound → Game songs**, choose **App language**, **Persian**,
+**English** or **Classic**. The default follows the menus. Classic restores the previous
+playlists. Music volume, effects and coaching remain separate controls.
+
+Each of the 18 games has its own Persian and English recording. Fourteen games alternate
+a song with a dedicated instrumental. Trail Dash and Dawnwing use the current stage’s
+score. Freeze Dance pauses the track on each freeze. Magic Piano follows the song
+picked by the player. Only Sky Relay uses the new songs in the Sega player. Imported
+cartridges keep their audio.
+
+The songs play offline. The [production manifest](tools/audio/game_songs.json) lists the
+local ACE Music Flash and ACE Step XL takes, writing prompts, lyrics, seeds, hashes and mix
+settings. The private weights and source recordings stay outside the project. Check the
+packaged masters with `python tools/audio/game_songs.py --check`. With both debug APKs
+installed on an emulator, run
+`adb shell am instrument -w -e gameSongs true com.activekids.test/com.activekids.game.motion.TrailPictureTime`
+to test the actual Android player on every recording.
 
 ## Code map
 

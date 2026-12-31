@@ -55,11 +55,6 @@ internal class TrailRound(
 internal class TrailScore(
     /** Whether the player has the screen alone. */
     val alone: Boolean,
-    val hearts: Int?,
-    val heartLimit: Int,
-    val warmUpSeconds: Int,
-    /** 1 for whoever is in front, 0 while nobody is. */
-    val rank: Int,
     /** The view lies on the right half, so its instruments stand at the right edge. */
     val onRight: Boolean,
 )
@@ -1168,11 +1163,7 @@ internal class TrailRun(
 
     private fun drawInstruments(canvas: Canvas, score: TrailScore) {
         // Everything a player needs stands at the outer edge of their view; what the team shares is between the views.
-        if (score.alone) {
-            val rank = score.rank
-            if (rank > 0) ArcadeArt.drawDisplayText(canvas, placeName(rank), 52f, 82f, 61f,
-                if (rank == 1) 0xFFFFD84A.toInt() else Color.WHITE, Paint.Align.LEFT, outlineWidth = 7f)
-        } else drawPlayer(canvas, score)
+        if (!score.alone) drawPlayer(canvas, score)
         if (!crowded && zoneShownMs > 0L) {
             val alpha = (minOf(zoneShownMs, ZONE_TITLE_MS - zoneShownMs, 350L) / 350f * 255f).toInt().coerceIn(0, 255)
             val slide = (1f - alpha / 255f) * if (zoneShownMs > ZONE_TITLE_MS / 2) -240f else 240f
@@ -1202,22 +1193,18 @@ internal class TrailRun(
         attacks?.draw(canvas, assets, if (rightEdge) wide - 172f else 172f, orbY - 326f, rightEdge)
     }
 
-    /** Who this is, with their points, hearts, coins and place in the race. */
+    /** Player identity and coins stay on the outer edge of the split screen. */
     private fun drawPlayer(canvas: Canvas, score: TrailScore) {
         val edge = if (score.onRight) wide - 40f else 40f
         val inward = if (score.onRight) -1f else 1f
         val align = if (score.onRight) Paint.Align.RIGHT else Paint.Align.LEFT
         ArcadeArt.drawDisplayText(canvas, AppLocale.playerTag(slot), edge, 76f, 58f, accent.toInt(), align, outlineWidth = 7f)
-        score.hearts?.let {
-            TrailHearts.draw(canvas, edge, 124f, score.onRight, it, score.heartLimit, score.warmUpSeconds.toLong(), scale = .83f)
-        }
         assets.propCoin?.let {
             val x = edge + inward * 24f
             rect.set(x - 24f, 162f, x + 24f, 210f)
             canvas.drawBitmap(it, null, rect, bitmapPaint)
         }
         ArcadeArt.drawDisplayText(canvas, AppLocale.num(runner.coinsCollected), edge + inward * 60f, 202f, 44f, 0xFFFFD84A.toInt(), align, outlineWidth = 6f)
-        if (score.rank > 0 && running) ArcadeArt.drawDisplayText(canvas, placeName(score.rank), edge, 268f, 48f, if (score.rank == 1) 0xFFFFD84A.toInt() else Color.WHITE, align, outlineWidth = 6f)
     }
 
     private fun drawPowerUpOrb(canvas: Canvas, cx: Float, cy: Float, onRight: Boolean) {

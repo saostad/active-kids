@@ -59,15 +59,17 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
         )
         prefs.edit().putString(KEY_LANGUAGE, initialLanguage.name).putBoolean(KEY_PERSIAN_DEFAULT_APPLIED, true).apply()
         AppLocale.set(initialLanguage)
+        val soundtrack = readEnum(KEY_SOUNDTRACK, Soundtrack.APP)
         var s = AppSettings(
             language = initialLanguage,
+            soundtrack = soundtrack,
             camera = readEnum(KEY_CAMERA, AppSettings().camera),
             resolution = readEnum(KEY_RESOLUTION, AppSettings().resolution),
             poseBackend = readEnum(KEY_POSE_BACKEND, AppSettings().poseBackend),
             model = readEnum(KEY_MODEL, AppSettings().model),
             processor = readEnum(KEY_PROCESSOR, AppSettings().processor),
             taekwondoBelt = readEnum(KEY_TAEKWONDO_BELT, AppSettings().taekwondoBelt),
-            pianoSong = readEnum(KEY_PIANO_SONG, AppSettings().pianoSong),
+            pianoSong = readEnum(KEY_PIANO_SONG, PianoSong.opening(soundtrack.language(initialLanguage))),
             pianoSpeedLevel = readEnum(KEY_PIANO_SPEED_LEVEL, AppSettings().pianoSpeedLevel),
             showCameraPicture = readBool(KEY_CAMERA_PICTURE, AppSettings().showCameraPicture),
             showSkeleton = readBool(KEY_SKELETON, AppSettings().showSkeleton),
@@ -171,6 +173,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             .putBoolean(KEY_HDMI_AUDIO, s.preferHdmiAudio)
             .putBoolean(KEY_SOUND, s.soundOn)
             .putBoolean(KEY_MUSIC, s.musicOn)
+            .putString(KEY_SOUNDTRACK, s.soundtrack.name)
             .putBoolean(KEY_VOICE_COACH, s.voiceCoachOn)
             .putBoolean(KEY_EXIT_GESTURE_ENABLED, s.exitGestureEnabled)
             .putBoolean("zombieManualReload", s.zombieManualReload)
@@ -259,6 +262,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
         const val KEY_HDMI_AUDIO = "preferHdmiAudio"
         const val KEY_SOUND = "soundOn"
         const val KEY_MUSIC = "musicOn"
+        const val KEY_SOUNDTRACK = "soundtrack"
         const val KEY_VOICE_COACH = "voiceCoachOn"
         const val KEY_EXIT_GESTURE_ENABLED = "exitGestureEnabled"
         const val KEY_PLAY_FULL_ROUND = "playFullRound"

@@ -52,7 +52,7 @@ class MagicPianoLogicTest {
 
     @Test
     fun allSongsAndSpeedLevelsGenerateValidMonotonicProgressivelyFasterCharts() {
-        assertEquals(11, PianoSong.entries.size)
+        assertEquals(13, PianoSong.entries.size)
         assertEquals(5, PianoSpeedLevel.entries.size)
 
         for (song in PianoSong.entries) {
@@ -324,9 +324,21 @@ class MagicPianoLogicTest {
     }
 
     @Test
+    fun rainRecordingsFollowTheirOwnDownbeatsOnTheSecondLap() {
+        val en = MagicPianoLibrary.buildChart(PianoSong.RAIN_EN, PianoSpeedLevel.NORMAL, 90_000L)
+        val fa = MagicPianoLibrary.buildChart(PianoSong.RAIN_FA, PianoSpeedLevel.NORMAL, 90_000L)
+        assertEquals(1540L, en.first().arriveMs)
+        assertEquals(1866L, fa.first().arriveMs)
+        assertTrue(en.any { it.arriveMs == 19_255L })
+        assertTrue(en.any { it.arriveMs == 59_255L })
+        assertTrue(en.none { it.arriveMs in 17_800L..19_100L })
+        assertTrue(fa.any { it.arriveMs in 41_498L..41_500L })
+    }
+
+    @Test
     fun noBatidaoAudioSongHonorsSilentDropBreaksAndScalesDensityAcrossSpeedLevels() {
         assertEquals("magic_piano/no_batidao.mp3", PianoSong.NO_BATIDAO.audioAssetPath)
-        assertEquals(PianoSong.NO_BATIDAO, AppSettings().pianoSong)
+        assertEquals(PianoSong.NO_BATIDAO, PianoSong.opening(null))
 
         val normalChart = MagicPianoLibrary.buildChart(PianoSong.NO_BATIDAO, PianoSpeedLevel.NORMAL, 120_000L)
         assertTrue("No tiles should arrive during the 8.35–9.10s drop silence", normalChart.none { it.arriveMs in 8_350L..9_050L })

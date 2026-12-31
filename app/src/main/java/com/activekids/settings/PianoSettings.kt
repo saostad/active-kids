@@ -1,5 +1,6 @@
 package com.activekids.settings
 
+import com.activekids.i18n.AppLanguage
 import com.activekids.i18n.tr
 
 /**
@@ -114,6 +115,26 @@ enum class PianoSong(
     val secondaryColor: Int,
     val audioAssetPath: String? = null,
 ) {
+    RAIN_FA(
+        title = "بارون روی کلیدها",
+        enArtist = "Active Kids · Persian",
+        faArtist = "بچه‌های فعال · فارسی",
+        baseBpm = 109,
+        recommendedSpeed = PianoSpeedLevel.NORMAL,
+        accentColor = 0xFF52E8FF.toInt(),
+        secondaryColor = 0xFFFFDE76.toInt(),
+        audioAssetPath = "magic_piano/music_kids_magic_piano_fa.ogg",
+    ),
+    RAIN_EN(
+        title = "Raindrop Keys",
+        enArtist = "Active Kids · English",
+        faArtist = "بچه‌های فعال · انگلیسی",
+        baseBpm = 106,
+        recommendedSpeed = PianoSpeedLevel.NORMAL,
+        accentColor = 0xFF52E8FF.toInt(),
+        secondaryColor = 0xFFFFDE76.toInt(),
+        audioAssetPath = "magic_piano/music_kids_magic_piano_en.ogg",
+    ),
     GANGNAM_STYLE(
         title = "Gangnam Style",
         enArtist = "PSY",
@@ -216,6 +237,14 @@ enum class PianoSong(
         accentColor = 0xFF818CF8.toInt(),
         secondaryColor = 0xFF34D399.toInt(),
     );
+
+    companion object {
+        fun opening(language: AppLanguage?): PianoSong = when (language) {
+            AppLanguage.PERSIAN -> RAIN_FA
+            AppLanguage.ENGLISH -> RAIN_EN
+            null -> NO_BATIDAO
+        }
+    }
 
     val artist: String get() = tr(enArtist, faArtist)
 

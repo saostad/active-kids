@@ -50,7 +50,9 @@ internal class RetroSonicGame(
 
     override val kind: GameKind = GameKind.RETRO_SONIC
     override val firstPersonRideActive: Boolean get() = romLoaded
-    override val musicActive: Boolean = false
+    private var practice = SkyRelayPlayback()
+    override val musicActive get() = romLoaded && activeRom?.isPractice == true && elapsedMs > 0
+    override val holdMusic get() = musicActive && practice.paused
 
     private val controls = RetroSonicControls()
     private var lastInput = RetroSonicInputState(
@@ -142,6 +144,7 @@ internal class RetroSonicGame(
     fun loadRom(rom: GenesisRomInfo): Boolean {
         release()
         activeRom = rom
+        practice = SkyRelayPlayback()
         statusToast = null
         supportsSpinDash = RetroSonicControls.supportsSpinDash(rom)
         loadError = null
@@ -185,6 +188,7 @@ internal class RetroSonicGame(
     fun resetConsole() {
         if (!romLoaded) return
         GenesisCore.nativeReset()
+        practice = SkyRelayPlayback()
         elapsedMs = 0L
         resetPlayback()
         showToast(tr("Console Reset", "راه‌اندازی مجدد کنسول"))
@@ -195,7 +199,8 @@ internal class RetroSonicGame(
         val lib = romLibrary ?: return false
         if (!romLoaded) return false
         runCatching {
-            lib.saveState(rom.id, checkNotNull(GenesisCore.nativeSerialize()))
+            val state = checkNotNull(GenesisCore.nativeSerialize())
+            lib.saveState(rom.id, if (rom.isPractice) practice.save(state) else state)
         }.getOrElse {
             val message = tr("Couldn’t save. Check free space and retry.", "ذخیره نشد. فضای خالی را بررسی کن و دوباره امتحان کن.")
             output.notices.error("sega-save", message, "sega", "Save failed (${it.javaClass.simpleName})")
@@ -216,7 +221,8 @@ internal class RetroSonicGame(
                 showToast(tr("No saved state yet", "هنوز ذخیره‌ای ثبت نشده"))
                 return false
             }
-            check(GenesisCore.nativeUnserialize(data))
+            check(if (rom.isPractice) practice.restore(data, GenesisCore::nativeUnserialize)
+                else GenesisCore.nativeUnserialize(data))
         }.getOrElse {
             val message = tr("Can’t restore this save. Restart the game.", "ذخیره باز نشد. بازی را از نو اجرا کن.")
             output.notices.error("sega-restore", message, "sega", "Restore failed (${it.javaClass.simpleName})")
@@ -270,7 +276,8 @@ internal class RetroSonicGame(
         if (lastInput.crouching && !previous.crouching) hints.show("duck", gestureId++)
         if (lastInput.startPulsing && !previous.startPulsing) hints.show("start", gestureId++)
 
-        val vol = settings.genesisGain
+        val included = activeRom?.isPractice == true
+        val vol = settings.cartridgeGain(included)
         if (vol != lastVolume) {
             audioTrack?.setVolume(vol)
             lastVolume = vol
@@ -278,7 +285,9 @@ internal class RetroSonicGame(
 
         val stepped = frameClock.advance(clampedDt, coreFps)
         repeat(stepped) {
-            GenesisCore.nativeSetInput(0, controls.buttonsForFrame(lastInput))
+            val buttons = controls.buttonsForFrame(lastInput)
+            if (included) practice.frame(buttons)
+            GenesisCore.nativeSetInput(0, if (included) buttons or settings.skyRelayButtons() else buttons)
             GenesisCore.nativeRunFrame()
             drainAudioToTrack()
         }

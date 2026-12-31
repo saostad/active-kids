@@ -1,0 +1,957 @@
+{
+  "mix": {
+    "rate": 48000,
+    "attack": 0.025,
+    "release": 0.72,
+    "compression": 0.6,
+    "knee": 0.66,
+    "ceiling": 0.78,
+    "lufs": -17.5,
+    "tolerance": 0.8,
+    "maxPeak": -0.2
+  },
+  "models": {
+    "flash": {
+      "model": "ACE-Music-V1-Flash",
+      "engine": "v0.4.0",
+      "revision": "24af681c6be59f85cca8213a898de2e0b854ea04",
+      "adapters": {
+        "lm": {
+          "name": "refined-1",
+          "scale": 1.0,
+          "sha256": "dec90b51be7ea0f6350e58c513b327f9f0a182228e6a58bcba987f714763daf3"
+        },
+        "dit": {
+          "name": "epoch-3",
+          "scale": 1.0,
+          "sha256": "54fb25c28d716d8a2f8232f4c61a76edd33e70b857c66fc5fcc5640e264ba0b1"
+        }
+      }
+    },
+    "xl": {
+      "model": "ACE-Step 1.5 XL SFT",
+      "adapter": "V4 LoKr",
+      "sha256": "36bf9b6310746552ed6c0cfdfaf41bc63254e8604077377869b968a713c51574"
+    }
+  },
+  "games": {
+    "dawnwing": {
+      "style": "Soaring Celtic folk pop adventure in sixteenth-note motion. Dancing wooden flute answers a rising vocal hook over mandolin, rolling frame drum, pizzicato strings and a wide warm bass. A bright joyous female singer, flying over floating islands.",
+      "requestedBpm": 120,
+      "takes": {
+        "fa": {
+          "title": "تا لب خورشید",
+          "model": "flash",
+          "seed": 871,
+          "wav": "flash/dawnwing/music.wav",
+          "sourceSha256": "ad1b7d8425e27b64b197adf83a687850d82b1d19adafe621c5015df762979ce5",
+          "duration": 35.72,
+          "lyrics": [
+            "بالِ تو آبی، بالِ من زرد",
+            "باد اومد و دنبالمون کرد",
+            "اون پشتِ اَبرا، یه صدا بود",
+            "یه بالِ کوچیک، توی قفس بود",
+            "",
+            "بال بزن، بال بزن",
+            "تا لبِ خورشید",
+            "درِ قفس وا شد",
+            "یه اژدها پرید"
+          ]
+        },
+        "en": {
+          "title": "Wing to Wing",
+          "model": "xl",
+          "seed": 871,
+          "wav": "xl/dawnwing.wav",
+          "sourceSha256": "45af894811270d04d4ee830a69f50d4cb769e7d44636bf5f6d3268e3358321c6",
+          "duration": 36.0,
+          "lyrics": [
+            "Your wings are blue, my wings are gold",
+            "The morning wind is getting bold",
+            "Behind a cloud I heard a sound",
+            "A little wing was beating loud",
+            "",
+            "Wing to wing, we climb so high",
+            "One bright spark across the sky",
+            "Hear the little padlock sing",
+            "Out you fly on golden wings"
+          ]
+        }
+      }
+    },
+    "trail_dash": {
+      "style": "Racing breakbeat synth rock, agile young male singer with punchy backing harmonies. A surging arpeggiated analog bass, palm muted electric guitar, rapid snare fills, big open chorus under neon city lights.",
+      "requestedBpm": 144,
+      "takes": {
+        "fa": {
+          "title": "شونه به شونه",
+          "model": "flash",
+          "seed": 2671,
+          "wav": "flash/trail_dash/music.wav",
+          "sourceSha256": "4134abc8707c8930e7d31f6de6577c1316bd10baa5679a05e62cdb9141561ac7",
+          "duration": 40.0,
+          "lyrics": [
+            "زیرِ پام شیشه، پایین دریا",
+            "قطارِ آبی، پا به پام میاد",
+            "یه پیچِ تند و یه خطِ نور",
+            "صدایِ خنده از دورِ دور",
+            "",
+            "شونه به شونه، تا خطِ آخر",
+            "گاهی تو جلو، گاهی من جلوتر",
+            "شونه به شونه، از دلِ باد",
+            "کی زودتر به خط میاد؟"
+          ]
+        },
+        "en": {
+          "title": "Side by Side",
+          "model": "xl",
+          "seed": 2671,
+          "wav": "xl/trail_dash.wav",
+          "sourceSha256": "e2a466e6758072024cf591c7f1d63f72bd6cf58940170940a007e0dd899248b0",
+          "duration": 40.0,
+          "lyrics": [
+            "Glass below and waves of blue",
+            "A silver train comes racing through",
+            "Round the bend the lights all glow",
+            "Side by side, how fast we go",
+            "",
+            "Over the ocean, under the stars",
+            "Here comes the line, a breath from our hearts",
+            "You take the inside, I take the wide",
+            "All the way home, side by side"
+          ]
+        }
+      }
+    },
+    "bubble_pop": {
+      "style": "Bubbly Caribbean calypso pop, nimble female lead. Steel pan melody, muted plucked bass, woodblocks and little glassy synth droplets bounce across a syncopated groove.",
+      "requestedBpm": 112,
+      "takes": {
+        "fa": {
+          "title": "جشن زیر آب",
+          "model": "flash",
+          "seed": 2802,
+          "wav": "flash/bubble_pop/music.wav",
+          "sourceSha256": "3f6b1047ccdccc0c97008d41daf8a04d6658eb059f124106e630ac0d86d8921f",
+          "duration": 37.96,
+          "lyrics": [
+            "زیرِ آب یه ماهی خوابید",
+            "توی خوابش حبابا رو دید",
+            "یه حبابِ ریز و گرد",
+            "تا نوکِ دماغش سفر کرد",
+            "",
+            "تاپ و تَپ، دونه دونه",
+            "جشنِ زیرِ آبمونه",
+            "قل قلی و رنگارنگ",
+            "رویِ مرجانای قشنگ"
+          ]
+        },
+        "en": {
+          "title": "Bubble Band",
+          "model": "xl",
+          "seed": 2802,
+          "wav": "xl/bubble_pop.wav",
+          "sourceSha256": "9dff9f429182071c3679ebf823dcabc6d9233fadb32f6b063ec691da435cb0e2",
+          "duration": 38.0,
+          "lyrics": [
+            "Under the coral, tucked in tight",
+            "A little fish dreams in pink and white",
+            "One tiny bubble leaves the sand",
+            "And pops like a drum in a marching band",
+            "",
+            "Bubble by bubble, up they go",
+            "Tiny little moons in a row",
+            "Pop goes the blue, pop goes the green",
+            "Biggest little band that the sea has seen"
+          ]
+        },
+        "break": {
+          "title": "Reef Rhumba",
+          "model": "flash",
+          "seed": 24889,
+          "wav": "flash/bridge_bubble_pop/music.wav",
+          "sourceSha256": "6e6e54033eedcd5621c799709ca82a5a16320ccade2c99ce86f962e7b1ab7781",
+          "duration": 50.8,
+          "style": "Caribbean calypso, buoyant steel pan leads a muted electric bass and airy glass harmonics, crisp wood percussion, little rising arpeggios like bubbles."
+        }
+      }
+    },
+    "horse_jump": {
+      "style": "Galloping bluegrass folk rock in four, buoyant male tenor, twin fiddles, acoustic guitar, brushed snare in the rhythm of hoofbeats, upright bass with a banjo turnaround.",
+      "requestedBpm": 122,
+      "takes": {
+        "fa": {
+          "title": "تق‌تق سم",
+          "model": "flash",
+          "seed": 2933,
+          "wav": "flash/horse_jump/music.wav",
+          "sourceSha256": "d241e87a1a58c2e1f8912051a7f02148070dced54191f0fcc4733ef6ffc059c1",
+          "duration": 39.44,
+          "lyrics": [
+            "صبحه و دشت و بویِ بارون",
+            "یالِ اسبم خیس و پریشون",
+            "اون سرِ جاده یه جویِ آبه",
+            "تویِ آب عکسِ آفتابه",
+            "",
+            "تَق تَقِ سُم، تویِ چَمَن",
+            "از رویِ جوب، اسبم و من",
+            "تَق تَقِ سُم، بالی نداریم",
+            "اما چه خوب پرواز می‌کنیم"
+          ]
+        },
+        "en": {
+          "title": "Hoofbeats",
+          "model": "xl",
+          "seed": 2933,
+          "wav": "xl/horse_jump.wav",
+          "sourceSha256": "e8bfd3fd4183f7946213fd77cef4f1c1bd7e38bc48c595a100339d98522ff5ec",
+          "duration": 40.0,
+          "lyrics": [
+            "Rain on the grass, sun in my eyes",
+            "A little red pony with a tail that flies",
+            "Here comes the creek, shining like gold",
+            "Up goes the mane and away we go",
+            "",
+            "Hoofbeats, heartbeats, over the stream",
+            "Two long shadows chasing a dream",
+            "Hoofbeats, heartbeats, wind in my hair",
+            "Four little feet in the air"
+          ]
+        },
+        "break": {
+          "title": "Orchard Run",
+          "model": "flash",
+          "seed": 25020,
+          "wav": "flash/bridge_horse_jump/music.wav",
+          "sourceSha256": "3fb4a0836385ef02eac553b42f6c6feec76452c606cac8f91f352c98cdfbe9d9",
+          "duration": 47.0,
+          "style": "Galloping country western acoustic quartet, fiddle lead over open guitar chords, banjo picking, upright bass and the skipping rhythm of hooves, a big sweeping bridge."
+        }
+      }
+    },
+    "freeze_dance": {
+      "style": "Funky roller disco with a bright female lead, tight four on the floor beat from the first beat, wah guitar, slap bass and brass stabs. Unbroken dance pulse through the whole track, very catchy rhythmic refrain.",
+      "requestedBpm": 120,
+      "takes": {
+        "fa": {
+          "title": "کفش ستاره‌ای",
+          "model": "flash",
+          "seed": 3064,
+          "wav": "flash/freeze_dance/music.wav",
+          "sourceSha256": "32856662d1b518e2a3f614e459ca2d91b963c0602e32ee273d2eed7d4918990d",
+          "duration": 39.84,
+          "lyrics": [
+            "کفشایِ من ستاره دارن",
+            "با هر قدم نور می‌بارن",
+            "لامپایِ زرد، لامپایِ آبی",
+            "رویِ زمین چه پیچ و تابی",
+            "",
+            "این ریتمِ رنگی مالِ ماست",
+            "ماه هم تویِ جشنِ ماست",
+            "با هر ضرب، یه رنگِ نو",
+            "سایه‌م می‌رقصه رو به روم"
+          ]
+        },
+        "en": {
+          "title": "Starlight Shoes",
+          "model": "xl",
+          "seed": 3064,
+          "wav": "xl/freeze_dance.wav",
+          "sourceSha256": "08398121b79fe9fe896c68a27f95649ba5afaba1d3c916172a851ad563ad5e48",
+          "duration": 40.0,
+          "lyrics": [
+            "Stars on my shoes, sparks on the floor",
+            "Even my shadow is asking for more",
+            "Yellow and blue, purple and green",
+            "Here comes the brightest beat you've ever seen",
+            "",
+            "Spin like a record, shine like a light",
+            "We're painting the dance floor tonight",
+            "Every beat, a brand new hue",
+            "Even my shadow is dancing too"
+          ]
+        }
+      }
+    },
+    "meteor_shield": {
+      "style": "Cinematic electronic space funk with clean male pop vocal, pulsing octave bass, heroic French horns, theremin-like high lead and punchy half-time drums. Wide adventurous chorus.",
+      "requestedBpm": 132,
+      "takes": {
+        "fa": {
+          "title": "سپر ماه",
+          "model": "flash",
+          "seed": 3195,
+          "wav": "flash/meteor_shield/music.wav",
+          "sourceSha256": "78b7d34b314181daace1ecae25a58918be3494194ff8efb4757f420dbf8d14b9",
+          "duration": 31.68,
+          "lyrics": [
+            "ماه امشب تنها نبود",
+            "دور و بَرِش ستاره بود",
+            "یه سنگِ آتیشی رسید",
+            "سِپَرِ ما رو که دید",
+            "",
+            "برق زد و پاشید تویِ شب",
+            "هزار تا الماس شد امشب",
+            "ماه از اون بالا خندید",
+            "یه تیکه نور به ما بخشید"
+          ]
+        },
+        "en": {
+          "title": "Silver Shield",
+          "model": "xl",
+          "seed": 3195,
+          "wav": "xl/meteor_shield.wav",
+          "sourceSha256": "9c3957eabbd1a0600d1e45367bc88e708c953fa227198827062b0628321f8632",
+          "duration": 37.0,
+          "lyrics": [
+            "On the quiet side of the moon",
+            "We heard a rumble, we heard a boom",
+            "A fiery stone with a burning tail",
+            "Met our shield like a shining sail",
+            "",
+            "Flash of silver, shower of light",
+            "A thousand diamonds fill the night",
+            "High above our planet blue",
+            "Moon, we're looking out for you"
+          ]
+        },
+        "break": {
+          "title": "Orbital Drift",
+          "model": "flash",
+          "seed": 25282,
+          "wav": "flash/bridge_meteor_shield/music.wav",
+          "sourceSha256": "cf42e235267ad46f5dda29216ba21edf62bf1f7214e11b2868ec4afb7a291e39",
+          "duration": 44.0,
+          "style": "Triumphant sci-fi synthwave, arcade synth arpeggiator, powerful half time groove, pulsing octave bass, uplifting horn section and strings."
+        }
+      }
+    },
+    "magic_piano": {
+      "style": "Melodic piano pop waltzing over a very clear straight four beat, close soft female lead, warm grand piano hook plays call and response with the singer, celesta and light string pizzicato, lightly bouncing beat.",
+      "requestedBpm": 108,
+      "takes": {
+        "fa": {
+          "title": "بارون روی کلیدها",
+          "model": "flash",
+          "seed": 3326,
+          "wav": "flash/magic_piano/music.wav",
+          "sourceSha256": "577330eaef41269319c5a9acc2a1440b52ba8039e099d207e13a69cbb217758a",
+          "duration": 39.633,
+          "lyrics": [
+            "یه دونه نُت رو شیشه نشست",
+            "سازِ بارون بود تویِ دست",
+            "دومی از راه رسید",
+            "سومی از شاخه پرید",
+            "",
+            "دونه دونه، صدا صدا",
+            "بارون می‌زنه رو کلیدا",
+            "دونه دونه، چه آهنگی",
+            "قطره‌هایِ رنگارنگی"
+          ]
+        },
+        "en": {
+          "title": "Raindrop Keys",
+          "model": "xl",
+          "seed": 3326,
+          "wav": "xl/magic_piano.wav",
+          "sourceSha256": "d1ddd98513a5f55baacf7722c2c22c203fd630013818a05f49b332c6cc524548",
+          "duration": 40.0,
+          "lyrics": [
+            "One little note on my window pane",
+            "Two little notes in the summer rain",
+            "Three little notes and a melody",
+            "Playing the keys on a silver tree",
+            "",
+            "Drop by drop, key by key",
+            "Play that little tune with me",
+            "High and low, the colors fall",
+            "Rain is the pianist after all"
+          ]
+        }
+      }
+    },
+    "coaster_rush": {
+      "style": "Retro surf rock with a nimble young male lead, rolling toms, bright spring-reverb guitar melody, baritone sax, stop time build into a downhill chorus.",
+      "requestedBpm": 156,
+      "takes": {
+        "fa": {
+          "title": "روی ریل باد",
+          "model": "flash",
+          "seed": 3457,
+          "wav": "flash/coaster_rush/music.wav",
+          "sourceSha256": "fb630bc76c63e4c3d090495472563bd51995d493078e348316f59979ca20422f",
+          "duration": 36.12,
+          "lyrics": [
+            "چرخایِ کوچیک، ریلِ بلند",
+            "ابرایِ دور چه نزدیکن",
+            "از بالایِ شهر پشتِ بوم‌ها",
+            "اندازه‌یِ قوطی شدن",
+            "",
+            "وای چه پیچی، وای چه راهی",
+            "دورِ دنیا تو یه ثانیه",
+            "باد تویِ موهام، خنده رو لَب",
+            "واگنِ ما رسیده به شب"
+          ]
+        },
+        "en": {
+          "title": "Ribbons of Rail",
+          "model": "xl",
+          "seed": 3457,
+          "wav": "xl/coaster_rush.wav",
+          "sourceSha256": "8b74c6e6e44ee5dfad6d18a8ae4403a4c176c61ef8d3f6c0ba29c369872bb942",
+          "duration": 37.0,
+          "lyrics": [
+            "Clickety clack, we climb to the sky",
+            "The roofs of the town are a patchwork pie",
+            "Up at the top we can almost see",
+            "The end of the world and the start of the sea",
+            "",
+            "Round the bend, down we fly",
+            "Ribbons of rail in the orange sky",
+            "Who took my hat, where did it go",
+            "It's riding the wind to the town below"
+          ]
+        },
+        "break": {
+          "title": "Lift Hill",
+          "model": "flash",
+          "seed": 25544,
+          "wav": "flash/bridge_coaster_rush/music.wav",
+          "sourceSha256": "39ad8ba94c2a7d22200a48619adee7c3bb4eb804418b9fd72d797a383a8d30ff",
+          "duration": 36.64,
+          "style": "Vintage surf guitar with spring reverb, accelerating tom fills and saxophone hits, rising tension and a runaway drum break at the first drop."
+        }
+      }
+    },
+    "fruit_ninja": {
+      "style": "Sunny Brazilian samba funk pop, crisp female vocal, nylon guitar, bright cuica and shaker, syncopated brass theme with bouncing electric bass.",
+      "requestedBpm": 124,
+      "takes": {
+        "fa": {
+          "title": "رنگی‌رنگی",
+          "model": "flash",
+          "seed": 4408,
+          "wav": "flash/fruit_ninja_v2/music.wav",
+          "sourceSha256": "87d4636b1e158710900f317ffb472faae760d3c2e3e292aed9d753fe71a09987",
+          "duration": 37.08,
+          "lyrics": [
+            "سیبِ سرخ از شاخه افتاد",
+            "هندونه غِل خورد تویِ باغ",
+            "گیلاسِ کوچیک خندید",
+            "آبِ انار به من پاشید",
+            "",
+            "قرمز و سبز و زرد و آبی",
+            "چه روزِ خوب و آفتابی",
+            "هلو و سیب و نارنگی",
+            "یه آسمونِ رنگی رنگی"
+          ]
+        },
+        "en": {
+          "title": "Summer Splash",
+          "model": "xl",
+          "seed": 3588,
+          "wav": "xl/fruit_ninja.wav",
+          "sourceSha256": "9525c6b2d444f16a129854ad672b9749429c6298007043568502ef787ffbe9c7",
+          "duration": 38.0,
+          "lyrics": [
+            "A watermelon rolled into town",
+            "A peach in a hat came tumbling down",
+            "Cherries flew up, a mango spun",
+            "Then came a splash of the summer sun",
+            "",
+            "Red in the middle, green outside",
+            "Catch that rainbow on the ride",
+            "Lime in the air, juice on my toes",
+            "How does a berry land on my nose"
+          ]
+        },
+        "break": {
+          "title": "Citrus Samba",
+          "model": "flash",
+          "seed": 25675,
+          "wav": "flash/bridge_fruit_ninja/music.wav",
+          "sourceSha256": "14d5c0cd0f526b39f8b0161f41dd4070c62b094970659959cbc8545465ab12a8",
+          "duration": 45.96,
+          "style": "Brazilian samba funk. Bright nylon guitar, a bouncing punchy bass line, syncopated brass and an agile cavaquinho solo over tiny hand drums."
+        }
+      }
+    },
+    "soccer_goalie": {
+      "style": "Stadium samba rock anthem, energetic male singer answered by a small harmony group, stomps, claps, syncopated surdo drums and short trumpet riff.",
+      "requestedBpm": 128,
+      "takes": {
+        "fa": {
+          "title": "منم دروازه‌بان",
+          "model": "flash",
+          "seed": 4540,
+          "wav": "flash/soccer_goalie_v2/music.wav",
+          "sourceSha256": "dce49745871a26ffa63cbe46d503eb1a68d96d29cd6b60898857cb848d08903e",
+          "duration": 38.0,
+          "lyrics": [
+            "سوتِ شروع و صدایِ پا",
+            "پرچمِ رنگی رویِ هوا",
+            "توپِ سفید از راه رسید",
+            "همه می‌گن کی می‌گیره؟",
+            "",
+            "منم، منم، دروازه‌بان",
+            "با دست‌هایی مثلِ دو بال",
+            "توپ تویِ دستِ منه",
+            "تیمِ ما داره دست می‌زنه"
+          ]
+        },
+        "en": {
+          "title": "Stadium Wave",
+          "model": "xl",
+          "seed": 3719,
+          "wav": "xl/soccer_goalie.wav",
+          "sourceSha256": "f51b49956169c769e96861411091a1621b5117fd793c879fdbd1c95a5e9737cb",
+          "duration": 38.0,
+          "lyrics": [
+            "White lines shining in the sun",
+            "A hundred voices beat as one",
+            "The ball goes sailing through the air",
+            "My gloves are ready, I'll be there",
+            "",
+            "Left or right, high or low",
+            "Right where the ball goes, there I go",
+            "Two green gloves, one great save",
+            "Here comes the stadium wave"
+          ]
+        },
+        "break": {
+          "title": "Penalty Box",
+          "model": "flash",
+          "seed": 25806,
+          "wav": "flash/bridge_soccer_goalie/music.wav",
+          "sourceSha256": "9c9fd474db6cb5af1859f433e2c74cd965136726eba8243223e2acd759775ca9",
+          "duration": 45.0,
+          "style": "Stadium samba batucada, surdo kicks, snare rolls, unison claps and soaring brass fanfare, triumphant trumpet solo."
+        }
+      }
+    },
+    "floor_is_lava": {
+      "style": "Bouncy volcanic electro swing. Daring female voice with comic timing, walking bass, growling muted trombone, hot jazz clarinet and propulsive swinging drums.",
+      "requestedBpm": 138,
+      "takes": {
+        "fa": {
+          "title": "جزیرهٔ آبی",
+          "model": "flash",
+          "seed": 4672,
+          "wav": "flash/floor_is_lava_v2/music.wav",
+          "sourceSha256": "c37d0f83ebd7a055f1c1b54aef497626c141bb62ce8d3a0c8d664d91081692b4",
+          "duration": 37.56,
+          "lyrics": [
+            "آتیش رویِ زمین",
+            "کوهِ قرمز رو ببین",
+            "بالشِ آبیِ من",
+            "شده جزیره‌یِ من",
+            "",
+            "وای چه داغه زیرِ پام",
+            "از رویِ سنگا میام",
+            "اون طرف یه خونه داریم",
+            "ما که از پا نمی‌افتیم"
+          ]
+        },
+        "en": {
+          "title": "River of Red",
+          "model": "xl",
+          "seed": 9754,
+          "wav": "xl/floor_is_lava_en2.wav",
+          "sourceSha256": "164c8142aea7a149bef0b9b9f8c0eab22544c98f1ac8b5db903c5f1dae05e816",
+          "duration": 38.0,
+          "lyrics": [
+            "The carpet is a river and the river is red",
+            "A little volcano took the place of my bed",
+            "The island is blue and the boat is a shoe",
+            "I saved a little spot for you",
+            "",
+            "Red hot rocks are glowing bright",
+            "Stepping stones in the orange light",
+            "One more island, one more turn",
+            "Watch those little bubbles churn"
+          ]
+        },
+        "break": {
+          "title": "Ember Hop",
+          "model": "flash",
+          "seed": 25937,
+          "wav": "flash/bridge_floor_is_lava/music.wav",
+          "sourceSha256": "915f6f80e3ef5dc17437b4f385924e163cd82099fd088fad714adaeda197ab92",
+          "duration": 41.76,
+          "style": "Electro swing with a skipping clarinet melody, chunky brass accents, pizzicato strings, a low swinging bass, playful tension."
+        }
+      }
+    },
+    "balloon_volley": {
+      "style": "Buoyant beach reggae pop. Silky male lead, offbeat clean guitar, warm organ bubble, melodic bass line, a whistled answer and light hand percussion.",
+      "requestedBpm": 110,
+      "takes": {
+        "fa": {
+          "title": "یه تیکه آفتاب",
+          "model": "flash",
+          "seed": 3981,
+          "wav": "flash/balloon_volley/music.wav",
+          "sourceSha256": "a02d2e25c19e78d5013631d68188a1044ba908b941fb0e2d208ac56e1f60cae8",
+          "duration": 39.28,
+          "lyrics": [
+            "بادکنکِ زردِ من",
+            "بندِ تو رو وا کردم",
+            "رفتی یه دور پیشِ ماه",
+            "برگشتی با نورِ ماه",
+            "",
+            "آروم آروم تو هوا",
+            "دست به دست بینِ ما",
+            "یه تیکه از آفتابی",
+            "رویِ دریایِ آبی"
+          ]
+        },
+        "en": {
+          "title": "On the Breeze",
+          "model": "xl",
+          "seed": 3981,
+          "wav": "xl/balloon_volley.wav",
+          "sourceSha256": "f632af7ca444fc64240386e472ecbda761320398820b7da78ef34b83d14e7064",
+          "duration": 40.0,
+          "lyrics": [
+            "A yellow balloon took a trip to the moon",
+            "Came sailing home in the afternoon",
+            "Light as a feather, bright as the sun",
+            "A little bit of sky for everyone",
+            "",
+            "Up on the breeze, over the blue",
+            "From you to me, from me to you",
+            "Up on the breeze, soft and slow",
+            "How high can a little balloon go"
+          ]
+        },
+        "break": {
+          "title": "Sea Breeze",
+          "model": "flash",
+          "seed": 26068,
+          "wav": "flash/bridge_balloon_volley/music.wav",
+          "sourceSha256": "950a388a7c2108641fbb5918a4de5032e420eb922f27263a3a61ac1f8ee57583",
+          "duration": 52.0,
+          "style": "Sunshine dub reggae, a clean offbeat guitar, soft organ, airy melodica solo, warm bass and gentle conga responses."
+        }
+      }
+    },
+    "animal_safari": {
+      "style": "Acoustic forest adventure, lilting female vocal with gentle harmony replies, bright marimba ostinato, kalimba, shakers, flutes and layered hand drums.",
+      "requestedBpm": 116,
+      "takes": {
+        "fa": {
+          "title": "رد پا",
+          "model": "flash",
+          "seed": 4112,
+          "wav": "flash/animal_safari/music.wav",
+          "sourceSha256": "fbbd75693c5e192cd045e370d55e88f16cef61c5dbea8be5fd2e6ebb62ab30b6",
+          "duration": 39.84,
+          "lyrics": [
+            "صبح اومد و جنگل بیدار شد",
+            "طوطی رو شاخه خبردار شد",
+            "فیل با دماغش آب پاشید",
+            "میمون از اون بالا خندید",
+            "",
+            "یه ردِ پا، دو ردِ پا",
+            "رویِ زمین مونده کجا",
+            "جنگلِ سبزِ قصه‌ها",
+            "مُهرِ کیه تو دفترِ ما؟"
+          ]
+        },
+        "en": {
+          "title": "Dancing Dots",
+          "model": "xl",
+          "seed": 4112,
+          "wav": "xl/animal_safari.wav",
+          "sourceSha256": "ca0b1b119448a747836f0e29a642d4eaeafefb7b9b1b0abcc0dca318f7cec0c6",
+          "duration": 40.0,
+          "lyrics": [
+            "The waking forest sings a tune",
+            "A sleepy owl waves to the moon",
+            "An elephant makes a fountain rise",
+            "A monkey blinks his sleepy eyes",
+            "",
+            "Who left a footprint by the brook",
+            "Who left a stamp inside my book",
+            "Feathers and fur, stripes and spots",
+            "Follow the trail of dancing dots"
+          ]
+        },
+        "break": {
+          "title": "Canopy",
+          "model": "flash",
+          "seed": 26199,
+          "wav": "flash/bridge_animal_safari/music.wav",
+          "sourceSha256": "97a8ce56823e95c8e56a6ac0df0f8738f23529f59f3e4c07c9f8dd719d7036da",
+          "duration": 49.72,
+          "style": "Interlocking marimba and hollow wooden percussion under an adventurous flute melody, layered kalimba ostinato and strings. Through a rainforest."
+        }
+      }
+    },
+    "penguin_parade": {
+      "style": "Playful big band swing at a brisk skating tempo, nimble male jazz crooner, staccato clarinet, vibraphone glints, walking bass, brushed drums, swinging brass chorus.",
+      "requestedBpm": 134,
+      "takes": {
+        "fa": {
+          "title": "روی یخ",
+          "model": "flash",
+          "seed": 5066,
+          "wav": "flash/penguin_parade_v2/music.wav",
+          "sourceSha256": "e5a55309c9a65102920c319b35be421a0e8417951433a951c2318e119957cab9",
+          "duration": 35.08,
+          "lyrics": [
+            "پنگوئنِ کوچولو، با کتِ سیاه",
+            "سُر خورد رویِ برفایِ راه",
+            "ماهیِ نقره‌ای تویِ آب",
+            "برق می‌زنه زیرِ آفتاب",
+            "",
+            "کنارِ هم رویِ یخا",
+            "رد می‌شیم از بینِ برفا",
+            "از سرِ کوه تا لبِ آب",
+            "با هم می‌ریم مثلِ شهاب"
+          ]
+        },
+        "en": {
+          "title": "Coats of Snow",
+          "model": "xl",
+          "seed": 4243,
+          "wav": "xl/penguin_parade.wav",
+          "sourceSha256": "648975971ef0217f357f0fea3bf494c11cd163a8856ce95b678048f0519acd61",
+          "duration": 36.0,
+          "lyrics": [
+            "A little black coat and a snowy white tie",
+            "Two orange feet go sliding by",
+            "A silver fish in a coat of scales",
+            "Is drawing a ribbon with its tail",
+            "",
+            "Slide on the ice, glide in a line",
+            "Follow the fish where the icebergs shine",
+            "Waddle a little, skate a little more",
+            "All the way back to the penguin shore"
+          ]
+        },
+        "break": {
+          "title": "Ice Shuffle",
+          "model": "flash",
+          "seed": 26330,
+          "wav": "flash/bridge_penguin_parade/music.wav",
+          "sourceSha256": "9428ac93b25d88b38e2b0af7efdc53fe4067548373fbd6b9329039d4c79c43eb",
+          "duration": 43.0,
+          "style": "Light big band swing, walking acoustic bass, cheeky clarinet tune answered by vibraphone, brush drums and warm horn section."
+        }
+      }
+    },
+    "taekwondo_dojo": {
+      "style": "Martial arts rhythm pop, clear confident male vocal, janggu drum patterns, gayageum riff meeting punchy electronic bass and tight syncopated breaks, respectful and uplifting.",
+      "requestedBpm": 132,
+      "takes": {
+        "fa": {
+          "title": "یه قدم جلوتر",
+          "model": "flash",
+          "seed": 4374,
+          "wav": "flash/taekwondo_dojo/music.wav",
+          "sourceSha256": "428d8108b7d40b627b8784ff1ef6fe0b75fe2cd4f296b9744fbe5f41c767098b",
+          "duration": 35.36,
+          "lyrics": [
+            "تویِ سالن سکوتِ کامل",
+            "نفسم آروم، دلم پُر از شوق",
+            "رویِ تخته یه خطِ نازک",
+            "یه ضربه و بعد، صدایِ چوب",
+            "",
+            "کمربندم، رنگِ امید",
+            "هر روز یه راهِ جدید",
+            "امروز از دیروزِ خودم",
+            "یه قدم جلوترم"
+          ]
+        },
+        "en": {
+          "title": "One Step Braver",
+          "model": "xl",
+          "seed": 4374,
+          "wav": "xl/taekwondo_dojo.wav",
+          "sourceSha256": "77e26894292680dce47ac6d9842e5141ee0e8007e007ac1f9e3e66c54603bb33",
+          "duration": 36.0,
+          "lyrics": [
+            "Bare feet quiet on the floor",
+            "A little braver than before",
+            "One clean kick, a wooden sound",
+            "Two small pieces on the ground",
+            "",
+            "Strong and steady, calm and true",
+            "Every day there's something new",
+            "Side by side, we take a bow",
+            "Look how far we've come by now"
+          ]
+        },
+        "break": {
+          "title": "Bamboo Court",
+          "model": "flash",
+          "seed": 26461,
+          "wav": "flash/bridge_taekwondo_dojo/music.wav",
+          "sourceSha256": "4cef1a9d578ed38fa903d21ad4cfc15688fbdcbb3d1a079c4e1084e71e4fa032",
+          "duration": 43.12,
+          "style": "Bouncy modern combat sport instrumental. Syncopated gayageum riff over janggu rhythms, crisp electronic bass and tight drum breaks."
+        }
+      }
+    },
+    "duck_pond": {
+      "style": "Pastoral acoustic country pop, mellow bright female singer, plucky ukulele and harmonica, playful bassoon response, brushed snare and a light skipping beat.",
+      "requestedBpm": 104,
+      "takes": {
+        "fa": {
+          "title": "پشت حباب",
+          "model": "flash",
+          "seed": 5329,
+          "wav": "flash/duck_pond_v2/music.wav",
+          "sourceSha256": "6a0396834a24a77c9062cd7b0a1c117e0aa37e6e7ed6db1764f0a30749b6d87a",
+          "duration": 39.92,
+          "lyrics": [
+            "اون گوشه‌یِ برکه تویِ سایه",
+            "صدایِ کوچیکی میاد",
+            "از پشتِ برگایِ سبزِ نیلوفر",
+            "یه جوجه اردک میاد",
+            "",
+            "اردکِ زردِ من کجایی؟",
+            "کنارِ ماهی طلایی",
+            "یه حُبابِ ریز و قدّ تو",
+            "ببین چه زیباست عکسِ تو"
+          ]
+        },
+        "en": {
+          "title": "Lily Pad",
+          "model": "xl",
+          "seed": 4505,
+          "wav": "xl/duck_pond.wav",
+          "sourceSha256": "c3ca5d1e64d2d598e416b54b0a3d3fd44ddf50e212490f8162ab165dcc990999",
+          "duration": 40.0,
+          "lyrics": [
+            "Somewhere deep in the reeds of green",
+            "The smallest duck I've ever seen",
+            "A bubble rose, a bubble grew",
+            "A little yellow bill came through",
+            "",
+            "Quack goes the duck by the lily pad",
+            "Round goes the ripple, isn't it grand",
+            "Out to the bank and back to me",
+            "One little duck and a family"
+          ]
+        },
+        "break": {
+          "title": "Water Lilies",
+          "model": "flash",
+          "seed": 26592,
+          "wav": "flash/bridge_duck_pond/music.wav",
+          "sourceSha256": "bbd262df8655cf4fc34b3b238b3770075a81101ded2ac4743e794c603972fb26",
+          "duration": 55.0,
+          "style": "Light ukulele, brushes, bassoon bass, sparkling harmonica line, playful bouncy country folk, an afternoon on the pond."
+        }
+      }
+    },
+    "zombie_street": {
+      "style": "Mischievous spooky funk, a warm male singer with theatrical bounce, bass clarinet melody, twangy guitar, funky clavinet and muted horns, funny moonlit cartoon feeling.",
+      "requestedBpm": 118,
+      "takes": {
+        "fa": {
+          "title": "کفشای تابه‌تا",
+          "model": "flash",
+          "seed": 4636,
+          "wav": "flash/zombie_street/music.wav",
+          "sourceSha256": "79bc6535180f97e2b549cabb4314c571d1efa4e91320c7f990fc657f3f659ae8",
+          "duration": 39.92,
+          "lyrics": [
+            "چراغِ کوچه چشمک می‌زد",
+            "یه سایه با کلاه می‌اومد",
+            "کفشاشو پوشیده بود تابه‌تا",
+            "یه لنگه این‌جا، یکی اون‌جا",
+            "",
+            "تق تق تق، کیه تو کوچه",
+            "یه زامبی با یه دونه کلوچه",
+            "ماه داره می‌خنده از اون بالا",
+            "صبح که بشه می‌رن خونه‌ها"
+          ]
+        },
+        "en": {
+          "title": "Midnight Slippers",
+          "model": "xl",
+          "seed": 4636,
+          "wav": "xl/zombie_street.wav",
+          "sourceSha256": "77dbf310d5b314d23022cf06cf5d2e0e20f81e83b4e75370a14f489dd32bab57",
+          "duration": 40.0,
+          "lyrics": [
+            "The streetlight blinked, a shadow grew",
+            "One green sock and one red shoe",
+            "A funny little shuffle to a crooked beat",
+            "Who goes tapping down our street",
+            "",
+            "Knock knock knock in the middle of town",
+            "Hats on sideways, smiles upside down",
+            "Zombies in slippers out for the night",
+            "Back to bed by the morning light"
+          ]
+        },
+        "break": {
+          "title": "Crooked Lane",
+          "model": "flash",
+          "seed": 26723,
+          "wav": "flash/bridge_zombie_street/music.wav",
+          "sourceSha256": "65f53729ba325616fcd2c4c28208aff3c6d0e6b8cb34797ebc07bfb023f773a0",
+          "duration": 48.76,
+          "style": "Playful spooky funk, rubbery clavinet, a sneaky bass clarinet tune, twangy guitar, plucked bass, little muted brass responses."
+        }
+      }
+    },
+    "retro_sonic": {
+      "style": "Sixteen bit arcade pop punk, bright female lead, authentic FM synth hooks, tight snare and driving bass, octave jumping square wave counter melody, melodic singalong chorus.",
+      "requestedBpm": 150,
+      "takes": {
+        "fa": {
+          "title": "پنج بلور",
+          "model": "flash",
+          "seed": 4767,
+          "wav": "flash/retro_sonic/music.wav",
+          "sourceSha256": "de6f8a4a28b392e99281e2f09f732fe68ba716f9d4702dafcd8e8d094eac4018",
+          "duration": 37.76,
+          "lyrics": [
+            "پنج تا جزیره تو آسمون",
+            "پنج تا بلورِ رنگین کمون",
+            "از رویِ اَبْرا تا لبِ نور",
+            "صدایِ زنگ میاد از دور",
+            "",
+            "یک دو سه، چهار و پنج",
+            "پیدا شده کلیدِ گنج",
+            "رویِ پلی از ستاره",
+            "قصه شروع شد دوباره"
+          ]
+        },
+        "en": {
+          "title": "Five Lights",
+          "model": "xl",
+          "seed": 4767,
+          "wav": "xl/retro_sonic.wav",
+          "sourceSha256": "1caeb50a3e962b703176dc13bf59c062dd6d9dcd241c213ee8fcc4a457028fd5",
+          "duration": 38.0,
+          "lyrics": [
+            "Five little islands in the sky",
+            "A silver drone goes humming by",
+            "Five bright crystals in a row",
+            "Each one rings and starts to glow",
+            "",
+            "One two three, four and five",
+            "All the lights come alive",
+            "Over the clouds and across the blue",
+            "A trail of stars leads back to you"
+          ]
+        },
+        "break": {
+          "title": "Island Relay",
+          "model": "flash",
+          "seed": 26854,
+          "wav": "flash/bridge_retro_sonic/music.wav",
+          "sourceSha256": "d807a0cde9f2cfe3e690a52a7ae75949e2b0ae51d5ea5fb9b147d7c602b1247d",
+          "duration": 37.8,
+          "style": "Arcade chiptune, 16-bit FM synthesis, crunchy rock beat, bright racing bass, sparkling square wave counterpoint and a soaring high score theme."
+        }
+      }
+    }
+  }
+}

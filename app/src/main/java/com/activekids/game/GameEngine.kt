@@ -1080,8 +1080,11 @@ class GameEngine(
             updateExitGesture(frame, freshFrame, now, s)
         }
         val activeGame = game
-        sound.setMusicPaused(prox.isGamePaused || playerPaused || menuSuspended)
-        sound.setBackgroundPlaylist(activeGame?.currentMusicPlaylist.orEmpty())
+        sound.setMusicPaused(suspended)
+        sound.setBackgroundPlaylist(
+            activeGame?.roundPlaylist(s).orEmpty(),
+            hold = activeGame?.holdMusic == true,
+        )
         if (statsStartMs == 0L) statsStartMs = now
         if (now - statsStartMs >= (if (onTv && !menuVisible) TV_STATS_WINDOW_MS else STATS_WINDOW_MS)) {
             publishStatus(statsFrames * 1000f / (now - statsStartMs))

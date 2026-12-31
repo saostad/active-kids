@@ -280,6 +280,7 @@ internal class ObjectiveGame(
         }
     private var checkpointSaved = false
     override val musicActive get() = !roundFinished && innerGame.musicActive
+    override val holdMusic get() = innerGame.holdMusic
     override val currentMusic get() = if (roundFinished) null else innerGame.currentMusic
     override val currentMusicPlaylist get() = if (roundFinished) emptyList() else innerGame.currentMusicPlaylist
     private var current = innerGame.summary()
@@ -322,7 +323,7 @@ internal class ObjectiveGame(
         maxStreak = maxOf(maxStreak, current.streak)
         val heartLost = objective.advance(current, dtMs, trail?.finishPlace)
         (innerGame as? EliminationAwareGame)?.setEliminatedPlayers(objective.eliminatedSlots)
-        (innerGame as? TrailDashGame)?.showHearts(objective.playerRemainingMistakes, goal.mistakeLimit, objective.practiceSecondsLeft)
+        (innerGame as? TrailDashGame)?.showHearts(objective.playerRemainingMistakes)
         val newlyEliminated = objective.eliminatedSlots - prevEliminated
         val result = objective.result
         if (result != null) {
@@ -441,21 +442,11 @@ internal class ObjectiveGame(
             innerGame.draw(canvas)
             celebrationFx.draw(canvas)
             val split = (innerGame as? TrailDashGame)?.split == true
-            if (firstPersonRideActive && split) {
-                // Every player's view shows their own hearts.
+            if (firstPersonRideActive && innerGame is TrailDashGame) {
+                if (!innerGame.isBoarding) innerGame.drawRaceStatus(canvas, objective, goal.mistakeLimit)
             } else if (firstPersonRideActive) {
-                // Hide hearts during the boarding intro.
-                if (trail != null) {
-                    val slot = trail.soloSlot
-                    val left = slot?.let { objective.playerRemainingMistakes[it] } ?: objective.remainingMistakes
-                    if (!trail.isBoarding && left != null) {
-                        TrailHearts.draw(canvas, GameSpace.WIDTH - 38f, 51f, true, left,
-                            checkNotNull(goal.mistakeLimit), objective.practiceSecondsLeft, objective.recoverySecondsLeft(slot))
-                    }
-                } else {
-                    val status = listOfNotNull(progressLabel, livesSummaryText).joinToString("    ·    ")
-                    ArcadeArt.drawOutlinedText(canvas, status, GameSpace.WIDTH - 44f, 64f, 30f, Color.WHITE, Paint.Align.RIGHT)
-                }
+                val status = listOfNotNull(progressLabel, livesSummaryText).joinToString("    ·    ")
+                ArcadeArt.drawOutlinedText(canvas, status, GameSpace.WIDTH - 44f, 64f, 30f, Color.WHITE, Paint.Align.RIGHT)
             } else if (kind == GameKind.BALLOON_VOLLEY) {
                 val volley = innerGame as? BalloonVolleyGame
                 val progress = if (volley != null) {

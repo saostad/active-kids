@@ -49,6 +49,14 @@ internal class TrailScreens {
 
     companion object {
         const val SLIDE_MS = 500L
+        const val SHARED_HALF_WIDTH = 172f
+
+        /** The distance card straddles the top seam for two and the centre seam for four. */
+        fun rankInset(count: Int, view: FloatArray): Float {
+            val left = view[0] + view[2] / 2f < .5f
+            val bottom = view[1] + view[3] / 2f > .5f
+            return if (left && (count == 2 || count == 4 && bottom)) SHARED_HALF_WIDTH else 0f
+        }
 
         /** One has the whole screen, two have a half each, three or four a quarter each. */
         fun places(count: Int): List<FloatArray> = when (count) {

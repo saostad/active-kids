@@ -12,6 +12,19 @@ class FreezeGrooveTest {
         right = rest.right.copy(hand = Point(1085f, 280f)))
 
     @Test
+    fun theVocalKeepsItsPlaceAcrossTheSilentInterval() {
+        val game = FreezeDanceLogic(3750, 2000, .4f, 200)
+        game.advance(3750, emptyMap())
+        assertFalse(game.requestMusic(0))
+        assertEquals(3750L, game.dancedMs)
+        game.advance(1800, emptyMap())
+        assertEquals(3750L, game.dancedMs)
+        game.advance(250, emptyMap())
+        assertTrue(game.requestMusic(0))
+        assertEquals(3800L, game.dancedMs)
+    }
+
+    @Test
     fun aStationaryPlayerWithTrackingJitterCannotFarmAFreezeAtAnySampleRate() {
         for (frame in listOf(8L, 16L, 32L, 40L)) {
             val game = FreezeDanceLogic(4000, 2000, .4f, 200)

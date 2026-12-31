@@ -15,7 +15,8 @@ class MusicJukeboxTest {
     fun allMusicTracksHaveTitlesDistinctResourcesAndGamesHaveMultiTrackPlaylists() {
         val dawn = SoundFx.Music.entries.filter { it.name.startsWith("DAWN_") }
         assertEquals(3, dawn.size)
-        assertEquals(22 + TrailStage.COUNT + dawn.size, SoundFx.Music.entries.size)
+        val album = SoundFx.Music.entries.filter { it.language != null || it.name.startsWith("BREAK_") }
+        assertEquals(22 + TrailStage.COUNT + dawn.size + album.size, SoundFx.Music.entries.size)
         assertEquals(SoundFx.Music.entries.size, SoundFx.Music.entries.map { it.resource }.toSet().size)
         assertTrue(SoundFx.Music.entries.all { it.title.isNotBlank() })
 

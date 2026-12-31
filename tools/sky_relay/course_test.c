@@ -26,6 +26,14 @@ static void frames(int count, u16 held) {
 int main(void) {
     stand(160, 0);
     frames(3600, 0);
+    assert(melody != 0);
+    u16 phrase = melody;
+    frames(BEAT_FRAMES, EXTERNAL_MUSIC);
+    assert(!mute && melody == phrase);
+    advance(EXTERNAL_MUSIC | B, B);
+    assert(ring && !mute);
+    frames(45, 0);
+    assert(melody != phrase);
     assert(score == 0 && collected == 0);
     assert(touchesGem(263, 200, 278, 184, 1));
     assert(!touchesGem(252, 200, 278, 184, 1));

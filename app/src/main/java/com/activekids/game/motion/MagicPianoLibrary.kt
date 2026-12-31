@@ -95,6 +95,17 @@ internal object MagicPianoLibrary {
     }
 
     fun themeFor(song: PianoSong): PianoTheme = when (song) {
+        PianoSong.RAIN_FA, PianoSong.RAIN_EN -> PianoTheme(
+            skyTop = 0xFF0C194C.toInt(),
+            skyBottom = 0xFF145A75.toInt(),
+            cloudColor = 0x7776D2FF.toInt(),
+            tileTop = 0xFFDCF9FF.toInt(),
+            tileBottom = 0xFF079AC5.toInt(),
+            tileOutline = 0xFF073456.toInt(),
+            laneGlow = song.accentColor,
+            sparkleColor = song.secondaryColor,
+            washTint = 0x061337,
+        )
         // Electric blue & neon gold Seoul dance-floor stage for PSY — Gangnam Style!
         PianoSong.GANGNAM_STYLE -> PianoTheme(
             skyTop = 0xFF0B1E5B.toInt(),
@@ -224,6 +235,7 @@ internal object MagicPianoLibrary {
 
     /** Returns the full repeating score (melody notes + beat offsets) for [song]. */
     fun scoreFor(song: PianoSong): List<PianoScoreStep> = when (song) {
+        PianoSong.RAIN_FA, PianoSong.RAIN_EN -> RAIN_SCORE
         PianoSong.GANGNAM_STYLE -> GANGNAM_STYLE_FALLBACK_SCORE
         PianoSong.ICONIC -> ICONIC_FALLBACK_SCORE
         PianoSong.NO_BATIDAO -> NO_BATIDAO_FALLBACK_SCORE
@@ -380,9 +392,39 @@ internal object MagicPianoLibrary {
         val breaks: List<ClosedFloatingPointRange<Double>>,
         val dropSections: List<ClosedFloatingPointRange<Double>>,
         val majorDropHitsMs: List<Double>,
-    )
+        val beatsMs: List<Int> = emptyList(),
+    ) {
+        fun timeAt(index: Int): Double {
+            if (beatsMs.isEmpty()) return firstBeatTrackMs + index * (60_000.0 / bpm)
+            return index / beatsMs.size * trackDurationMs + beatsMs[index % beatsMs.size]
+        }
+    }
 
     private fun audioChartSpecFor(song: PianoSong): AudioTrackChartSpec? = when (song) {
+        PianoSong.RAIN_FA -> AudioTrackChartSpec(
+            bpm = 109.0, firstBeatTrackMs = 1_866.0, trackDurationMs = 39_633.0,
+            breaks = listOf(37_000.0..39_633.0),
+            dropSections = listOf(18_300.0..36_500.0),
+            majorDropHitsMs = listOf(18_380.0, 27_190.0, 34_890.0),
+        )
+        PianoSong.RAIN_EN -> AudioTrackChartSpec(
+            bpm = 106.0, firstBeatTrackMs = 1_540.0, trackDurationMs = 40_000.0,
+            breaks = listOf(17_800.0..19_100.0, 35_500.0..40_000.0),
+            dropSections = listOf(19_250.0..34_900.0),
+            majorDropHitsMs = listOf(19_255.0, 23_880.0, 28_410.0, 32_990.0),
+            // The singer stretches the lead-in. Follow the recorded piano and the returning bass.
+            beatsMs = listOf(
+                1540, 2120, 2655, 3205, 3765, 4370, 4920, 5465,
+                6065, 6615, 7200, 7810, 8360, 8905, 9450, 10000,
+                10570, 11145, 11710, 12260, 12865, 13390, 13950, 14515,
+                15125, 15585, 16250, 16865, 17645, 18080, 18600, 18955,
+                19255, 19910, 20400, 21050, 21540, 22175, 22750, 23310,
+                23880, 24440, 25010, 25570, 26145, 26705, 27275, 27840,
+                28410, 28970, 29540, 30110, 30675, 31200, 31805, 32370,
+                32990, 33505, 34045, 34610, 35215, 35770, 36325, 36900,
+                37455, 38020, 38590, 39160,
+            ),
+        )
         PianoSong.GANGNAM_STYLE -> AudioTrackChartSpec(
             bpm = 132.0,
             firstBeatTrackMs = 1_420.0,
@@ -475,7 +517,7 @@ internal object MagicPianoLibrary {
         var easyStep = 0
 
         while (true) {
-            val rawTrackMs = spec.firstBeatTrackMs + beatIndex * beatMs
+            val rawTrackMs = spec.timeAt(beatIndex)
             val lap = (rawTrackMs / spec.trackDurationMs).toInt() + 1
             val wrappedTrackMs = rawTrackMs % spec.trackDurationMs
             val arriveGameMs = (rawTrackMs / audioSpeed).toLong()
@@ -554,7 +596,7 @@ internal object MagicPianoLibrary {
 
                     // Extra syncopated off-beat hits on Master during high-energy drops.
                     if (speedLevel == PianoSpeedLevel.MASTER && inDrop && beatIndex % 4 == 2) {
-                        val halfArriveMs = ((rawTrackMs + beatMs * 0.5) / audioSpeed).toLong()
+                        val halfArriveMs = ((rawTrackMs + spec.timeAt(beatIndex + 1)) * 0.5 / audioSpeed).toLong()
                         if (halfArriveMs <= cutoffGameMs) {
                             val offLane = (lane + 2) % 4
                             lastLane = offLane
@@ -578,6 +620,12 @@ internal object MagicPianoLibrary {
     }
 
     // Fallback melodic references for full-audio songs (actual gameplay uses the MP3 audio + buildAudioTrackChart).
+    private val RAIN_SCORE = melody(
+        D4 to 1f, Fs4 to .5f, A4 to .5f, B4 to 1f, A4 to 1f,
+        G4 to .5f, E4 to .5f, A4 to 1f, D5 to 2f,
+        startLane = 1,
+    )
+
     private val GANGNAM_STYLE_FALLBACK_SCORE = melody(
         B4 to 1f, B4 to 1f, B4 to 1f, D5 to 1f,
         E5 to 1f, D5 to 1f, B4 to 1f, A4 to 1f,

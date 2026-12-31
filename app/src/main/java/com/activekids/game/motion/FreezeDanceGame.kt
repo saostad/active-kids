@@ -19,6 +19,7 @@ import com.activekids.game.GameKind
 import com.activekids.game.GameSpace
 import com.activekids.game.Palette
 import com.activekids.game.ParticleStyle
+import com.activekids.game.songs
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
@@ -92,6 +93,7 @@ internal class FreezeDanceLogic(
     private val danced = mutableSetOf<Int>()
     val finish get() = DanceFinish.entries[freezeIndex % DanceFinish.entries.size]
     val phaseTime get() = elapsed
+    val dancedMs get() = freezeIndex * danceMs + if (freezing) danceMs else elapsed
 
     /** Schedule audio on gameplay time. The visible cue and pose lock stay on their own boundaries. */
     fun requestMusic(leadMs: Int): Boolean =
@@ -231,12 +233,13 @@ internal class FreezeDanceLogic(
     }
 }
 
-/** The five packaged loops each contain 32 beats. These are their measured tempos. */
+/** Tempo of each dance recording, including both vocal arrangements. */
 internal fun danceTempo(track: SoundFx.Music): Int = when (track) {
     SoundFx.Music.DANCE_DISCO -> 122
     SoundFx.Music.DANCE_POP -> 128
     SoundFx.Music.DANCE_TROPICAL -> 114
-    SoundFx.Music.DANCE_ROBOT -> 120
+    SoundFx.Music.DANCE_ROBOT, SoundFx.Music.SONG_FREEZE_DANCE_FA -> 120
+    SoundFx.Music.SONG_FREEZE_DANCE_EN -> 119
     SoundFx.Music.DANCE_FIESTA -> 132
     else -> error("Missing beat map for ${track.name}")
 }
@@ -288,7 +291,7 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx, context: C
         reactionMs = (settings.freezeReactionSeconds * 1000).toLong(),
         moveFraction = settings.danceMovePercent / 100f,
     )
-    private val djDeck = DanceTrackDeck(SoundFx.Music.FREEZE_DANCE_PLAYLIST)
+    private val djDeck = DanceTrackDeck(kind.songs(settings) ?: SoundFx.Music.FREEZE_DANCE_PLAYLIST)
     private val audioLeadMs = settings.danceAudioLeadMs
     private var playlist = listOf(djDeck.current)
     private val shapes = PartyCanvas()
@@ -299,16 +302,25 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx, context: C
     private var streakCount = 0
     private val consecutive = IntArray(settings.maxPlayers)
     private val earned = IntArray(settings.maxPlayers)
-    private val beats get() = dance.phaseTime * danceTempo(djDeck.current) / 60_000f
+    private val beats: Float get() {
+        val track = djDeck.current
+        // The two recorded pickups land at 351 ms and 491 ms. Restart the beat phase on each audio loop.
+        return when (track) {
+            SoundFx.Music.SONG_FREEZE_DANCE_FA -> 1f + (dance.dancedMs % 39_840 - 351) * 119.8f / 60_000f
+            SoundFx.Music.SONG_FREEZE_DANCE_EN -> 1f + (dance.dancedMs % 40_000 - 491) * 118.85f / 60_000f
+            else -> dance.phaseTime * danceTempo(track) / 60_000f
+        }
+    }
     internal val poseForSim get() = dance.finish
     internal val warningForSim get() = dance.warningWindow
     internal val beatForSim get() = beats
 
     internal val isFreezing: Boolean get() = dance.freezing
+    override val holdMusic get() = !dance.requestMusic(audioLeadMs)
     override val currentMusic: SoundFx.Music?
-        get() = if (musicActive && dance.requestMusic(audioLeadMs)) djDeck.current else null
+        get() = if (musicActive && !holdMusic) djDeck.current else null
     override val currentMusicPlaylist: List<SoundFx.Music>
-        get() = if (currentMusic != null) playlist else emptyList()
+        get() = if (musicActive) playlist else emptyList()
     override val streak: Int get() = streakCount
     override val wave: Int get() = (dance.freezeIndex / 3 + 1).coerceAtMost(3)
     // The phase card already names the freeze style, so the generic wave pill stays hidden.

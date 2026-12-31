@@ -4,6 +4,15 @@ This original single-player cartridge runs in the same Genesis Plus GX core as a
 
 Step to move, jump to send B, and sit to duck or drop through an island. Lower the hand you used to enter the game. Holding a hand up again sends START once and toggles pause. Collect all five crystals, then intercept the moving set above the islands. The warning icon marks the drone's entry side. Contact pushes the courier back and gives a brief recovery window. Practice has no life limit.
 
+## Audio
+
+Active Kids holds the unused C button when a game song supplies the melody or
+music is muted. The cartridge keeps channel 1 for movement and pickups. In
+Classic mode channel 0 plays the original tune. The Android player remembers the
+START edge and pause state with the v2 practice snapshot. The old v1 file stays
+on disk because the previous cartridge used different code addresses. Imported
+cartridges use their original controller, audio and snapshot formats.
+
 ## Rebuilding
 
 Run these from the repository root. The host checks require Python 3, Bash and a C11 compiler. The cartridge also requires [GNU m68k-elf GCC](https://formulae.brew.sh/formula/m68k-elf-gcc) and [Binutils](https://formulae.brew.sh/formula/m68k-elf-binutils) on PATH. On 2026-12-29 the tested versions were 16.2.0 and 2.47. The available LLVM toolchain did not include the 68000 target. The GNU tools build freestanding code without a vendor SDK.
