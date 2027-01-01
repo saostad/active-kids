@@ -262,7 +262,7 @@ internal class ProximityGuard {
 
     internal companion object {
         private val DEFAULT_CONFIRM_FRAMES = com.activekids.settings.AppSettings().proximityConfirmFrames
-        private val DEFAULT_BODY_HEIGHT = com.activekids.settings.AppSettings().maxBodyHeightPercent / 100f
+        private val DEFAULT_BODY_HEIGHT = com.activekids.settings.AppSettings().maxPlayerBodyHeight
         const val WARNING_TO_PAUSE_MS = 550L
         const val SAFE_CONFIRM_MS = 350L
         const val RESUME_COUNTDOWN_MS = 1_500L

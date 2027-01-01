@@ -183,7 +183,7 @@ internal object PlayZoneGeometry {
             .coerceIn(layout.farLineY - 26f, GameSpace.HEIGHT - 16f)
 
         val height = FloorBoundary.observedHeight(player.landmarks, settings.landmarkVisibility)
-        val oversized = settings.closestFeetPercent == 0f && height != null && height * 100f > settings.maxBodyHeightPercent
+        val oversized = settings.closestFeetPercent == 0f && height != null && height > settings.maxPlayerBodyHeight
         val status = when {
             layout.nearLimitEnabled && (oversized || torso > settings.maxPlayerTorsoHeight || ankle != null && ankle * 100f > settings.closestFeetPercent) -> PlayerDepthStatus.TOO_CLOSE
             abs(centre.first - 0.5f) > PlayerTracker.CENTER_ZONE_HALF_WIDTH -> PlayerDepthStatus.OUTSIDE_SIDE_ZONE

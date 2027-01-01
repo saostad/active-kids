@@ -127,6 +127,8 @@ class TrailFlightTest {
             val source = p.runs.getValue(0)
             val target = p.runs.getValue(1)
             assertTrue(target.distance > source.distance)
+            val calls = mutableListOf<String>()
+            p.field.banter.speak = { line, _ -> calls.add(line.name) }
             source.moves.collect(kind)
             repeat(12) { if (target.moves.incoming == null) p.tick(pilot(500f, kick = true), ahead) }
             val shot = checkNotNull(target.moves.incoming)
@@ -152,8 +154,10 @@ class TrailFlightTest {
             val remaining = shot.leftMs
             p.advance(0L, mapOf(0 to me, 1 to ahead))
             assertEquals(remaining, shot.leftMs)
+            assertTrue(calls.isEmpty())
             repeat((remaining / 20L).toInt() + 1) { p.tick(me, ahead) }
             assertEquals(TrailAttack.Result.HIT, shot.result)
+            assertTrue(calls.single().startsWith("HIT_"))
             assertTrue(target.race.slowed)
             assertFalse(source.race.slowed)
             assertTrue(target.blastPhase < 1f)
@@ -328,6 +332,8 @@ class TrailFlightTest {
             val b = pilot(1400f)
             p.tick(a, b)
             val target = p.runs.getValue(1)
+            val calls = mutableListOf<String>()
+            p.field.banter.speak = { line, _ -> calls.add(line.name) }
             target.moves.incoming = FlightShot(0, kind, 2400, 0f)
             repeat(100) { p.tick(a, b) }
             repeat(20) { i ->
@@ -340,6 +346,7 @@ class TrailFlightTest {
             }
             assertNull(target.moves.incoming)
             assertFalse("$kind", target.race.slowed)
+            assertFalse(calls.any { it.startsWith("HIT_") })
             assertEquals("$kind", 1, target.points)
         }
     }

@@ -8,6 +8,24 @@ import org.junit.Test
 
 class AppSettingsTest {
     @Test
+    fun movingThePlayAreaBackScalesBothEndsWithoutChangingCalibrationOrDisablingProtection() {
+        val spec = SettingSpecs.zoneSetback
+        assertTrue(spec in SettingSpecs.all)
+        assertNotNull(spec.validate(-1f))
+        assertNotNull(spec.validate(31f))
+        for (depth in listOf(30, 65, 80, 100)) {
+            val old = AppSettings(detectionDepthPercent = depth)
+            val moved = spec.write(old, 15f)
+            assertEquals(old.maxPlayerBodyHeight / 1.15f, moved.maxPlayerBodyHeight, .00001f)
+            assertEquals(old.minPlayerTorsoHeight / 1.15f, moved.minPlayerTorsoHeight, .00001f)
+            assertEquals(old.maxPlayerTorsoHeight / 1.15f, moved.maxPlayerTorsoHeight, .00001f)
+            assertEquals(old, spec.write(moved, 0f))
+            assertTrue(spec.write(old.copy(closestDepthPercent = 0), 15f).maxPlayerTorsoHeight.isInfinite())
+            assertEquals(.78f, spec.write(old.copy(closestFeetPercent = .78f), 15f).closestFeetPercent, 0f)
+        }
+    }
+
+    @Test
     fun defaultsAreValid() {
         assertEquals(emptyList<String>(), AppSettings().validationErrors())
     }

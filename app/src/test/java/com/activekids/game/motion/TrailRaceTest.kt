@@ -239,6 +239,21 @@ class TrailRaceTest {
     }
 
     @Test
+    fun twelveRacersCanChallengeThePlayerOnTheRoadAndInTheSkyWithoutTalkingOverEachOther() {
+        val s = rules.copy(runnerRaceSize = 12, hazardPracticeSeconds = 0)
+        val ground = ground(s)
+        val flight = air(s)
+        val races = listOf(ground.race, flight.field)
+        val heard = races.associateWith { mutableListOf<Long>() }
+        for (race in races) race.banter.speak = { _, _ -> heard.getValue(race).add(race.racingMs) }
+        repeat(1200) { ground.tick(dt = 50); flight.tick(dt = 50) }
+        for ((race, times) in heard) {
+            assertTrue("No interaction in flying=${race.course.flying}", times.isNotEmpty())
+            assertTrue(times.zipWithNext().all { it.second - it.first >= s.mechanics.runnerChatSeconds * 1000L })
+        }
+    }
+
+    @Test
     fun fullPackRacesWithOneCameraAndThinsAsHumansJoin() {
         val s = rules.copy(runnerRaceSize = 12, maxPlayers = 4)
         val ground = ground(s)

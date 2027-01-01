@@ -2,6 +2,16 @@ package com.activekids.audio
 
 import com.activekids.i18n.AppLanguage
 
+internal enum class RacerVoice { COMET, SPARK }
+
+internal enum class RacerLine {
+    PASS_CATCH, PASS_SPEED, PASS_TURN, PASS_SEE, PASS_RACE, PASS_LEAD,
+    HIT_GOT, HIT_BOOM, HIT_TAG, HIT_AIM, HIT_POINT, HIT_DODGE;
+
+    fun assetPath(language: AppLanguage, voice: RacerVoice) =
+        "voice/${language.code}/trail_${name.lowercase()}_${voice.ordinal}.ogg"
+}
+
 /**
  * Bundled bilingual neural voice cues stored in `assets/voice/{en,fa}/<clipId>.ogg`.
  * Works 100% offline in both English and Persian without depending on Android TTS language packs.

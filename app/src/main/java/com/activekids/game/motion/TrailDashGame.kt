@@ -79,6 +79,11 @@ internal class TrailDashGame(
         )
     }
 
+    init {
+        val banter = flightParty?.field?.banter ?: checkNotNull(party).race.banter
+        banter.speak = sound::speakRacer
+    }
+
     private var pace: TrailPace? = null
     fun loadPace(repository: GameProgressRepository) {
         val act = stage ?: return

@@ -25,7 +25,7 @@ internal fun checkPlayDistance(context: Context, report: StringBuilder) {
     val nose = base[PoseLandmarks.NOSE]
     fun pose(height: Float) = base.toMutableList().apply {
         for (foot in listOf(PoseLandmarks.LEFT_ANKLE, PoseLandmarks.RIGHT_ANKLE)) {
-            this[foot] = this[foot].copy(y = nose.y + height * settings.maxBodyHeightPercent / 100f)
+            this[foot] = this[foot].copy(y = nose.y + height * settings.maxPlayerBodyHeight)
         }
     }
     val safe = pose(.85f)
@@ -71,7 +71,7 @@ internal fun checkPlayDistance(context: Context, report: StringBuilder) {
         check(engine.proximity.state == ProximityState.CLEAR)
         repeat(150) { tick(safe) }
         check(game.summary().secondsLeft < frozen.secondsLeft)
-        report.append("Distance: 800 display ticks, 100 observations, 50 isolated spikes, 0 warnings. " +
+        report.append("Distance: setback=${settings.mechanics.zoneSetbackPercent}%, 800 display ticks, 100 observations, 50 isolated spikes, 0 warnings. " +
             "Sustained crossing paused at ${stop}ms. Frozen 2000ms, visible return resumed gameplay.\n")
     } finally {
         engine.stopGame()

@@ -278,6 +278,7 @@ fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, flo
                 }
                 if (category == SettingsCategory.CAMERA) {
                     item { Section(tr("Camera", "دوربین")) }
+                    item(SettingSpecs.zoneSetback.key) { NumberRow(SettingSpecs.zoneSetback, s, update) }
                     item { ChoiceRow(tr("Camera", "دوربین"), CameraChoice.entries, s.camera, { it.label }) { v -> update { it.copy(camera = v) } } }
                     item { ChoiceRow(tr("Resolution", "وضوح تصویر"), AnalysisResolution.entries, s.resolution, { it.label }) { v -> update { it.copy(resolution = v) } } }
                     SettingSpecs.power.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
@@ -373,7 +374,7 @@ fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, flo
                             ),
                         ) { v -> update { it.copy(showDepthZoneGuides = v) } }
                     }
-                    SettingSpecs.playZone.forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
+                    (SettingSpecs.playZone - SettingSpecs.zoneSetback).forEach { spec -> item(spec.key) { NumberRow(spec, s, update) } }
 
                     item { Section(tr("Body tracking", "ردیابی بدن")) }
                     item { ChoiceRow(tr("Tracking engine", "موتور ردیابی"), PoseBackend.entries, s.poseBackend, { it.label }) { v -> update { it.copy(poseBackend = v) } } }
@@ -558,11 +559,11 @@ fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, flo
                     }
                     item {
                         SwitchRow(
-                            tr("Voice coach (English & Persian)", "صدای مربی (فارسی و انگلیسی)"),
+                            tr("Coach and racer voices", "صدای مربی و مسابقه‌دهنده‌ها"),
                             s.voiceCoachOn,
                             tr(
-                                "Spoken breathing guidance in Yoga, workout & dojo cues, countdowns, and step-back safety reminders.",
-                                "راهنمای صوتی تنفس در یوگا، ورزش و تکواندو، شمارش معکوس و هشدارهای ایمنی چشم.",
+                                "Coaching, countdowns, Trail Dash challenges and step-back reminders.",
+                                "راهنمای بازی، شمارش معکوس، کل‌کل در مسیر دویدن و هشدارهای فاصله.",
                             ),
                         ) { v -> update { it.copy(voiceCoachOn = v) } }
                     }

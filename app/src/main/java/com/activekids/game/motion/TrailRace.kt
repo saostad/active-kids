@@ -64,6 +64,7 @@ internal class TrailRace<R : TrailRacer>(
     private val leadCharacter: TrailCharacter = TrailCharacter.DASH,
 ) {
     val humans = linkedMapOf<Int, R>()
+    val banter = TrailBanter(rules, course.flying, seed)
     val computers = linkedMapOf<Int, R>()
     private var humanSlots = emptySet<Int>()
     var places: List<R> = emptyList()
@@ -160,6 +161,7 @@ internal class TrailRace<R : TrailRacer>(
         humans.values.forEach(::check)
         computers.values.forEach(::check)
         standings()
+        banter.afterStep(places, racingMs, humanFinish != null)
     }
 
     fun target(from: R, open: List<R>): R? {

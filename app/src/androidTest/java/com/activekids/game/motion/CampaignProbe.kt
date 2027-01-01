@@ -3,8 +3,12 @@ package com.activekids.game.motion
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.media.MediaPlayer
 import android.os.SystemClock
 import com.activekids.app
+import com.activekids.audio.RacerLine
+import com.activekids.audio.RacerVoice
+import com.activekids.i18n.AppLanguage
 import com.activekids.debug.VirtualPoseDriver
 import com.activekids.game.Chapter
 import com.activekids.game.GameCampaign
@@ -28,6 +32,24 @@ internal class CampaignProbe(private val context: Context) {
 
     fun run(spec: String, report: StringBuilder) {
         try {
+            if (spec == "racer-voices") {
+                var clips = 0
+                val player = MediaPlayer()
+                try {
+                    for (language in AppLanguage.entries) for (voice in RacerVoice.entries) for (line in RacerLine.entries) {
+                        val path = line.assetPath(language, voice)
+                        context.assets.openFd(path).use { player.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+                        player.prepare()
+                        check(player.duration > 0) { "Empty racer clip $path" }
+                        player.reset()
+                        clips++
+                    }
+                } finally {
+                    player.release()
+                }
+                report.append("Prepared $clips racer clips.\n")
+                return
+            }
             if (spec == "pearl-clip") {
                 PearlProbe(context).record(report)
                 return

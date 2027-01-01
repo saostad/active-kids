@@ -204,6 +204,7 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
                 }
                 TrailEventType.KNOCKED, TrailEventType.SHIELD_BLOCK, TrailEventType.DODGED -> {
                     val source = moving.firstOrNull { it !== run && it.slot == ev.friend }
+                    if (ev.type == TrailEventType.KNOCKED && source != null) race.banter.hit(source, run)
                     // One result for the thrower. Each splashed racer still reacts independently.
                     if (ev.secondary && (run.computer != null || source?.computer == null)) continue
                     if (run.computer == null || source != null && source.computer == null) {

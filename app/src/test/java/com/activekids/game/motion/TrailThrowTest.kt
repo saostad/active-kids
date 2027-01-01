@@ -429,7 +429,10 @@ class TrailThrowTest {
             val match = Match()
             match.play(2_000L)
             match.lead(1)
+            val calls = mutableListOf<String>()
+            match.party.race.banter.speak = { line, _ -> calls.add(line.name) }
             match.kick(0, kind)
+            assertTrue(calls.isEmpty())
             for (i in 0 until 400) {
                 val thrown = match.run(1).trail.incoming.firstOrNull() ?: break
                 match.calm(1)
@@ -446,6 +449,7 @@ class TrailThrowTest {
             val right = when (kind) { TrailThrow.BALL -> move == "jump"; TrailThrow.ROCKET -> move == "duck"; TrailThrow.BOMB -> move == "jump" } || move == "step"
             assertEquals("$kind, $move", if (right) 1 else 0, match.count(TrailEventType.DODGED, 1))
             assertEquals("$kind, $move", if (right) 0 else 1, match.count(TrailEventType.KNOCKED, 1))
+            assertEquals("$kind, $move", if (right) 0 else 1, calls.count { it.startsWith("HIT_") })
         }
     }
 

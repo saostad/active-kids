@@ -408,6 +408,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     /** Counts spoken lines. A line that is no longer the latest must not start. */
     @Volatile private var voiceLine = 0
     private var voiceSpeaking = false
+    private var speakingRacer = false
     private var lastVoiceAtMs = 0L
     private val music = BackgroundMusic(app, musicAttributes, output, notices)
     private var hasMusic = false
@@ -525,19 +526,27 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         minGapMs: Long = 0L,
         allowDuringPause: Boolean = false,
     ) {
-        if (voiceGain <= 0f || !foreground) return
-        if (musicPausedByGuard && !allowDuringPause) return
-        if (!ensureFocus()) return
+        speakClip(cue.assetPath(AppLocale.current), interrupt, minGapMs, allowDuringPause, racer = false)
+    }
+
+    internal fun speakRacer(line: RacerLine, voice: RacerVoice): Boolean =
+        speakClip(line.assetPath(AppLocale.current, voice), false, 0L, false, racer = true)
+
+    private fun speakClip(path: String, interrupt: Boolean, minGapMs: Long, allowDuringPause: Boolean, racer: Boolean): Boolean {
+        if (voiceGain <= 0f || !foreground) return false
+        if (musicPausedByGuard && !allowDuringPause) return false
+        if (!ensureFocus()) return false
         val now = SystemClock.uptimeMillis()
-        if (!interrupt && voiceSpeaking) return
-        if (!interrupt && minGapMs > 0L && now - lastVoiceAtMs < minGapMs) return
+        if (!interrupt && voiceSpeaking) return false
+        if (!interrupt && minGapMs > 0L && now - lastVoiceAtMs < minGapMs) return false
         stopVoice()
         val line = ++voiceLine
-        val path = cue.assetPath(AppLocale.current)
+        speakingRacer = racer
         voiceSpeaking = true
         lastVoiceAtMs = now
         applyMusicVolume()
         cueWork.post { startVoice(path, line) }
+        return true
     }
 
     /** On the cue thread, like all callbacks of the player it makes. */
@@ -552,6 +561,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                 main.post {
                     if (line == voiceLine) {
                         voiceSpeaking = false
+                        speakingRacer = false
                         applyMusicVolume()
                     }
                 }
@@ -570,7 +580,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                 true
             }
             player.setOnPreparedListener { source ->
-                if (source !== voicePlayer) return@setOnPreparedListener
+                if (source !== voicePlayer || line != voiceLine) return@setOnPreparedListener
                 try {
                     source.start()
                     notices.clear("voice-cue")
@@ -593,6 +603,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     fun stopVoice() {
         if (!voiceSpeaking) return
         voiceSpeaking = false
+        speakingRacer = false
         voiceLine++
         cueWork.post {
             voicePlayer?.let(output::release)
@@ -641,6 +652,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         if (musicPausedByGuard == paused) return
         musicPausedByGuard = paused
         if (paused) {
+            if (speakingRacer) stopVoice()
             music.pause()
             pauseAssetTrack()
             flightAudio?.pause()

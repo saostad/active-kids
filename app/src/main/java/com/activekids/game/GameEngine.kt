@@ -1043,7 +1043,7 @@ class GameEngine(
             aspectRatio = aspectRatio,
             floorLine = s.closestFeetPercent / 100f,
             warningMs = s.proximityDelayMs.toLong(),
-            maxBodyHeight = s.maxBodyHeightPercent / 100f,
+            maxBodyHeight = s.maxPlayerBodyHeight,
             visibility = s.landmarkVisibility,
             freshFrame = freshFrame,
             confirmFrames = s.proximityConfirmFrames,

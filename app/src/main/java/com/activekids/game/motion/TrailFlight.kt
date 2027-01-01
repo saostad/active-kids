@@ -317,11 +317,13 @@ internal class TrailFlightParty(
                         val force = target.blastForce(other)
                         if (force <= 0f) continue
                         other.tagged(shot.kind, force)
+                        field.banter.hit(source, other)
                         shot.trace?.alsoHit?.add(other)
                         if (other.computer == null) cue(shot.kind.impactSound(TrailAttack.Result.HIT))
                     }
                 }
                 target.tagged(shot.kind)
+                field.banter.hit(source, target)
                 source.reward(tr("HIT!", "زدی!"))
                 if (target.computer == null || source.computer == null) cue(shot.kind.impactSound(TrailAttack.Result.HIT))
             }

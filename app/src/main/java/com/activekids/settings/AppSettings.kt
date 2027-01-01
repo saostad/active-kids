@@ -149,6 +149,9 @@ data class DawnSettings(
 
 /** Group related play options to keep AppSettings.copy below the JVM argument limit. */
 data class GameMechanics(
+    val zoneSetbackPercent: Int = 0,
+    val runnerChatSeconds: Int = 5,
+    val runnerPassMarginMs: Int = 30,
     val dawn: DawnSettings = DawnSettings(),
     val pearl: PearlSettings = PearlSettings(),
     val pianoEchoNotes: Int = 3,
@@ -442,9 +445,15 @@ data class AppSettings(
 
     val useFeet: Boolean get() = limbInputMode.usesFeet
 
+    // At a fixed field of view apparent size varies inversely with camera distance.
+    // Scale the original bounds together, including the minimum space between them.
+    private val distanceScale get() = 1f + mechanics.zoneSetbackPercent / 100f
+    private val baseTorsoMinimum get() = (100 - detectionDepthPercent).coerceAtLeast(0) * .34f / 100f
+    val maxPlayerBodyHeight get() = maxBodyHeightPercent / 100f / distanceScale
+
     /** Minimum apparent torso height (fraction of frame height) required to track a person; 0 means unlimited depth. */
     val minPlayerTorsoHeight: Float
-        get() = if (detectionDepthPercent >= 100) 0f else ((100f - detectionDepthPercent) / 100f) * 0.34f
+        get() = baseTorsoMinimum / distanceScale
 
     /** Maximum apparent torso height before warning a player that they are too close to the camera; +Inf when Off (0). */
     val maxPlayerTorsoHeight: Float
@@ -452,7 +461,7 @@ data class AppSettings(
             Float.POSITIVE_INFINITY
         } else {
             val raw = 0.43f - (closestDepthPercent / 100f) * 0.45f
-            maxOf(raw, minPlayerTorsoHeight + 0.06f)
+            maxOf(raw, baseTorsoMinimum + 0.06f) / distanceScale
         }
 
     fun difficultyFor(gameName: String): GameDifficulty = gameDifficulties[gameName] ?: GameDifficulty.MEDIUM
@@ -551,6 +560,15 @@ object SettingSpecs {
         faLabel = "تعداد بازیکنان هم‌زمان",
         faHelp = "حداکثر تعداد افرادی که دوربین به‌صورت هم‌زمان ردیابی می‌کند.",
         read = { it.maxPlayers.toFloat() }, write = { s, v -> s.copy(maxPlayers = v.roundToInt()) },
+    )
+    val zoneSetback = NumberSpec(
+        "zoneSetbackPercent", "Move play area back",
+        "Moves both camera distance limits farther by this percentage. A marked floor line stays fixed.",
+        0f, 30f, 1f, enUnit = " %",
+        faLabel = "عقب بردن محدودهٔ بازی",
+        faHelp = "حد نزدیک و دور به همین درصد عقب می‌روند. خطی که روی زمین ثبت کرده‌اید ثابت می‌ماند.",
+        read = { it.mechanics.zoneSetbackPercent.toFloat() },
+        write = { s, v -> s.copy(mechanics = s.mechanics.copy(zoneSetbackPercent = v.roundToInt())) },
     )
     val detectionDepthPercent = NumberSpec(
         "detectionDepthPercent",
@@ -837,7 +855,7 @@ object SettingSpecs {
         read = { it.proximityConfirmFrames.toFloat() },
         write = { s, v -> s.copy(proximityConfirmFrames = v.roundToInt()) },
     )
-    val playZone = listOf(detectionDepthPercent, closestDepthPercent, maxBodyHeight, proximityDelay, proximityConfirmFrames, playerJoinZonePercent)
+    val playZone = listOf(zoneSetback, detectionDepthPercent, closestDepthPercent, maxBodyHeight, proximityDelay, proximityConfirmFrames, playerJoinZonePercent)
     val playerLock = NumberSpec(
         "playerLockPercent",
         "Player lock strength",
@@ -1108,6 +1126,20 @@ object SettingSpecs {
         read = { it.mechanics.runnerMusicBoostPercent.toFloat() },
         write = { s, v -> s.copy(mechanics = s.mechanics.copy(runnerMusicBoostPercent = v.roundToInt())) },
     )
+    val runnerChat = NumberSpec(
+        "runnerChatSeconds", "Racer voices", "Minimum time between challenges after a pass or hit. Zero turns them off.",
+        0f, 20f, 1f, enUnit = " s", enZeroLabel = "Off",
+        faLabel = "کل‌کل بازیکن‌ها", faHelp = "کمترین فاصله بین جمله‌ها پس از سبقت یا ضربه. صفر صداها را خاموش می‌کند.",
+        read = { it.mechanics.runnerChatSeconds.toFloat() },
+        write = { s, v -> s.copy(mechanics = s.mechanics.copy(runnerChatSeconds = v.roundToInt())) },
+    )
+    val runnerPassMargin = NumberSpec(
+        "runnerPassMarginMs", "Clear pass", "Lead at cruising speed before a racer calls out. Higher values ignore close ties.",
+        10f, 150f, 10f, enUnit = " ms",
+        faLabel = "اختلاف سبقت", faHelp = "اختلاف زمانی لازم برای شنیدن صدای سبقت در سرعت معمولی.",
+        read = { it.mechanics.runnerPassMarginMs.toFloat() },
+        write = { s, v -> s.copy(mechanics = s.mechanics.copy(runnerPassMarginMs = v.roundToInt())) },
+    )
     val runnerImpactVolumePercent = NumberSpec(
         "runnerImpactVolumePercent",
         "Impact volume",
@@ -1189,7 +1221,7 @@ object SettingSpecs {
             "تعداد لاین‌های دویدن", "سه یا پنج. با همان یک قدم به کنارهٔ مسیر می‌رسی.",
             3f..5f, 2f, "", { it.mechanics.runnerLanes.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(runnerLanes = if (v < 4f) 3 else 5)) }),
         runnerRaceSize, runnerComputerSkill, runnerComputerPacePercent, runnerSizePercent, runnerStylePercent, runnerZoneMinutes,
-        runnerSpeedKmh, runnerSpeedGainPercent, runnerSpecialSeconds, runnerBranchSeconds,
+        runnerChat, runnerPassMargin, runnerSpeedKmh, runnerSpeedGainPercent, runnerSpecialSeconds, runnerBranchSeconds,
         runnerNearMissMs, runnerTurboCharge, runnerViewSeconds,
         runnerOpeningThrows, runnerThrowEverySeconds, runnerKickPercent, runnerHandDelay, runnerHandHeight, runnerThrowSeconds, runnerKnockSeconds, runnerKnockSafeSeconds, runnerStumbleSeconds, runnerGravity,
         runnerShakePercent, runnerImpactVolumePercent, runnerMusicBoostPercent, runnerHeartIntervalSeconds, runnerApproachSeconds,
