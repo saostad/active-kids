@@ -34,6 +34,7 @@ import com.activekids.pose.FrameTransform
 import com.activekids.pose.Landmark
 import com.activekids.pose.PoseLandmarks
 import com.activekids.pose.TrackedPlayer
+import java.util.concurrent.CompletableFuture
 import kotlin.math.atan2
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -155,7 +156,13 @@ internal class ZombieStreetGame(
         bonusEveryBreaks = settings.zombieBonusEveryBreaks, shieldHitsPerPickup = settings.zombieShieldHits,
         rooftop = rooftop, market = market)
     private val groceries = if (market && context != null) GroceryArt(context.resources) else null
-    private val scenery = context?.takeUnless { rooftop || market }?.let { MidnightStreet(it, settings.zombieWalkSpeed, indoors) }
+    private val camera = StreetCamera(settings.zombieWalkSpeed, if (rooftop || market) 445f else 509f)
+    private val scenery = context?.takeUnless { rooftop || market }?.let { MidnightStreet(it, camera, indoors) }
+    private val walkway = context?.resources?.takeIf { rooftop || market }?.let { resources ->
+        CompletableFuture.supplyAsync {
+            if (market) MarketAisles(resources, camera) else RoofBridge(resources, camera)
+        }
+    }
     private fun zombieArt(walker: StreetWalker) =
         if (walker.costume >= 6) StreetZombieArt.HALL else StreetZombieArt.STREET
     private val bounds = RectF()
@@ -229,7 +236,9 @@ internal class ZombieStreetGame(
     }
 
     override fun readyToPlay(poses: Map<Int, MotionPose>): Boolean {
-        if (groceries?.ready == false) return false
+        if (walkway?.isDone == false || groceries?.ready == false) return false
+        // Report a failed texture decode through the engine before allowing play.
+        walkway?.join()
         val pose = poses[0]
         val visible = pose != null && (pose.leftLeg?.ankle != null || pose.rightLeg?.ankle != null) &&
             (pose.left.hand != null || pose.right.hand != null)
@@ -379,6 +388,7 @@ internal class ZombieStreetGame(
             fx.shake(shake / 3f, kickRecoveryMs)
             cue(SoundFx.Sfx.SHIELD)
         })
+        camera.moveTo(if (street.holdout) street.holdoutStart else street.now)
         val danger = street.nextThreat
         if (danger != null && danger.id != lastWarned && danger.arrives - street.now <= warningMs) {
             lastWarned = danger.id
@@ -411,23 +421,10 @@ internal class ZombieStreetGame(
 
     override fun drawPlay(canvas: Canvas) {
         val now = street.now
-        scenery?.let { scene ->
-            stage.scenery(canvas) { scene.draw(canvas, if (street.holdout) street.holdoutStart else now, street.holdout, now) }
+        stage.backdrop(canvas) {
+            scenery?.draw(canvas, street.holdout, now)
+            walkway?.join()?.draw(canvas, checkNotNull(chapterBackdrop))
         }
-        chapterBackdrop?.let { art ->
-            stage.scenery(canvas) {
-                bounds.set(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)
-                paint.style = Paint.Style.FILL
-                paint.color = Color.WHITE
-                canvas.drawBitmap(art, null, bounds, paint)
-                if (rooftop) {
-                    val beam = 960f + 800f * sin(now / 1900f)
-                    paint.color = 0x40FFEDBE
-                    canvas.drawOval(beam - 210f, 680f, beam + 210f, 804f, paint)
-                }
-            }
-        }
-        stage.shade(canvas)
         val shock = street.shockProgress
         if (shock < 1f) {
             paint.style = Paint.Style.STROKE
@@ -478,11 +475,14 @@ internal class ZombieStreetGame(
             val opening = sin(ammo.progress * Math.PI).toFloat()
             val spring = ((now - lastFired).toFloat() / kickRecoilMs.coerceAtLeast(1)).coerceIn(0f, 1f)
             val recoil = 44f * sin(spring * Math.PI).toFloat() * (1f - spring)
+            // Only the hand follows the step. The actual muzzle, laser and aim stay fixed.
+            val step = if (walkway != null) camera.sway * 32f else 0f
             val top = gun.baseY - gun.length + 78f * opening + recoil
             val hinge = top + gun.length * .64f
             val split = (image.height * .64f).toInt()
             paint.color = Color.WHITE
             canvas.withRotation(gun.rotation, gun.baseX, gun.baseY) {
+                if (step != 0f) rotate(step, gun.baseX, top)
                 propFrame.set(0, split, image.width, image.height)
                 bounds.set(gun.baseX - halfWidth, hinge, gun.baseX + halfWidth, top + gun.length)
                 drawBitmap(image, propFrame, bounds, paint)
@@ -590,7 +590,8 @@ internal class ZombieStreetGame(
             else -> Triple(
                 tr("WATCH OUT", "حواست باشد"),
                 if (market) tr("Watch the aisles", "راهروها را ببین")
-                else if (indoors || rooftop) tr("Watch the doorways", "مراقب درها باش") else tr("Watch the alleys", "مراقب کوچه‌ها باش"),
+                else if (rooftop) tr("Watch the bridge", "پل را نگاه کن")
+                else if (indoors) tr("Watch the doorways", "مراقب درها باش") else tr("Watch the alleys", "مراقب کوچه‌ها باش"),
                 false,
             )
         }

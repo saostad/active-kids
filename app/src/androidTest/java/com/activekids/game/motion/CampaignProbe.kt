@@ -28,8 +28,10 @@ internal class CampaignProbe(private val context: Context) {
 
     fun run(spec: String, report: StringBuilder) {
         try {
-            if (spec == "market" || spec == "market-clip") {
-                MarketProbe(context, canvas, bitmap).run(report, capture = spec == "market-clip")
+            if (spec in listOf("market", "market-clip", "roof-clip", "street-walk")) {
+                val street = StreetProbe(context, canvas, bitmap)
+                if (spec == "street-walk") street.checkWalk(report)
+                else street.run(report, capture = spec.endsWith("-clip"), market = spec != "roof-clip")
                 return
             }
             specPictures = spec !in listOf("journey", "check", "retry", "full", "reel")

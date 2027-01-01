@@ -211,10 +211,15 @@ notes](docs/references/chapter-art.md) record the backgrounds and generation pro
 | Penguin Parade | Flying Fish | Line up with a goldfish and jump for it. |
 | Meteor Shield | Fragment Orbit | Guard the red meteor, then move across for the companion crystal. |
 | Duck Pond | Reed Islands | Tag birds traveling in both directions to finish a flock. |
-| Zombie Street | Rooftop Rescue | Clear the street and hotel. On the roof, defeat a heavy to stagger the others. |
-| Zombie Street | Grocery Run | Leave the shoppers with carts and stop hands alone. Point at zombies in the other two aisles. |
+| Zombie Street | Rooftop Rescue | Clear the street and hotel. Cross the rooftop bridge and defeat a heavy to stagger the others. |
+| Zombie Street | Grocery Run | Walk between shelves. Let shoppers with carts and stop signs pass. Aim for the zombies in the other two lanes. |
 | Magic Piano | Mirror Keys | Play Starlight Steps on a reflected chart. Duets stay on their own halves. If this was the opening song, the encore uses the language's Rain track. |
 | Dawnwing | Twin Suns | Change height and strike again to rescue both hatchlings. |
+
+All four Zombie Street chapters use **Walking speed** in Game rules → Zombie Street.
+The camera keeps walking through the bridge towers and supermarket aisles between
+waves and while reloading. Only the hotel has a stationary exit defense. The floor,
+rails and shelves use the same distance as the player's steps and freeze on pause.
 
 In Grocery Run, a misdirected shot or close kick costs a heart. A shopper who reaches
 the checkout safely has no effect on the score or hearts. The shield still blocks
@@ -231,6 +236,8 @@ seconds of 30 fps game frames per new chapter under the app's cache for review.
 These omit the camera, the shared TV overlay and live audio. Use `-e campaign market`
 to aim at a customer, check the heart loss and then hit a zombie. `-e campaign market-clip`
 also records 22 seconds of game frames to the app's private cache under `grocery/`.
+Use `roof-clip` for the same duration under `bridge/`. Use `street-walk` to check both
+routes for motion with a stationary player and for drift when the clock is frozen.
 
 ## Build and install
 

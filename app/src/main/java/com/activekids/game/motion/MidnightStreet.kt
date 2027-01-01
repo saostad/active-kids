@@ -15,10 +15,9 @@ import android.graphics.Shader
 import androidx.core.graphics.withSave
 import com.activekids.R
 import kotlin.math.floor
-import kotlin.math.sin
 
 /** Street coordinates are in metres. All surfaces and fixtures share a single moving camera. */
-internal class MidnightStreet(context: Context, private val speed: Float, private val indoors: Boolean) {
+internal class MidnightStreet(context: Context, private val camera: StreetCamera, private val indoors: Boolean) {
     private val resources = context.resources
     private val sky = if (indoors) null else BitmapFactory.decodeResource(resources, R.drawable.zombie_street)
     private val asphalt = if (indoors) null else BitmapFactory.decodeResource(resources, R.drawable.zombie_pavement)
@@ -40,28 +39,22 @@ internal class MidnightStreet(context: Context, private val speed: Float, privat
     private val sides = intArrayOf(-1, 1)
     private val glow = RadialGradient(0f, 0f, 1f,
         intArrayOf(0xBFFFCA72.toInt(), 0x55FF922D, 0x00FF9020), floatArrayOf(0f, .28f, 1f), Shader.TileMode.CLAMP)
-    private var cameraX = 0f
-    private var eye = 1.7f
-
-    private fun scale(z: Float) = 950f / z.coerceAtLeast(1f)
-    private fun x(world: Float, z: Float) = 960f + (world - cameraX) * scale(z)
-    private fun y(height: Float, z: Float) = HORIZON + (eye - height) * scale(z)
+    private fun scale(z: Float) = camera.scale(z)
+    private fun x(world: Float, z: Float) = camera.x(world, z)
+    private fun y(height: Float, z: Float) = camera.y(height, z)
 
     private fun featured(block: Int, side: Int): Boolean =
         (block + if (side < 0) 0 else 1).mod(3) != 2
 
-    fun draw(canvas: Canvas, now: Long, holdout: Boolean, clock: Long) {
-        val travel = now / 1000.0 * speed
+    fun draw(canvas: Canvas, holdout: Boolean, clock: Long) {
+        val travel = camera.distance
         val block = floor(travel / BLOCK).toInt()
         val offset = (travel - block * BLOCK).toFloat()
-        val stride = (travel % (Math.PI * 2) * 4).toFloat()
-        cameraX = .035f * sin(stride)
-        eye = 1.7f + .023f * sin(stride * 2f)
         paint.color = Color.WHITE
-        skyBounds.set(-4f, -12f, 1924f, HORIZON + 18f)
+        skyBounds.set(-4f, -12f, 1924f, camera.horizon + 18f)
         if (indoors) canvas.drawColor(0xFF151817.toInt()) else canvas.drawBitmap(checkNotNull(sky), skyline, skyBounds, paint)
         paint.color = if (indoors) 0xFF25251F.toInt() else 0xFF405165.toInt()
-        canvas.drawRect(0f, HORIZON + 18f, 1920f, 1080f, paint)
+        canvas.drawRect(0f, camera.horizon + 18f, 1920f, 1080f, paint)
 
         for (ahead in 7 downTo 0) {
             val near = ahead * BLOCK - offset
@@ -283,7 +276,6 @@ internal class MidnightStreet(context: Context, private val speed: Float, privat
     }
 
     private companion object {
-        const val HORIZON = 509f
         const val CURB = 5.9f
         const val DEPTH_STEPS = 32
         const val ACROSS_STEPS = 16

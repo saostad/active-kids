@@ -7,7 +7,7 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Horizontal offset of the shelf openings on the supermarket plate, in game coordinates. */
+/** Lateral separation of the three targets in the open aisle, in game coordinates. */
 internal const val MARKET_AISLE = 555f
 
 internal enum class StreetRole(val hits: Int) { WALKER(1), HEAVY(2), RUNNER(1), SHOPPER(0) }
@@ -94,7 +94,7 @@ internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, v
     private fun laneX(time: Long): Float {
         val z = depth(time)
         val sway = sin((time - born) / 190f) * (4f + 13f * z)
-        // The two side aisles open outside the end caps. All three lead to the checkout.
+        // Shoppers and walkers approach down three lanes between the shelves.
         if (market) return StreetAim.CENTER + side * (MARKET_AISLE + 120f * sin(z * Math.PI.toFloat()) - 90f * z) + sway
         val doorwayOffset = if (indoors) 190f * (1f - z * 8f).coerceAtLeast(0f) else 0f
         return StreetAim.CENTER + side * (470f + doorwayOffset + 180f * sin(z * Math.PI.toFloat()) - 150f * z) + sway
