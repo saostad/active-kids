@@ -287,6 +287,10 @@ still build the tagged commit. Each build runs tests and lint, signs and verifie
 and publishes it with a SHA-256 checksum on GitHub Releases. If a build fails, the others
 continue. Only the current tip of `main` can mark an automatic release as Latest.
 
+GitHub can suppress a push workflow when a commit message contains a native skip directive.
+The next push and an hourly check at minute 23 UTC pick up missing runs after `v0.1.192`.
+If a build ran and failed, retry that run from GitHub Actions.
+
 Releases from `main` are tagged
 automatically as `v<major>.<minor>.<commit-count>` with a matching `versionCode` so Android
 treats each build as an in-place upgrade. The workflow checks the signing certificate against the

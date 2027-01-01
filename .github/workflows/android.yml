@@ -4,20 +4,27 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+  # GitHub suppresses the whole push event for messages such as [skip ci].
+  schedule:
+    - cron: '23 * * * *'
 
 permissions:
   contents: read
 
 jobs:
   revisions:
-    if: github.event.deleted == false
+    if: github.event_name == 'schedule' || github.event.deleted == false
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
     outputs:
       commits: ${{ steps.list.outputs.commits }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          fetch-tags: true
           sparse-checkout: .github
           persist-credentials: false
       - name: List new main commits or the tagged commit
@@ -25,19 +32,20 @@ jobs:
         shell: bash
         env:
           BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_REF_TYPE" == tag || "$BEFORE" =~ ^0+$ ]]; then
             revisions=$(git rev-parse HEAD)
           else
-            # A merge is one change on main. A push can contain several such changes.
-            revisions=$(git rev-list --reverse --first-parent "$BEFORE..HEAD")
+            revisions=$(bash .github/scripts/main-revisions.sh)
           fi
           commits=$(printf '%s\n' "$revisions" | jq -Rsc 'split("\n") | map(select(length > 0))')
           echo "commits=$commits" >> "$GITHUB_OUTPUT"
 
   build:
     needs: revisions
+    if: needs.revisions.outputs.commits != '[]'
     strategy:
       fail-fast: false
       matrix:
