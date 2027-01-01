@@ -1,6 +1,7 @@
 package com.activekids.game
 
 import com.activekids.audio.SoundFx.Music
+import com.activekids.game.motion.TrailStage
 import com.activekids.i18n.AppLanguage
 import com.activekids.settings.AppSettings
 
@@ -41,8 +42,27 @@ internal fun GameKind.songs(settings: AppSettings): List<Music>? {
     return albums[this]?.forLanguage(language)
 }
 
-internal fun GameKind.levelScore(settings: AppSettings, instrumental: Music): List<Music> =
-    listOfNotNull(songs(settings)?.single(), instrumental)
+internal fun GameKind?.musicBoostPercent(settings: AppSettings): Int =
+    if (this == GameKind.TRAIL_DASH) settings.mechanics.runnerMusicBoostPercent else 0
+
+internal fun GameKind.levelScore(settings: AppSettings, instrumental: Music): List<Music> {
+    val vocal = songs(settings)?.single()
+    if (this != GameKind.TRAIL_DASH) return listOfNotNull(vocal, instrumental)
+
+    // The act leads the list to identify the course. The jukebox varies the opening on each replay.
+    if (vocal != null) return listOf(instrumental, vocal) + Music.DASH_RACES
+
+    // Classic draws only from the old score. Keep this world together, then visit the same
+    // act in the following worlds, wrapping at the end of World Tour.
+    val acts = Music.DASH_ACTS
+    val start = acts.indexOf(instrumental)
+    require(start >= 0)
+    val world = start / TrailStage.ACTS * TrailStage.ACTS
+    val siblings = acts.subList(world, world + TrailStage.ACTS) - instrumental
+    val albumSize = Music.DASH_RACES.size + 2
+    val guests = List(albumSize - TrailStage.ACTS) { i -> acts[(start + (i + 1) * TrailStage.ACTS) % acts.size] }
+    return listOf(instrumental) + siblings + guests
+}
 
 /** PCM instruments and vocal language are independent. The director keeps rests in Freeze Dance
  * and the piano chart in charge of their own transport. */

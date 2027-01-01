@@ -21,7 +21,7 @@ class MusicJukeboxTest {
         val scores = Chapter.entries.flatMap { it.instrumentals.orEmpty() }
         assertEquals(scores.size, scores.distinct().size)
         assertEquals(SoundFx.Music.entries.filter { "_SUITE" in it.name }.toSet(), scores.toSet())
-        assertEquals(22 + TrailStage.COUNT + dawn.size + album.size + scores.size, SoundFx.Music.entries.size)
+        assertEquals(22 + TrailStage.COUNT + dawn.size + album.size + scores.size + SoundFx.Music.DASH_RACES.size, SoundFx.Music.entries.size)
         assertEquals(SoundFx.Music.entries.size, SoundFx.Music.entries.map { it.resource }.toSet().size)
         assertTrue(SoundFx.Music.entries.all { it.title.isNotBlank() })
 
@@ -37,7 +37,7 @@ class MusicJukeboxTest {
     }
 
     @Test
-    fun everyTrailActLoopsItsOwnMusic() {
+    fun everyTrailActHasItsOwnSignatureTheme() {
         val tracks = SoundFx.Music.DASH_ACTS
         assertEquals(TrailStage.COUNT, tracks.toSet().size)
         val player = MusicJukebox(Random(12))

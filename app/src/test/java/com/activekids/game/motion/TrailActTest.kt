@@ -195,19 +195,75 @@ class TrailActTest {
     }
 
     @Test
-    fun walkingAcrossASpringNeverStartsAJump() {
-        val plan = TrailPlan(7, .03f, 800f, 0f, 250f)
-        val trail = TrailDashLogic(2000, 1400, .55f, .25f, 600, Random(13), enableAdvancedFeatures = true, plan = plan)
-        trail.calibrate(center, torso)
-        var crossed = 0
-        repeat(5000) {
-            val next = trail.trackItems.firstOrNull { it.kind == TrailTrackItemKind.SPRING }
-            val x = if (next == null) center.x else center.x + (next.lane.ordinal - 1) * torso
-            trail.advance(16L, Point(x, center.y))
-            if (next != null && trail.courseMs >= next.arrivesAtMs && trail.lane == next.lane) crossed++
+    fun runningOverASpringCollectsTheWholeArcOnceAtEveryPace() {
+        for (lanes in listOf(TrailLane.classic, TrailLane.wide)) for (step in listOf(8L, 16L, 33L)) {
+            for (pace in listOf(.72f, 1f, 1.65f)) {
+                val plan = TrailPlan(7, .03f, 800f, 0f, 250f, lanes = lanes)
+                val trail = TrailDashLogic(2000, 1400, .55f, .25f, 600, Random(13),
+                    enableAdvancedFeatures = true, plan = plan, paceScale = pace, obstaclePercent = 0)
+                trail.calibrate(center, torso)
+                while (trail.trackItems.none { it.kind == TrailTrackItemKind.SPRING }) {
+                    check(trail.courseMs < 120_000)
+                    trail.advance(step, center)
+                }
+                val pad = trail.trackItems.first { it.kind == TrailTrackItemKind.SPRING }
+                val x = center.x + pad.lane.offset * .55f * torso / (lanes.size / 2)
+                val arc = trail.coins.filter { it.elevated && it.lane == pad.lane &&
+                    it.arrivesAtMs in pad.arrivesAtMs..pad.arrivesAtMs + TrailDashLogic.SPRING_MS }
+                assertEquals(7, arc.size)
+                var launches = 0
+                var pickups = 0
+                val end = pad.arrivesAtMs + TrailDashLogic.SPRING_MS
+                while (trail.courseMs < end) {
+                    val previous = trail.courseMs
+                    trail.advance(step, Point(x, center.y))
+                    launches += trail.events.count { it.type == TrailEventType.SPRING }
+                    if (previous < pad.arrivesAtMs && trail.courseMs >= pad.arrivesAtMs) {
+                        assertEquals(pad.lane, trail.lane)
+                        assertEquals("lanes=${lanes.size} dt=$step pace=$pace", 1, launches)
+                    }
+                    if (arc.any { it.arrivesAtMs > previous && it.arrivesAtMs <= trail.courseMs }) {
+                        assertTrue(trail.events.any { it.type == TrailEventType.COIN && it.lane == pad.lane })
+                        val fraction = (trail.courseMs - pad.arrivesAtMs).toFloat() / TrailDashLogic.SPRING_MS
+                        assertEquals(fraction, trail.jumpProgress, .002f)
+                        pickups++
+                    }
+                }
+                assertEquals(1, launches)
+                assertEquals(7, pickups)
+                assertTrue(trail.jumpProgress >= 1f)
+            }
+        }
+    }
+
+    @Test
+    fun springNeedsTheRightLaneAndNeverRelaunchesAnEarlyJump() {
+        for (auto in listOf(true, false)) for (jump in listOf(true, false)) for (match in listOf(true, false)) {
+            val plan = TrailPlan(7, .03f, 800f, 0f, 250f)
+            val trail = TrailDashLogic(2000, 1400, .55f, .25f, 600, Random(13),
+                enableAdvancedFeatures = true, plan = plan, obstaclePercent = 0,
+                jumpRules = settings.mechanics.copy(runnerAutoSpring = auto))
+            trail.calibrate(center, torso)
+            while (trail.trackItems.none { it.kind == TrailTrackItemKind.SPRING }) {
+                check(trail.courseMs < 120_000)
+                trail.advance(16, center)
+            }
+            val pad = trail.trackItems.first { it.kind == TrailTrackItemKind.SPRING }
+            val lane = if (match) pad.lane else trail.lanes.first { it != pad.lane }
+            var launches = 0
+            var hops = 0
+            val r = trail.runners.single()
+            while (trail.courseMs < pad.arrivesAtMs + TrailDashLogic.SPRING_MS) {
+                val early = jump && pad.arrivesAtMs - trail.courseMs in 10L..240L
+                val before = r.jumpStartedAtMs
+                trail.advance(16L, Point(center.x + lane.offset * torso, center.y - if (early) torso / 2 else 0f))
+                if (r.jumpStartedAtMs != before) hops++
+                launches += trail.events.count { it.type == TrailEventType.SPRING }
+            }
+            assertEquals(if (match && (auto || jump)) 1 else 0, launches)
+            assertEquals(if (jump || auto && match) 1 else 0, hops)
             assertTrue(trail.jumpProgress >= 1f)
         }
-        assertTrue(crossed > 0)
     }
 
     @Test

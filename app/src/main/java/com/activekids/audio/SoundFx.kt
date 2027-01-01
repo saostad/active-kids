@@ -26,6 +26,10 @@ import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.random.Random
 
+/** Keep headroom for coaching and audio-focus ducking by limiting the base mix first. */
+internal fun boostedMusicGain(gain: Float, boostPercent: Int): Float =
+    (gain * (1f + boostPercent / 100f)).coerceIn(0f, 1f)
+
 /** Shuffled bag player for multi-track background music without back-to-back repeats. */
 internal class MusicJukebox(private val random: Random = Random.Default) {
     var activePlaylist: List<SoundFx.Music> = emptyList()
@@ -35,6 +39,9 @@ internal class MusicJukebox(private val random: Random = Random.Default) {
     private var lastPlayed: SoundFx.Music? = null
     private val bag = ArrayDeque<SoundFx.Music>()
     private var completedLoops = 0
+    // The menu, countdown and results all use an empty playlist. Keep the race history
+    // through those stops so a succession of short retries still plays the whole album.
+    private val racePlayed = mutableSetOf<SoundFx.Music>()
 
     /** Switches playlist when it changed; returns true when playback should load a new track. */
     fun setPlaylist(playlist: List<SoundFx.Music>): Boolean {
@@ -73,6 +80,23 @@ internal class MusicJukebox(private val random: Random = Random.Default) {
     }
 
     private fun drawNext(playlist: List<SoundFx.Music>) {
+        if (playlist.size > 1 && playlist.first() in SoundFx.Music.DASH_ACTS) {
+            val act = playlist.first()
+            racePlayed.retainAll(playlist)
+            if (racePlayed.size == playlist.size) racePlayed.clear()
+            val remaining = playlist.filterNot { it in racePlayed || it == lastPlayed }
+            // Lead a fresh album with a new recording, then feature this course's own theme.
+            val opening = if (racePlayed.isEmpty()) remaining.filter { it in SoundFx.Music.DASH_RACES } else emptyList()
+            val next = when {
+                opening.isNotEmpty() -> opening.random(random)
+                act in remaining -> act
+                else -> remaining.random(random)
+            }
+            racePlayed.add(next)
+            currentTrack = next
+            lastPlayed = next
+            return
+        }
         // The vocal comes first, followed by this level's own instrumental. Classic playlists shuffle.
         if (bag.isEmpty() && playlist.first().language != null) bag.addAll(playlist)
         if (bag.isEmpty()) {
@@ -267,6 +291,14 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         PIXEL_BOUNCE(R.raw.music_pixel_bounce, "Pixel Bounce"),
         STARLIGHT_HOP(R.raw.music_starlight_hop, "Starlight Hop"),
         DOJO_PULSE(R.raw.music_dojo_pulse, "Dojo Pulse"),
+        DASH_RACE_1(R.raw.music_kids_trail_dash_race1, "Slipstream"),
+        DASH_RACE_2(R.raw.music_kids_trail_dash_race2, "Sunset Switchback"),
+        DASH_RACE_3(R.raw.music_kids_trail_dash_race3, "Jetstream Rally"),
+        DASH_RACE_4(R.raw.music_kids_trail_dash_race4, "Pineapple Circuit"),
+        DASH_RACE_5(R.raw.music_kids_trail_dash_race5, "Neon Overpass"),
+        DASH_RACE_6(R.raw.music_kids_trail_dash_race6, "Brass on Wheels"),
+        DASH_RACE_7(R.raw.music_kids_trail_dash_race7, "Skybound"),
+        DASH_RACE_8(R.raw.music_kids_trail_dash_race8, "Prism Turbo"),
         DASH_01_1(R.raw.music_dash_01_1, "Sunlit Steps"),
         DASH_01_2(R.raw.music_dash_01_2, "Splash Patrol"),
         DASH_01_3(R.raw.music_dash_01_3, "Breaker Run"),
@@ -305,7 +337,8 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         DAWN_FORGE(R.raw.music_dawn_forge, "The Copper Nest");
 
         companion object {
-            // In stage order. A one-track playlist loops without drawing from the shuffle bag.
+            val DASH_RACES = entries.slice(DASH_RACE_1.ordinal..DASH_RACE_8.ordinal)
+            // One signature theme per act in stage order.
             val DASH_ACTS = entries.slice(DASH_01_1.ordinal..DASH_11_3.ordinal)
             val MIDNIGHT_PLAYLIST = listOf(MIDNIGHT_ROAD, ALLEY_ECHO, FOG_SIGNAL, LAST_LANTERN)
             val FREEZE_DANCE_PLAYLIST = listOf(
@@ -372,6 +405,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     private var lastVoiceAtMs = 0L
     private val music = BackgroundMusic(app, musicAttributes, output, notices)
     private var hasMusic = false
+    private var playlistBoostPercent = 0
     private var flightAudio: JetstreamAudio? = null
     private var flightFailed = false
     private var musicPausedByGuard = false
@@ -777,7 +811,8 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         }
     }
 
-    fun setBackgroundPlaylist(playlist: List<Music>, hold: Boolean = false) {
+    fun setBackgroundPlaylist(playlist: List<Music>, hold: Boolean = false, boostPercent: Int = 0) {
+        playlistBoostPercent = boostPercent
         hasMusic = playlist.isNotEmpty() && !hold
         music.setPlaylist(playlist)
         if (hold) music.pause() else refreshMusic()
@@ -934,7 +969,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     }
 
     private fun effectiveMusicGain(): Float {
-        var vol = musicGain
+        var vol = boostedMusicGain(musicGain, playlistBoostPercent)
         if (audioDucked) vol *= 0.30f
         if (voiceSpeaking) vol *= 0.42f
         return vol
@@ -966,8 +1001,10 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         if (track.playState != AudioTrack.PLAYSTATE_STOPPED) track.stop()
     }
 
+    internal fun cueSamples(sound: Sfx): ShortArray = assetPcmPath(sound)?.let(::loadAssetPcm) ?: SoundSamples.render(sound)
+
     private fun buildCue(cue: Cue): AudioTrack {
-        val samples = assetPcmPath(cue.sound)?.let(::loadAssetPcm) ?: SoundSamples.render(cue.sound)
+        val samples = cueSamples(cue.sound)
         return buildStaticTrack(samples, if (cue.channel == Channel.MUSIC) musicAttributes else effectsAttributes)
     }
 

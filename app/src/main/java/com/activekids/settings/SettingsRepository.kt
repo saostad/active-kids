@@ -88,6 +88,9 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             musicOn = readBool(KEY_MUSIC, AppSettings().musicOn),
             voiceCoachOn = readBool(KEY_VOICE_COACH, AppSettings().voiceCoachOn),
             exitGestureEnabled = readBool(KEY_EXIT_GESTURE_ENABLED, AppSettings().exitGestureEnabled),
+            mechanics = GameMechanics().let { defaults ->
+                defaults.copy(runnerAutoSpring = readBool("runnerAutoSpring", defaults.runnerAutoSpring))
+            },
             zombieManualReload = readBool("zombieManualReload", AppSettings().zombieManualReload),
             zombieTrackingTimeoutEnabled = readBool("zombieTrackingTimeoutEnabled", AppSettings().zombieTrackingTimeoutEnabled),
             playFullRound = readBool(KEY_PLAY_FULL_ROUND, AppSettings().playFullRound),
@@ -176,6 +179,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             .putString(KEY_SOUNDTRACK, s.soundtrack.name)
             .putBoolean(KEY_VOICE_COACH, s.voiceCoachOn)
             .putBoolean(KEY_EXIT_GESTURE_ENABLED, s.exitGestureEnabled)
+            .putBoolean("runnerAutoSpring", s.mechanics.runnerAutoSpring)
             .putBoolean("zombieManualReload", s.zombieManualReload)
             .putBoolean("zombieTrackingTimeoutEnabled", s.zombieTrackingTimeoutEnabled)
             .putBoolean(KEY_PLAY_FULL_ROUND, s.playFullRound)

@@ -70,6 +70,37 @@ class TrailWorldTest {
     fun theRunnerStaysInHalfAPicture() = staysInThePicture(1_440f, 1_620f)
 
     @Test
+    fun aSpringKeepsTheWholeFlipBelowTheHudInSoloAndSplitScreen() {
+        for (lanes in listOf(TrailLane.classic, TrailLane.wide)) for (lane in lanes) {
+            val course = TrailPlan(7, .03f, 800f, 0f, 250f, lanes = lanes)
+            val world = TrailWorld(TrailCourse(Random(7), course), 7)
+            val zone = TrailZone.EMERALD_COAST
+            val day = TrailLook.Light.DAY
+            world.start(zone, day, 0f)
+            for (i in -35..72) {
+                val distance = (i + 35) * .48f
+                val phase = (i / 72f).coerceAtLeast(0f)
+                val hop = TrailDashLogic.SPRING_METRES * 4 * phase * (1 - phase)
+                val runner = TrailWorld.RunnerView(
+                    TrailCharacter.ORBIT, TrailRoad.MAIN, lane.offset * TrailWorld.LANE, 0f,
+                    hop, hop > 0, false, false, false, 0f, 0f, null, false, 0, 0f,
+                    flip = phase.takeIf { hop > 0f }, spring = hop > 0f,
+                )
+                world.advance(16, distance, zone, day, null, day, runner.road, listOf(runner), false)
+                if (i < 0) continue
+                for (wide in listOf(1920f, 960f)) {
+                    val frame = world.frame(distance, i * 16L, 0f, emptyList(), listOf(runner), TrailSparks(Random(1)),
+                        0f to 0f, wide = wide, high = 1080f)
+                    for (height in listOf(hop, hop + 2.2f)) {
+                        val point = checkNotNull(frame.project(runner.side, height, frame.view[16]))
+                        assertTrue("$lane frame=$i width=$wide ${point.toList()}", point[1] in 105f..1060f)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun outsideLanesStayVisibleOnFiveLaneRoadsAndInSplitScreen() {
         val course = TrailPlan(4, .05f, 150f, 214f, 275f, lanes = TrailLane.wide)
         assertEquals(6.45f, course.halfWidth, .001f)

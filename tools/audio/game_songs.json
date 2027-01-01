@@ -140,6 +140,92 @@
             "You take the inside, I take the wide",
             "All the way home, side by side"
           ]
+        },
+        "race1": {
+          "title": "Slipstream",
+          "model": "flash",
+          "seed": 451701,
+          "wav": "Chapters/flash/trail_race_1/music.wav",
+          "sourceSha256": "d19d5f3ce4864975b59ac1457ad6149d26a768cf6a51ace2b3c326a719555887",
+          "duration": 56.0,
+          "style": "Exhilarating racing drum and bass. Instant hook on liquid synth plucks over a fast rolling breakbeat, a round melodic bassline, rhythmic piano chords opening into a luminous soaring lead. A brief floating middle eight, accelerate back into the hook for a photo finish. Clean, wide, joyful, no vocals.",
+          "requestedBpm": 148,
+          "release": 1.85
+        },
+        "race2": {
+          "title": "Sunset Switchback",
+          "model": "flash",
+          "seed": 452713,
+          "wav": "Chapters/flash/trail_race_2/music.wav",
+          "sourceSha256": "b63fc293d8cb31b36d6c4a6d50db1dd9c3ecd45a7ddb28c14a2ec52c55610eb0",
+          "duration": 56.84,
+          "style": "A lively Persian fusion racing theme. A crisp santur riff skipping in a bright major mode over punchy modern bass guitar and nimble syncopated tombak and hand claps, with a warm bowed kamancheh reply. Drums drive the chase from the first beat. No vocals.",
+          "requestedBpm": 138
+        },
+        "race3": {
+          "title": "Jetstream Rally",
+          "model": "flash",
+          "seed": 453725,
+          "wav": "Chapters/flash/trail_race_3/music.wav",
+          "sourceSha256": "025510850aab27a8291dc9a4a9d5840a9983b355ddbf7b75d674a8299cf49d15",
+          "duration": 54.72,
+          "style": "Instrumental pop punk surf rock for a flight race through desert canyons. A twangy electric guitar octave hook, fast palm-muted power chords, racing bass and tight live drums, bright ride cymbal. Short rising bridge then a stadium finish. No voices, no sound effects.",
+          "requestedBpm": 156,
+          "release": 1.85
+        },
+        "race4": {
+          "title": "Pineapple Circuit",
+          "model": "flash",
+          "seed": 454737,
+          "wav": "Chapters/flash/trail_race_4/music.wav",
+          "sourceSha256": "1eaf08fe358e1d9ad6f2872e3bf0060b501f38fa565fd335bc42d4965b6221b5",
+          "duration": 58.0,
+          "style": "Sunny tropical racing adventure. A bouncy syncopated steel pan melody, punchy bass that dances around the beat, crisp congas and brushed snare, bright brass answers and offbeat guitar. Melodic discovery around each bend. No voices.",
+          "requestedBpm": 132,
+          "release": 1.85
+        },
+        "race5": {
+          "title": "Neon Overpass",
+          "model": "flash",
+          "seed": 455749,
+          "wav": "Chapters/flash/trail_race_5/music.wav",
+          "sourceSha256": "8212e9cb14932002f7fb42431b5e9e5341a0f1eac727dc8b2b4c01f024b3a82d",
+          "duration": 60.0,
+          "style": "Retro futuristic night race above a glowing city. Pulsing sixteenth-note synth bass under a memorable gliding lead, punchy gated snare, bright octave arpeggios, shimmering minor to major chord lift in the middle. Strong groove from bar one. Synthwave without vocals.",
+          "requestedBpm": 144,
+          "release": 1.85
+        },
+        "race6": {
+          "title": "Brass on Wheels",
+          "model": "flash",
+          "seed": 456751,
+          "wav": "Chapters/flash/trail_race_6/music.wav",
+          "sourceSha256": "b8bf4b5b26e6a070bdd6e30884f4a9a03edd9b2e1229563b3ed534d9e71781e9",
+          "duration": 55.48,
+          "style": "Fast big band swing funk for a comic train race. A syncopated riff passed between baritone sax and bright punchy trumpets over slap bass, lively upright piano and a propulsive snare shuffle, stop time accents then a final unison hook. Playful and cool, no singing.",
+          "requestedBpm": 140,
+          "release": 1.85
+        },
+        "race7": {
+          "title": "Skybound",
+          "model": "flash",
+          "seed": 457763,
+          "wav": "Chapters/flash/trail_race_7/music.wav",
+          "sourceSha256": "0ecf8c82ed000fcb1c6ccaeedf5119185871b3bd8eabab994342f7df0f0b3933",
+          "duration": 55.9,
+          "style": "Heroic orchestral race music above the clouds. Swift staccato violin ostinatos, rising horn fanfare, tight cinematic percussion and live rock drums. Cellos and a climbing flute counterline chase each other, then a full orchestra sprint. Light and adventurous, no choir, no voices.",
+          "requestedBpm": 152
+        },
+        "race8": {
+          "title": "Prism Turbo",
+          "model": "flash",
+          "seed": 458775,
+          "wav": "Chapters/flash/trail_race_8/music.wav",
+          "sourceSha256": "44af29002e8355fd36d307320c9c093382cef6857908440eea053f9b1d121d29",
+          "duration": 58.0,
+          "style": "Bouncy arcade electro house with a catchy call and response between sparkling chiptune arpeggios and bright FM bells. Popping bass, snappy four on the floor drums, colourful playful chord changes. Rhythm from the first bar, a short half-time lift, full speed finale. No vocals or effects.",
+          "requestedBpm": 150,
+          "release": 1.85
         }
       }
     },

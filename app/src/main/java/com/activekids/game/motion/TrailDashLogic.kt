@@ -90,7 +90,7 @@ internal enum class TrailPowerUp(
 
 internal enum class TrailTrackItemKind {
     DASH_PAD, ITEM_BOX, HEART,
-    /** Increases the height of a jump made at this pad. */
+    /** Launches the runner through an arc of coins in this lane. */
     SPRING,
     /** Breaks into coins. */
     POT,
@@ -199,9 +199,33 @@ internal class TrailRunner(val slot: Int, jumpMs: Long, kickFraction: Float, pri
     /** Style on the way to a free turbo, 0..1. */
     var charge = 0f
         internal set
-    /** Thrown up by a spring. */
+    /** The seven coins have fixed positions along the road. Follow that distance even
+     * when the runner earns a boost or slows down in the middle of the arc. */
     var sprung = false
-        internal set
+        private set
+    private var springStart = 0.0
+    private var springEnd = 0L
+    private var springProgress = 0f
+
+    fun launchSpring(elapsedMs: Long, course: Double, padMs: Long) {
+        jumpStartedAtMs = elapsedMs
+        hopLeadMs = 0L
+        jumpArmed = false
+        ducking = false
+        sprung = true
+        springStart = minOf(course, padMs.toDouble())
+        springEnd = padMs + TrailDashLogic.SPRING_MS
+        followSpring(elapsedMs, course)
+    }
+
+    fun followSpring(elapsedMs: Long, course: Double) {
+        if (!sprung) return
+        springProgress = ((course - springStart) / (springEnd - springStart)).toFloat()
+        if (course >= springEnd) {
+            leapMs = (elapsedMs - jumpStartedAtMs).coerceAtLeast(1L)
+            sprung = false
+        }
+    }
 
     var lane = TrailLane.CENTER
         internal set
@@ -318,7 +342,8 @@ internal class TrailRunner(val slot: Int, jumpMs: Long, kickFraction: Float, pri
 
     val hasProtectiveBubble: Boolean get() = shieldActive || turboSmashMs > 0L
 
-    fun jumpProgress(elapsedMs: Long): Float = (elapsedMs - jumpStartedAtMs).toFloat() / leapMs
+    fun jumpProgress(elapsedMs: Long): Float =
+        if (sprung) springProgress else (elapsedMs - jumpStartedAtMs).toFloat() / leapMs
 
     fun turboActive(enableAdvancedFeatures: Boolean): Boolean =
         enableAdvancedFeatures && streak >= 5
@@ -834,6 +859,7 @@ internal class TrailDashLogic(
         val tour = plan?.tour
         val from = if (tour != null) place else 0f
         course += dtMs * courseRate.toDouble()
+        for (r in sortedRunners) r.followSpring(elapsedMs, course)
         if (tour != null && rivals && throwEveryMs > 0L && tour.zoneAt(from) != tour.zoneAt(place)) {
             for (r in sortedRunners) if (!r.eliminated) r.topUp(openingThrows)
         }
@@ -1088,21 +1114,22 @@ internal class TrailDashLogic(
                 !airborne && r.jumpArmed && liftAboveBase >= jumpFraction
             }
             if (jumpDetected) {
-                // Springs amplify a deliberate jump near the pad. Running across a
-                // spring never initiates a second takeoff or interrupts a landing.
+                // A deliberate push just before the pad starts the same arc early.
+                // The contact pass sees an airborne runner and cannot launch twice.
                 val spring = pendingItems.firstOrNull { item ->
                     item.kind == TrailTrackItemKind.SPRING && item.lane == r.lane &&
                         (item.arrivesAtMs - courseMs) / courseRate in -dtMs.toFloat()..jumpMs / 2f &&
                         onPath(item.road, item.arrivesAtMs)
                 }
-                r.jumpStartedAtMs = elapsedMs
-                // A live camera estimate describes an earlier instant. Show the rise
-                // immediately while preserving the full gameplay and landing window.
-                r.hopLeadMs = if (pose?.captureMs == null) 0L else
-                    minOf(motionTuning.leadMs, pose.captureAgeMs ?: pose.sampleIntervalMs ?: 0L)
-                r.sprung = spring != null
-                r.leapMs = if (r.sprung) SPRING_MS else jumpMs
-                if (r.sprung) _events += TrailEvent(TrailEventType.SPRING, r.lane, slot = r.slot)
+                if (spring != null) launchSpring(r, spring)
+                else {
+                    r.jumpStartedAtMs = elapsedMs
+                    // A live camera estimate describes an earlier instant. Show the rise
+                    // immediately while preserving the full gameplay and landing window.
+                    r.hopLeadMs = if (pose?.captureMs == null) 0L else
+                        minOf(motionTuning.leadMs, pose.captureAgeMs ?: pose.sampleIntervalMs ?: 0L)
+                    r.leapMs = jumpMs
+                }
                 if (flying && r.tricks < MAX_TRICKS) {
                     r.tricks++
                     r.bonusPoints += 3
@@ -1531,6 +1558,11 @@ internal class TrailDashLogic(
         }
     }
 
+    private fun launchSpring(r: TrailRunner, pad: TrailTrackItem) {
+        r.launchSpring(elapsedMs, course, pad.arrivesAtMs)
+        _events += TrailEvent(TrailEventType.SPRING, pad.lane, slot = r.slot)
+    }
+
     private fun resolveTrackItems() {
         while (pendingItems.isNotEmpty() && pendingItems.first().arrivesAtMs <= courseMs) {
             val item = pendingItems.removeFirst()
@@ -1539,7 +1571,9 @@ internal class TrailDashLogic(
             for (r in sortedRunners) {
                 if (r.eliminated || item.lane != r.lane) continue
                 when (item.kind) {
-                    TrailTrackItemKind.SPRING -> Unit // Handled at takeoff.
+                    TrailTrackItemKind.SPRING -> if (jumpRules.runnerAutoSpring && !airborne(r) && r.knockedMs == 0L) {
+                        launchSpring(r, item)
+                    }
                     TrailTrackItemKind.POT -> {
                         r.coinsCollected += POT_COINS
                         r.rings += POT_COINS

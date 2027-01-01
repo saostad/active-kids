@@ -35,6 +35,7 @@ class TrailPictureTime : Instrumentation() {
     private var bridgeLayers = false
     private var bridgeFrame = 86
     private var bridgeClip = false
+    private var springClip = false
     private var duels = false
     private var bridgeTiming = false
     private var flightOnly = false
@@ -54,6 +55,7 @@ class TrailPictureTime : Instrumentation() {
         bridgeLayers = arguments?.getString("bridgeLayers") == "true"
         bridgeFrame = arguments?.getString("bridgeFrame")?.toInt() ?: bridgeFrame
         duels = arguments?.getString("duels") == "true"
+        springClip = arguments?.getString("springClip") == "true"
         bridgeClip = duels || arguments?.getString("bridgeClip") == "true"
         bridgeTiming = arguments?.getString("bridgeTiming") == "true"
         flightOnly = arguments?.getString("flightOnly") == "true"
@@ -89,7 +91,7 @@ class TrailPictureTime : Instrumentation() {
         val found = arrayOfNulls<EGLConfig>(1)
         val count = IntArray(1)
         // Use the same single-sample target for captures and their matching readback timings.
-        val capture = levelCards || bombProof || bridgeLayers || bridgeClip || bridgeTiming
+        val capture = springClip || levelCards || bombProof || bridgeLayers || bridgeClip || bridgeTiming
         val wanted = intArrayOf(
             EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
             EGL_DEPTH_SIZE, 24, EGL_SAMPLE_BUFFERS, if (capture) 0 else 1, EGL_SAMPLES, if (capture) 0 else 4, EGL_NONE,
@@ -111,11 +113,12 @@ class TrailPictureTime : Instrumentation() {
                 else -> listOf(Triple(zone, null, 1))
             }
         }
-        if (bridgeLayers || bridgeClip || bridgeTiming) bridge(renderer, report)
+        if (springClip) TrailSpringProbe(targetContext).capture(renderer, report)
+        else if (bridgeLayers || bridgeClip || bridgeTiming) bridge(renderer, report)
         else if (bombProof) captureBomb(renderer, report)
         else if (levelCards) captureLevels(renderer, report) else if (gallery) captureGates(renderer, report)
         for ((zone, sector, act) in scenes) {
-            if (gallery || levelCards || bombProof || bridgeLayers || bridgeClip || bridgeTiming) break
+            if (gallery || capture) break
             if (flightOnly && sector == null) continue
             val z = zone.ordinal
             val name = sector?.name ?: if (zone == TrailZone.TIDAL_ISLES) "${zone.name}_$act" else zone.name

@@ -436,6 +436,18 @@ fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, flo
                     ) + SettingSpecs.partyGames
                     for (section in sections) {
                         if (category == SettingsCategory.GAMES) item { Section(section.title) }
+                        if (section.id == "trailDash") {
+                            item("runnerAutoSpring") {
+                                SwitchRow(
+                                    tr("Automatic spring jumps", "پرش خودکار روی فنر"),
+                                    s.mechanics.runnerAutoSpring,
+                                    tr("Turn off to require a jump as you reach the spring.",
+                                        "اگر خاموش باشد، برای فعال کردن فنر باید خودت نزدیک آن بپری."),
+                                ) { enabled ->
+                                    update { it.copy(mechanics = it.mechanics.copy(runnerAutoSpring = enabled)) }
+                                }
+                            }
+                        }
                         if (section.id == "Zombie Street") {
                             item("zombieTrackingTimeoutEnabled") {
                                 SwitchRow(

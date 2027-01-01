@@ -152,6 +152,8 @@ data class GameMechanics(
     val segaStrikeFrames: Int = 5,
     val segaStrikeLightMs: Int = 350,
     val runnerEffectsPercent: Int = 100,
+    val runnerMusicBoostPercent: Int = 15,
+    val runnerAutoSpring: Boolean = true,
     val runnerGlassPercent: Int = 75,
     val runnerLanes: Int = 5,
     val runnerObstaclePercent: Int = 45,
@@ -1073,6 +1075,16 @@ object SettingSpecs {
         faHelp = "تصویر هنگام انفجار و برخورد چقدر بلرزد. عدد صفر آن را خاموش می‌کند.",
         read = { it.runnerShakePercent.toFloat() }, write = { s, v -> s.copy(runnerShakePercent = v.roundToInt()) },
     )
+    val runnerMusicBoostPercent = NumberSpec(
+        "runnerMusicBoostPercent",
+        "Race music boost",
+        "Raises music above the main setting in running and flight. Zero keeps the main volume.",
+        0f, 100f, 5f, enUnit = " %",
+        faLabel = "تقویت موسیقی مسابقه",
+        faHelp = "صدای موسیقی دویدن و پرواز را نسبت به تنظیم اصلی بیشتر می‌کند. با صفر، همان صدای اصلی پخش می‌شود.",
+        read = { it.mechanics.runnerMusicBoostPercent.toFloat() },
+        write = { s, v -> s.copy(mechanics = s.mechanics.copy(runnerMusicBoostPercent = v.roundToInt())) },
+    )
     val runnerImpactVolumePercent = NumberSpec(
         "runnerImpactVolumePercent",
         "Impact volume",
@@ -1157,7 +1169,7 @@ object SettingSpecs {
         runnerSpeedKmh, runnerSpeedGainPercent, runnerSpecialSeconds, runnerBranchSeconds,
         runnerNearMissMs, runnerTurboCharge, runnerViewSeconds,
         runnerOpeningThrows, runnerThrowEverySeconds, runnerKickPercent, runnerHandDelay, runnerHandHeight, runnerThrowSeconds, runnerKnockSeconds, runnerKnockSafeSeconds, runnerStumbleSeconds, runnerGravity,
-        runnerShakePercent, runnerImpactVolumePercent, runnerHeartIntervalSeconds, runnerApproachSeconds,
+        runnerShakePercent, runnerImpactVolumePercent, runnerMusicBoostPercent, runnerHeartIntervalSeconds, runnerApproachSeconds,
         runnerSpacingSeconds, runnerCrossTrackExtraSeconds, runnerObstacleCueSeconds, runnerStepPercent,
         runnerSteerLeadMs, runnerJumpPercent, runnerJumpSeconds, runnerDuckPercent, runnerStrideSeconds,
         gameNumber("runnerDraftSeconds", "Follow to pass", "Follow a rival, then step aside for a boost. Zero disables drafting.",

@@ -364,6 +364,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         val jetScale: Float = 0f,
         val jetBlend: Float = 1f,
         val blasted: Boolean = false,
+        val spring: Boolean = false,
     )
 
     /** Tail of a moving projectile, relative to its current road position. */
@@ -446,7 +447,12 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         cameraRoll += ((own?.steeringBank ?: 0f) * 0.035f - cameraRoll) * follow
         // An ordinary jump leaves the camera alone; a spring takes it along.
         val lift = ((own?.hop ?: 0f) - 2.2f).coerceAtLeast(0f) * 0.75f
-        cameraLift += (lift - cameraLift) * follow
+        if (own?.spring == true) {
+            // Follow the known coin arc directly. Ease out of the road at takeoff and
+            // into it on landing without lag behind the runner when the pace changes.
+            val t = (own.hop / TrailDashLogic.SPRING_METRES).coerceIn(0f, 1f)
+            cameraLift = (TrailDashLogic.SPRING_METRES - TrailSection.LANE_LINE) * t * t * (2f - t)
+        } else cameraLift += (lift - cameraLift) * follow
         for (i in follows.indices) follows[i] += ((if (i == road.ordinal) 1f else 0f) - follows[i]) * (dtMs / (dtMs + 160f))
         boost += ((if (boosting) 1f else 0f) - boost) * (dtMs / (dtMs + 220f))
         for (r in runners) {
@@ -699,8 +705,10 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
             // behind that the outside runner or its shoulders leave the screen.
             // Fit both endpoints of the standing and jumping silhouette. The
             // limits are road-relative, so the camera doesn't bob with each hop.
-            val floor = spot(at, player.side, 0f, onRoad = player.road)
-            val top = spot(at, player.side, TrailSection.RAMP_HEIGHT, onRoad = player.road)
+            // During a spring, fitting the road itself would pin the camera below the flip.
+            val base = if (player.spring) cameraLift else 0f
+            val floor = spot(at, player.side, base, onRoad = player.road)
+            val top = spot(at, player.side, base + TrailSection.RAMP_HEIGHT, onRoad = player.road)
             fun along(p: FloatArray, axis: FloatArray): Float = (p[0]-eye[0])*axis[0] +
                 (p[1]-eye[1])*axis[1] + (p[2]-eye[2])*axis[2]
             val depth = along(floor, ahead)

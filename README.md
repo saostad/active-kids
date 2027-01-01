@@ -118,8 +118,9 @@ the [playtest log](PLAYTESTS.md).
   A live bomb has a lit fuse and a warning triangle. Collect a box to equip a ball,
   rocket or bomb immediately. Your previous item becomes next in line. Each racer
   chooses independently. Change **Question box rows**
-  in Trail Dash settings to adjust spacing or turn them off. A spring only boosts a jump
-  you start as you approach it. Running over a spring no longer launches you automatically.
+  in Trail Dash settings to adjust spacing or turn them off. Run over a spring in its
+  lane to flip through seven elevated coins. A jump just before the pad starts the same
+  arc early. Turn off **Automatic spring jumps** to require that deliberate jump.
   **Starting throws** gives each racer 12 throws by default. Kick once per throw.
   The pack refills at checkpoints, special track sections, flight bridges and changes
   of district in World Tour. Extra pickups and the loaded weapon carry over. Set this to
@@ -350,13 +351,19 @@ In **Settings → Camera & tracking**, increase **Player tracking loss tolerance
 ### Game songs
 
 In **Settings → Display & sound → Game songs**, choose **App language**, **Persian**,
-**English** or **Classic**. The default follows the menus. Classic restores the previous
-playlists. Music volume, effects and coaching remain separate controls.
+**English** or **Classic**. The default follows the menus. Classic uses the original
+recordings. Music volume, effects and coaching remain separate controls.
 
 Each of the 18 games has its own Persian and English recording. Fourteen games alternate
 a song with a dedicated instrumental in the opening round. The follow-up chapters
 add 34 original instrumental tracks, including a four-piece riding playlist.
-Trail Dash and Dawnwing use the current stage’s score. Freeze Dance pauses the track
+Trail Dash rotates ten tracks in both running and flight. Eight new instrumentals
+join the selected vocal and the act's own theme. Classic rotates ten of the original
+act scores. Short retries continue the rotation during the session. **Settings → Game
+rules → Trail Dash → Race music boost** adds 15% to the background level by default
+(up to full volume). Set it to zero to match the other games.
+
+Dawnwing uses the current stage’s score. Freeze Dance pauses the track
 on each freeze. Magic Piano follows the selected song and switches charts for the encore. Only Sky Relay uses the new songs in the Sega player. Imported
 cartridges keep their audio.
 
@@ -366,7 +373,10 @@ settings. The private weights and source recordings stay outside the project. Ch
 packaged masters with `python tools/audio/game_songs.py --check`. With both debug APKs
 installed on an emulator, run
 `adb shell am instrument -w -e gameSongs true com.activekids.test/com.activekids.game.motion.TrailPictureTime`
-to test the actual Android player on every recording.
+to open the recordings with Android's player and test the race playlists.
+Use `-e springClip true` in place of `-e gameSongs true` for a five-second seeded
+spring replay with the real course, no physical takeoff input and time-stamped sound
+effects under the app's external files directory in `spring/`.
 
 ## Code map
 

@@ -534,7 +534,7 @@ internal class TrailRun(
             val taken = trail.onPath(item.road, item.arrivesAtMs) && runner.lane == item.lane
             passed += when {
                 !taken || item.kind == TrailTrackItemKind.DASH_PAD -> Passed(shown)
-                item.kind == TrailTrackItemKind.SPRING -> Passed(shown, fate = Fate.BOUNCES)
+                item.kind == TrailTrackItemKind.SPRING && runner.sprung -> Passed(shown, fate = Fate.BOUNCES)
                 item.kind == TrailTrackItemKind.POT -> {
                     sparks.burst(16, shown.side, 0.5f, shown.at, 0xD9713F, 6f, 0.26f, 560f, along = speed * 0.9f)
                     for (i in 0..2) passed += Passed(TrailWorld.Item("ring", shown.side, 0.9f, shown.at, 0.8f, yaw = i * 2f, road = item.road, shadow = 0f), (i - 1) * 3f, 6f + i, speed * 1.1f)
@@ -775,7 +775,7 @@ internal class TrailRun(
             blink = computer != null && r.invulnerableMs > 0L && r.knockedMs == 0L && r.stumbleMs == 0L && (r.invulnerableMs / 80L) % 2L == 1L, accent = accent and 0xFFFFFF, spin = spin, slot = slot,
             jetScale = if (piloting) settings.jetSizePercent / 100f * .60f else 0f,
             jetBlend = plan.tour?.boarding(distance, jumpDurationMs * metresPerMs) ?: 0f,
-            blasted = blown,
+            blasted = blown, spring = r.sprung && tumble == null,
             tumble = tumble, kicking = kickMs > 0L, scale = runnerScale, flip = flip, highlighted = highlighted, steeringBank = r.bankAngle,
             recoil = if (r.stumbleMs == 0L) 0f else TrailMotion.recoil(1f - r.stumbleMs.toFloat() / stumbleDuration),
         )

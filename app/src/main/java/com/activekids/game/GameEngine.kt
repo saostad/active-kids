@@ -1106,6 +1106,7 @@ class GameEngine(
         sound.setBackgroundPlaylist(
             activeGame?.roundPlaylist(s).orEmpty(),
             hold = activeGame?.holdMusic == true,
+            boostPercent = activeGame?.kind.musicBoostPercent(s),
         )
         if (statsStartMs == 0L) statsStartMs = now
         if (now - statsStartMs >= (if (onTv && !menuVisible) TV_STATS_WINDOW_MS else STATS_WINDOW_MS)) {
