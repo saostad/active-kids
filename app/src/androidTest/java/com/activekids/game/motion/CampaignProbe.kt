@@ -33,21 +33,22 @@ internal class CampaignProbe(private val context: Context) {
     fun run(spec: String, report: StringBuilder) {
         try {
             if (spec == "racer-voices") {
-                var clips = 0
+                val clips = linkedSetOf<String>()
                 val player = MediaPlayer()
                 try {
                     for (language in AppLanguage.entries) for (voice in RacerVoice.entries) for (line in RacerLine.entries) {
                         val path = line.assetPath(language, voice)
+                        if (!clips.add(path)) continue
                         context.assets.openFd(path).use { player.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
                         player.prepare()
                         check(player.duration > 0) { "Empty racer clip $path" }
                         player.reset()
-                        clips++
                     }
                 } finally {
                     player.release()
                 }
-                report.append("Prepared $clips racer clips.\n")
+                report.append("Prepared ${clips.size} racer clips.\n")
+                report.append("Racer language: ${context.app.settings.settings.value.mechanics.racerLanguage}\n")
                 return
             }
             if (spec == "pearl-clip") {

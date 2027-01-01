@@ -2,14 +2,25 @@ package com.activekids.audio
 
 import com.activekids.i18n.AppLanguage
 
-internal enum class RacerVoice { COMET, SPARK }
+/** Stable asset numbers. The Persian tracks keep their original two performers. */
+internal enum class RacerVoice(private val english: Int, private val persian: Int) {
+    JETT(0, 0), EVERLY(1, 1), SAKURA(2, 1), MICAH(3, 0),
+    ZOEY(4, 1), FENNICK(5, 0), MORGANA(6, 1), TOBY(7, 0),
+    FAIRY(8, 1), ALFIE(9, 0), ELODIE(10, 0), LOTTIE(11, 1);
+
+    fun track(language: AppLanguage) = when (language) {
+        AppLanguage.ENGLISH -> english
+        AppLanguage.PERSIAN -> persian
+    }
+}
 
 internal enum class RacerLine {
     PASS_CATCH, PASS_SPEED, PASS_TURN, PASS_SEE, PASS_RACE, PASS_LEAD,
+    PASS_MOVE, PASS_SLOW, PASS_POKE, PASS_ROCKET, PASS_SNAIL, PASS_MISSED, PASS_ROOKIE,
     HIT_GOT, HIT_BOOM, HIT_TAG, HIT_AIM, HIT_POINT, HIT_DODGE;
 
     fun assetPath(language: AppLanguage, voice: RacerVoice) =
-        "voice/${language.code}/trail_${name.lowercase()}_${voice.ordinal}.ogg"
+        "voice/${language.code}/trail_${name.lowercase()}_${voice.track(language)}.ogg"
 }
 
 /**

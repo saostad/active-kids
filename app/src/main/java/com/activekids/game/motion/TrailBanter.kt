@@ -6,6 +6,21 @@ import com.activekids.settings.AppSettings
 import kotlin.math.abs
 import kotlin.random.Random
 
+internal val TrailCharacter.racerVoice get() = when (this) {
+    TrailCharacter.DASH -> RacerVoice.JETT
+    TrailCharacter.VOLT -> RacerVoice.EVERLY
+    TrailCharacter.NOVA -> RacerVoice.SAKURA
+    TrailCharacter.BLAZE -> RacerVoice.MICAH
+    TrailCharacter.ORBIT -> RacerVoice.ZOEY
+    TrailCharacter.PIP -> RacerVoice.FENNICK
+    TrailCharacter.EMBER -> RacerVoice.MORGANA
+    TrailCharacter.NORI -> RacerVoice.TOBY
+    TrailCharacter.LUMI -> RacerVoice.FAIRY
+    TrailCharacter.ECHO -> RacerVoice.ALFIE
+    TrailCharacter.PEBBLE -> RacerVoice.ELODIE
+    TrailCharacter.KITE -> RacerVoice.LOTTIE
+}
+
 /** One shared voice on the TV. Follow actual pairs, since a change of rank can also be a dropout. */
 internal class TrailBanter(settings: AppSettings, flying: Boolean, seed: Int) {
     private val quietMs = settings.mechanics.runnerChatSeconds * 1000L
@@ -85,12 +100,7 @@ internal class TrailBanter(settings: AppSettings, flying: Boolean, seed: Int) {
         // Consume crossings during the cooldown, without queuing a joke for an old event.
         if (racingMs < nextMs) return
         val speaker = hit?.takeIf { it.racing } ?: passer ?: return
-        val voice = when (speaker.character) {
-            TrailCharacter.DASH, TrailCharacter.BLAZE, TrailCharacter.PIP,
-            TrailCharacter.NORI, TrailCharacter.ECHO, TrailCharacter.PEBBLE -> RacerVoice.COMET
-            else -> RacerVoice.SPARK
-        }
         val lines = if (speaker === hit) hits else passes
-        if (lines.play(voice)) nextMs = racingMs + quietMs
+        if (lines.play(speaker.character.racerVoice)) nextMs = racingMs + quietMs
     }
 }

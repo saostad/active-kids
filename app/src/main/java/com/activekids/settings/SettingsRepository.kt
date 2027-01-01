@@ -89,7 +89,10 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             voiceCoachOn = readBool(KEY_VOICE_COACH, AppSettings().voiceCoachOn),
             exitGestureEnabled = readBool(KEY_EXIT_GESTURE_ENABLED, AppSettings().exitGestureEnabled),
             mechanics = GameMechanics().let { defaults ->
-                defaults.copy(runnerAutoSpring = readBool("runnerAutoSpring", defaults.runnerAutoSpring))
+                defaults.copy(
+                    runnerAutoSpring = readBool("runnerAutoSpring", defaults.runnerAutoSpring),
+                    racerLanguage = readEnum(KEY_RACER_LANGUAGE, defaults.racerLanguage),
+                )
             },
             zombieManualReload = readBool("zombieManualReload", AppSettings().zombieManualReload),
             zombieTrackingTimeoutEnabled = readBool("zombieTrackingTimeoutEnabled", AppSettings().zombieTrackingTimeoutEnabled),
@@ -177,6 +180,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
             .putBoolean(KEY_SOUND, s.soundOn)
             .putBoolean(KEY_MUSIC, s.musicOn)
             .putString(KEY_SOUNDTRACK, s.soundtrack.name)
+            .putString(KEY_RACER_LANGUAGE, s.mechanics.racerLanguage.name)
             .putBoolean(KEY_VOICE_COACH, s.voiceCoachOn)
             .putBoolean(KEY_EXIT_GESTURE_ENABLED, s.exitGestureEnabled)
             .putBoolean("runnerAutoSpring", s.mechanics.runnerAutoSpring)
@@ -267,6 +271,7 @@ class SettingsRepository(context: Context, private val notices: NoticeCenter) {
         const val KEY_SOUND = "soundOn"
         const val KEY_MUSIC = "musicOn"
         const val KEY_SOUNDTRACK = "soundtrack"
+        const val KEY_RACER_LANGUAGE = "racerLanguage"
         const val KEY_VOICE_COACH = "voiceCoachOn"
         const val KEY_EXIT_GESTURE_ENABLED = "exitGestureEnabled"
         const val KEY_PLAY_FULL_ROUND = "playFullRound"

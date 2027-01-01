@@ -4,6 +4,7 @@ import com.activekids.audio.RacerLine
 import com.activekids.audio.RacerVoice
 import com.activekids.i18n.AppLanguage
 import com.activekids.settings.AppSettings
+import com.activekids.settings.RacerLanguage
 import com.activekids.settings.SettingSpecs
 import org.junit.Assert.*
 import org.junit.Test
@@ -40,7 +41,7 @@ class TrailBanterTest {
             friend.distance = 55f
             tick()
             assertTrue(calls.single().first.name.startsWith("PASS_"))
-            assertEquals(RacerVoice.SPARK, calls.single().second)
+            assertEquals(friend.character.racerVoice, calls.single().second)
             me.distance = 80f
             tick()
             repeat(400) { tick() }
@@ -67,7 +68,7 @@ class TrailBanterTest {
         val b = Rider(1, 20f)
         val places = listOf(a, b)
         val lines = mutableListOf<RacerLine>()
-        chat.speak = { line, voice -> assertEquals(RacerVoice.COMET, voice); lines.add(line) }
+        chat.speak = { line, voice -> assertEquals(RacerVoice.JETT, voice); lines.add(line) }
         chat.afterStep(places, 0, false)
         val gap = rules.mechanics.runnerChatSeconds * 1000L
         a.distance = 60f
@@ -106,11 +107,43 @@ class TrailBanterTest {
         val b = Rider(1, 15f)
         muted.hit(a, b)
         muted.afterStep(listOf(a,b), 2000, false)
-        val paths = mutableSetOf<String>()
-        for (language in AppLanguage.entries) for (line in RacerLine.entries) for (voice in RacerVoice.entries) {
-            val path = line.assetPath(language, voice)
-            assertTrue(paths.add(path))
-            assertEquals("OggS", File("src/main/assets", path).inputStream().use { String(it.readNBytes(4)) })
+        assertEquals(RacerVoice.entries.toSet(), TrailCharacter.entries.map { it.racerVoice }.toSet())
+        for (language in AppLanguage.entries) for (line in RacerLine.entries) {
+            val paths = TrailCharacter.entries.map { line.assetPath(language, it.racerVoice) }.distinct()
+            assertEquals(if (language == AppLanguage.ENGLISH) 12 else 2, paths.size)
+            for (path in paths) {
+                assertEquals("OggS", File("src/main/assets", path).inputStream().use { String(it.readNBytes(4)) })
+            }
+        }
+    }
+
+    @Test fun realPassesCycleThroughTheWholeSetBeforeAnyPhraseRepeats() {
+        val chat = TrailBanter(rules, false, 22)
+        val a = Rider(0, 10f)
+        val b = Rider(1, 0f)
+        val lines = mutableListOf<RacerLine>()
+        chat.speak = { line, _ -> lines.add(line) }
+        val expected = RacerLine.entries.filter { it.name.startsWith("PASS_") }.toSet()
+        val racers = listOf(a, b)
+        chat.afterStep(racers, 0, false)
+        repeat(expected.size * 2) { i ->
+            racers[(i + 1) % racers.size].distance += 20f
+            chat.afterStep(racers, (i + 1) * rules.mechanics.runnerChatSeconds * 1000L, false)
+        }
+        assertEquals(13, expected.size)
+        assertEquals(expected, lines.take(expected.size).toSet())
+        assertEquals(expected, lines.drop(expected.size).toSet())
+        assertTrue(lines.zipWithNext().all { it.first != it.second })
+    }
+
+    @Test fun languageSelectionOnlyAffectsRacersAndFollowsTheChosenPattern() {
+        val fa = AppLanguage.PERSIAN
+        val en = AppLanguage.ENGLISH
+        for (language in AppLanguage.entries) {
+            assertEquals(language, RacerLanguage.APP.language(language, 3))
+            assertEquals(en, RacerLanguage.ENGLISH.language(language, 3))
+            assertEquals(fa, RacerLanguage.PERSIAN.language(language, 3))
+            assertEquals(listOf(en, en, fa, en, en, fa), List(6) { RacerLanguage.MIXED.language(language, it) })
         }
     }
 }

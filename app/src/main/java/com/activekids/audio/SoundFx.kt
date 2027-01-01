@@ -18,6 +18,7 @@ import com.activekids.i18n.AppLocale
 import com.activekids.i18n.AppLanguage
 import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
+import com.activekids.settings.RacerLanguage
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -409,6 +410,8 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     @Volatile private var voiceLine = 0
     private var voiceSpeaking = false
     private var speakingRacer = false
+    private var racerLanguage = RacerLanguage.APP
+    private var racerLines = 0
     private var lastVoiceAtMs = 0L
     private val music = BackgroundMusic(app, musicAttributes, output, notices)
     private var hasMusic = false
@@ -432,6 +435,10 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
 
     fun configure(settings: AppSettings) {
         output.configure(settings.preferHdmiAudio)
+        if (racerLanguage != settings.mechanics.racerLanguage) {
+            racerLanguage = settings.mechanics.racerLanguage
+            racerLines = 0
+        }
         val newEffectsGain = if (settings.soundOn) settings.effectsVolumePercent / 100f else 0f
         val newImpactLevel = settings.runnerImpactVolumePercent / 100f
         val newFruitImpact = settings.fruitImpactPercent / 100f
@@ -529,8 +536,12 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         speakClip(cue.assetPath(AppLocale.current), interrupt, minGapMs, allowDuringPause, racer = false)
     }
 
-    internal fun speakRacer(line: RacerLine, voice: RacerVoice): Boolean =
-        speakClip(line.assetPath(AppLocale.current, voice), false, 0L, false, racer = true)
+    internal fun speakRacer(line: RacerLine, voice: RacerVoice): Boolean {
+        val language = racerLanguage.language(AppLocale.current, racerLines)
+        if (!speakClip(line.assetPath(language, voice), false, 0L, false, racer = true)) return false
+        racerLines++
+        return true
+    }
 
     private fun speakClip(path: String, interrupt: Boolean, minGapMs: Long, allowDuringPause: Boolean, racer: Boolean): Boolean {
         if (voiceGain <= 0f || !foreground) return false
@@ -870,6 +881,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     }
 
     fun stopRound() {
+        racerLines = 0
         flightAudio?.close()
         flightAudio = null
         flightFailed = false

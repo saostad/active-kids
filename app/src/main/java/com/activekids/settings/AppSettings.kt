@@ -6,6 +6,16 @@ import com.activekids.i18n.tr
 import java.util.Locale
 import kotlin.math.roundToInt
 
+enum class RacerLanguage(private val en: String, private val fa: String, private vararg val cycle: AppLanguage) {
+    APP("App language", "زبان برنامه"),
+    ENGLISH("English", "انگلیسی", AppLanguage.ENGLISH),
+    PERSIAN("Persian", "فارسی", AppLanguage.PERSIAN),
+    MIXED("2 English, 1 Persian", "۲ انگلیسی، ۱ فارسی", AppLanguage.ENGLISH, AppLanguage.ENGLISH, AppLanguage.PERSIAN);
+
+    val label get() = tr(en, fa)
+    fun language(app: AppLanguage, spoken: Int) = if (this == APP) app else cycle[spoken.mod(cycle.size)]
+}
+
 enum class Soundtrack(private val en: String, private val fa: String) {
     APP("App language", "زبان برنامه"),
     PERSIAN("Persian", "فارسی"),
@@ -151,6 +161,7 @@ data class DawnSettings(
 data class GameMechanics(
     val zoneSetbackPercent: Int = 0,
     val runnerChatSeconds: Int = 5,
+    val racerLanguage: RacerLanguage = RacerLanguage.APP,
     val runnerPassMarginMs: Int = 30,
     val dawn: DawnSettings = DawnSettings(),
     val pearl: PearlSettings = PearlSettings(),

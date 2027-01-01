@@ -64,6 +64,7 @@ import com.activekids.settings.PoseModel
 import com.activekids.settings.Processor
 import com.activekids.settings.SettingSectionSpec
 import com.activekids.settings.Soundtrack
+import com.activekids.settings.RacerLanguage
 import com.activekids.settings.SettingSpecs
 import com.activekids.settings.SettingsRepository
 import com.activekids.settings.StatsPeriod
@@ -519,6 +520,12 @@ fun SettingsScreen(repo: SettingsRepository, playStats: PlayStatsRepository, flo
                             selected = s.language,
                             name = { it.nativeName },
                         ) { lang -> update { it.copy(language = lang) } }
+                    }
+                    item("racerLanguage") {
+                        ChoiceRow(
+                            tr("Trail Dash voices", "زبان کل‌کل مسیر دویدن"),
+                            RacerLanguage.entries, s.mechanics.racerLanguage, { it.label },
+                        ) { choice -> update { it.copy(mechanics = it.mechanics.copy(racerLanguage = choice)) } }
                     }
                     item { SwitchRow(tr("Show camera picture", "نمایش تصویر دوربین"), s.showCameraPicture) { v -> update { it.copy(showCameraPicture = v) } } }
                     if (s.showCameraPicture) {
