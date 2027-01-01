@@ -1,7 +1,6 @@
 package com.activekids.game.motion
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
@@ -14,7 +13,6 @@ import android.graphics.Typeface
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withRotation
 import androidx.core.graphics.withSave
-import androidx.core.graphics.withScale
 import com.activekids.R
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
@@ -37,65 +35,6 @@ import java.util.concurrent.CompletableFuture
 import kotlin.math.atan2
 import kotlin.math.roundToInt
 import kotlin.math.sin
-
-/** Blender-rendered walker sheets (tools/blender/render_zombie_walker.sh): one row per costume. */
-internal class StreetZombieArt private constructor(
-    private val walkSheet: Int, private val defeatSheetId: Int, private val costumes: Int,
-) {
-    private var sheet: Bitmap? = null
-    private var defeatSheet: Bitmap? = null
-    private val src = Rect()
-    private val dst = RectF()
-    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-
-    /** [stagger] in 0..1 blends from the walk cycle into the arms-up hit recoil. */
-    fun draw(canvas: Canvas, context: Context?, cx: Float, feet: Float, height: Float, costume: Int, age: Long,
-             alpha: Int = 255, widthScale: Float = 1f, stagger: Float = 0f) {
-        val resources = context?.resources ?: return
-        val bitmap = sheet ?: BitmapFactory.decodeResource(resources, walkSheet).also { sheet = it }
-        val recoil = (stagger.coerceIn(0f, 1f) * STAGGER_FRAMES).roundToInt()
-        val frame = if (recoil > 0) WALK_FRAMES + recoil - 1 else ((age / WALK_FRAME_MS) % WALK_FRAMES).toInt()
-        val width = bitmap.width / COLUMNS
-        val row = bitmap.height / costumes
-        val costumeRow = costume.mod(costumes)
-        src.set(frame * width, costumeRow * row, (frame + 1) * width, (costumeRow + 1) * row)
-        val half = height * width / row / 2 * widthScale
-        val sole = height * (269 - SHOE_ROW[frame]) / 270f
-        dst.set(cx - half, feet - height + sole, cx + half, feet + sole)
-        paint.alpha = alpha
-        canvas.drawBitmap(bitmap, src, dst, paint)
-    }
-
-    /** Topple animation from zombie_defeat.webp; [progress] in 0..1 runs through its frames. */
-    fun drawDefeat(canvas: Canvas, context: Context?, cx: Float, feet: Float, height: Float, costume: Int,
-                   progress: Float, alpha: Int, widthScale: Float, mirrored: Boolean) {
-        val resources = context?.resources ?: return
-        val bitmap = defeatSheet ?: BitmapFactory.decodeResource(resources, defeatSheetId).also { defeatSheet = it }
-        val frame = (progress.coerceIn(0f, 1f) * DEFEAT_FRAMES).toInt().coerceAtMost(DEFEAT_FRAMES - 1)
-        val width = bitmap.width / DEFEAT_FRAMES
-        val row = bitmap.height / costumes
-        val costumeRow = costume.mod(costumes)
-        src.set(frame * width, costumeRow * row, (frame + 1) * width, (costumeRow + 1) * row)
-        val half = height * width / row / 2 * widthScale
-        dst.set(cx - half, feet - height, cx + half, feet)
-        paint.alpha = alpha
-        canvas.withScale(if (mirrored) -1f else 1f, 1f, cx, feet) { drawBitmap(bitmap, src, dst, paint) }
-    }
-
-    companion object {
-        // Last opaque shoe pixel in each 270px walk/recoil cell of both Blender atlases.
-        private val SHOE_ROW = intArrayOf(260, 259, 257, 256, 257, 259, 260, 259, 257, 256, 257, 259, 257, 257, 258, 258)
-        private const val WALK_FRAMES = 12
-        private const val STAGGER_FRAMES = 4
-        private const val COLUMNS = WALK_FRAMES + STAGGER_FRAMES
-        /** One full shamble (two steps) lasts WALK_FRAMES * WALK_FRAME_MS. */
-        private const val WALK_FRAME_MS = 85L
-        private const val DEFEAT_FRAMES = 6
-        val STREET = StreetZombieArt(R.drawable.zombie_walk, R.drawable.zombie_defeat, costumes = 6)
-        /** Level 2 hotel staff: bellhop and chef. */
-        val HALL = StreetZombieArt(R.drawable.zombie_hall_walk, R.drawable.zombie_hall_defeat, costumes = 2)
-    }
-}
 
 internal class ZombieStreetGame(
     settings: AppSettings, sound: SoundFx, private val context: Context?, chapter: Chapter? = null,
@@ -163,8 +102,8 @@ internal class ZombieStreetGame(
             if (market) MarketAisles(resources, camera) else RoofBridge(resources, camera)
         }
     }
-    private fun zombieArt(walker: StreetWalker) =
-        if (walker.costume >= 6) StreetZombieArt.HALL else StreetZombieArt.STREET
+    private val actors = context?.let { StreetZombieArt(it.resources, chapter) }
+    private val animation = StreetAnimation(settings)
     private val bounds = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val mint = 0xFFB5FFF1.toInt()
@@ -231,7 +170,7 @@ internal class ZombieStreetGame(
     }
 
     override fun readyToPlay(poses: Map<Int, MotionPose>): Boolean {
-        if (walkway?.isDone == false || groceries?.ready == false) return false
+        if (walkway?.isDone == false || groceries?.ready == false || actors?.ready == false) return false
         // Report a failed texture decode through the engine before allowing play.
         walkway?.join()
         val pose = poses[0]
@@ -253,7 +192,7 @@ internal class ZombieStreetGame(
     }
 
     override fun updatePlay(dtMs: Long, poses: Map<Int, MotionPose>): Boolean {
-        fallen.removeAll { street.now - it.goneAt >= FALL_MS + FALLEN_FADE_MS }
+        fallen.removeAll { street.now - it.goneAt >= animation.fallMs + FALLEN_FADE_MS }
         val pose = poses.getValue(0)
         val stanceX = (legX(pose.leftLeg, pose.hipCenter) + legX(pose.rightLeg, pose.hipCenter)) / 2f
         val jumped = reloadJump.update(playTimeMs, dtMs, pose)
@@ -673,16 +612,13 @@ internal class ZombieStreetGame(
         val y = walker.feet(time)
         val h = walker.height(time)
         val warning = walker.arrives - time in 1L..warningMs
-        val tilt = when {
-            walker.staggered(time) -> -12f * walker.side
-            warning -> sin((1f - (walker.arrives - time).toFloat() / warningMs) * Math.PI).toFloat() * 14f * walker.side
-            else -> 0f
-        }
         val width = walker.role.bodyWidth
-        val age = (time - walker.born) * if (walker.role == StreetRole.RUNNER) 2 else 1
-        canvas.withRotation(tilt, x, y) {
-            drawWalkerSprite(this, walker, x, y, h, age, alpha, width, time)
-        }
+        // The warning stays upright and the cast catches its balance with a step. Tilting the
+        // entire bitmap used to move the feet and shadow away from the target's actual lane.
+        val halfShadow = h * (.26f + .05f * walker.stagger(time)) * width
+        paint.color = Color.argb(alpha * 3 / 5, 0x10, 0x1B, 0x29)
+        canvas.drawOval(x - halfShadow, y - h * .04f, x + halfShadow, y + h * .04f, paint)
+        actors?.draw(canvas, walker.costume, animation.frame(walker, time), x, y, h, width, alpha, walker.faceInward)
         if (alpha == 255 && time < walker.arrives && (warning || walker.role != StreetRole.WALKER)) {
             // The "!" warning always shows; the enemy-type names only introduce the first few of each kind,
             // after which a heavy just shows its remaining hits once it has been damaged.
@@ -703,23 +639,18 @@ internal class ZombieStreetGame(
     private fun drawFallen(canvas: Canvas, walker: StreetWalker, now: Long) {
         val since = now - walker.goneAt
         val at = walker.goneAt
-        val h = walker.height(at)
-        val x = walker.x(at)
-        val y = walker.feet(at)
-        val fade = 1f - ((since - FALL_MS).toFloat() / FALLEN_FADE_MS).coerceIn(0f, 1f)
+        val feet = walker.feet(at)
+        val scale = animation.fallScale(since, feet, camera.horizon, HUD_TOP)
+        val h = walker.height(at) * scale
+        val x = StreetAim.CENTER + (walker.x(at) - StreetAim.CENTER) * scale
+        val y = camera.horizon + (feet - camera.horizon) * scale
+        val fade = 1f - ((since - animation.fallMs).toFloat() / FALLEN_FADE_MS).coerceIn(0f, 1f)
         paint.color = Color.argb((0x99 * fade).toInt(), 0x10, 0x1B, 0x29)
-        canvas.drawOval(x - h * .5f, y - h * .06f, x + h * .5f, y + h * .06f, paint)
         val width = walker.role.bodyWidth
-        zombieArt(walker).drawDefeat(canvas, context, x, y, h, walker.costume, since.toFloat() / FALL_MS,
-            (255 * fade).toInt(), width, mirrored = walker.id % 2 == 1)
-    }
-
-    private fun drawWalkerSprite(canvas: Canvas, walker: StreetWalker, x: Float, y: Float, h: Float,
-                                 animationAge: Long, alpha: Int, bodyWidth: Float, animationTime: Long) {
-        paint.color = 0x99101B29.toInt()
-        canvas.drawOval(x - h * .35f, y - h * .055f, x + h * .35f, y + h * .055f, paint)
-        zombieArt(walker).draw(canvas, context, x, y, h, walker.costume, animationAge + walker.id * 170L, alpha,
-            bodyWidth, walker.stagger(animationTime))
+        val halfShadow = h * width * (.26f + .2f * (since.toFloat() / animation.fallMs).coerceIn(0f, 1f))
+        canvas.drawOval(x - halfShadow, y - h * .05f, x + halfShadow, y + h * .05f, paint)
+        actors?.draw(canvas, walker.costume, animation.fallFrame(since), x, y, h,
+            width, (255 * fade).toInt(), mirror = walker.faceInward)
     }
 
     private fun drawSupply(canvas: Canvas) {
@@ -792,7 +723,7 @@ internal class ZombieStreetGame(
     }
 
     private fun drawCombatHud(canvas: Canvas) {
-        ArcadeArt.drawGlassPill(canvas, 40f, 900f, 470f, 1050f, 26f, 0xDC141C24.toInt(), mint, 3f)
+        ArcadeArt.drawGlassPill(canvas, 40f, HUD_TOP, 470f, 1050f, 26f, 0xDC141C24.toInt(), mint, 3f)
         val shell = art.shell
         for (slot in 0..1) {
             val loaded = slot < ammo.loaded
@@ -831,7 +762,7 @@ internal class ZombieStreetGame(
             display(canvas, title, 1620f, 1004f, 48f, titleColor)
             return
         }
-        ArcadeArt.drawGlassPill(canvas, 1360f, 900f, 1880f, 1050f, 26f, 0xDC141C24.toInt(),
+        ArcadeArt.drawGlassPill(canvas, 1360f, HUD_TOP, 1880f, 1050f, 26f, 0xDC141C24.toInt(),
             if (titleColor == Color.WHITE) 0x99B5FFF1.toInt() else titleColor, 3f)
         display(canvas, title, 1620f, 976f, 54f, titleColor)
         val detailLocalized = AppLocale.digits(detail)
@@ -940,8 +871,7 @@ internal class ZombieStreetGame(
     }
 
     private companion object {
-        /** Topple animation length, then how long the fallen body takes to fade away. */
-        const val FALL_MS = 480L
+        const val HUD_TOP = 900f
         const val FALLEN_FADE_MS = 420L
         /** Hand-trail length, floor-ring radius and edge-shade width, in game pixels. */
         const val MAX_TRAIL_POINTS = 9
@@ -949,6 +879,9 @@ internal class ZombieStreetGame(
         const val EDGE_SHADE = 240f
     }
 }
+
+// Keep asymmetric props on the same side from approach to impact. Fall toward the lane centre.
+private val StreetWalker.faceInward get() = side > 0 || (side == 0 && id % 2 == 1)
 
 private val StreetRole.bodyWidth get() = when (this) {
     StreetRole.HEAVY -> 1.38f

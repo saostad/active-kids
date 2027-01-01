@@ -223,3 +223,14 @@ The built-in ImageGen tool created `app/src/main/res/drawable-nodpi/piano_concer
 The built-in ImageGen tool created `app/src/main/assets/sega_covers/sky_relay.webp` with this prompt.
 
 > Original vertical retro arcade cartridge cover, portrait 3:4 borderless full-bleed, deluxe pixel art poster. Bold custom chunky cream & lemon-yellow 16-bit lettering with a dark navy drop shadow at the very top spelling exactly 'SKY RELAY' on two lines. No other text anywhere. A little original orange space courier leaps between floating grassy rock islands above a sea of fluffy coral clouds at sunset. Big round tangerine pressure helmet with a clean unbroken reflective cyan glass visor (no face or eyes), ivory stripe, compact orange flightsuit, dark navy boots, teal jet pack, a long scarlet scarf flying behind, dynamic joyful jumping silhouette. Glowing faceted golden diamond just out of reach. In the distance a soaring luminous cream sun, indigo mountain ridges, turquoise pines, distant floating lighthouse beacon and glowing magenta/purple evening sky. Strong cinematic pixel clusters, crisp intentional stair-stepped edges, luminous sparkles, rich painted 16-bit pixel art with depth and rimlight. Compose like an iconic classic game cover, no brands, borders, badges or recognizable characters. Highly legible title centered, no added letters besides SKY RELAY.
+
+## Ajian Motion 6.5 in Zombie Street
+
+The [Ajian motion tracks](https://github.com/Ajian-Motion/ajian-motion/tree/f2fcfedcf6abe4a17a82ee0635134a606dac328e/Motions)
+`move/firstwalk`, `move/longStep`, `move/naturalRun` and `regain/CatchFromRush14` supply
+joint rotations and weight shifts for our original rigs. The offline art build adapts their
+timing and limb poses, adds recoil and falls, and renders transparent sheets. No Ajian
+character, viewer or inference runtime ships with the game.
+
+Copyright (c) 2026 Ajian Motion contributors. The [MIT license](app/src/main/assets/zombie_street/Ajian-Motion-LICENSE.txt)
+is included in the APK.

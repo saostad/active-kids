@@ -73,12 +73,16 @@ internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, v
 
     fun depart(at: Long) { goneAt = at }
 
-    fun staggered(at: Long) = at in born until staggerUntil
+    fun staggered(at: Long) = at in staggerStart until staggerUntil
+
+    fun recoveryProgress(at: Long) = (at - staggerStart).toFloat() / (staggerUntil - staggerStart).coerceAtLeast(1L)
+
+    fun strideAge(at: Long) = at - staggerUntil
 
     /** Recoil pose strength: snaps back fast, holds, then eases back into the walk before the stagger ends. */
     fun stagger(at: Long): Float {
         if (!staggered(at)) return 0f
-        val p = (at - staggerStart).toFloat() / (staggerUntil - staggerStart).coerceAtLeast(1L)
+        val p = recoveryProgress(at)
         return minOf(1f, p / .2f, (1f - p) / .35f).coerceIn(0f, 1f)
     }
     fun approachRemaining(at: Long) = arrives - maxOf(at, staggerUntil)
@@ -442,9 +446,16 @@ internal class ZombieStreetLogic(
                     StreetRole.SHOPPER -> error("Customers have their own aisle")
                 }
                 val travel = (approachMs / (speed * pace)).toLong() + row * intervalMs / 2
-                // Six visitor rows in the street atlas, plus the bellhop and chef in the hall atlas.
+                // Assign the chapter cast without consuming another gameplay random number.
+                // The bridge starts with a power operator, then two walkers per runner.
+                // Rotate the ordinary workers so small waves also show the whole crew.
                 val costume = when {
-                    !indoors && !rooftop -> visitors[position % visitors.size]
+                    rooftop && role == StreetRole.HEAVY -> 8
+                    rooftop && role == StreetRole.RUNNER -> 9 + (wave - 1 + position / 3) % 2
+                    rooftop -> 11 + (position - 1 - position / 3 + wave - 1) % 5
+                    market && role == StreetRole.HEAVY -> 23
+                    market -> 16 + (position + wave - 1) % 7
+                    !indoors -> visitors[position % visitors.size]
                     role == StreetRole.RUNNER -> 6
                     role == StreetRole.HEAVY -> 7
                     else -> visitors[maxOf(0, position - 1) % visitors.size]

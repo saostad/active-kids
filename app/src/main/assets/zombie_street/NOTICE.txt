@@ -5,3 +5,10 @@ Source repository: https://github.com/googlefonts/bangers (via https://github.co
 Copyright 2010 The Bangers Project Authors
 - Bangers-Regular.ttf  (unmodified)
 - Bangers-OFL.txt      (full license text)
+
+2. Ajian Motion 6.5 (MIT)
+Copyright (c) 2026 Ajian Motion contributors
+https://github.com/Ajian-Motion/ajian-motion/tree/f2fcfedcf6abe4a17a82ee0635134a606dac328e
+The original Active Kids zombie models use retargeted movement from firstwalk, longStep,
+naturalRun and CatchFromRush14. The AC02 character and viewer are not included.
+See Ajian-Motion-LICENSE.txt for the license.

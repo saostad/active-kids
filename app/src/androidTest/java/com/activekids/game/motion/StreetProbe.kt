@@ -34,6 +34,13 @@ internal class StreetProbe(private val context: Context, private val canvas: Can
                 try {
                     check(game.chapter == Chapter.HALL)
                     val street = game.level.innerGame as ZombieStreetGame
+                    // Do not spend camera samples on scene decoding. Start the trace on the first playable tick.
+                    val still = listOf(pose(0, false, 0))
+                    val deadline = SystemClock.elapsedRealtime() + 30_000
+                    do {
+                        game.update(0L, still, view, settings)
+                        check(SystemClock.elapsedRealtime() < deadline) { "Hall art did not load" }
+                    } while (game.preparingScene || game.summary().phase == "Waiting for player")
                     var last = street.lastShotForSim
                     var count = 0
                     repeat(13) { i ->
@@ -67,6 +74,45 @@ internal class StreetProbe(private val context: Context, private val canvas: Can
                 }
             }
         report.appendLine("Hall kicks: $shots shots for 48 kicks, no delayed shots on landing.")
+    }
+
+    /** Let the cast reach kicking range. Short replays use real hit windows, including a second kick. */
+    fun recordCloseKicks(report: StringBuilder) {
+        val settings = AppSettings(maxPlayers = 1, soundOn = false, musicOn = false, countdownSeconds = 0,
+            zombieApproachSeconds = 5f, zombieIntervalSeconds = 2.3f, zombieFinalSpeed = 1f)
+        for (number in 1..4) {
+            val game = kind.create(settings, context.app.sound, context = context, startLevel = number) as GameCampaign
+            try {
+                val folder = File(context.cacheDir, "close/$number")
+                check(folder.isDirectory || folder.mkdirs())
+                val street = game.level.innerGame as ZombieStreetGame
+                val deadline = SystemClock.elapsedRealtime() + 30_000
+                do {
+                    game.update(0L, listOf(pose(0, false, 0)), transform, settings)
+                    check(SystemClock.elapsedRealtime() < deadline) { "Chapter $number did not load" }
+                } while (game.preparingScene || game.summary().phase == "Waiting for player")
+                var lastKick = -30
+                var kicks = 0
+                repeat(330) { tick ->
+                    val ms = tick * 1000L / 30
+                    if (street.simulateCloseKick && tick - lastKick >= 24) {
+                        lastKick = tick
+                        kicks++
+                    }
+                    val pose = pose(street.targetZone - 4, tick - lastKick < 8, ms)
+                    game.update((tick + 1) * 1000L / 30 - ms, listOf(pose), transform, settings)
+                    bitmap.eraseColor(0xff233243.toInt())
+                    game.draw(canvas)
+                    File(folder, "frame-$tick.jpg").outputStream().use {
+                        check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it))
+                    }
+                }
+                report.appendLine("Street chapter $number, $kicks kicks, score ${game.summary().scores.single()}")
+                check(game.summary().scores.single() > 0 && kicks > 1)
+            } finally {
+                game.release()
+            }
+        }
     }
 
     /** Sample the edges and the floor, away from walkers, aiming cues and the HUD. */

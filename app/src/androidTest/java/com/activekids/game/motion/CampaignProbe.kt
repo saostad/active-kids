@@ -32,6 +32,10 @@ internal class CampaignProbe(private val context: Context) {
 
     fun run(spec: String, report: StringBuilder) {
         try {
+            if (spec == "street-close") {
+                StreetProbe(context, canvas, bitmap).recordCloseKicks(report)
+                return
+            }
             if (spec == "hall-kicks") {
                 StreetProbe(context, canvas, bitmap).checkKicks(report)
                 return

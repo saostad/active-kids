@@ -6,6 +6,7 @@ import android.graphics.ImageDecoder
 import android.graphics.Rect
 import com.activekids.ActiveKidsApp
 import com.activekids.R
+import com.activekids.game.motion.StreetAnimation
 import com.activekids.game.motion.TrailStage
 import com.activekids.i18n.tr
 import java.util.concurrent.atomic.AtomicReferenceArray
@@ -65,7 +66,8 @@ internal class MenuPreviewAssets(private val app: ActiveKidsApp) {
         val bitmap = try {
             when (kind) {
                 GameKind.TRAIL_DASH -> asset("trail_dash/runner_dash.webp")
-                GameKind.ZOMBIE_STREET -> firstFrame(ImageDecoder.createSource(app.resources, R.drawable.zombie_walk), 16, 6)
+                GameKind.ZOMBIE_STREET -> firstFrame(ImageDecoder.createSource(app.resources, R.drawable.zombie_spikes),
+                    StreetAnimation.COLUMNS, StreetAnimation.ROWS)
                 GameKind.DUCK_POND -> firstFrame(ImageDecoder.createSource(app.resources, R.drawable.duck_pond_mallard), 4, 2)
                 GameKind.COASTER_RUSH -> asset("coaster_rush/coaster.webp")
                 GameKind.FRUIT_NINJA -> asset("fruit_punch/fruit_pineapple.webp")

@@ -10,19 +10,19 @@ import os
 import sys
 
 import bpy
-from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kit import blob, box, capsule, joint, light, material, ortho_camera, render, reset_scene, use_outline  # noqa: E402
+
+from zombie_crew import equip, outfits
+from zombie_motion import FALL, HIT, WALK, Motion
 
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = os.path.abspath(ARGS[0] if ARGS else "zombie_frames")
 STILL = int(ARGS[ARGS.index("--still") + 1]) if "--still" in ARGS else None
 ONLY = int(ARGS[ARGS.index("--only") + 1]) if "--only" in ARGS else None
 FRAME_W, FRAME_H = 180, 270
-WALK_FRAMES = 12
-STAGGER_FRAMES = 4
-DEFEAT_FRAMES = 6
+
 
 # skin, shirt, pants, shoes, hair, hair style, accent
 COSTUMES = [
@@ -36,7 +36,7 @@ COSTUMES = [
     ((.50, .66, .40), (.55, .10, .14), (.10, .10, .12), (.10, .08, .08), (.55, .10, .14), "pillbox", (.95, .76, .25)),
     ((.52, .68, .44), (.93, .93, .90), (.30, .30, .34), (.15, .13, .12), (.97, .97, .95), "toque", (.20, .30, .55)),
 ]
-STREET_COSTUMES = 6
+COSTUMES.extend(outfits())
 
 
 def build(costume):
@@ -51,7 +51,7 @@ def build(costume):
     hair = material("Hair", hair_c, .7)
     accent = material("Accent", accent_c, .6)
     eye_white = material("EyeWhite", (.93, .95, .85), .25)
-    pupil = material("Pupil", (.9, .85, .2), .3, emission=(1, .82, .15))
+    pupil = material("Pupil", (1, .78, .05), .4, emission=(1, .58, .025))
     mouth = material("Mouth", (.12, .03, .04), .6)
     tooth = material("Tooth", (.95, .93, .80), .4)
 
@@ -60,6 +60,8 @@ def build(costume):
     neck = joint("neck", (0, 0, 1.32), chest)
     joints = {"hips": hips, "chest": chest, "neck": neck}
 
+    rubber = material("Rubber", (.042, .035, .048), .8)
+    tape = material("ReflectiveTape", (.68, .81, .93), .25, emission=(.21, .26, .33))
     # Legs
     for side, name in ((-1, "L"), (1, "R")):
         thigh = joint(f"thigh.{name}", (side * .12, 0, .84), hips)
@@ -67,7 +69,21 @@ def build(costume):
         capsule(f"Thigh.{name}", (side * .12, 0, .84), (side * .13, 0, .47), .095, pants, thigh)
         capsule(f"Shin.{name}", (side * .13, 0, .47), (side * .135, .01, .13), .08, pants, knee)
         capsule(f"Ankle.{name}", (side * .135, .01, .2), (side * .135, .01, .1), .055, skin, knee)
-        box(f"Shoe.{name}", (side * .14, -.06, .055), (.16, .30, .11), shoe, knee, bevel=.05)
+        ankle = joint(f"ankle.{name}", (side * .135, .01, .13), knee)
+        joints[f"ankle.{name}"] = ankle
+        box(f"Shoe.{name}", (side * .14, -.06, .078), (.175, .32, .125), shoe, ankle, bevel=.052)
+        box(f"Sole.{name}", (side * .14, -.06, .022), (.19, .33, .045), rubber, ankle, bevel=.022, outline=0)
+        if 8 <= costume < 16:
+            # A bright cuff above the ankle breaks up the silhouette on the midnight deck.
+            capsule("Reflector", (side*.134, .009, .207), (side*.134, .009, .232),
+                    .088, tape, knee, outline=0)
+            box("Kneepad", (side*.13, -.081, .472), (.14, .061, .121), rubber, knee, bevel=.028, outline=.007)
+            box("KneeTab", (side*.13, -.115, .473), (.095, .017, .034), accent, knee, bevel=.008, outline=0)
+        if costume >= 8:
+            box("Midsole", (side*.14, -.063, .046), (.187, .33, .03), tape, ankle, bevel=.013, outline=0)
+        for y in (-.11, -.065):
+            capsule(f"Lace.{name}", (side*.14-.052, y, .138), (side*.14+.052, y, .138),
+                    .009, accent, ankle, outline=0)
         joints[f"thigh.{name}"], joints[f"knee.{name}"] = thigh, knee
     box("Pelvis", (0, 0, .86), (.42, .27, .2), pants, hips, bevel=.08)
 
@@ -78,6 +94,12 @@ def build(costume):
     blob("Tear2", (-.13, -.155, 1.16), (.05, .012, .07), shirt_dark, chest, outline=0)
     box("Patch", (-.12, -.157, 1.0), (.10, .01, .09), accent, chest, bevel=.01, outline=0)
     capsule("Collar", (-.12, -.11, 1.31), (.12, -.11, 1.31), .035, shirt_dark, chest, outline=0)
+
+    box("Belt", (0, -.012, .87), (.442, .29, .057), shoe, hips, bevel=.024, outline=0)
+    box("Buckle", (0, -.165, .87), (.11, .026, .078), accent, hips, bevel=.012, outline=0)
+    for i in range(3):
+        x = -.16 + i * .04
+        capsule("PatchStitch", (x, -.17, .97), (x+.01, -.17, .99), .006, shirt_dark, chest, outline=0)
 
     # Arms reach forward towards the player
     for side, name in ((-1, "L"), (1, "R")):
@@ -105,11 +127,12 @@ def build(costume):
         socket = .105 if side < 0 else .085
         blob(f"Socket{side}", (side * .115, -.245, 1.67), (socket * 1.05, .03, socket), skin_dark, head, outline=0)
         blob(f"Eye{side}", (side * .115, -.262, 1.67), (socket * .85, .03, socket * .82), eye_white, head, outline=0)
-        blob(f"Pupil{side}", (side * .105, -.29, 1.66), (.03, .012, .03), pupil, head, outline=0)
+        blob(f"Pupil{side}", (side * .105, -.29, 1.66), (.04, .017, .039), pupil, head, outline=0)
+        blob(f"Iris{side}", (side*.105, -.306, 1.66), (.014, .009, .022), mouth, head, outline=0)
         capsule(f"Brow{side}", (side * .05, -.275, 1.79 - side * .01), (side * .19, -.25, 1.78 + side * .02),
                 .022, mouth, head, outline=0)
     blob("Nose", (0, -.29, 1.585), (.03, .02, .02), skin_dark, head, outline=0)
-    blob("Mouth", (0, -.235, 1.49), (.11, .03, .045), mouth, head, outline=0)
+    joints["mouth"] = blob("Mouth", (0, -.246, 1.49), (.11, .038, .046), mouth, head, outline=0)
     for i, x in enumerate((-.05, .035)):
         box(f"Tooth{i}", (x, -.262, 1.505), (.035, .012, .03), tooth, head, bevel=.006, outline=0)
     capsule("Stitch", (.15, -.24, 1.82), (.22, -.2, 1.74), .009, mouth, head, outline=0)
@@ -155,6 +178,8 @@ def build(costume):
             capsule(f"Pigtail{side}", (side * .3, .02, 1.72), (side * .36, .05, 1.5), .06, hair, head)
             blob(f"BowWing{side}", (side * .1, -.06, 1.94), (.09, .04, .07), accent, head)
         blob("BowKnot", (0, -.08, 1.93), (.04, .04, .04), accent, head)
+    if costume >= 8:
+        equip(hair_style, head, chest, hips, hair, shirt, accent)
     return joints
 
 
@@ -164,73 +189,49 @@ def lights_and_camera(scene):
     light("Fill", "AREA", (-2.4, -2.6, 1.6), (70, 0, -40), 55, (.55, .7, 1), 3)
     light("RimL", "AREA", (-2, 2.2, 2.6), (-60, 0, -40), 380, (.55, .75, 1), 1.5)
     light("RimR", "AREA", (2, 2.2, 2.6), (-60, 0, 40), 380, (.55, .75, 1), 1.5)
-    ortho_camera(scene, 2.3, (0, 0, 1.06), tilt=12)
+    ortho_camera(scene, 2.42, (0, 0, 1.035), tilt=10)
 
 
-def pose(j, phase, stagger=0.0):
-    """phase in [0, 1) is one full shamble cycle (two steps); stagger in [0, 1] blends in a hit recoil."""
-    s = math.sin(phase * 2 * math.pi)
-    c = math.cos(phase * 2 * math.pi)
-    step = abs(math.sin(phase * 2 * math.pi))
-    r = math.radians
-    j["hips"].location.z = .86 + .025 * (1 - step) - .02 * stagger
-    j["hips"].location.x = .035 * s
-    j["hips"].rotation_euler = (0, r(-5 * s), r(6 * s))
-    j["chest"].rotation_euler = (r(10 - 30 * stagger), r(7 * s - 6 * stagger), r(-8 * s))
-    j["neck"].rotation_euler = (r(-8 + 4 * c - 22 * stagger), r(-12 * s + 14 * stagger), r(5 * c))
-    j["head"].rotation_euler = (r(6 * step), r(10 + 5 * c - 16 * stagger), 0)
-    for side, name in ((-1, "L"), (1, "R")):
-        swing = s * side
-        # Front view: legs swing in depth, the stepping foot lifts and the knee bends.
-        lift = max(0.0, -swing)
-        j[f"thigh.{name}"].rotation_euler = (r(-28 * swing - 10 * lift), 0, r(side * (3 + 6 * stagger)))
-        j[f"knee.{name}"].rotation_euler = (r(42 * lift + 6), 0, 0)
-        reach = side * c
-        j[f"shoulder.{name}"].rotation_euler = (r(-8 + 10 * reach - 55 * stagger), r(side * 10 * stagger),
-                                                 r(side * (-4 - 3 * s + 25 * stagger)))
-        j[f"elbow.{name}"].rotation_euler = (r(-6 - 8 * reach - 35 * stagger), 0, r(side * 6 * c))
-
-
-def pose_defeat(j, t):
-    """t in (0, 1]: knees buckle from the recoil pose, then the body topples sideways onto the street."""
-    pose(j, .25, max(0.0, 1 - t * 2))
-    fall = t ** 1.6
-    r = math.radians
-    j["hips"].location.z = .86 - .58 * fall
-    j["hips"].location.x = -.4 * fall
-    j["hips"].rotation_euler = (r(-10 * fall), r(78 * fall), 0)
-    j["chest"].rotation_euler = (r(18 * fall), r(10 * fall), r(-10 * fall))
-    j["neck"].rotation_euler = (r(10 * fall), r(15 * fall), 0)
-    j["head"].rotation_euler = (r(-10 * fall), r(20 * fall), r(-15 * fall))
-    for side, name in ((-1, "L"), (1, "R")):
-        j[f"thigh.{name}"].rotation_euler = (r(-55 * fall - side * 10 * fall), 0, r(side * 8 * fall))
-        j[f"knee.{name}"].rotation_euler = (r(95 * fall), 0, 0)
-        j[f"shoulder.{name}"].rotation_euler = (r(-20 + 75 * fall), 0, r(side * (20 - 45 * fall)))
-        j[f"elbow.{name}"].rotation_euler = (r(-25 * fall), 0, 0)
+def ground(joints, lift, falling):
+    """Use the supporting sole, then the hip/shoulder on the ground during a fall."""
+    hips = joints["hips"]
+    hips.location.z = .86
+    bpy.context.view_layer.update()
+    meshes = [obj for obj in bpy.context.scene.objects if obj.type == "MESH"]
+    supports = meshes if falling else [obj for obj in meshes if obj.name.startswith("Sole.")]
+    floor = min((obj.matrix_world @ v.co).z for obj in supports for v in obj.data.vertices)
+    hips.location.z += lift - floor
+    if falling:
+        # Follow the centre of the changing silhouette so the square covers the whole fall.
+        edges = [(obj.matrix_world @ v.co).x for obj in meshes for v in obj.data.vertices]
+        hips.location.x -= (min(edges) + max(edges)) / 2
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
+    motion = Motion(OUT)
     costumes = [STILL] if STILL is not None else [ONLY] if ONLY is not None else range(len(COSTUMES))
     for costume in costumes:
-        scene = reset_scene(FRAME_W, FRAME_H)
+        scene = reset_scene(FRAME_W, FRAME_H, samples=48)
         joints = build(costume)
         lights_and_camera(scene)
-        if STILL is not None:
-            pose(joints, .15)
-            render(scene, os.path.join(OUT, f"still_{costume}.png"))
-            continue
-        for f in range(WALK_FRAMES):
-            pose(joints, f / WALK_FRAMES)
-            render(scene, os.path.join(OUT, f"c{costume}_walk{f:02d}.png"))
-        for f in range(STAGGER_FRAMES):
-            pose(joints, .25, (f + 1) / STAGGER_FRAMES)
-            render(scene, os.path.join(OUT, f"c{costume}_stagger{f:02d}.png"))
-        # Square frames at the same scale so the toppled body is not cropped.
-        scene.render.resolution_x = scene.render.resolution_y
-        for f in range(DEFEAT_FRAMES):
-            pose_defeat(joints, (f + 1) / DEFEAT_FRAMES)
-            render(scene, os.path.join(OUT, f"c{costume}_defeat{f:02d}.png"))
+        lips = joints["mouth"].scale.copy()
+        for f in range(WALK + HIT + FALL):
+            falling = f >= WALK + HIT
+            scene.render.resolution_x = scene.render.resolution_y if falling else FRAME_W * 2
+            if f < WALK:
+                lift = motion.stride(joints, costume, f / WALK)
+            else:
+                lift = 0
+                t = (f-WALK-HIT) / (FALL-1) if falling else (f-WALK) / (HIT-1)
+                motion.impact(joints, costume, t, falling)
+            # One short gasp on impact, then close the jaw as the character recovers.
+            gasp = .16 * math.sin(f * math.tau / WALK) if f < WALK else .83 * math.sin(min(1, (t+.04)*1.7)*math.pi)
+            joints["mouth"].scale.z = lips.z * (1 + gasp)
+            ground(joints, lift, falling)
+            render(scene, os.path.join(OUT, f"c{costume}_{f:02d}.png"))
+            if STILL is not None:
+                break
 
 
 main()
