@@ -253,6 +253,7 @@ internal class ObjectiveGame(
     private val sound: SoundFx,
     private val progressRepo: GameProgressRepository? = null,
     playableMs: Long = settings.roundSeconds * 1000L,
+    private val levelTitle: String? = null,
 ) : Game {
     override val kind get() = innerGame.kind
     private val trail = (innerGame as? TrailDashGame)?.takeIf { it.stage != null }
@@ -681,8 +682,8 @@ internal class ObjectiveGame(
         ArcadeArt.drawGlassPill(canvas, 368f, 44f, 1552f, 772f, 44f, 0xE8132038.toInt(), borderColor, 5f)
 
         // Category & game badge
-        ArcadeArt.drawGlassPill(canvas, center - 240f, 74f, center + 240f, 134f, 26f, 0xFF1E3256.toInt(), kind.accentColor, 3f)
-        ArcadeArt.drawOutlinedText(canvas, kind.title.uppercase(), center, 117f, 36f, Color.WHITE, outlineWidth = 4f)
+        ArcadeArt.drawGlassPill(canvas, center - 360f, 74f, center + 360f, 134f, 26f, 0xFF1E3256.toInt(), kind.accentColor, 3f)
+        ArcadeArt.drawOutlinedText(canvas, levelTitle ?: kind.title.uppercase(), center, 117f, 36f, Color.WHITE, outlineWidth = 4f)
 
         // Big celebratory banner
         val race = trail

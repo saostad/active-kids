@@ -174,7 +174,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         val session = engine.game
         val activeGame = when (session) {
             is ObjectiveGame -> session.innerGame
-            is com.activekids.game.ZombieStreetCampaign -> session.level.innerGame
+            is com.activekids.game.GameCampaign -> session.level.innerGame
             else -> session
         }
         val drivingGame = if (engine.game?.roundFinished == true) null else activeGame
@@ -229,7 +229,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                 elapsed < 13f -> person(0.31f, 0xFFFFD53D.toInt(), raised = false)
                 else -> {
                     val position = 0.75f - ((elapsed - 15f) * .18f).coerceIn(0f, .25f)
-                    val street = (engine.game as? com.activekids.game.ZombieStreetCampaign)?.level?.innerGame
+                    val street = (engine.game as? com.activekids.game.GameCampaign)?.level?.innerGame
                         as? com.activekids.game.motion.ZombieStreetGame
                     val lifting = position <= 0.5f && street?.simulateCloseKick == true && elapsed % 0.76f in 0.18f..0.54f
                     val lift = if (lifting) 118f else 0f

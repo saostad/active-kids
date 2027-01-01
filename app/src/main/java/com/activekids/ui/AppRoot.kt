@@ -616,7 +616,7 @@ private fun GameCard(
                     Button(onClick = { onStart(running) }) {
                         Text(when {
                             nextTrail != null -> trailStartLabel(nextTrail)
-                            engine.retryZombieBuilding -> tr("Retry building", "تکرار ساختمان")
+                            engine.retryLevel != null -> tr("Retry level ${engine.retryLevel}", "تکرار مرحلهٔ ${AppLocale.num(checkNotNull(engine.retryLevel))}")
                             else -> tr("Play again", "بازی مجدد")
                         })
                     }

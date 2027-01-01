@@ -139,7 +139,7 @@ internal class GameMenuOverlay(private val context: Context? = null) {
         ArcadeArt.drawOutlinedText(canvas, cue.text, 960f, 828f, 32f, cue.textColor, outlineWidth = 4f)
         val startLabel = when {
             nextTrail != null -> trailStartLabel(nextTrail)
-            engine.retryZombieBuilding -> tr("Retry building", "تکرار ساختمان")
+            engine.retryLevel != null -> tr("Retry level ${engine.retryLevel}", "تکرار مرحلهٔ ${AppLocale.num(checkNotNull(engine.retryLevel))}")
             replay && selected == GameKind.TRAIL_DASH -> tr("Choose world", "انتخاب دنیا")
             replay -> tr("Play again", "بازی مجدد")
             selected == GameKind.MAGIC_PIANO -> tr("Pick Song ›", "انتخاب آهنگ ›")

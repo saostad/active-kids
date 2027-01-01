@@ -29,6 +29,7 @@ internal abstract class TimedMotionGame(
     private val sound: SoundFx,
     roundDurationMs: Long = settings.roundSeconds * 1000L,
 ) : Game, EliminationAwareGame {
+    internal var levelTitle: String? = null
     private val countdownMs = settings.countdownSeconds * 1000L
     private val endMs = countdownMs + roundDurationMs
     private var elapsedMs = 0L
@@ -228,7 +229,7 @@ internal abstract class TimedMotionGame(
         text.textSize = 46f
         val captionSize = 46f * minOf(1f, 1040f / text.measureText(countdownCaption).coerceAtLeast(1f))
         ArcadeArt.drawOutlinedText(canvas, countdownCaption, cx, 718f, captionSize, Color.WHITE, outlineWidth = 5f)
-        ArcadeArt.drawOutlinedText(canvas, kind.title.uppercase(), cx, 296f, 36f, kind.accentColor, outlineWidth = 4f)
+        ArcadeArt.drawOutlinedText(canvas, levelTitle ?: kind.title.uppercase(), cx, 296f, 36f, kind.accentColor, outlineWidth = 4f)
     }
 
     protected open fun drawTopHud(canvas: Canvas) {

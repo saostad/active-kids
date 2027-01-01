@@ -25,6 +25,24 @@ class BubblePopLogicTest {
     private fun logic(c: BubblePopConfig = config()) = BubblePopLogic(c, 1920f, 1080f, Random(42))
 
     @Test
+    fun eitherEndOfAPearlPairCanPrimeTheOtherPlayersBonus() {
+        for (side in 0..1) {
+            val game = logic(config().copy(pearls = true, riseMs = 3000))
+            game.update(1000, emptyList())
+            val first = game.bubbles[side]
+            val other = game.bubbles[1 - side]
+            assertTrue(first.partner === other)
+            game.update(1, listOf(HandPoint(0, first.x, first.y)))
+            assertEquals(1, game.scores[0])
+            assertTrue(other.partner == null)
+            assertEquals(BubbleKind.GOLDEN, other.kind)
+            game.update(1, listOf(HandPoint(1, other.x, other.y)))
+            assertEquals(3, game.scores[1])
+            assertTrue(game.bubbles.isEmpty())
+        }
+    }
+
+    @Test
     fun spawnsAtConfiguredRate() {
         val game = logic(config(spawnPerSecond = 2f))
         repeat(11) { game.update(100, emptyList()) } // 1.1 s at 2/s, kept off the exact boundary

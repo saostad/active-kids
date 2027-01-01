@@ -33,7 +33,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-class BubblePopGame(settings: AppSettings, private val sound: SoundFx, context: Context? = null) : Game {
+class BubblePopGame(settings: AppSettings, private val sound: SoundFx, context: Context? = null, private val pearls: Boolean = false) : Game {
     override val kind = GameKind.BUBBLE_POP
 
     private val limbMode = settings.limbInputMode
@@ -50,6 +50,7 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx, context: 
             motionPercent = settings.bubbleMotionPercent,
             friendPercent = settings.bubbleFriendPercent,
             handTargets = limbMode.usesHands,
+            pearls = pearls,
         ),
         GameSpace.WIDTH,
         GameSpace.HEIGHT,
@@ -203,6 +204,22 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx, context: 
 
     override fun draw(canvas: Canvas) {
         reef.draw(canvas, clockMs, logic.feverActive)
+        if (pearls) {
+            for (b in logic.bubbles) {
+                val other = b.partner ?: continue
+                if (b.id > other.id) continue
+                // A loose, beaded tether bends with the current and vanishes on first contact.
+                for (i in 1..11) {
+                    val f = i / 12f
+                    val x = b.x + (other.x - b.x) * f
+                    val y = b.y + b.radius * f * (1 - f) * (1 + sin(clockMs / 350f))
+                    fill.color = 0x9924BACE.toInt()
+                    canvas.drawCircle(x, y, 11f, fill)
+                    fill.color = 0xFFFFF7CD.toInt()
+                    canvas.drawCircle(x, y - 2f, 6f, fill)
+                }
+            }
+        }
         drawBubbles(canvas)
         drawPops(canvas)
         drawHands(canvas)
@@ -414,10 +431,12 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx, context: 
         val cx = GameSpace.WIDTH / 2f
         val cy = 485f
         ArcadeArt.drawGlassPill(canvas, 390f, 230f, 1530f, 815f, 48f, 0xD20F1C33.toInt(), kind.accentColor, 4f)
-        val heading = if (AppLocale.isPersian) kind.title else kind.title.uppercase()
+        val heading = if (pearls) "${com.activekids.game.levelLabel(2)} · ${com.activekids.game.Chapter.PEARLS.title}"
+            else if (AppLocale.isPersian) kind.title else kind.title.uppercase()
         ArcadeArt.drawDisplayText(canvas, heading, cx, 298f, 40f, kind.accentColor, outlineWidth = 4f)
         ArcadeArt.drawDisplayText(canvas, logic.countdownSecondsLeft.toString(), cx, cy + 60f, 195f, 0xFFFFE066.toInt(), outlineWidth = 10f)
-        val subtitle = when (limbMode) {
+        val subtitle = if (pearls) tr("Pop one, then catch its golden twin!", "یکی را بترکان و جفت طلایی‌اش را بگیر!")
+            else when (limbMode) {
             LimbInputMode.BUTT_ONLY -> tr(
                 "BUTT ONLY! Wiggle & bump bubbles with your butt!",
                 "فقط با نشیمنگاه! تکان بخور و حباب‌ها را بترکان!",

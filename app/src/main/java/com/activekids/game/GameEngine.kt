@@ -75,7 +75,7 @@ data class EngineStatus(
     val nextTrailStart: TrailStart? = null,
     val trailStart: TrailStart = TrailStart(TrailStage.FIRST),
     val choosingTrailWorld: Boolean = false,
-    val retryZombieBuilding: Boolean = false,
+    val retryLevel: Int? = null,
     val menuPage: ArcadePage = ArcadePage.GAMES,
     val canGoBackInMenu: Boolean = false,
 )
@@ -232,8 +232,7 @@ class GameEngine(
     }
     internal var difficultySelection: GameDifficulty? = null
         private set
-    internal val retryZombieBuilding get() = selectedGame == GameKind.ZOMBIE_STREET &&
-        (game as? ZombieStreetCampaign)?.retryBuilding == true
+    internal val retryLevel get() = (game as? GameCampaign)?.takeIf { it.kind == selectedGame }?.retry
     internal val nextTrailStart get() = (game as? ObjectiveGame)?.nextTrailStart
     internal var menuPage = ArcadePage.GAMES
         private set
@@ -358,9 +357,9 @@ class GameEngine(
             startGameInternal(kind, settings, starterTrackId, trailStart = nextTrailStart)
             return
         }
-        val zombieRetry = kind == GameKind.ZOMBIE_STREET && retryZombieBuilding
-        if (zombieRetry) {
-            startGameInternal(kind, settings, starterTrackId, zombieStartIndoors = true)
+        val retry = retryLevel
+        if (kind == selectedGame && retry != null) {
+            startGameInternal(kind, settings, starterTrackId, startLevel = retry)
             return
         }
         if (kind == GameKind.TRAIL_DASH && trailCharacterSelection == null) {
@@ -418,7 +417,7 @@ class GameEngine(
             publishStatus(_status.value.trackingFps)
             return
         }
-        startGameInternal(kind, settings, starterTrackId, zombieStartIndoors = false)
+        startGameInternal(kind, settings, starterTrackId)
     }
 
     internal fun cancelTrailCharacterSelection() {
@@ -638,7 +637,7 @@ class GameEngine(
             overridden,
             trailStart = trailStart.takeIf { roundSecondsOverride == null },
             horseFullCourse = roundSecondsOverride == null,
-            zombieStartIndoors = kind == GameKind.ZOMBIE_STREET && zombieIndoors,
+            startLevel = if (kind == GameKind.ZOMBIE_STREET && zombieIndoors) 2 else 1,
         )
     }
 
@@ -653,7 +652,7 @@ class GameEngine(
 
     private fun startGameInternal(
         kind: GameKind, effectiveSettings: AppSettings, starterTrackId: Int? = null, trailStart: TrailStart? = selectedTrailStart, horseFullCourse: Boolean = true,
-        zombieStartIndoors: Boolean = false,
+        startLevel: Int = 1,
     ) {
         game?.release()
         val character = trailCharacterSelection ?: lastTrailCharacter
@@ -674,7 +673,7 @@ class GameEngine(
                     kind == GameKind.TRAIL_DASH -> simulatedRaces
                     else -> null
                 }, appContext, character, trailStart,
-                horseFullCourse, zombieStartIndoors, chosenPianoSong, chosenPianoSpeed, chosenPianoTrack,
+                horseFullCourse, startLevel, chosenPianoSong, chosenPianoSpeed, chosenPianoTrack,
                 segaRom = segaRomSelection,
             )
         } catch (e: RuntimeException) {
@@ -987,7 +986,11 @@ class GameEngine(
         if (currentGame == null || currentGame.roundFinished || !usesLiveRoster || menuSuspended) {
             players = roomPlayers
         } else {
-            val eliminated = (currentGame as? ObjectiveGame)?.eliminatedSlots ?: emptySet()
+            val eliminated = when (currentGame) {
+                is GameCampaign -> currentGame.eliminatedSlots
+                is ObjectiveGame -> currentGame.eliminatedSlots
+                else -> emptySet()
+            }
             val rosterUpdate = roster.update(
                 dtMs = dtMs,
                 timestampMs = currentFrame?.timestampMs ?: now,
@@ -1290,7 +1293,7 @@ class GameEngine(
             nextTrailStart = nextTrailStart,
             trailStart = selectedTrailStart,
             choosingTrailWorld = choosingTrailWorld && trailCharacterSelection != null,
-            retryZombieBuilding = retryZombieBuilding,
+            retryLevel = retryLevel,
             menuPage = menuPage,
             canGoBackInMenu = menuVisible && (menuView == MenuView.DETAIL || trailCharacterSelection != null ||
                 pianoTrackSelection != null || segaRomPickerOpen || difficultySelection != null),

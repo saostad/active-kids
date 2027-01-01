@@ -18,6 +18,7 @@ data class BubblePopConfig(
     val motionPercent: Int = com.activekids.settings.DEFAULT_BUBBLE_MOTION_PERCENT,
     val friendPercent: Int = com.activekids.settings.DEFAULT_BUBBLE_FRIEND_PERCENT,
     val handTargets: Boolean = true,
+    val pearls: Boolean = false,
 )
 
 enum class BubbleKind { NORMAL, GOLDEN, RAINBOW, CLUSTER, SPIKY, MINI }
@@ -29,7 +30,7 @@ class Bubble(
     val radius: Float,
     val speedPerMs: Float,
     val colorIndex: Int,
-    val kind: BubbleKind = BubbleKind.NORMAL,
+    var kind: BubbleKind = BubbleKind.NORMAL,
     val baseX: Float = x,
     val swayPhase: Float = 0f,
     val swayAmp: Float = 0f,
@@ -37,6 +38,7 @@ class Bubble(
     val drift: Float = 0f,
     val sideEntry: Boolean = false,
 ) {
+    var partner: Bubble? = null
     val startY = y
     var previousX = x
     var previousY = y
@@ -235,7 +237,7 @@ class BubblePopLogic(
             val originY = if (across) height * (0.64f + lane * .19f) else height + r
             val speed = (originY + r) / config.riseMs * speedMult
             val sway = if (nextId < 2L) 0f else 18f + random.nextFloat() * 34f
-            _bubbles += Bubble(
+            val first = Bubble(
                 id = nextId++,
                 x = x,
                 y = originY,
@@ -249,6 +251,18 @@ class BubblePopLogic(
                 drift = drift,
                 sideEntry = across,
             )
+            _bubbles += first
+            if (config.pearls && kind == BubbleKind.NORMAL && !across) {
+                // Keep the pair together even in a cross-current. Two bubbles use two spawn slots.
+                val offset = minOf(span, 2 * (r + config.handRadius))
+                val pairX = if (x < laneStart + span / 2) x + offset else x - offset
+                val twin = Bubble(nextId++, pairX.coerceIn(margin, width - margin), originY, r, speed,
+                    first.colorIndex, swayPhase = first.swayPhase, swayAmp = sway, drift = drift)
+                first.partner = twin
+                twin.partner = first
+                _bubbles += twin
+                spawnCarry -= 1f
+            }
         }
     }
 
@@ -300,6 +314,11 @@ class BubblePopLogic(
                     touches(it, from, hand)
             } ?: continue
             _bubbles.remove(hit)
+            hit.partner?.let { other ->
+                other.partner = null
+                hit.partner = null
+                other.kind = BubbleKind.GOLDEN
+            }
 
             if (hit.kind == BubbleKind.SPIKY) {
                 streaks[hand.slot] = 0

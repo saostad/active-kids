@@ -256,7 +256,7 @@ enum class GameKind(
         trailCharacter: TrailCharacter = TrailCharacter.DASH,
         /** The act of Trail Dash to play, or null for one short round of the length in the settings. */
         trailStart: TrailStart? = TrailStart(TrailStage.FIRST),
-        horseFullCourse: Boolean = true, zombieStartIndoors: Boolean = false,
+        horseFullCourse: Boolean = true, startLevel: Int = 1,
         pianoSong: PianoSong = settings.pianoSong,
         pianoSpeedLevel: PianoSpeedLevel = settings.pianoSpeedLevel,
         pianoTrack: PianoTrack = PianoTrack.fromBuiltIn(pianoSong),
@@ -284,36 +284,35 @@ enum class GameKind(
         val tuned = limitedRound.effectiveFor(this)
         if (this == TAEKWONDO_DOJO) return TaekwondoDojoGame(tuned, sound, progress, context)
         if (this == RETRO_SONIC) return RetroSonicGame(context, sound.output, initialRom = segaRom, hintRepeats = tuned.helperHintRepeats)
-        val game = when (this) {
-            BUBBLE_POP -> BubblePopGame(tuned, sound, context)
-            TRAIL_DASH -> TrailDashGame(tuned, sound, context, trailCharacter, trailAct, playableMs)
-            HORSE_JUMP -> HorseJumpGame(tuned, sound, context, playableMs)
-            COASTER_RUSH -> CoasterRushGame(tuned, sound, context)
-            FRUIT_NINJA -> FruitNinjaGame(tuned, sound, context)
-            SOCCER_GOALIE -> SoccerGoalieGame(tuned, sound, context)
-            FLOOR_IS_LAVA -> FloorIsLavaGame(tuned, sound, context)
-            BALLOON_VOLLEY -> BalloonVolleyGame(tuned, sound, context)
-            ANIMAL_SAFARI -> AnimalSafariGame(tuned, sound, context)
-            FREEZE_DANCE -> FreezeDanceGame(tuned, sound, context)
-            PENGUIN_PARADE -> PenguinParadeGame(tuned, sound, context)
-            DAWNWING -> DawnwingGame(tuned, sound, context)
-            METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context)
-            ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = zombieStartIndoors)
-            DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound, context)
-            MAGIC_PIANO -> MagicPianoGame(tuned, sound, pianoTrack, pianoSpeedLevel, playableMs, context)
-            TAEKWONDO_DOJO, RETRO_SONIC -> error("Handled above")
-        }
-        if (this == ZOMBIE_STREET) {
-            val buildingSettings = limitedRound.copy(playFullRound = true)
-            val building: () -> ObjectiveGame = {
-                ObjectiveGame(com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = true),
-                    buildingSettings, sound, progress)
+        val route = Chapter.afterFirst(this)
+        fun createLevel(chapter: Chapter?): ObjectiveGame {
+            val game = when (this) {
+                BUBBLE_POP -> BubblePopGame(tuned, sound, context, pearls = chapter == Chapter.PEARLS)
+                TRAIL_DASH -> TrailDashGame(tuned, sound, context, trailCharacter, trailAct, playableMs)
+                HORSE_JUMP -> HorseJumpGame(tuned, sound, context, playableMs)
+                COASTER_RUSH -> CoasterRushGame(tuned, sound, context)
+                FRUIT_NINJA -> FruitNinjaGame(tuned, sound, context)
+                SOCCER_GOALIE -> SoccerGoalieGame(tuned, sound, context)
+                FLOOR_IS_LAVA -> FloorIsLavaGame(tuned, sound, context)
+                BALLOON_VOLLEY -> BalloonVolleyGame(tuned, sound, context)
+                ANIMAL_SAFARI -> AnimalSafariGame(tuned, sound, context)
+                FREEZE_DANCE -> FreezeDanceGame(tuned, sound, context)
+                PENGUIN_PARADE -> PenguinParadeGame(tuned, sound, context)
+                DAWNWING -> DawnwingGame(tuned, sound, context)
+                METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context)
+                ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = chapter == Chapter.HALL)
+                DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound, context)
+                MAGIC_PIANO -> MagicPianoGame(tuned, sound, pianoTrack, pianoSpeedLevel, playableMs, context)
+                TAEKWONDO_DOJO, RETRO_SONIC -> error("Handled above")
             }
-            val first = if (zombieStartIndoors) ObjectiveGame(game, buildingSettings, sound, progress)
-                else ObjectiveGame(game, limitedRound, sound)
-            return ZombieStreetCampaign(first, building, zombieStartIndoors)
+            val number = if (chapter == null) 1 else route.indexOf(chapter) + 2
+            val rules = if (chapter == Chapter.HALL) limitedRound.copy(playFullRound = true) else limitedRound
+            val title = chapter?.let { "${levelLabel(number)} · ${it.title}" }
+            if (game is com.activekids.game.motion.TimedMotionGame) game.levelTitle = title
+            return ObjectiveGame(game, rules, sound, progress, playableMs, title)
         }
-        return ObjectiveGame(game, limitedRound, sound, progress, playableMs)
+        require(startLevel in 1..route.size + 1)
+        return if (route.isEmpty()) createLevel(null) else GameCampaign(route, startLevel, ::createLevel)
     }
 }
 
