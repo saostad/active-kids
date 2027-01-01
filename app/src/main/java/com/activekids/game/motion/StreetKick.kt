@@ -1,6 +1,27 @@
 package com.activekids.game.motion
 
+import com.activekids.pose.FrameTransform
+import com.activekids.pose.PoseLandmarks
+import com.activekids.pose.TrackedPlayer
 import kotlin.math.abs
+
+/** Keep the sight and torso smooth. Read each ankle and knee from the current camera frame,
+ * using the same screen order as motionPose, including when the rear camera is mirrored. */
+internal fun TrackedPlayer.streetPose(filtered: MotionPose, transform: FrameTransform, visibility: Float): MotionPose {
+    val raw = takeoffLandmarks ?: landmarks
+    fun point(index: Int) = raw.getOrNull(index)?.takeIf {
+        it.visibility >= visibility && it.x in 0f..1f && it.y in 0f..1f
+    }?.let { Point(transform.mapX(it.x), transform.mapY(it.y)) }
+    val leftFirst = transform.mapX(landmarks[PoseLandmarks.LEFT_SHOULDER].x) <=
+        transform.mapX(landmarks[PoseLandmarks.RIGHT_SHOULDER].x)
+    fun leg(existing: Leg?, left: Boolean): Leg? {
+        val knee = point(if (left) PoseLandmarks.LEFT_KNEE else PoseLandmarks.RIGHT_KNEE)
+        val ankle = point(if (left) PoseLandmarks.LEFT_ANKLE else PoseLandmarks.RIGHT_ANKLE)
+        return existing?.copy(knee = knee, ankle = ankle, foot = ankle)
+    }
+    return filtered.copy(leftLeg = leg(filtered.leftLeg, leftFirst), rightLeg = leg(filtered.rightLeg, !leftFirst),
+        sampleIntervalMs = sampleIntervalMs, captureMs = captureMs, captureAgeMs = captureAgeMs)
+}
 
 /**
  * A kick lifts one leg away from its own resting position while the other stays planted.
@@ -51,7 +72,8 @@ internal class StreetKick(private val liftFraction: Float, private val confirmMs
             reset()
             return null
         }
-        if (lastFrame?.let { now - it > gapMs } == true) reset()
+        val interval = pose.sampleIntervalMs ?: lastFrame?.let { now - it } ?: 0L
+        if (interval > gapMs || lastFrame?.let { now - it > gapMs } == true) reset()
         lastFrame = now
         val last = previous
         previous = left to right
@@ -95,9 +117,16 @@ internal class StreetKick(private val liftFraction: Float, private val confirmMs
         if (foot != raisedFoot) {
             raisedFoot = foot
             raisedSince = now
-            return null
         }
-        if (now - raisedSince < confirmMs) return null
+        // At 10–12 camera fps an entire kick can have just one high sample. Two
+        // joints moving together can confirm it. One noisy point must still wait.
+        val leg = if (foot == Foot.LEFT) left else right
+        val standing = if (foot == Foot.LEFT) base.first else base.second
+        val support = if (foot == Foot.LEFT) right else left
+        val supported = support.ankle != null && leg.ankle != null && leg.knee != null &&
+            standing.ankle != null && standing.knee != null &&
+            minOf(standing.ankle - leg.ankle, standing.knee - leg.knee) >= threshold / 2f
+        if (now - raisedSince + (if (supported) interval else 0L) < confirmMs) return null
         ready = false
         raisedFoot = null
         spentFoot = foot

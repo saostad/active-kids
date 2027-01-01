@@ -12,6 +12,7 @@ internal class StreetAmmo(settings: AppSettings, private val emergency: Boolean)
     var spare = settings.zombieReserve
         private set
     val reloading get() = remainingMs > 0
+    val reloadLeftMs get() = remainingMs
     val progress get() = if (reloading) 1f - remainingMs.toFloat() / reloadMs else 0f
     val needsReload get() = loaded < capacity && spare > 0
     val dry get() = loaded == 0 && spare == 0
@@ -46,5 +47,29 @@ internal class StreetAmmo(settings: AppSettings, private val emergency: Boolean)
             return Event.STARTED
         }
         return null
+    }
+}
+
+/** A kick just before the chamber closes is valid only while the same alley stays selected. */
+internal class StreetTrigger(private val bufferMs: Long) {
+    private var pendingLane: Int? = null
+    private var expires = 0L
+    val pending get() = pendingLane != null
+
+    fun clear() { pendingLane = null }
+
+    fun fire(now: Long, lane: Int?, kicked: Boolean, hip: Boolean, reloadLeftMs: Long): Boolean {
+        if (lane == null || lane != pendingLane || now > expires) clear()
+        if (lane == null) return false
+        if (reloadLeftMs > 0L) {
+            if (kicked && reloadLeftMs <= bufferMs) {
+                pendingLane = lane
+                expires = now + bufferMs
+            }
+            return false
+        }
+        val shoot = kicked || hip || pending
+        clear()
+        return shoot
     }
 }

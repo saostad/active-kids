@@ -25,6 +25,9 @@ internal class FootLiftTracker(
     /** Current jump lift as a fraction of torso height (see class docs for the two-foot rule). */
     var liftFraction = 0f
         private set
+    /** Actual lift of the lower foot, without the jump predictor's allowance for a noisy ankle. */
+    var bothFeetLift = 0f
+        private set
 
     /** Downward motion shared by both ankles, in torso heights. Excludes a single foot taking a step. */
     var floorDropFraction = 0f
@@ -45,6 +48,7 @@ internal class FootLiftTracker(
         lastFeetSeenMs = Long.MIN_VALUE
         lastLiftMs = Long.MIN_VALUE
         liftFraction = 0f
+        bothFeetLift = 0f
         floorDropFraction = 0f
     }
 
@@ -69,6 +73,7 @@ internal class FootLiftTracker(
         floorDropFraction = 0f
         if (leftY == null && rightY == null) {
             liftFraction = 0f
+            bothFeetLift = 0f
             return
         }
         lastFeetSeenMs = nowMs
@@ -78,6 +83,7 @@ internal class FootLiftTracker(
         val t = torso.coerceAtLeast(1f)
         val leftLift = leftY?.let { (leftBaseY - it) / t }
         val rightLift = rightY?.let { (rightBaseY - it) / t }
+        bothFeetLift = if (leftLift != null && rightLift != null) minOf(leftLift, rightLift) else 0f
         if (leftLift != null && rightLift != null) {
             floorDropFraction = minOf(-leftLift, -rightLift).coerceAtLeast(0f)
         }

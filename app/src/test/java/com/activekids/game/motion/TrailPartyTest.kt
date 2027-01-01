@@ -207,7 +207,8 @@ class TrailPartyTest {
     fun whateverHitsSomeoneIsHeardAndFeltAtThatMoment() {
         val sounds = mapOf(TrailThrow.BALL to SoundFx.Sfx.BALL_HIT, TrailThrow.ROCKET to SoundFx.Sfx.ROCKET_HIT, TrailThrow.BOMB to SoundFx.Sfx.TRAIL_BOMB)
         for ((kind, sound) in sounds) {
-            val match = Match()
+            // An obstacle in the firing lane would now take the hit instead of the runner.
+            val match = Match(tuned = settings.copy(runnerRaceSize = 2, mechanics = settings.mechanics.copy(runnerObstaclePercent = 0)))
             match.takeHit(kind)
             val events = match.run(0).trail.events.map { it.type }
             assertTrue("$kind: $events", TrailEventType.KNOCKED in events)

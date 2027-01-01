@@ -13,6 +13,9 @@ import android.opengl.EGLExt
 import android.opengl.GLES30.*
 import android.os.Bundle
 import android.util.Log
+import com.activekids.app
+import com.activekids.audio.SoundFx
+import com.activekids.audio.SoundSamples
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.random.Random
@@ -31,6 +34,7 @@ class TrailPictureTime : Instrumentation() {
     private var levelCards = false
     private var gallery = false
     private var bombProof = false
+    private var rocketClip = false
     private var directProof: TrailThrow? = null
     private var bridgeLayers = false
     private var bridgeFrame = 86
@@ -51,7 +55,8 @@ class TrailPictureTime : Instrumentation() {
         levelCards = arguments?.getString("levelCards") == "true"
         gallery = arguments?.getString("gallery") == "true"
         directProof = arguments?.getString("directProof")?.let { TrailThrow.valueOf(it) }
-        bombProof = directProof != null || arguments?.getString("bombProof") == "true"
+        rocketClip = arguments?.getString("rocketClip") == "true"
+        bombProof = rocketClip || directProof != null || arguments?.getString("bombProof") == "true"
         bridgeLayers = arguments?.getString("bridgeLayers") == "true"
         bridgeFrame = arguments?.getString("bridgeFrame")?.toInt() ?: bridgeFrame
         duels = arguments?.getString("duels") == "true"
@@ -294,17 +299,22 @@ class TrailPictureTime : Instrumentation() {
     /** -e bombProof true records the opening volley. -e directProof BOMB or ROCKET also checks the shot path. Only the starting item,
      * reactions and grid speed are arranged. All contacts, motion and the HUD come from play. */
     private fun captureBomb(renderer: TrailRenderer, report: StringBuilder) {
-        val settings = com.activekids.settings.AppSettings(runnerRaceSize = 12, runnerComputerSkill = 0,
+        val settings = if (rocketClip) com.activekids.settings.AppSettings(runnerRaceSize = 1, runnerSpeedGainPercent = 0)
+        else com.activekids.settings.AppSettings(runnerRaceSize = 12, runnerComputerSkill = 0,
             runnerComputerPacePercent = 97, runnerSpeedGainPercent = 0, runnerApproachSeconds = 6f,
             runnerThrowSeconds = 1.6f, runnerThrowEverySeconds = 40, runnerZoneMinutes = 6)
         val assets = TrailDashAssets.load(targetContext)
         val duration = TrailStage.actSeconds(settings) * 1000L
-        val round = TrailRound(settings, TrailStage(TrailZone.WORLD_TOUR, 1), duration, 0, 17, assets) {
+        var frameNumber = 0
+        val cues = mutableListOf<Pair<Int, SoundFx.Sfx>>()
+        val zone = if (rocketClip) TrailZone.SNOW_METRO else TrailZone.WORLD_TOUR
+        val round = TrailRound(settings, TrailStage(zone, 1), duration, 0, 17, assets) {
+            if (rocketClip) cues += frameNumber to it
             if (it == com.activekids.audio.SoundFx.Sfx.TRAIL_BOMB) report.append("Bomb contact\n")
         }
         val party = TrailParty(round, TrailCharacter.ORBIT)
         val control = TrailComputer(0, settings, 17, duration, character = TrailCharacter.ORBIT)
-        val folder = checkNotNull(targetContext.getExternalFilesDir("bomb-proof"))
+        val folder = checkNotNull(targetContext.getExternalFilesDir(if (rocketClip) "rocket-proof" else "bomb-proof"))
         val w = 1280
         val h = 720
         val bytes = ByteBuffer.allocateDirect(w * h * 4)
@@ -315,15 +325,36 @@ class TrailPictureTime : Instrumentation() {
         var atHit = 0f
         var measured = false
         var direct: TrailIncoming? = null
+        var hurdle: TrailObstacle? = null
+        var rocketFrames = 0
+        var impact: Int? = null
+        var passed = false
         val map = TrailMap(assets, TrailMapRoute.ground(round))
         repeat(240) { i ->
+            frameNumber = i
             val time = i * 1000L / 60
             val dt = (i + 1) * 1000L / 60 - time
-            val poses = mapOf(0 to control.pose(kick = time in 450L..650L))
+            val poses = mapOf(0 to control.pose(kick = if (rocketClip) time in 1700L..1900L else time in 450L..650L))
             check(party.gather(poses, dt))
             val me = party.runs.getValue(0)
-            if (i == 26) me.runner.heldThrow = directProof ?: TrailThrow.BOMB
+            if (i == 26) me.runner.heldThrow = if (rocketClip) TrailThrow.ROCKET else directProof ?: TrailThrow.BOMB
             party.advance(dt, poses)
+            if (rocketClip) {
+                val first = hurdle ?: checkNotNull(me.trail.rocketTarget(TrailLane.CENTER)).also { hurdle = it }
+                val frame = checkNotNull(me.frame)
+                if (TrailThrow.ROCKET.mesh in frame.meshes) rocketFrames++
+                if (me.trail.demolished(first) && impact == null) {
+                    check(first !in me.trail.obstacles && me.trail.courseMs < first.arrivesAtMs)
+                    check(TrailThrow.ROCKET.mesh !in frame.meshes)
+                    check((frame.actions.indices step TrailEffects.FLOATS).any {
+                        frame.actions[it + 4] == TrailEffects.Kind.BLAST.ordinal.toFloat()
+                    })
+                    impact = i
+                    report.appendLine("Rocket contact frame $i, ${first.arrivesAtMs - me.trail.courseMs} course ms before the hurdle")
+                }
+                if (me.trail.courseMs >= first.arrivesAtMs) passed = true
+                check(me.runner.collisions == 0)
+            }
             if (directProof != null) {
                 for (bot in party.race.computers.values) for (shot in bot.trail.incoming) if (shot.by == me.slot) {
                     if (direct == null) report.appendLine("$time ms: ${shot.kind} at CPU ${bot.slot}, gap ${bot.distance - me.distance} m")
@@ -359,7 +390,7 @@ class TrailPictureTime : Instrumentation() {
             val canvas = Canvas(picture)
             canvas.scale(w / 1920f, h / 1080f)
             me.draw(canvas, TrailScore(alone = true, onRight = false))
-            if (directProof != null) {
+            if (directProof != null || rocketClip) {
                 map.draw(canvas, party.race.places, false)
                 TrailHearts.draw(canvas, 1882f, 51f, true, settings.mistakeLimit, settings.mistakeLimit,
                     (settings.hazardPracticeSeconds - time / 1000L).coerceAtLeast(0), racePlace = party.race.rank(me))
@@ -370,7 +401,18 @@ class TrailPictureTime : Instrumentation() {
             picture.recycle()
         }
         source.recycle()
-        if (directProof != null) check(measured && direct?.result == TrailAttack.Result.HIT) { "Expected direct hit" }
+        if (rocketClip) {
+            check(passed && rocketFrames > 0 && impact != null)
+            check(cues.single { it.second == SoundFx.Sfx.ROCKET_HIT }.first == impact)
+            File(folder, "cues.txt").writeText(cues.joinToString("\n") { (n, cue) -> "$n ${cue.name}" })
+            for (cue in cues.map { it.second }.distinct()) {
+                val samples = targetContext.app.sound.cueSamples(cue)
+                val data = ByteBuffer.allocate(samples.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                data.asShortBuffer().put(samples)
+                File(folder, "${cue.name}.pcm").writeBytes(data.array())
+            }
+            report.appendLine("Rocket visible for $rocketFrames frames, first hurdle passed, zero collisions, ${SoundSamples.SAMPLE_RATE} Hz")
+        } else if (directProof != null) check(measured && direct?.result == TrailAttack.Result.HIT) { "Expected direct hit" }
         else check(measured && victims.size > 1) { "Expected a direct hit and blast damage to nearby opponents" }
     }
 

@@ -12,8 +12,10 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
     private val racers get() = runs.values + race.computers.values
     private class Bomb(val aimedAt: TrailRun, val shot: TrailIncoming, var remainingMs: Long)
     private val bombs = ArrayList<Bomb>()
-    private data class DirectShot(val target: TrailRun, val shot: TrailIncoming)
+    // For a free shot the launcher supplies the route. Nobody gets a false incoming warning.
+    private data class DirectShot(val target: TrailRun, val shot: TrailIncoming, val obstacle: TrailObstacle? = null)
     private val directShots = ArrayList<DirectShot>()
+    private val demolished = HashSet<TrailObstacle>()
     /** The players in the order they stand in, so everybody has the view on their own side. */
     private val order = ArrayList<Int>()
     private val stands = HashMap<Int, Float>()
@@ -54,6 +56,7 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
         val run = if (ahead == null) TrailRun(slot, leadCharacter.forRunner(slot), round)
         else TrailRun(slot, leadCharacter.forRunner(slot), round, ahead.trail.elapsedMs, ahead.trail.courseMs, ahead.trail.checkpointPassed)
         run.trail.calibrate(slot, pose)
+        run.trail.shareDemolitions(demolished)
         run.trail.runner(slot)?.eliminated = slot in eliminated
         runs[slot] = run
         if (!late) return
@@ -132,6 +135,7 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
             TrailRun(slot, leadCharacter.forRunner(slot), own,
                 joinCourseMs = round.startMs + (controller.row * spacingMs).toLong(), computer = controller).also {
                 it.trail.calibrate(slot, controller.pose())
+                it.trail.shareDemolitions(demolished)
             }
         }, { slot ->
             racers.forEach { it.trail.retireThrowsFrom(slot) }
@@ -148,9 +152,11 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
 
         // Things to kick lie on the road only while somebody else runs along.
         for (run in active) run.trail.rivals = active.size > 1
-        for (run in opponents) run.advance(dtMs, checkNotNull(run.computer).run(run, dtMs))
-        for (run in moving) run.advance(dtMs, poses[run.slot] ?: lastPoses.getValue(run.slot))
+        for (run in opponents) run.advance(dtMs, checkNotNull(run.computer).run(run, dtMs), deferContacts = true)
+        for (run in moving) run.advance(dtMs, poses[run.slot] ?: lastPoses.getValue(run.slot), deferContacts = true)
+        interceptGuidedRockets(active)
         settleDirect(active, dtMs)
+        for (run in active) run.resolveContacts()
         settleBombs(active, dtMs)
         passOnThrows(active)
         if (moving.any { it.trail.checkpointPassed }) checkpointPassed = true
@@ -180,6 +186,18 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
                     // A deliberate kick in a lined-up lane is a direct shot.
                     // Automated volleys retain the warning and dodge time.
                     val ahead = if (kind != TrailThrow.BALL && run.computer == null) straightAhead(run, moving) else null
+                    val obstacle = if (kind == TrailThrow.ROCKET && run.computer == null)
+                        run.trail.rocketTarget(run.runner.lane) else null
+                    if (obstacle != null && (ahead == null || obstacle.arrivesAtMs <= ahead.trail.course)) {
+                        val speed = run.trail.courseRate + round.settings.mechanics.runnerShotSpeedKmh.toFloat() / round.settings.runnerSpeedKmh
+                        val line = TrailIncoming.Direct(run.trail.road, speed, run.trail.course)
+                        val shot = TrailIncoming(kind, run.slot, run.trail.course, run.runner.visualLaneOffset,
+                            obstacle.arrivesAtMs, run.runner.lane, line, obstacle.arrivesAtMs - run.trail.course)
+                        directShots += DirectShot(run, shot, obstacle)
+                        run.momentum.spend()
+                        round.cue(kind.launchSound)
+                        continue
+                    }
                     val to = ahead ?: target(run, moving)
                     if (to == null) {
                         run.runner.returnThrow(kind)
@@ -234,29 +252,83 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
                 other.runner.lane == from.runner.lane
         }.minByOrNull { it.trail.course }
 
+    private fun interceptGuidedRockets(active: List<TrailRun>) {
+        for (target in active) {
+            val incoming = target.trail.incoming
+            for (i in incoming.indices.reversed()) {
+                val shot = incoming[i]
+                if (shot.kind != TrailThrow.ROCKET || shot.direct != null) continue
+                val source = active.firstOrNull { it.slot == shot.by } ?: target
+                val length = shot.arrivesAtMs - shot.fromCourseMs
+                val start = shot.fromCourseMs + length * shot.previousTravel
+                val end = shot.fromCourseMs + length * shot.travel
+                val hit = TrailRocket.firstObstacle(source, target, shot, start, end) ?: continue
+                target.trail.removeShot(shot)
+                demolish(hit, shot)
+            }
+        }
+    }
+
+    private fun demolish(hit: TrailRocket.Contact, shot: TrailIncoming) {
+        if (!demolished.add(hit.obstacle)) return
+        shot.trace?.let { runs[shot.by]?.attacks?.intercepted(it) }
+        for (run in race.computers.values) run.trail.clearObstacle(hit.obstacle)
+        var heard = false
+        for (run in runs.values) {
+            run.trail.clearObstacle(hit.obstacle)
+            if (run.running && run.seeDemolition(hit.obstacle, hit.at, hit.side)) heard = true
+        }
+        if (heard || shot.by in runs) round.cue(com.activekids.audio.SoundFx.Sfx.ROCKET_HIT)
+    }
+
     private fun settleDirect(active: List<TrailRun>, dtMs: Long) {
         if (directShots.isEmpty()) return
         val iterator = directShots.iterator()
         while (iterator.hasNext()) {
-            val (target, shot) = iterator.next()
+            val (target, shot, obstacle) = iterator.next()
             val line = checkNotNull(shot.direct)
-            if (target !in active || shot !in target.trail.incoming) {
+            if (target !in active || obstacle == null && shot !in target.trail.incoming) {
                 target.trail.removeShot(shot)
                 shot.trace?.result = TrailAttack.Result.EVADED
                 iterator.remove()
                 continue
             }
+            if (obstacle != null) shot.ageMs += dtMs
             val next = line.at + line.rate * dtMs
             var victim: TrailRun? = null
             var first = Double.POSITIVE_INFINITY
             for (other in active) {
                 if (other.slot == shot.by || !other.racing || other.trail.road != target.trail.road ||
                     other.piloting != target.piloting || !other.trail.crossesShot(shot)) continue
+                // Side-by-side runners share a start plane. The rocket leaves in front of them.
+                if (obstacle != null && other.previousCourse <= shot.fromCourseMs) continue
                 val fraction = line.crossing(next, other.previousCourse, other.trail.course) ?: continue
                 if (fraction < first || fraction == first && other.slot == target.slot) {
                     first = fraction
                     victim = other
                 }
+            }
+            if (shot.kind == TrailThrow.ROCKET) {
+                val source = active.firstOrNull { it.slot == shot.by } ?: target
+                val hit = TrailRocket.firstObstacle(source, target, shot, line.at, next)
+                if (hit != null && hit.fraction <= first) {
+                    target.trail.removeShot(shot)
+                    iterator.remove()
+                    demolish(hit, shot)
+                    continue
+                }
+            }
+            if (obstacle != null && victim == null) {
+                val goal = target.obstacleCourse(obstacle, target.trail.course)
+                if (next >= goal) {
+                    // A different missile or a lightning pickup already cleared the way.
+                    iterator.remove()
+                } else {
+                    line.at = next
+                    line.road = target.trail.roadAt(next.toLong())
+                    line.progress = ((next - shot.fromCourseMs) / (goal - shot.fromCourseMs)).toFloat()
+                }
+                continue
             }
             if (victim == null && next < target.trail.course) {
                 line.at = next
@@ -425,6 +497,7 @@ internal class TrailParty(val round: TrailRound, private val leadCharacter: Trai
             val run = runs.getValue(slot)
             run.resize(at[2] * GameSpace.WIDTH, at[3] * GameSpace.HEIGHT)
             val thrown = running.flatMapTo(ArrayList()) { it.thrown(run) }
+            for (direct in directShots) if (direct.obstacle != null) thrown += direct.target.show(direct.shot)
             for (bomb in bombs) if (bomb.shot.landingRoad != null) thrown += run.show(bomb.shot)
             run.picture(if (run.running) dtMs else 0L, running, thrown)
             TrailPicture.Tile(checkNotNull(run.frame), at)

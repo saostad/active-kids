@@ -71,6 +71,10 @@ internal class TrailIncoming(
     val backward get() = initialGap < 0.0
     var travel = 0f
         internal set
+    var previousTravel = 0f
+        internal set
+    var previousSide = side
+        internal set
     /** Fraction of the run to the drop point for a mine, or the end of the wind-up for other items. */
     val flown get() = direct?.progress ?: (ageMs / FLIGHT_MS).coerceAtMost(1f)
 

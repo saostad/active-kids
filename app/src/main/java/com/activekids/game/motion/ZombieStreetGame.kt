@@ -32,7 +32,6 @@ import com.activekids.settings.AppSettings
 import com.activekids.settings.GameDifficulty
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.Landmark
-import com.activekids.pose.PoseLandmarks
 import com.activekids.pose.TrackedPlayer
 import java.util.concurrent.CompletableFuture
 import kotlin.math.atan2
@@ -122,6 +121,7 @@ internal class ZombieStreetGame(
     override val scoreSound = null
     private val easy = settings.difficultyFor(kind) == GameDifficulty.EASY
     private val ammo = StreetAmmo(settings, emergency = easy)
+    private val trigger = StreetTrigger(settings.mechanics.zombieKickBufferMs.toLong())
     private val reloadJump = StreetReloadJump(settings.zombieReloadLiftPercent / 100f, settings.bodyMotionTuning)
     private val kickDetector = StreetKick(settings.zombieKickLiftPercent / 100f,
         (settings.zombieKickConfirmSeconds * 1000).toLong(), (settings.zombieTrackingGrace * 1000).toLong())
@@ -203,6 +203,7 @@ internal class ZombieStreetGame(
     internal val shopperLaneForSim get() = street.walkers.firstOrNull { it.shopper }?.side
     internal val targetZone get() = 4 + (street.nextThreat?.side ?: 0)
     internal val simulateShot get() = ammo.loaded > 0 && !ammo.reloading && street.nextThreat != null
+    internal val lastShotForSim get() = lastFired
     internal val simulateCloseKick get() = street.walkers.any { !it.shopper && it.kickDistance(street.now) in 1L..kickWindowMs }
     internal val simulateReload get() = manualReload && ammo.loaded == 0 && ammo.needsReload && !ammo.reloading
     /** Where the simulated player should step: the ammo crate first, then a waiting heart or shield. */
@@ -223,16 +224,10 @@ internal class ZombieStreetGame(
     override val showWavePill get() = false
 
     override fun extractPose(player: TrackedPlayer, transform: FrameTransform, visibility: Float): MotionPose? {
+        if (player.isCoasting) return null
         currentLandmarks = player.landmarks
-        fun confident(index: Int) = player.landmarks.getOrNull(index)?.let {
-            it.visibility >= visibility && it.x in 0f..1f && it.y in 0f..1f
-        } == true
         val pose = super.extractPose(player, transform, visibility) ?: return null
-        // Drop only the unreliable ankle: a front kick points one foot at the camera and blurs it,
-        // while the planted foot and the kicking knee are still tracked well enough to read the kick.
-        fun Leg.trusted(index: Int) = if (confident(index)) this else copy(ankle = null, foot = null)
-        return pose.copy(leftLeg = pose.leftLeg?.trusted(PoseLandmarks.LEFT_ANKLE),
-            rightLeg = pose.rightLeg?.trusted(PoseLandmarks.RIGHT_ANKLE))
+        return player.streetPose(pose, transform, visibility)
     }
 
     override fun readyToPlay(poses: Map<Int, MotionPose>): Boolean {
@@ -246,6 +241,7 @@ internal class ZombieStreetGame(
             controls.update(null)
             reloadJump.reset()
             kickDetector.reset()
+            trigger.clear()
             hipShot.reset()
             lastKickLandmarks = null
             aim = StreetAim(aim.stanceX, aim.stanceX, null)
@@ -272,6 +268,7 @@ internal class ZombieStreetGame(
         val fresh = currentLandmarks !== lastKickLandmarks
         val foot = if (reloadJump.airborne) {
             kickDetector.reset()
+            trigger.clear()
             hipShot.reset()
             lastKickLandmarks = currentLandmarks
             null
@@ -316,6 +313,14 @@ internal class ZombieStreetGame(
             null -> Unit
         }
         val kick = if (foot != null) street.kick(kickLane(aim), kickWindowMs, kicksToDefeat, kickRecoilMs) else null
+        // Without a pointing hand a deliberate kick goes straight down the player's alley.
+        // The market always needs an explicit aim. Never queue a shot through a shopper.
+        val shotAim = if (foot != null && aim.side == null && !market)
+            StreetAim.from(stanceX, 0f, fullReach) else aim
+        val fire = if (kick != null || market && ammo.reloading) {
+            trigger.clear()
+            false
+        } else trigger.fire(playTimeMs, shotAim.side, foot != null, hip, ammo.reloadLeftMs)
         if (kick != null) {
             val (walker, hit, contact) = kick
             bootStrike = BootStrike(checkNotNull(foot), stanceX, contact, street.now)
@@ -338,9 +343,9 @@ internal class ZombieStreetGame(
                 fx.shake(shake / 2f, kickRecoilMs)
                 cue(if (defeated) SoundFx.Sfx.STREET_KICK_FINISH else SoundFx.Sfx.STREET_KICK_IMPACT)
             }
-        } else if ((foot != null || hip) && aim.side != null && !ammo.reloading) {
+        } else if (fire) {
             if (ammo.consume()) {
-                street.fire(aim)?.let { shot ->
+                street.fire(shotAim)?.let { shot ->
                     lastFired = street.now
                     if (hip) fx.burst(pose.hipCenter.x, pose.hipCenter.y, ParticleStyle.RING, 1, mint,
                         size = pose.torsoHeight * .35f, lifeMs = kickRecoilMs)
@@ -352,6 +357,17 @@ internal class ZombieStreetGame(
                 emptyAt = street.now
                 cue(SoundFx.Sfx.STREET_EMPTY)
             }
+        }
+        if (foot != null) {
+            val result = when {
+                kick != null -> "contact"
+                shotAim.side == null -> "aim"
+                lastFired == street.now -> "shot"
+                trigger.pending -> "buffered"
+                ammo.reloading -> "reload"
+                else -> "empty"
+            }
+            android.util.Log.i("StreetKick", "result=$result sampleMs=${pose.sampleIntervalMs}")
         }
         street.advance(dtMs, onShot = { pulse, hit ->
             val (message, sound) = when (hit) {
@@ -537,6 +553,11 @@ internal class ZombieStreetGame(
                 tr("Kick to stagger", "لگد بزن تا عقب برود"),
                 false,
             )
+            trigger.pending -> Triple(
+                tr("KICK READY", "لگد ثبت شد"),
+                "",
+                false,
+            )
             ammo.reloading -> Triple(
                 tr("RELOADING", "خشاب‌گذاری"),
                 tr("Shells loading", "تیرها در حال پر شدن"),
@@ -573,8 +594,9 @@ internal class ZombieStreetGame(
                 false,
             )
             aimed == null -> Triple(
-                tr("AIM", "نشانه‌گیری"),
-                tr("Point left, center, or right", "به چپ، وسط یا راست اشاره کن"),
+                if (market) tr("AIM", "نشانه‌گیری") else tr("STRAIGHT AHEAD", "روبرو"),
+                if (market) tr("Point left, center, or right", "به چپ، وسط یا راست اشاره کن")
+                else tr("Kick straight or point to an alley", "مستقیم لگد بزن یا با دست نشانه بگیر"),
                 false,
             )
             !kickDetector.ready -> Triple(

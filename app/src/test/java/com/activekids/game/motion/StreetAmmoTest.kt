@@ -5,6 +5,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StreetAmmoTest {
+    @Test fun oneKickCanWaitForTheLastPartOfReloadButCannotChangeLanesOrFireTwice() {
+        val trigger = StreetTrigger(300)
+        assertFalse(trigger.fire(0, 1, true, false, 301))
+        assertFalse(trigger.pending)
+        assertFalse(trigger.fire(10, 1, true, false, 300))
+        assertTrue(trigger.pending)
+        assertFalse(trigger.fire(80, 1, true, false, 230))
+        assertTrue(trigger.fire(310, 1, false, false, 0))
+        assertFalse(trigger.fire(311, 1, false, false, 0))
+        for (side in listOf(-1, null)) {
+            assertFalse(trigger.fire(400, 1, true, false, 100))
+            assertFalse(trigger.fire(500, side, false, false, 0))
+            assertFalse(trigger.fire(550, 1, false, false, 0))
+        }
+        trigger.fire(600, 0, true, false, 200)
+        assertFalse(trigger.fire(950, 0, false, false, 0))
+        assertTrue(trigger.fire(1000, 0, true, false, 0))
+    }
     private val settings = AppSettings(zombieReserve = 4, zombieReloadSeconds = 1f)
 
     @Test fun manualReloadTakesTimeAndTransfersOnlyMissingShells() {

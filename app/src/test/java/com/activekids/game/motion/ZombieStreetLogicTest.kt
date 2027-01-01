@@ -501,6 +501,29 @@ class ZombieStreetLogicTest {
         assertEquals(StreetKick.Foot.RIGHT, kick.update(190, frontKick))
     }
 
+    @Test fun aFastKickWithKneeAndAnkleEvidenceCanFitInOneSlowCameraSample() {
+        for (interval in listOf(84L, 91L, 117L)) {
+            val kick = StreetKick(.22f, 80, 450)
+            val pose = standingPose().copy(sampleIntervalMs = interval)
+            val lifted = pose.copy(rightLeg = pose.rightLeg!!.copy(
+                knee = Point(1020f, 670f), ankle = Point(1020f, 750f)))
+            kick.update(0, pose)
+            kick.update(interval, pose)
+            val events = listOf(lifted, pose, lifted, lifted, lifted, pose, lifted, pose)
+                .mapIndexedNotNull { n, sample -> kick.update((n + 2) * interval, sample) }
+            assertEquals("Camera interval $interval", List(3) { StreetKick.Foot.RIGHT }, events)
+        }
+    }
+
+    @Test fun aSingleNoisyAnkleAtLowFrameRateCannotFire() {
+        val kick = StreetKick(.22f, 80, 450)
+        val pose = standingPose().copy(sampleIntervalMs = 100)
+        val glitch = pose.copy(leftLeg = pose.leftLeg!!.copy(ankle = Point(900f, 700f)))
+        for ((i, sample) in listOf(pose,pose,glitch,pose,glitch,pose).withIndex()) {
+            assertNull(kick.update(i * 100L, sample))
+        }
+    }
+
     @Test fun repeatedAndAlternatingKicksReArmWithoutWaiting() {
         val kick = StreetKick(.22f, 80, 450)
         val pose = standingPose()

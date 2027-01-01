@@ -314,7 +314,7 @@ internal class TrailRun(
     private var routePaid = false
 
     /** Moves the runner along. [settle] shows what came of it, once everybody has moved. */
-    fun advance(dtMs: Long, pose: MotionPose) {
+    fun advance(dtMs: Long, pose: MotionPose, deferContacts: Boolean = false) {
         momentum.advance(dtMs)
         if (plan.tour != null) {
             thrust = piloting && pose.wingsOut(settings) && fuel > 0f && runner.knockedMs == 0L
@@ -331,7 +331,7 @@ internal class TrailRun(
         laneBefore = runner.lane
         if (computer != null) {
             trail.runnersMissingHearts = if (computer.canHeal) setOf(slot) else emptySet()
-            gained = trail.advancePlayers(dtMs, mapOf(slot to pose))[slot] ?: 0
+            gained = trail.advancePlayers(dtMs, mapOf(slot to pose), deferContacts)[slot] ?: 0
             return
         }
         sparks.road = trail.road
@@ -339,7 +339,11 @@ internal class TrailRun(
         coinsBefore = trail.coins.toList()
         itemsBefore = trail.trackItems.toList()
         incomingBefore = trail.incoming.toList()
-        gained = trail.advancePlayers(dtMs, mapOf(slot to pose))[slot] ?: 0
+        gained = trail.advancePlayers(dtMs, mapOf(slot to pose), deferContacts)[slot] ?: 0
+    }
+
+    fun resolveContacts() {
+        gained = trail.resolveContacts()[slot] ?: 0
     }
 
     /** True when something happened that is worth the score sound. */
@@ -504,6 +508,7 @@ internal class TrailRun(
         val zapped = trail.events.any { it.type == TrailEventType.ZAP_BLAST }
         val standing = if (zapped) trail.obstacles.toHashSet() else emptySet()
         for (o in obstacles) {
+            if (trail.demolished(o)) continue
             val blasted = zapped && o.arrivesAtMs > now && o !in standing
             if (o.arrivesAtMs > now && !blasted) break
             val item = show(o) ?: continue
@@ -602,6 +607,34 @@ internal class TrailRun(
         sparks.road = road
     }
 
+    /** Use the front of a rolling cart or flying obstacle, not its future meeting point. */
+    fun obstacleCourse(o: TrailObstacle, eye: Double): Double {
+        val there = metres(o.arrivesAtMs)
+        val z = zoneAt(there)
+        val approach = when {
+            plan.tour?.inAir(there) == true || z == 9 -> 0f
+            z == 5 || z == 7 -> if (o.kind == TrailObstacleKind.BOULDER) ROLLS else 0f
+            o.kind == TrailObstacleKind.LOG && z in 4..6 -> ROLLS
+            o.kind == TrailObstacleKind.VINE -> FLIES
+            else -> 0f
+        }
+        return o.arrivesAtMs + (o.arrivesAtMs - eye).coerceAtLeast(0.0) * approach
+    }
+
+    fun seeDemolition(o: TrailObstacle, contact: Double, lane: Float): Boolean {
+        val at = (contact * metresPerMs).toFloat()
+        if (at - distance !in -SEEN_BEHIND..SEEN_AHEAD || !trail.onPath(o.road, o.arrivesAtMs)) return false
+        val x = (if (o.fullWidth) lane else o.lane.offset.toFloat()) * TrailWorld.LANE
+        val y = show(o)?.height?.coerceAtLeast(.7f) ?: return false
+        val previous = sparks.road
+        sparks.road = o.road
+        fire(x, y, at)
+        sparks.burst(34, x, y, at, 0xFFF36B, 7f, .24f, settings.mechanics.runnerEffectLifeMs.toFloat(),
+            along = speed * .7f)
+        sparks.road = previous
+        return true
+    }
+
     fun show(shot: TrailIncoming): TrailWorld.Item {
         val direct = shot.direct?.takeIf { shot.landingRoad == null }
         val mine = shot.kind == TrailThrow.BOMB
@@ -666,6 +699,7 @@ internal class TrailRun(
     private fun show(o: TrailObstacle): TrailWorld.Item? {
         if (o.kind == TrailObstacleKind.GAP) return null
         val there = metres(o.arrivesAtMs)
+        val front = (obstacleCourse(o, trail.course) * metresPerMs).toFloat()
         val ahead = (there - distance).coerceAtLeast(0f)
         val z = zoneAt(there)
         val t = trail.elapsedMs / 1000f
@@ -702,17 +736,16 @@ internal class TrailRun(
             val height = if (o.kind == TrailObstacleKind.VINE) 1.48f else 0f
             // Lead faces are at the collision plane. Oncoming traffic travels
             // down the same rail and reaches the runner at the scheduled time.
-            TrailWorld.Item(mesh, side, height, if (cart) there + ahead * ROLLS else there,
+            TrailWorld.Item(mesh, side, height, front,
                 road = o.road, glow = if (cart) .08f * (1f + sin(t * 9f)) else 0f)
         } else when (o.kind) {
             TrailObstacleKind.LOG -> {
-                val nearer = there + ahead * if (z in 4..6) ROLLS else 0f
                 fun rolling(mesh: String, radius: Float) = TrailWorld.Item(
-                    mesh, side, radius, nearer, spin = -ahead * (1f + ROLLS) * 0.45f / radius, road = o.road,
+                    mesh, side, radius, front, spin = -ahead * (1f + ROLLS) * 0.45f / radius, road = o.road,
                 )
                 when (z) {
                     1 -> TrailWorld.Item("jump1", side + 0.22f * sin(t * 3f + own) * (1f - near * 0.5f), 0f, there, 1.05f, stride = 0.13f * sin(t * 16f + own), sway = 0.10f + 0.24f * near * abs(sin(t * 8f)), road = o.road)
-                    4 -> TrailWorld.Item("jump4", side, 0.02f, nearer, 1.05f, yaw = 0.12f * sin(t * 4f + own), wing = 0.16f * sin(t * 15f + own), road = o.road)
+                    4 -> TrailWorld.Item("jump4", side, 0.02f, front, 1.05f, yaw = 0.12f * sin(t * 4f + own), wing = 0.16f * sin(t * 15f + own), road = o.road)
                     6 -> rolling("jump6", 0.50f)
                     // Falls out of the sky and rolls on.
                     8 -> rolling("jump8", .5f).let { it.moved(height = it.height + TrailMotion.fallingHeight(ahead, metresPerMs * settings.runnerApproachSeconds * 1000f, TrailSection.SKY_HEIGHT)) }
@@ -726,7 +759,7 @@ internal class TrailRun(
                 stretch = if (z == 3) 0.05f * sin(t * 4f + own) else 0f, halo = when (z) { 6 -> 0xFF8A3C; 7 -> 0xB264FF; 8 -> 0xFF72D2; else -> null }, haloSize = 1.9f, road = o.road,
             )
             else -> TrailWorld.Item(
-                "duck$z", side + 0.12f * sin(t * 2.4f + own), 1.55f + 0.10f * sin(t * 3f + own), there + ahead * FLIES, 1.08f,
+                "duck$z", side + 0.12f * sin(t * 2.4f + own), 1.55f + 0.10f * sin(t * 3f + own), front, 1.08f,
                 yaw = if (z == 8) t * 2f else 0f, wing = if (z == 8) 0f else 0.42f * sin(t * (if (z == 7) 15f else 9f) + own), sway = 0.22f * sin(t * 6f + own),
                 halo = when (z) { 3 -> 0x58F0D0; 8 -> 0xFFE36A; else -> null }, haloSize = 1.4f, road = o.road, shadow = 0.8f,
             )

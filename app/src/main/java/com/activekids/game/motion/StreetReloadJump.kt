@@ -30,7 +30,8 @@ internal class StreetReloadJump(
                 body.aboveStanding(pose) < pose.torsoHeight * minLiftFraction / 2f && body.riseSpeed <= 0f) airborne = false
             return false
         }
-        if (!body.takeoff && (body.gettingUp || feet.liftFraction < minLiftFraction)) return false
+        // A raised knee can pull the hips up. Reload only when both feet actually leave the ground.
+        if (feet.bothFeetLift < minLiftFraction || body.gettingUp && !body.takeoff) return false
         airborne = true
         return true
     }

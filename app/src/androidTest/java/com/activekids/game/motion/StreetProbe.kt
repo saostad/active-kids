@@ -12,6 +12,7 @@ import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.Landmark
+import com.activekids.pose.PoseSmoother
 import com.activekids.pose.TrackedPlayer
 import com.activekids.settings.AppSettings
 import java.io.File
@@ -20,6 +21,53 @@ import java.io.File
 internal class StreetProbe(private val context: Context, private val canvas: Canvas, private val bitmap: Bitmap) {
     private val transform = FrameTransform(1920f, 1080f, 1920f, 1080f, false)
     private val kind = GameKind.ZOMBIE_STREET
+
+    /** Stage two with slow, irregular camera input and much faster display updates. */
+    fun checkKicks(report: StringBuilder) {
+        var shots = 0
+        val settings = AppSettings(maxPlayers = 1, soundOn = false, musicOn = false, countdownSeconds = 0)
+        for (interval in listOf(84L, 91L, 117L)) for (mirror in listOf(false, true))
+            for (side in 0..1) for (blur in listOf(false, true)) {
+                val view = FrameTransform(1920f, 1080f, 1920f, 1080f, mirror)
+                val smoother = PoseSmoother()
+                val game = kind.create(settings, context.app.sound, context = context, startLevel = 2) as GameCampaign
+                try {
+                    check(game.chapter == Chapter.HALL)
+                    val street = game.level.innerGame as ZombieStreetGame
+                    var last = street.lastShotForSim
+                    var count = 0
+                    repeat(13) { i ->
+                        val time = interval * i
+                        val up = i == 4 || i == 9 || blur && (i == 5 || i == 10)
+                        val raw = pose(0, false, time)
+                        val marks = raw.landmarks.toMutableList()
+                        if (up) {
+                            marks[25 + side] = marks[25 + side].let { it.copy(y = it.y - .07f) }
+                            marks[27 + side] = marks[27 + side].let {
+                                it.copy(y = it.y - .10f, visibility = if (blur) .1f else 1f)
+                            }
+                        }
+                        val people = smoother.smooth(listOf(raw.copy(landmarks = marks)), time, keepTakeoff = true)
+                        var left = interval
+                        while (left > 0) {
+                            val dt = minOf(8L, left)
+                            game.update(dt, people, view, settings)
+                            if (street.lastShotForSim != last) {
+                                check(up) { "Delayed or duplicate shot on frame $i" }
+                                count++
+                                last = street.lastShotForSim
+                            }
+                            left -= dt
+                        }
+                    }
+                    check(count == 2) { "Hall: $count shots, interval=$interval mirror=$mirror side=$side blur=$blur" }
+                    shots += count
+                } finally {
+                    game.release()
+                }
+            }
+        report.appendLine("Hall kicks: $shots shots for 48 kicks, no delayed shots on landing.")
+    }
 
     /** Sample the edges and the floor, away from walkers, aiming cues and the HUD. */
     fun checkWalk(report: StringBuilder) {

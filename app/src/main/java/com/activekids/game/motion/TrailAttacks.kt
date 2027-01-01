@@ -35,6 +35,8 @@ internal class TrailAttacks(settings: AppSettings) {
 
     fun fire(kind: TrailThrow, target: TrailRacer) = TrailAttack(kind, target).also { pending.add(it) }
 
+    fun intercepted(shot: TrailAttack) { pending.remove(shot) }
+
     fun advance(dtMs: Long, racers: Collection<TrailRacer>) {
         if (dtMs <= 0L || pending.isEmpty()) return
         val showing = current

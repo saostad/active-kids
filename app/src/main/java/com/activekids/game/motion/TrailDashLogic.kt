@@ -165,6 +165,7 @@ internal data class TrailObstacle(
     val fullWidth: Boolean = false,
 ) {
     fun blocks(at: TrailLane) = fullWidth || kind == TrailObstacleKind.GAP || lane == at
+    fun blocksRocket(at: TrailLane) = kind != TrailObstacleKind.GAP && blocks(at)
 }
 internal data class TrailCoin(
     val lane: TrailLane, val arrivesAtMs: Long, val elevated: Boolean = false, val road: TrailRoad = TrailRoad.MAIN,
@@ -417,6 +418,20 @@ internal class TrailDashLogic(
     var runnersMissingHearts: Set<Int> = emptySet()
     private var pendingDebugZone: Int? = null
     private val pending = ArrayDeque<TrailObstacle>()
+    private var demolished: Set<TrailObstacle> = emptySet()
+    fun shareDemolitions(removed: Set<TrailObstacle>) {
+        demolished = removed
+        if (removed.isNotEmpty()) pending.removeAll(removed)
+    }
+
+    fun clearObstacle(obstacle: TrailObstacle) {
+        pending.remove(obstacle)
+    }
+    fun demolished(obstacle: TrailObstacle) = obstacle in demolished
+
+    fun rocketTarget(lane: TrailLane): TrailObstacle? = pending.firstOrNull {
+        it.arrivesAtMs - courseMs in 1L..visualApproachMs && it.blocksRocket(lane) && onPath(it.road, it.arrivesAtMs)
+    }
     private val pendingCoins = ArrayDeque<TrailCoin>()
     private val pendingItems = ArrayDeque<TrailTrackItem>()
     private val _events = mutableListOf<TrailEvent>()
@@ -725,7 +740,7 @@ internal class TrailDashLogic(
     }
 
     /** Advances all active players for this frame and returns points gained keyed by player slot. */
-    fun advancePlayers(dtMs: Long, poses: Map<Int, MotionPose>): Map<Int, Int> {
+    fun advancePlayers(dtMs: Long, poses: Map<Int, MotionPose>, deferContacts: Boolean = false): Map<Int, Int> {
         stepGained.clear()
         _events.clear()
         if (poses.isEmpty()) return stepGained
@@ -765,8 +780,15 @@ internal class TrailDashLogic(
         spawnWavesIfNeeded()
         resolveCoins()
         resolveTrackItems()
+        advanceIncoming(dtMs)
+        if (!deferContacts) resolveContacts()
+        return stepGained
+    }
+
+    /** A race first sweeps missiles against the whole moving field, then charges surviving obstacles. */
+    fun resolveContacts(): Map<Int, Int> {
         resolveObstacles()
-        resolveIncoming(dtMs)
+        resolveIncoming()
         return stepGained
     }
 
@@ -797,8 +819,8 @@ internal class TrailDashLogic(
         spawnWavesIfNeeded()
         resolveCoins()
         resolveTrackItems()
-        resolveObstacles()
-        resolveIncoming(dtMs)
+        advanceIncoming(dtMs)
+        resolveContacts()
         return stepGained[0] ?: 0
     }
 
@@ -828,8 +850,8 @@ internal class TrailDashLogic(
         spawnWavesIfNeeded()
         resolveCoins()
         resolveTrackItems()
-        resolveObstacles()
-        resolveIncoming(dtMs)
+        advanceIncoming(dtMs)
+        resolveContacts()
         return stepGained[0] ?: 0
     }
 
@@ -909,7 +931,7 @@ internal class TrailDashLogic(
                 val keep = obstacle.kind == TrailObstacleKind.GAP || allowed.getOrPut(obstacle.road to obstacle.arrivesAtMs) {
                     TrailTraffic.occupied(branchRow++, obstaclePercent)
                 }
-                keep && obstacle.arrivesAtMs > courseMs
+                keep && obstacle.arrivesAtMs > courseMs && obstacle !in demolished
             }.sortedBy { it.arrivesAtMs }
             pendingItems += items.filter { it.arrivesAtMs > courseMs }.sortedBy { it.arrivesAtMs }
         }
@@ -1208,7 +1230,7 @@ internal class TrailDashLogic(
     }
 
     /** Whether a kick would hit anything now. */
-    val hasTarget get() = rivals
+    val hasTarget get() = rivals || (leader.heldThrow == TrailThrow.ROCKET && rocketTarget(leader.lane) != null)
 
     private fun kickAway(r: TrailRunner) {
         val throwable = r.heldThrow ?: return
@@ -1243,13 +1265,13 @@ internal class TrailDashLogic(
         return FRIEND_HIT_POINTS
     }
 
-    private fun resolveIncoming(dtMs: Long) {
+    private fun advanceIncoming(dtMs: Long) {
         if (_incoming.isEmpty()) return
-        val each = _incoming.iterator()
-        while (each.hasNext()) {
-            val it = each.next()
+        for (it in _incoming) {
             it.ageMs += dtMs
             if (it.direct != null) continue // settled once, after every runner has moved
+            it.previousTravel = it.travel
+            it.previousSide = it.side
             // A ball and a rocket keep after the runner. A bomb stays where it came down.
             if (it.arrivesAtMs - course > TrailIncoming.LOCK_MS * pace && (it.kind != TrailThrow.BOMB || it.flown < 1f)) it.lane = leader.lane
             val step = dtMs * INCOMING_LANES_PER_MS
@@ -1257,7 +1279,15 @@ internal class TrailDashLogic(
             val remaining = (it.arrivesAtMs - courseMs).coerceAtLeast(0L) / courseRate
             it.travel = maxOf(it.travel, it.ageMs / (it.ageMs + remaining).coerceAtLeast(1f))
             it.trace?.progress = it.travel
-            if (it.shared || it.arrivesAtMs > courseMs) continue
+        }
+    }
+
+    private fun resolveIncoming() {
+        if (_incoming.isEmpty()) return
+        val each = _incoming.iterator()
+        while (each.hasNext()) {
+            val it = each.next()
+            if (it.direct != null || it.shared || it.arrivesAtMs > courseMs) continue
             each.remove()
             for (r in sortedRunners) if (!r.eliminated) meet(r, it, practice = it.protectedLaunch)
         }
@@ -1414,7 +1444,8 @@ internal class TrailDashLogic(
                     random.nextBoolean() -> TrailObstacleKind.LOG
                     else -> TrailObstacleKind.BOULDER
                 }
-                pending.addLast(TrailObstacle(obstacleLane, kind, nextArrivalMs))
+                val obstacle = TrailObstacle(obstacleLane, kind, nextArrivalMs)
+                if (obstacle !in demolished) pending.addLast(obstacle)
                 nextArrivalMs += spacingMs
                 continue
             }
@@ -1485,7 +1516,10 @@ internal class TrailDashLogic(
                     else -> TrailObstacleKind.BOULDER
                 }
                 if (kind == TrailObstacleKind.LOG && hurdleLane == null) hurdleLane = obsLane
-                if (occupied) pending.addLast(TrailObstacle(obsLane, kind, nextArrivalMs, fullWidth = crossing != null))
+                if (occupied) {
+                    val obstacle = TrailObstacle(obsLane, kind, nextArrivalMs, fullWidth = crossing != null)
+                    if (obstacle !in demolished) pending.addLast(obstacle)
+                }
             }
 
             if (heartRow) {

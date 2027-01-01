@@ -17,6 +17,7 @@ import kotlin.random.Random
 /** Friends who kick balls, rockets and bombs at each other. */
 class TrailThrowTest {
     private val base = AppSettings(runnerOpeningThrows = 0, runnerRaceSize = 1).effectiveFor(GameKind.TRAIL_DASH)
+    private val clearRoad = base.copy(runnerRaceSize = 2, mechanics = base.mechanics.copy(runnerObstaclePercent = 0))
     private val torso = 220f
 
     private fun TrailFrame.launchCount() = (actions.indices step TrailEffects.FLOATS).count {
@@ -456,7 +457,7 @@ class TrailThrowTest {
     @Test
     fun aBallFollowsWhoeverStepsAsideTooEarlyAndABombStays() {
         for (count in listOf(3, 5)) for (kind in TrailThrow.entries) {
-            val match = Match(settings = base.copy(mechanics = base.mechanics.copy(runnerLanes = count)))
+            val match = Match(settings = clearRoad.copy(mechanics = clearRoad.mechanics.copy(runnerLanes = count)))
             match.play(2_000L)
             match.lead(1)
             // Launch from the neighbouring lane to exercise guided throws.
@@ -522,8 +523,138 @@ class TrailThrowTest {
     }
 
     @Test
+    fun aRocketClearsTheFirstHurdleForTheWholeRaceOnlyAtImpact() {
+        for (width in listOf(3, 5)) {
+            val match = Match(settings = base.copy(mechanics = base.mechanics.copy(runnerLanes = width)))
+            match.play(480)
+            val me = match.run(0)
+            val other = match.run(1)
+            val hurdle = checkNotNull(me.trail.rocketTarget(TrailLane.CENTER))
+            assertTrue(hurdle in other.trail.obstacles)
+            assertNull(me.trail.rocketTarget(TrailLane.LEFT)?.takeIf { it == hurdle })
+            match.kick(0, TrailThrow.ROCKET)
+            assertEquals(1, match.count(TrailEventType.THROWN, 0))
+            assertTrue(hurdle in me.trail.obstacles)
+            assertTrue(other.trail.incoming.isEmpty())
+            val launched = checkNotNull(me.frame)
+            val rocket = launched.meshes.indexOf(TrailThrow.ROCKET.mesh)
+            assertTrue(rocket >= 0)
+            val offset = launched.counts.take(rocket).sum() * TrailWorld.THING_FLOATS
+            val gap = launched.things[offset + 2] - launched.view[16]
+            assertTrue(gap > 0f && gap < hurdle.arrivesAtMs * match.party.round.metresPerMs - me.distance)
+            assertEquals(0, match.heard.count { it == com.activekids.audio.SoundFx.Sfx.ROCKET_HIT })
+            repeat(20) { match.party.advance(0, mapOf(0 to pose(0), 1 to pose(1))) }
+            assertTrue(hurdle in me.trail.obstacles)
+            var steps = 0
+            while (hurdle in me.trail.obstacles && steps++ < 200) match.step(pose(0), pose(1))
+            assertTrue(steps in 1..199 && me.trail.courseMs < hurdle.arrivesAtMs)
+            assertTrue(me.trail.demolished(hurdle))
+            assertFalse(hurdle in other.trail.obstacles)
+            assertEquals(1, match.heard.count { it == com.activekids.audio.SoundFx.Sfx.ROCKET_HIT })
+            for (run in listOf(me, other)) {
+                val frame = checkNotNull(run.frame)
+                assertTrue(TrailThrow.ROCKET.mesh !in frame.meshes)
+                assertTrue((frame.actions.indices step TrailEffects.FLOATS).any { frame.actions[it + 4] == TrailEffects.Kind.BLAST.ordinal.toFloat() })
+            }
+            // A runner joining after the explosion generates the same row from the seed.
+            match.play(96, 3)
+            assertTrue(match.run(2).trail.demolished(hurdle))
+            assertTrue(match.party.race.places.all { hurdle !in it.trail.obstacles })
+            repeat(250) { if (me.trail.courseMs <= hurdle.arrivesAtMs) match.step(pose(0), pose(1), pose(2)) }
+            assertTrue(me.trail.courseMs > hurdle.arrivesAtMs)
+            assertEquals(0, match.count(TrailEventType.HIT, 0))
+            assertEquals(0, match.count(TrailEventType.KNOCKED, 1))
+            assertEquals(0, match.count(TrailEventType.FRIEND_HIT, 0))
+        }
+    }
+
+    @Test
+    fun rocketsCanBeSpentOnAHurdleWhileAloneButCannotFillAHole() {
+        val m = Match()
+        m.play(500, 1)
+        val obstacle = checkNotNull(m.run(0).trail.rocketTarget(TrailLane.CENTER))
+        assertTrue(obstacle.blocksRocket(TrailLane.CENTER))
+        assertFalse(obstacle.blocksRocket(TrailLane.LEFT))
+        assertTrue(obstacle.copy(fullWidth = true).blocksRocket(TrailLane.LEFT))
+        assertFalse(obstacle.copy(kind = TrailObstacleKind.GAP).blocksRocket(TrailLane.CENTER))
+        m.kick(0, TrailThrow.ROCKET, 1)
+        m.play(2200, 1)
+        assertTrue(m.run(0).trail.demolished(obstacle))
+        assertEquals(1, m.count(TrailEventType.THROWN, 0))
+        assertNull(m.runner(0).heldThrow)
+    }
+
+    @Test
+    fun aGuidedRocketThatMeetsABarrierDoesNotHitTheRunnerBehindIt() {
+        val m = Match()
+        m.play(2000)
+        val source = m.run(0)
+        val target = m.run(1)
+        val obstacle = checkNotNull(source.trail.rocketTarget(TrailLane.CENTER))
+        val rocket = target.trail.receive(TrailThrow.ROCKET, 0, source.trail.course, 0f)
+        rocket.trace = source.attacks?.fire(rocket.kind, target)
+        repeat(300) { if (rocket in target.trail.incoming) m.step(pose(0), pose(1)) }
+        assertTrue(source.trail.demolished(obstacle))
+        assertTrue(rocket !in target.trail.incoming)
+        assertNull(source.attacks?.current)
+        assertNull(rocket.result)
+        assertEquals(0, m.count(TrailEventType.KNOCKED, 1))
+        assertEquals(0, m.count(TrailEventType.FRIEND_HIT, 0))
+        assertEquals(1, m.heard.count { it == com.activekids.audio.SoundFx.Sfx.ROCKET_HIT })
+        assertFalse(m.runner(1).knockedBy == TrailThrow.ROCKET)
+    }
+
+    @Test
+    fun aCloserRunnerStillTakesTheRocketBeforeTheHurdle() {
+        val m = Match()
+        m.play(300)
+        val target = m.run(1)
+        target.runner.heldPowerUp = TrailPowerUp.TURBO_BOOST
+        target.trail.triggerPowerUp(1)
+        m.play(480)
+        m.calm(1)
+        val me = m.run(0)
+        val hurdle = checkNotNull(me.trail.rocketTarget(TrailLane.CENTER))
+        assertTrue(target.trail.course > me.trail.course && target.trail.course < hurdle.arrivesAtMs)
+        m.kick(0, TrailThrow.ROCKET)
+        repeat(80) { if (target.trail.incoming.isNotEmpty()) m.step(pose(0), pose(1)) }
+        assertEquals(1, m.count(TrailEventType.KNOCKED, 1))
+        assertEquals(1, m.count(TrailEventType.FRIEND_HIT, 0))
+        assertFalse(me.trail.demolished(hurdle))
+    }
+
+    @Test
+    fun aMissileStaysOnItsOwnBranchAndCannotDestroyAnAdjacentLane() {
+        val match = Match()
+        match.play(300, 1)
+        val run = match.run(0)
+        fun across(o: TrailObstacle, lane: TrailLane): TrailRocket.Contact? {
+            val start = run.obstacleCourse(o, run.previousCourse) - 1
+            val end = run.obstacleCourse(o, run.trail.course) + 1
+            val shot = TrailIncoming(TrailThrow.ROCKET, 0, start, lane.offset.toFloat(), o.arrivesAtMs, lane,
+                TrailIncoming.Direct(run.trail.road, run.trail.courseRate, start))
+            return TrailRocket.firstObstacle(run, run, shot, start, end)
+        }
+        val centre = checkNotNull(run.trail.rocketTarget(TrailLane.CENTER))
+        assertEquals(centre, across(centre, TrailLane.CENTER)?.obstacle)
+        assertNull(across(centre, TrailLane.LEFT))
+        repeat(3000) {
+            match.step(pose(0))
+            val remote = run.trail.obstacles.firstOrNull {
+                it.road != TrailRoad.MAIN && it.kind != TrailObstacleKind.GAP && !run.trail.onPath(it.road, it.arrivesAtMs)
+            }
+            if (remote != null) {
+                val contact = across(remote, remote.lane)
+                assertTrue(contact == null || contact.obstacle.road != remote.road)
+                return
+            }
+        }
+        fail("The race never reached an obstacle on an unused fork")
+    }
+
+    @Test
     fun thirdActThrowsAreStillRacerAgainstRacer() {
-        val match = Match(TrailStage(TrailZone.EMERALD_COAST, 3), checkpoint = true)
+        val match = Match(TrailStage(TrailZone.EMERALD_COAST, 3), settings = clearRoad, checkpoint = true)
         match.play(500L)
         match.kick(0, TrailThrow.ROCKET)
         assertTrue(match.run(1).trail.incoming.any { it.by == 0 && it.kind == TrailThrow.ROCKET })

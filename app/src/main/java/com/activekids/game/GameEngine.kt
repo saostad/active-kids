@@ -974,7 +974,8 @@ class GameEngine(
             poseSmoother.beta = s.motionResponse
             roomPlayers = if (usesLiveRoster) poseSmoother.smooth(
                 tracked, frame.timestampMs,
-                keepTakeoff = game?.kind == GameKind.TRAIL_DASH || (game as? RetroSonicGame)?.kombat == true,
+                keepTakeoff = game?.kind == GameKind.TRAIL_DASH || game?.kind == GameKind.ZOMBIE_STREET ||
+                    (game as? RetroSonicGame)?.kombat == true,
                 captureAgeMs = frame.latencyMs.coerceAtLeast(0L),
             ) else tracked
             statsFrames++
