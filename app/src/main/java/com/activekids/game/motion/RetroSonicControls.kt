@@ -42,6 +42,7 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
     private var onGrid = false
 
     fun strike(action: KombatStrike) = combat.tap(action)
+    val kickHeight get() = combat.kickHeight
 
     private var jumpStartedAtMs = -JUMP_HOLD_MS
     private var jumpButtonHeld = false

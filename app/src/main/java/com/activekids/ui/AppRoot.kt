@@ -385,6 +385,7 @@ private fun HomeScreen(
                             onDeleteRom = app.engine::deleteSegaRom,
                             onPressStart = app.engine::retroSonicPressStart,
                             onStrike = app.engine::segaStrike,
+                            onFightMenu = app.engine::returnToKombatMenu,
                             onSaveState = app.engine::retroSonicSaveState,
                             onLoadState = app.engine::retroSonicLoadState,
                             onResetConsole = app.engine::retroSonicReset,
@@ -939,6 +940,7 @@ private fun SegaRomCard(
     onDeleteRom: (String) -> Unit,
     onPressStart: () -> Unit,
     onStrike: (KombatStrike) -> Unit,
+    onFightMenu: () -> Unit,
     onSaveState: () -> Boolean,
     onLoadState: () -> Boolean,
     onResetConsole: () -> Unit,
@@ -985,7 +987,8 @@ private fun SegaRomCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (playing) {
-                if (roms.any { it.id == activeSelectedId && it.isKombat }) {
+                val combat = roms.any { it.id == activeSelectedId && it.isKombat }
+                if (combat) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (strike in KombatStrike.entries) {
                             Button(onClick = { onStrike(strike) }, modifier = Modifier.weight(1f),
@@ -1002,13 +1005,19 @@ private fun SegaRomCard(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = onPressStart,
-                        modifier = Modifier.weight(1.3f),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    ) { Text(tr("Press START", "زدن دکمه START"), maxLines = 1) }
+                        modifier = Modifier.weight(if (combat) 1f else 1.3f),
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp),
+                    ) { Text(if (combat) "START" else tr("Press START", "زدن دکمه START"), maxLines = 1) }
+                    if (combat) {
+                        OutlinedButton(onClick = onFightMenu, modifier = Modifier.weight(1.3f),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) {
+                            Text(tr("Fight menu", "منوی مبارزه"), maxLines = 1)
+                        }
+                    }
                     OutlinedButton(
                         onClick = onResetConsole,
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
                     ) { Text(tr("Reset", "شروع مجدد"), maxLines = 1) }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

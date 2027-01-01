@@ -20,6 +20,7 @@ internal class KombatControls {
     private val left = Fist()
     private val right = Fist()
     private val kick = Kick()
+    val kickHeight get() = kick.height
     private var lastCapture: Long? = null
     private var lastStrike: Long? = null
     private var manual: KombatStrike? = null
@@ -182,9 +183,12 @@ internal class KombatControls {
         private var raisedAt = 0L
         private var grounded = false
         val confirming get() = candidate != 0
+        var height: Float? = null
+            private set
 
         fun reset() {
             spent = 0
+            height = null
             grounded = false
             candidate = 0
         }
@@ -197,12 +201,14 @@ internal class KombatControls {
             val ankle = difference(l?.ankle ?: l?.foot, r?.ankle ?: r?.foot)
             val knee = difference(l?.knee, r?.knee)
             if (ankle == null && knee == null) {
+                height = null
                 candidate = 0
                 return false
             }
             val feet = ankle ?: 0f
             val knees = knee ?: 0f
             val lift = if (abs(feet) >= abs(knees)) feet else knees
+            height = (abs(lift) / threshold).coerceIn(0f, 1f)
             if (abs(lift) < threshold) {
                 if (abs(lift) < threshold / 2) {
                     grounded = true

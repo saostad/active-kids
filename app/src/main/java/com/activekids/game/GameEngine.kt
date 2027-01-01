@@ -741,6 +741,18 @@ class GameEngine(
         touchInteraction()
     }
 
+    internal fun returnToKombatMenu() {
+        val session = game as? RetroSonicGame ?: return
+        if (!session.kombat) return
+        if (!session.returnToModes()) {
+            notices.fallback("sega-return", tr("Game menu unavailable. Choose a Sega game.",
+                "منوی مبارزه در دسترس نیست. یک بازی سگا انتخاب کن."),
+                "sega", "Return to mode selection", "No usable mode bookmark", "Open Sega library")
+            openSegaRomPicker()
+        }
+        touchInteraction()
+    }
+
     fun retroSonicReset() {
         (game as? RetroSonicGame)?.resetConsole()
         touchInteraction()

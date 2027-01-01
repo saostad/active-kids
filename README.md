@@ -248,12 +248,17 @@ For an imported **Ultimate Mortal Kombat 3** Genesis cartridge, keep a hand near
 chest and punch out, or lift a knee or foot while the other foot stays planted. Return
 to guard between strikes. The right edge lights up for **A** (punch) and **C** (kick).
 Jump sends Up. Raising a hand above guard still sends START. A punch also confirms
-your fighter selection. Phone controls include both attack buttons. Adjust sensitivity
+your fighter selection. Lean to move one space, then return to centre before the
+next choice. A rising bent-arm punch from chest to chin triggers an uppercut.
+The C meter shows leg lift and lights up when the console receives the kick.
+**Phone controls → Fight menu** returns to the mode menu during the credits, leaving
+the current match and keeping manual saves. The shortcut uses the current session's
+menu snapshot. If no menu was seen, it opens the Sega library with a notice. Adjust sensitivity
 and timing in **Settings → Game rules → Sega Genesis**. These controls apply to the
 default pad layout. Other games keep their existing controls.
 
 To run the optional fight replay with your own USA cartridge on a **debug emulator**,
-copy the unzipped file into the test app's private storage as `files/kombat.md`.
+copy the unzipped file into the debug app's private storage as `files/kombat.md`.
 With the debug app and its instrumentation installed, run
 `adb shell am instrument -w -e combat check com.activekids.test/com.activekids.game.motion.TrailPictureTime`.
 The test restores a fight and compares the rendered video area for each body

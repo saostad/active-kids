@@ -84,6 +84,12 @@ internal class RetroSonicGame(
     private var statusToastMs = 0L
 
     private var choosingFighter = false
+    private var modeMenu: ByteArray? = null
+    private var attemptedMenu = false
+    private var punchUntil = 0L
+    private var kickUntil = 0L
+    private var upperUntil = 0L
+    private var lastStrikeMask = 0
     private var frameBitmap: Bitmap? = null
     private var frameBuffer: ByteBuffer? = null
     private var frameW = 320
@@ -137,6 +143,10 @@ internal class RetroSonicGame(
         jumpOnLastFrame = false
         cachedTorsoHeight = null
         controls.reset()
+        punchUntil = 0L
+        kickUntil = 0L
+        upperUntil = 0L
+        lastStrikeMask = 0
     }
 
     private fun cartridgeError(message: String, detail: String): Boolean {
@@ -148,6 +158,8 @@ internal class RetroSonicGame(
     fun loadRom(rom: GenesisRomInfo): Boolean {
         release()
         activeRom = rom
+        modeMenu = null
+        attemptedMenu = false
         practice = SkyRelayPlayback()
         statusToast = null
         supportsSpinDash = RetroSonicControls.supportsSpinDash(rom)
@@ -192,6 +204,22 @@ internal class RetroSonicGame(
     fun pressStart() {
         controls.pulseStart()
         showToast(tr("START", "شروع"))
+    }
+
+    /** A session-only bookmark, separate from any quick save the player made. */
+    fun returnToModes(): Boolean {
+        val state = modeMenu ?: return false
+        if (!romLoaded || !kombat) return false
+        if (!GenesisCore.nativeUnserialize(state)) {
+            output.notices.error("sega-modes", tr("Can't return to the game menu. Reopen the game.",
+                "بازگشت به منوی مبارزه ممکن نشد. بازی را دوباره باز کن."), "sega", "Mode bookmark restore failed")
+            return false
+        }
+        resetPlayback()
+        elapsedMs = 0L
+        statusToast = null
+        output.notices.clear("sega-modes")
+        return true
     }
 
     fun resetConsole() {
@@ -304,6 +332,18 @@ internal class RetroSonicGame(
         val stepped = frameClock.advance(clampedDt, coreFps)
         repeat(stepped) {
             val buttons = controls.buttonsForFrame(lastInput)
+            if (kombat) {
+                val hits = buttons and (GenesisButtons.A or GenesisButtons.C or GenesisButtons.X)
+                val taps = hits and lastStrikeMask.inv()
+                lastStrikeMask = hits
+                if (taps != 0) {
+                    val until = elapsedMs + settings.mechanics.segaStrikeLightMs
+                    if (taps and GenesisButtons.A != 0) punchUntil = until
+                    if (taps and GenesisButtons.C != 0) kickUntil = until
+                    if (taps and GenesisButtons.X != 0) upperUntil = until
+                    Log.i(NoticeCenter.TAG, "[sega] strike mask=$taps sent at ${elapsedMs}ms")
+                }
+            }
             if (included) practice.frame(buttons)
             GenesisCore.nativeSetInput(0, if (included) buttons or settings.skyRelayButtons() else buttons)
             GenesisCore.nativeRunFrame()
@@ -333,6 +373,14 @@ internal class RetroSonicGame(
         if (GenesisCore.nativeCopyVideoRgb565(buf)) {
             buf.rewind()
             choosingFighter = kombat && KombatPicker.visible(buf, w, h)
+            if (kombat && !attemptedMenu && KombatPicker.modes(buf, w, h)) {
+                attemptedMenu = true
+                modeMenu = GenesisCore.nativeSerialize()
+                if (modeMenu == null) output.notices.error("sega-modes",
+                    tr("Game menu shortcut unavailable. Use Games to leave the credits.",
+                        "میان‌بر منو آماده نشد. برای خروج از تیتراژ «بازی‌ها» را بزن."),
+                    "sega", "Mode bookmark could not be created")
+            }
             bmp.copyPixelsFromBuffer(buf)
         }
     }
@@ -526,7 +574,7 @@ internal class RetroSonicGame(
         }
         if (kombat) {
             drawGesture(canvas, 4, "punch", tr("Punch", "مشت بزن"), lastInput.buttonMask and GenesisButtons.A != 0)
-            drawGesture(canvas, 5, "kick", tr("Kick", "لگد بزن"), lastInput.buttonMask and GenesisButtons.C != 0)
+            drawGesture(canvas, 5, "kick", tr("Lift one knee", "یک زانو بالا"), elapsedMs < kickUntil)
         }
         drawGesture(canvas, 0, "step", if (choosingFighter) tr("Lean to choose", "کمی کج شو") else tr("Step sideways", "قدم به طرفین"), lastInput.movingLeft || lastInput.movingRight)
         drawGesture(canvas, 1, "jump", tr("Jump", "بپر"), lastInput.jumping)
@@ -644,11 +692,15 @@ internal class RetroSonicGame(
         drawPadButton(canvas, left, 460f, right, 560f, jumpLabel, lastInput.jumping, 0xFF4ADE80.toInt())
         if (kombat) {
             drawPadButton(canvas, left, 794f, right, 871f, tr("PUNCH (A)", "مشت (A)"),
-                lastInput.buttonMask and GenesisButtons.A != 0, 0xFFFF9A48.toInt())
-            drawPadButton(canvas, left, 885f, right, 962f, tr("KICK (C)", "لگد (C)"),
-                lastInput.buttonMask and GenesisButtons.C != 0, 0xFF56E4CF.toInt())
+                elapsedMs < punchUntil, 0xFFFF9A48.toInt())
+            val lift = controls.kickHeight
+            val kickLabel = if (lift == null && elapsedMs >= kickUntil) tr("Show knees", "زانوها در کادر")
+                else tr("KICK (C)", "لگد (C)")
+            drawPadButton(canvas, left, 885f, right, 962f, kickLabel,
+                elapsedMs < kickUntil, 0xFF56E4CF.toInt(),
+                fillProgress = lift ?: 0f, fillColor = 0xA012807E.toInt())
             drawPadButton(canvas, left, 976f, right, 1053f, tr("UPPERCUT", "آپرکات"),
-                lastInput.buttonMask and GenesisButtons.X != 0, 0xFFFFCB5B.toInt())
+                elapsedMs < upperUntil, 0xFFFFCB5B.toInt())
         }
         val downPressed = (lastInput.buttonMask and GenesisButtons.DOWN) != 0
         val downLabel = when {

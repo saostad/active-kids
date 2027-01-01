@@ -51,6 +51,19 @@ internal class KombatPicker {
     }
 
     companion object {
+        /** Three game-mode panels, before fighter selection. Match the letters, not the moving red cursor. */
+        fun modes(frame: ByteBuffer, width: Int, height: Int): Boolean {
+            if (width != 256 || height != 224) return false
+            fun pixel(x: Int, y: Int) = frame.getShort((y * width + x) * Short.SIZE_BYTES)
+            val title = pixel(17, 59)
+            val panel = pixel(14, 45)
+            val shadow = pixel(180, 45)
+            return title != panel && title != shadow && title != 0.toShort() &&
+                pixel(22, 59) == title && pixel(22, 65) == title && pixel(130, 88) == title &&
+                pixel(208, 65) == title && pixel(220, 88) == title && pixel(23, 62) == title &&
+                pixel(41, 45) == panel && pixel(73, 45) == panel
+        }
+
         /** Fixed RGB565 tile positions in the USA cartridge's SELECT YOUR FIGHTER header.
          * Compare background, ink and shadow relationships because the palette pulses. Absolute
          * reads leave the bitmap's buffer position intact. No ROM memory or artwork is needed.

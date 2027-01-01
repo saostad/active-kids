@@ -32,7 +32,7 @@ internal class KombatProbe(private val context: Context) {
         }
     }
 
-    private fun enterFight(): ByteArray {
+    private fun enterFight(game: RetroSonicGame, report: StringBuilder, pictures: Boolean): ByteArray {
         hold(0, 180)
         for (wait in listOf(150, 100, 110)) {
             hold(GenesisButtons.START, 7)
@@ -46,11 +46,52 @@ internal class KombatProbe(private val context: Context) {
             hold(GenesisButtons.START, 8)
             hold(0, wait)
         }
-        repeat(3) { hold(GenesisButtons.START, 7); hold(0, 100) }
+        hold(GenesisButtons.START, 7)
+        hold(0, 100)
+        val modes = checkNotNull(core.nativeSerialize())
+        checkCredits(game, pictures)
+        report.append("Returned from tournament credits to the mode menu.\n")
+        game.resetConsole()
+        check(core.nativeUnserialize(modes))
+        repeat(2) { hold(GenesisButtons.START, 7); hold(0, 100) }
         val grid = checkNotNull(core.nativeSerialize())
         repeat(8) { hold(GenesisButtons.A, 7); hold(0, 96) }
         hold(0, 47)
         return grid
+    }
+
+    /** Play all seven pairings on the tournament path, choose the first treasure and let the credits roll. */
+    private fun checkCredits(game: RetroSonicGame, pictures: Boolean) {
+        val modes = checkNotNull(core.nativeSerialize())
+        val transform = FrameTransform(1920f, 1080f, 1920f, 1080f, false)
+        fun drawAt(name: String) {
+            game.update(17, listOf(pose(Action.IDLE, 0, 0, 185f, 1)), transform, settings)
+            game.draw(canvas)
+            if (pictures) File(context.cacheDir, "probe-$name.png").outputStream().use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }
+        drawAt("MENU")
+        val expected = IntArray(680 * 300)
+        bitmap.getPixels(expected, 0, 680, 140, 120, 680, 300)
+        check(core.nativeUnserialize(modes))
+        repeat(2) { hold(GenesisButtons.RIGHT, 6); hold(0, 10) }
+        hold(GenesisButtons.START, 6)
+        hold(0, 110)
+        repeat(28) { hold(GenesisButtons.A, 6); hold(0, 24) }
+        hold(0, 2130)
+        repeat(51 * 12) { hold(GenesisButtons.RIGHT or GenesisButtons.C, 6); hold(GenesisButtons.RIGHT, 14) }
+        hold(0, 420)
+        hold(GenesisButtons.START, 7)
+        hold(0, 2310)
+        val actual = IntArray(expected.size)
+        drawAt("CREDITS")
+        bitmap.getPixels(actual, 0, 680, 140, 120, 680, 300)
+        check(!expected.contentEquals(actual))
+        check(game.returnToModes())
+        drawAt("RETURN")
+        bitmap.getPixels(actual, 0, 680, 140, 120, 680, 300)
+        check(expected.contentEquals(actual)) { "Return did not restore the mode menu" }
     }
 
     private enum class Action { IDLE, PUNCH_BUTTON, KICK_BUTTON, UPPER_BUTTON, CROSS, JAB, KICK, KNEE, UPPER }
@@ -165,7 +206,7 @@ internal class KombatProbe(private val context: Context) {
         val app = context.applicationContext as ActiveKidsApp
         val game = RetroSonicGame(context, app.sound.output, initialRom = rom)
         try {
-            val grid = enterFight()
+            val grid = enterFight(game, report, key == "pictures")
             val state = checkNotNull(core.nativeSerialize())
             val idle = replay(game, state, Action.IDLE)
             val punch = replay(game, state, Action.PUNCH_BUTTON)
