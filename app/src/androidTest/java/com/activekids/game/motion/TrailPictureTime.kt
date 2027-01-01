@@ -66,7 +66,11 @@ class TrailPictureTime : Instrumentation() {
     override fun onStart() {
         val report = StringBuilder("\n")
         val code = try {
-            if (campaign != null) {
+            if (campaign == "distance") {
+                val probe = java.util.concurrent.FutureTask { checkPlayDistance(targetContext, report) }
+                runOnMainSync(probe)
+                probe.get()
+            } else if (campaign != null) {
                 waitForIdleSync()
                 CampaignProbe(targetContext).run(checkNotNull(campaign), report)
             } else if (kombat != null) {

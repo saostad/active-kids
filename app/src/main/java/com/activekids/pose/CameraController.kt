@@ -20,12 +20,14 @@ import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Observer
 import com.activekids.core.NoticeCenter
 import com.activekids.i18n.tr
 import com.activekids.settings.AnalysisResolution
@@ -66,6 +68,8 @@ class CameraController(
     private var frameErrorReported = false
     private var clockReported = false
     private var boundCamera: Camera? = null
+    private var zoomObserver: Observer<CameraState>? = null
+    private var zoomRequest = 0L
     // Ring of reusable RGBA bitmaps touched strictly on analysisExecutor to avoid 3.7 MB LOS allocations per frame.
     private val bitmapRing = arrayOfNulls<Bitmap>(BITMAP_RING_SIZE)
     private var ringIndex = 0
@@ -75,10 +79,12 @@ class CameraController(
     fun bind(choice: CameraChoice, resolution: AnalysisResolution, framesPerSecond: Int) {
         val wanted = Triple(choice, resolution, framesPerSecond)
         if (bound == wanted) return
+        detachZoomObserver()
         bound = wanted
         _status.value = Status(label = tr("Starting camera…", "در حال روشن کردن دوربین…"))
         val future = ProcessCameraProvider.getInstance(activity)
         future.addListener({
+            if (bound !== wanted) return@addListener
             try {
                 bindWith(future.get(), choice, resolution, framesPerSecond)
                 notices.clear(KEY_START)
@@ -103,11 +109,13 @@ class CameraController(
     fun unbind() {
         if (bound == null) return
         bound = null
+        detachZoomObserver()
+        boundCamera = null
         _status.value = Status(active = false, label = tr("Camera stopped", "دوربین متوقف شد"))
         val future = ProcessCameraProvider.getInstance(activity)
         future.addListener({
+            if (bound != null) return@addListener
             try {
-                boundCamera = null
                 future.get().unbindAll()
                 notices.clear("camera-stop")
             } catch (e: Exception) {
@@ -157,7 +165,25 @@ class CameraController(
         boundCamera = camera
         val actual = analysis.resolutionInfo?.resolution?.let { "${it.width}×${it.height}" }
         _status.value = Status(active = true, label = label, resolution = actual, framesPerSecond = speed?.second)
-        if (choice == CameraChoice.REAR_WIDEST) zoomOutFully(camera)
+        if (choice == CameraChoice.REAR_WIDEST) {
+            // CameraX resets zoom when the camera closes. A request while the
+            // lifecycle is still opening can be cancelled before the first frame.
+            val observer = Observer<CameraState> { state ->
+                if (camera !== boundCamera) return@Observer
+                zoomRequest++
+                if (state.type == CameraState.Type.OPEN) zoomOutFully(camera, zoomRequest)
+            }
+            zoomObserver = observer
+            camera.cameraInfo.cameraState.observe(activity, observer)
+        } else {
+            notices.clear(KEY_ZOOM)
+        }
+    }
+
+    private fun detachZoomObserver() {
+        zoomRequest++
+        zoomObserver?.let { boundCamera?.cameraInfo?.cameraState?.removeObserver(it) }
+        zoomObserver = null
     }
 
     /** Keeps the fast frame rate while there is light for it, and follows the light when that changes. */
@@ -227,7 +253,7 @@ class CameraController(
     }
 
     /** On Pixels the ultrawide is reached through zoom below 1×. If that's not offered, say so. */
-    private fun zoomOutFully(camera: Camera) {
+    private fun zoomOutFully(camera: Camera, request: Long) {
         val minZoom = camera.cameraInfo.zoomState.value?.minZoomRatio ?: 1f
         if (minZoom >= 0.99f) {
             notices.fallback(
@@ -243,10 +269,14 @@ class CameraController(
         }
         val zoomFuture = camera.cameraControl.setZoomRatio(minZoom)
         zoomFuture.addListener({
+            // A superseded session must never overwrite the active lens status.
+            if (request != zoomRequest || camera !== boundCamera ||
+                camera.cameraInfo.cameraState.value?.type != CameraState.Type.OPEN) return@addListener
             try {
                 zoomFuture.get()
                 notices.clear(KEY_ZOOM)
                 _status.value = _status.value.copy(zoomRatio = minZoom)
+                Log.i(TAG, "Wide camera ready zoom=$minZoom")
             } catch (e: Exception) {
                 notices.fallback(
                     KEY_ZOOM,

@@ -12,6 +12,8 @@ internal enum class ProximityState {
     RESUMING,
 }
 
+internal enum class ProximityCause { NONE, TORSO, FLOOR, HEIGHT, INCOMPLETE }
+
 internal data class ProximitySnapshot(
     val state: ProximityState = ProximityState.CLEAR,
     val tooCloseSlots: List<Int> = emptyList(),
@@ -20,9 +22,12 @@ internal data class ProximitySnapshot(
     val closestRatio: Float = 0f,
     val progress: Float = 0f,
     val resumeSecondsLeft: Int = 0,
+    val cause: ProximityCause = ProximityCause.NONE,
+    val confirmed: Boolean = false,
     val playWarningCue: Boolean = false,
     val playResumeCue: Boolean = false,
 ) {
+    val showWarning get() = state == ProximityState.WARNING && confirmed
     val isGamePaused: Boolean get() = state == ProximityState.PAUSED || state == ProximityState.RESUMING
 }
 
@@ -34,12 +39,14 @@ internal class ProximityGuard {
     var snapshot: ProximitySnapshot = ProximitySnapshot()
         private set
 
+    private var closeFrames = 0
     private var warnElapsedMs = 0L
     private var safeElapsedMs = 0L
     private var resumeElapsedMs = 0L
     private var sinceWarningCueMs = 0L
 
     fun reset() {
+        closeFrames = 0
         warnElapsedMs = 0L
         safeElapsedMs = 0L
         resumeElapsedMs = 0L
@@ -60,6 +67,7 @@ internal class ProximityGuard {
         maxBodyHeight: Float = DEFAULT_BODY_HEIGHT,
         visibility: Float = VISIBILITY_THRESHOLD,
         freshFrame: Boolean = true,
+        confirmFrames: Int = DEFAULT_CONFIRM_FRAMES,
     ): ProximitySnapshot {
         if (!enabled || !maxTorsoHeight.isFinite() || maxTorsoHeight <= 0f) {
             reset()
@@ -71,6 +79,7 @@ internal class ProximityGuard {
         val playerThreshold = if (currentlyPaused) RESUME_HYSTERESIS_RATIO else 1.0f
         val tooCloseSlots = linkedSetOf<Int>()
         var maxRatio = 0f
+        var cause = ProximityCause.NONE
         var measured = false
         var cropped = false
         var bystanderTooClose = false
@@ -84,8 +93,16 @@ internal class ProximityGuard {
                 floorLine == 0f && height != null -> height / maxBodyHeight
                 else -> 0f
             }
-            val ratio = maxOf(torso / maxTorsoHeight, boundaryRatio)
-            if (ratio > maxRatio) maxRatio = ratio
+            val torsoRatio = torso / maxTorsoHeight
+            val ratio = maxOf(torsoRatio, boundaryRatio)
+            if (ratio > maxRatio) {
+                maxRatio = ratio
+                cause = when {
+                    torsoRatio >= boundaryRatio -> ProximityCause.TORSO
+                    floorLine > 0f -> ProximityCause.FLOOR
+                    else -> ProximityCause.HEIGHT
+                }
+            }
             // A busy tracker may still have an old, full-length pose. Only a raw
             // observation can prove a safe return, even with another player in view.
             val incomplete = raw && height == null
@@ -108,6 +125,20 @@ internal class ProximityGuard {
         }
         val anyTooClose = tooCloseSlots.isNotEmpty() || bystanderTooClose
         val anyPersonVisible = measured && !cropped
+        if (maxRatio <= 1f) {
+            cause = when {
+                cropped -> ProximityCause.INCOMPLETE
+                !measured && snapshot.state == ProximityState.WARNING -> snapshot.cause
+                else -> ProximityCause.NONE
+            }
+        }
+        if (!cropped && maxRatio <= 1f) closeFrames = 0
+        else if (freshFrame) closeFrames = (closeFrames + 1).coerceAtMost(confirmFrames)
+        // A single marginal sample must not replace the 3D view with the camera.
+        // Count observations, never display ticks. The stop clock runs from the
+        // first sample even when the tracker stalls or the lens becomes covered.
+        val confirmed = closeFrames >= confirmFrames || maxRatio * RESUME_HYSTERESIS_RATIO >= 1f ||
+            (snapshot.showWarning && anyTooClose)
         if (!inActiveGame) {
             warnElapsedMs = 0L
             safeElapsedMs = 0L
@@ -117,7 +148,7 @@ internal class ProximityGuard {
                 state = if (anyTooClose) ProximityState.WARNING else ProximityState.CLEAR,
                 tooCloseSlots = tooCloseSlots.toList(),
                 bystanderTooClose = bystanderTooClose, cropped = cropped,
-                closestRatio = maxRatio,
+                closestRatio = maxRatio, cause = cause, confirmed = confirmed,
             )
             return snapshot
         }
@@ -183,7 +214,12 @@ internal class ProximityGuard {
                 }
             }
             ProximityState.RESUMING -> {
-                if (anyTooClose) {
+                // A reading inside the return margin is not a new crossing. Stay
+                // paused at this countdown position until fully back behind it.
+                if (anyTooClose && !confirmed) {
+                    progress = snapshot.progress
+                    resumeSecondsLeft = snapshot.resumeSecondsLeft
+                } else if (anyTooClose) {
                     nextState = ProximityState.PAUSED
                     safeElapsedMs = 0L
                     resumeElapsedMs = 0L
@@ -215,6 +251,7 @@ internal class ProximityGuard {
             tooCloseSlots = tooCloseSlots.toList(),
             bystanderTooClose = bystanderTooClose, cropped = cropped,
             closestRatio = maxRatio,
+            cause = cause, confirmed = confirmed,
             progress = progress,
             resumeSecondsLeft = resumeSecondsLeft,
             playWarningCue = playWarningCue,
@@ -224,6 +261,7 @@ internal class ProximityGuard {
     }
 
     internal companion object {
+        private val DEFAULT_CONFIRM_FRAMES = com.activekids.settings.AppSettings().proximityConfirmFrames
         private val DEFAULT_BODY_HEIGHT = com.activekids.settings.AppSettings().maxBodyHeightPercent / 100f
         const val WARNING_TO_PAUSE_MS = 550L
         const val SAFE_CONFIRM_MS = 350L

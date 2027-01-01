@@ -403,7 +403,7 @@ class GameView(
                     drawSkeletons(canvas, transform, menuOverlay = true)
                 }
                 if (engine.exitTracker.isOverlayVisible) drawExitOverlay(canvas, engine)
-                if (engine.proximity.state == ProximityState.WARNING) {
+                if (engine.proximity.showWarning) {
                     drawProximityWarningBanner(canvas, engine.proximity, zoneLayout)
                 }
             }
@@ -432,7 +432,7 @@ class GameView(
 
     /** The game fills the screen; the camera picture and skeletons are hidden. */
     private fun ridingNow() = !engine.menuVisible && engine.game?.firstPersonRideActive == true && !engine.playerPaused &&
-        engine.proximity.state == ProximityState.CLEAR && !engine.exitTracker.isOverlayVisible &&
+        !engine.proximity.isGamePaused && !engine.proximity.showWarning && !engine.exitTracker.isOverlayVisible &&
         trailSurface?.let { it.ready || it.failed } != false
 
     private fun drawSkeletons(
@@ -692,7 +692,7 @@ class GameView(
         zonePlayerCount: Int,
     ) {
         when (prox.state) {
-            ProximityState.WARNING -> drawProximityWarningBanner(canvas, prox, zoneLayout)
+            ProximityState.WARNING -> if (prox.showWarning) drawProximityWarningBanner(canvas, prox, zoneLayout)
             ProximityState.PAUSED -> drawProximityPausedOverlay(canvas, prox, zonePlayerCount)
             ProximityState.RESUMING -> drawProximityResumingOverlay(canvas, prox)
             ProximityState.CLEAR -> Unit
@@ -712,7 +712,8 @@ class GameView(
         ArcadeArt.drawGlassPill(canvas, cx - halfW, cy - 30f, cx + halfW, cy + 32f, 22f, 0xEC3B0C18.toInt(), borderColor, 3.5f)
         ArcadeArt.drawOutlinedText(
             canvas,
-            tr("⚠ TOO CLOSE TO TV — STEP BACK!", "⚠ خیلی به تلویزیون نزدیک هستید — عقب بروید!"),
+            if (prox.cause == ProximityCause.INCOMPLETE) tr("Keep head and feet in view", "سر و پاهایت توی تصویر باشند")
+            else tr("Too close · Step back", "خیلی نزدیکی، عقب برو"),
             cx, cy + 8f, 27f, 0xFFFFE4E6.toInt(), outlineWidth = 4f,
         )
         if (prox.progress > 0f) {
@@ -779,8 +780,8 @@ class GameView(
             }
         }
 
-        if (prox.cropped) {
-            ArcadeArt.drawOutlinedText(canvas, tr("STEP BACK", "عقب برو"), cx, 356f, 64f, Color.WHITE, outlineWidth = 8f)
+        if (prox.cause == ProximityCause.INCOMPLETE) {
+            ArcadeArt.drawOutlinedText(canvas, tr("FULL BODY IN VIEW", "کامل بیا توی تصویر"), cx, 356f, 64f, Color.WHITE, outlineWidth = 8f)
             ArcadeArt.drawOutlinedText(canvas, tr("Keep your head and feet in view", "سر و پاهایت توی تصویر باشند"),
                 cx, 415f, 38f, 0xFFFFE4E6.toInt(), outlineWidth = 4f)
             return
@@ -788,6 +789,10 @@ class GameView(
         if (prox.closestRatio <= 0f) {
             ArcadeArt.drawOutlinedText(canvas, tr("STEP BACK INTO VIEW", "عقب برو تا دوربین تو را ببیند"),
                 cx, 368f, 52f, Color.WHITE, outlineWidth = 6f)
+            return
+        }
+        if (prox.closestRatio <= 1f) {
+            ArcadeArt.drawOutlinedText(canvas, tr("Stay behind the line", "پشت خط بمان"), cx, 356f, 56f, Color.WHITE)
             return
         }
         ArcadeArt.drawOutlinedText(canvas, tr("TOO CLOSE TO THE TV!", "خیلی به تلویزیون نزدیکید!"), cx, 356f, 64f, 0xFFFFE4E6.toInt(), outlineWidth = 8f)
@@ -857,6 +862,10 @@ class GameView(
         ArcadeArt.drawGlassPill(canvas, 510f, 180f, 1410f, 580f, 40f, 0xEE09221A.toInt(), 0xFF4ADE80.toInt(), 5f)
         ArcadeArt.drawArcRing(canvas, cx, 305f, 64f, 13f, prox.progress, 0x44FFFFFF, 0xFF4ADE80.toInt())
         ArcadeArt.drawOutlinedText(canvas, "${prox.resumeSecondsLeft}", cx, 327f, 64f, 0xFF4ADE80.toInt(), outlineWidth = 6f)
+        if (prox.closestRatio > ProximityGuard.RESUME_HYSTERESIS_RATIO) {
+            ArcadeArt.drawOutlinedText(canvas, tr("A little further back", "کمی عقب‌تر برو"), cx, 444f, 56f, Color.WHITE)
+            return
+        }
         ArcadeArt.drawOutlinedText(canvas, tr("BACK IN POSITION ✓", "برگشتی به محل بازی ✓"), cx, 444f, 56f, 0xFF7BF1A8.toInt(), outlineWidth = 7f)
         ArcadeArt.drawOutlinedText(canvas, tr("Great job! Resuming game...", "آفرین! بازی ادامه می‌یابد..."), cx, 504f, 30f, Color.WHITE, outlineWidth = 4f)
     }

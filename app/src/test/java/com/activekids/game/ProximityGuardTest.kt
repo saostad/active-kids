@@ -248,4 +248,107 @@ class ProximityGuardTest {
         assertEquals(ProximityState.RESUMING, sample(listOf(safe), 500, .84f).state)
         assertEquals(ProximityState.CLEAR, sample(listOf(safe), 1600, .84f).state)
     }
+
+    @Test
+    fun displayRefreshesCannotConfirmASingleBorderlineCameraObservation() {
+        val guard = ProximityGuard()
+        val edge = poseWithTorso(.5f, maxTorso * 1.02f)
+        val safe = poseWithTorso(.5f, maxTorso * .85f)
+        fun tick(pose: List<Landmark>, fresh: Boolean = true, frames: Int = 2) =
+            guard.evaluate(8, true, true, listOf(TrackedPlayer(0, pose)), listOf(pose), maxTorso, aspectRatio,
+                freshFrame = fresh, confirmFrames = frames)
+        assertFalse(tick(edge).showWarning)
+        repeat(10) { assertFalse(tick(edge, fresh = false).showWarning) }
+        assertEquals(ProximityState.CLEAR, tick(safe).state)
+        assertFalse(tick(edge).showWarning)
+        val second = tick(edge)
+        assertTrue(second.showWarning)
+        assertEquals(ProximityCause.TORSO, second.cause)
+        guard.reset()
+        assertTrue(tick(edge, frames = 1).showWarning)
+        guard.reset()
+        assertTrue(tick(poseWithTorso(.5f, maxTorso * 1.25f), frames = 5).showWarning)
+        assertTrue(tick(edge).showWarning)
+    }
+
+    @Test
+    fun stalledTrackerStillStopsAtTheOriginalDeadlineAndDoesNotGuessTheCause() {
+        val guard = ProximityGuard()
+        val partial = poseWithTorso(.5f, .17f).toMutableList().apply {
+            for (i in listOf(PoseLandmarks.LEFT_ANKLE, PoseLandmarks.RIGHT_ANKLE)) this[i] = this[i].copy(visibility = 0f)
+        }
+        fun sample(dt: Long, poses: List<List<Landmark>>, fresh: Boolean) =
+            guard.evaluate(dt, true, true, emptyList(), poses, maxTorso, aspectRatio,
+                warningMs = 250, freshFrame = fresh, confirmFrames = 5)
+        assertFalse(sample(16, listOf(partial), true).showWarning)
+        assertFalse(sample(233, listOf(partial), false).isGamePaused)
+        val stopped = sample(1, emptyList(), false)
+        assertTrue(stopped.isGamePaused)
+        assertEquals(ProximityCause.INCOMPLETE, stopped.cause)
+        assertTrue(sample(6000, emptyList(), true).isGamePaused)
+        guard.reset()
+        sample(10, listOf(poseWithTorso(.5f, maxTorso * 1.02f)), true)
+        assertTrue(sample(240, emptyList(), false).isGamePaused)
+    }
+
+    @Test
+    fun floorJitterAndBriefCroppingDoNotFlashTheMenuOrRestartTheCountdown() {
+        val guard = ProximityGuard()
+        fun sample(y: Float, dt: Long, game: Boolean = true): ProximitySnapshot {
+            val pose = poseWithTorso(.5f, .18f).toMutableList()
+            for (i in listOf(PoseLandmarks.LEFT_ANKLE, PoseLandmarks.RIGHT_ANKLE)) pose[i] = pose[i].copy(y = y)
+            return guard.evaluate(dt, true, game, emptyList(), listOf(pose), maxTorso, aspectRatio, floorLine = .8f)
+        }
+        repeat(50) {
+            assertFalse(sample(.805f, 33, false).showWarning)
+            assertFalse(sample(.795f, 33, false).showWarning)
+        }
+        assertFalse(sample(.805f, 33, false).showWarning)
+        val warning = sample(.805f, 33, false)
+        assertTrue(warning.showWarning && !warning.isGamePaused)
+        assertEquals(ProximityCause.FLOOR, warning.cause)
+        assertTrue(sample(.84f, 600).isGamePaused)
+        assertEquals(ProximityState.RESUMING, sample(.70f, 400).state)
+        val position = sample(.70f, 300).progress
+        val blink = sample(1.2f, 33)
+        assertEquals(ProximityState.RESUMING, blink.state)
+        assertEquals(position, blink.progress, 0f)
+        assertFalse(blink.playWarningCue)
+        assertEquals(ProximityState.PAUSED, sample(1.2f, 33).state)
+    }
+
+    @Test
+    fun aBriefLossOfNoseConfidenceDoesNotLoseAVisibleChild() {
+        val child = poseWithTorso(.5f, .17f).toMutableList()
+        child[PoseLandmarks.NOSE] = child[PoseLandmarks.NOSE].copy(visibility = .1f)
+        child[PoseLandmarks.LEFT_EYE] = Landmark(.48f, .37f, .92f)
+        child[PoseLandmarks.RIGHT_EYE] = Landmark(.52f, .37f, .86f)
+        val guard = ProximityGuard()
+        repeat(30) {
+            val result = guard.evaluate(50, true, true, emptyList(), listOf(child), maxTorso, aspectRatio, visibility = .5f)
+            assertEquals(ProximityState.CLEAR, result.state)
+        }
+        val offscreen = child.toMutableList().apply { this[PoseLandmarks.NOSE] = Landmark(.5f, -.01f, 1f) }
+        assertEquals(null, FloorBoundary.observedHeight(offscreen, .5f))
+        child[PoseLandmarks.LEFT_EYE] = Landmark(.48f, .37f, .1f)
+        val missing = guard.evaluate(600, true, true, emptyList(), listOf(child), maxTorso, aspectRatio, visibility = .5f)
+        assertTrue(missing.cropped && missing.isGamePaused)
+    }
+
+    @Test
+    fun smallShiftsInsideTheLineDuringReturnDoNotRepeatTheWarning() {
+        val guard = ProximityGuard()
+        fun at(ratio: Float) = listOf(TrackedPlayer(0, poseWithTorso(.5f, ratio * maxTorso)))
+        eval(guard, 600, at(1.1f))
+        eval(guard, 360, at(.8f))
+        val progress = eval(guard, 400, at(.8f)).progress
+        repeat(4) {
+            val jitter = eval(guard, 50, at(.93f))
+            assertEquals(ProximityState.RESUMING, jitter.state)
+            assertFalse(jitter.playWarningCue)
+            assertTrue(jitter.isGamePaused)
+            assertEquals(progress, jitter.progress, .001f)
+        }
+        assertEquals(ProximityState.CLEAR, eval(guard, 1200, at(.8f)).state)
+    }
 }

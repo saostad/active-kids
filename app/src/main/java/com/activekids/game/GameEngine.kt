@@ -1031,7 +1031,8 @@ class GameEngine(
         val g = game
         val finishedBeforeUpdate = g?.roundFinished == true
         val inActiveGame = g != null && !finishedBeforeUpdate && !menuSuspended
-        val wasPaused = proximityGuard.snapshot.isGamePaused
+        val previousProximity = proximityGuard.snapshot
+        val wasPaused = previousProximity.isGamePaused
         val prox = proximityGuard.evaluate(
             dtMs = dtMs,
             enabled = s.pauseWhenTooClose && s.closestDepthPercent > 0 && s.maxPlayerTorsoHeight.isFinite(),
@@ -1045,12 +1046,20 @@ class GameEngine(
             maxBodyHeight = s.maxBodyHeightPercent / 100f,
             visibility = s.landmarkVisibility,
             freshFrame = freshFrame,
+            confirmFrames = s.proximityConfirmFrames,
         )
+        if (prox.showWarning != previousProximity.showWarning || wasPaused != prox.isGamePaused ||
+            prox.state == ProximityState.RESUMING && previousProximity.state != prox.state) {
+            // Log the trigger, not the image, positions, track IDs or body measurements.
+            android.util.Log.i("PlayDistance", "state=${prox.state} cause=${prox.cause} " +
+                "confirmed=${prox.confirmed} cropped=${prox.cropped} fresh=$freshFrame " +
+                "floor=${s.closestFeetPercent > 0f} paused=${prox.isGamePaused}")
+        }
         if (s.soundOn) {
             if (prox.playWarningCue) sound.play(SoundFx.Sfx.WARNING)
             if (prox.playResumeCue) sound.play(SoundFx.Sfx.GO)
         }
-        if (!wasPaused && prox.isGamePaused) {
+        if (!wasPaused && prox.isGamePaused && prox.cause != ProximityCause.INCOMPLETE) {
             sound.speak(VoiceCue.STEP_BACK, interrupt = true, allowDuringPause = true)
         } else if (prox.playResumeCue) {
             sound.speak(VoiceCue.SAFE_DISTANCE, interrupt = true, allowDuringPause = true)

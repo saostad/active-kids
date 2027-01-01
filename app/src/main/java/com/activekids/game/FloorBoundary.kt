@@ -41,11 +41,18 @@ internal class FloorBoundary {
     companion object {
         /** A missing head or cropped feet cannot establish that a child has stepped back. */
         fun observedHeight(pose: List<Landmark>, visibility: Float): Float? {
-            val head = pose.getOrNull(PoseLandmarks.NOSE)?.takeIf {
+            fun visibleY(id: Int) = pose.getOrNull(id)?.takeIf {
                 it.visibility >= visibility && it.x in 0f..1f && it.y in 0f..1f
-            } ?: return null
+            }?.y
+            // A hand can cover the nose while both eyes are still in frame. Use the
+            // higher eye for a conservative height. An incomplete pair proves nothing.
+            val nose = pose.getOrNull(PoseLandmarks.NOSE) ?: return null
+            val head = if (nose.visibility >= visibility) visibleY(PoseLandmarks.NOSE) ?: return null else minOf(
+                visibleY(PoseLandmarks.LEFT_EYE) ?: return null,
+                visibleY(PoseLandmarks.RIGHT_EYE) ?: return null,
+            )
             val foot = ankles(pose, visibility) ?: return null
-            return (foot - head.y).takeIf { it > 0f }
+            return (foot - head).takeIf { it > 0f }
         }
 
         fun ankles(pose: List<Landmark>, visibility: Float, both: Boolean = false): Float? {

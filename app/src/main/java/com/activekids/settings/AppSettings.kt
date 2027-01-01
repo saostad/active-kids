@@ -206,6 +206,7 @@ data class AppSettings(
     val closestFeetPercent: Float = 0f,
     val maxBodyHeightPercent: Int = 45,
     val proximityDelayMs: Int = 250,
+    val proximityConfirmFrames: Int = 2,
     val playerJoinZonePercent: Int = 60,
     val pauseWhenTooClose: Boolean = true,
     val pauseWhenPlayerLeaves: Boolean = true,
@@ -828,7 +829,15 @@ object SettingSpecs {
         0f, 550f, 50f, enUnit = " ms", faLabel = "تأخیر توقف", faHelp = "زمان بین رد شدن از خط جلو و توقف بازی.",
         read = { it.proximityDelayMs.toFloat() }, write = { s, v -> s.copy(proximityDelayMs = v.roundToInt()) },
     )
-    val playZone = listOf(detectionDepthPercent, closestDepthPercent, maxBodyHeight, proximityDelay, playerJoinZonePercent)
+    val proximityConfirmFrames = NumberSpec(
+        "proximityConfirmFrames", "Confirm brief warnings",
+        "Fresh camera readings before a borderline warning appears. The pause delay stays the same.",
+        1f, 5f, 1f, faLabel = "تأیید هشدار مرزی",
+        faHelp = "تعداد تصویر تازه برای نمایش هشدار در نزدیکی مرز. زمان توقف بازی تغییر نمی‌کند.",
+        read = { it.proximityConfirmFrames.toFloat() },
+        write = { s, v -> s.copy(proximityConfirmFrames = v.roundToInt()) },
+    )
+    val playZone = listOf(detectionDepthPercent, closestDepthPercent, maxBodyHeight, proximityDelay, proximityConfirmFrames, playerJoinZonePercent)
     val playerLock = NumberSpec(
         "playerLockPercent",
         "Player lock strength",
