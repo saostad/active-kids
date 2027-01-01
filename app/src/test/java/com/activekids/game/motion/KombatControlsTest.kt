@@ -170,14 +170,157 @@ class KombatControlsTest {
         assertEquals(a, punch.buttonMask and strikes)
     }
 
+    @Test fun compactActionsAreSeenEvenWithOneMissedSample() {
+        val errors = mutableListOf<String>()
+        var matched = 0
+        var total = 0
+        for (side in listOf(-1,1)) for (size in listOf(105f, 240f)) for (dt in listOf(16L,33L,50L)) {
+            val guard = pose(torso = size, side = side)
+            fun lifted(amount: Float) = pose(torso = size, side = side, foot = amount)
+            fun knees(p: MotionPose) = p.copy(
+                leftLeg = p.leftLeg!!.copy(ankle = null, foot = null),
+                rightLeg = p.rightLeg!!.copy(ankle = null, foot = null),
+            )
+            fun hit(amount: Float, y: Float, elbow: Float) =
+                pose(torso = size, side = side, arm = amount, guardY = y, elbowY = elbow)
+            fun checkMove(start: MotionPose, move: MotionPose, button: Int, samples: Int = 4) {
+                val pad = RetroSonicControls()
+                var edges = 0
+                var previous = 0
+                repeat(30 + samples) { i ->
+                    val p = if (i in 20 until 20 + samples) move else start
+                    val mask = pad.buttonsForFrame(pad.update(dt,p,kombat = true)) and strikes
+                    if (mask != 0 && previous == 0) edges++
+                    if (mask != 0 && mask != button) errors.add("wrong button")
+                    previous = mask
+                }
+                total++
+                if (edges == 1) matched++
+            }
+            checkMove(guard, hit(.32f, .18f, .42f), a)
+            checkMove(guard, hit(0f, .13f, .31f), a)
+            checkMove(guard, hit(.62f, .41f, .38f), a)
+            checkMove(guard, lifted(.245f), c)
+            checkMove(knees(guard), knees(lifted(.43f)), c)
+            val snap = lifted(.52f)
+            fun Leg.extend(): Leg = copy(ankle = ankle!!.copy(x = hip.x + side * size * .64f))
+            checkMove(guard, if (side > 0) snap.copy(rightLeg = snap.rightLeg!!.extend())
+                else snap.copy(leftLeg = snap.leftLeg!!.extend()), c, samples = 1)
+        }
+        assertTrue(errors.toString(), errors.isEmpty())
+        assertEquals("compact motion samples", total, matched)
+    }
+
+    @Test fun aQuickPunchFollowedByAKickSurvivesTheButtonGap() {
+        val pad = RetroSonicControls()
+        val buttons = mutableListOf<Int>()
+        fun sample(p: MotionPose) {
+            val input = pad.update(17,p,kombat = true)
+            buttons += pad.buttonsForFrame(input) and strikes
+        }
+        repeat(16) { sample(pose()) }
+        sample(pose(arm = .85f, elbowY = .02f))
+        repeat(3) { sample(pose()) }
+        repeat(18) { sample(pose(foot = .5f)) }
+        assertEquals(listOf(a, c), buttons.filterIndexed { i,v -> v != 0 && buttons[i-1] == 0 })
+    }
+
+    @Test fun uppercutIsADownThenHighPunchEvenWhenTickRunsSeveralConsoleFrames() {
+        val rules = AppSettings().mechanics
+        for (side in listOf(-1, 1)) for (size in listOf(105f, 245f)) for (step in listOf(8L, 17L, 33L, 49L)) {
+            val pad = RetroSonicControls()
+            val clock = GenesisFrameClock()
+            val observed = mutableListOf<Int>()
+            fun frame(y: Float, elbow: Float) {
+                val input = pad.update(step,pose(torso = size, side = side, guardY = y, elbowY = elbow),kombat = true)
+                repeat(clock.advance(step, 60.0)) { observed.add(pad.buttonsForFrame(input)) }
+            }
+            repeat(20) { frame(.57f, .65f) }
+            frame(.36f, .55f)
+            frame(.12f, .44f)
+            repeat(40) { frame(-.16f, .31f) }
+            repeat(15) { frame(.57f, .65f) }
+            val expected = List(rules.segaUppercutFrames) { GenesisButtons.DOWN } +
+                List(rules.segaStrikeFrames) { GenesisButtons.DOWN or GenesisButtons.X }
+            assertEquals("side $side at $step ms",expected,observed.filter { it != 0 })
+        }
+    }
+
+    @Test fun uprightStaysStillAndOneLeanMeansOneCellOnlyOnTheGrid() {
+        val pad = RetroSonicControls()
+        var tick = 0L
+        fun control(tilt: Float, grid: Boolean, at: Long = ++tick): Int {
+            val p = pose()
+            fun lean(arm: Arm): Arm {
+                fun shift(pt: Point) = pt.copy(x = pt.x + tilt*p.torsoHeight)
+                return Arm(shift(arm.shoulder), arm.hand?.let(::shift), arm.elbow?.let(::shift))
+            }
+            val sample = p.copy(left = lean(p.left), right = lean(p.right), captureMs = at)
+            return pad.buttonsForFrame(pad.update(17, sample, kombat = true, choosingFighter = grid))
+        }
+        repeat(120) { assertEquals(0, control(if (it%2 == 0) .06f else -.06f, true)) }
+        val outlier = ++tick
+        repeat(6) { assertEquals(0, control(.17f, true, outlier)) }
+        repeat(4) { assertEquals(0, control(0f, true)) }
+        for (side in listOf(1,1,-1,1,-1,-1)) {
+            val expected = if (side < 0) GenesisButtons.LEFT else GenesisButtons.RIGHT
+            val held = List(60) { control(.125f*side,true) }
+            assertEquals(List(AppSettings().mechanics.segaStrikeFrames) { expected }, held.filter { it != 0 })
+            repeat(5) { assertEquals(0, control(.096f*side,true)) }
+            repeat(10) { assertEquals(0, control(.125f*side,true)) }
+            repeat(5) { assertEquals(0, control(0f,true)) }
+        }
+        repeat(60) { assertEquals(0, control(.16f,false)) }
+    }
+
+    @Test fun oneHandHighDoesNotSilenceTheOtherHandOrBothFeet() {
+        val pad = RetroSonicControls()
+        val other = pose(side = -1,guardY = -.68f).left
+        fun frame(p: MotionPose) = pad.buttonsForFrame(pad.update(17,p.copy(left = other),kombat = true))
+        repeat(15) { pad.update(17,pose(),kombat = true) }
+        repeat(10) { assertEquals(0,frame(pose())) }
+        assertEquals(a,frame(pose(arm = .64f, elbowY = .13f)))
+        repeat(12) { frame(pose()) }
+        frame(pose(foot = .54f))
+        assertEquals(c, frame(pose(foot = .54f)))
+    }
+
+    @Test fun removingThePoseOrResettingCancelsABufferedHit() {
+        for (reset in listOf(false,true)) {
+            val pad = RetroSonicControls()
+            fun f(p: MotionPose?) = pad.buttonsForFrame(pad.update(16,p,kombat = true))
+            repeat(20) { f(pose()) }
+            assertEquals(a,f(pose(arm = .66f, elbowY = 0f)))
+            repeat(2) { f(pose(foot = .55f)) }
+            if (reset) pad.reset() else f(null)
+            repeat(18) { assertEquals(0,f(pose())) }
+        }
+    }
+
+    @Test fun aSlowRaiseForStartDoesNotTriggerUppercut() {
+        val pad = RetroSonicControls()
+        val keys = mutableListOf<Int>()
+        repeat(190) { i ->
+            val fraction = (i / 60f).coerceAtMost(1f)
+            val raised = pose(guardY = .8f - 1.65f*fraction, elbowY = .55f - .99f*fraction)
+            keys.add(pad.buttonsForFrame(pad.update(17,raised,kombat = true)))
+        }
+        assertTrue(keys.any { it == GenesisButtons.START })
+        assertTrue(keys.all { it == 0 || it == GenesisButtons.START })
+    }
+
     @Test fun phoneAndMotionUseTheSameButtonsAndFrameHold() {
         for (strike in KombatStrike.entries) {
             val pad = RetroSonicControls()
             repeat(10) { pad.update(8, pose(), kombat = true) }
             pad.strike(strike)
             val first = pad.update(8, pose(), kombat = true)
-            val frames = List(10) { pad.buttonsForFrame(first) }
-            assertEquals(List(5) { strike.mask } + List(5) { 0 }, frames)
+            val rules = AppSettings().mechanics
+            val expected = if (strike == KombatStrike.UPPERCUT)
+                List(rules.segaUppercutFrames) { GenesisButtons.DOWN } +
+                    List(rules.segaStrikeFrames) { GenesisButtons.DOWN or GenesisButtons.X }
+            else List(rules.segaStrikeFrames) { strike.mask }
+            assertEquals(expected + listOf(0,0), List(expected.size + 2) { pad.buttonsForFrame(first) })
         }
     }
 }

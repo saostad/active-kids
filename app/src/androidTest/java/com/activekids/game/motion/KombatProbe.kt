@@ -3,6 +3,7 @@ package com.activekids.game.motion
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import com.activekids.ActiveKidsApp
 import com.activekids.pose.FrameTransform
 import com.activekids.pose.Landmark
@@ -31,7 +32,7 @@ internal class KombatProbe(private val context: Context) {
         }
     }
 
-    private fun enterFight() {
+    private fun enterFight(): ByteArray {
         hold(0, 180)
         for (wait in listOf(150, 100, 110)) {
             hold(GenesisButtons.START, 7)
@@ -46,11 +47,13 @@ internal class KombatProbe(private val context: Context) {
             hold(0, wait)
         }
         repeat(3) { hold(GenesisButtons.START, 7); hold(0, 100) }
+        val grid = checkNotNull(core.nativeSerialize())
         repeat(8) { hold(GenesisButtons.A, 7); hold(0, 96) }
         hold(0, 47)
+        return grid
     }
 
-    private enum class Action { IDLE, PUNCH_BUTTON, KICK_BUTTON, CROSS, JAB, KICK, KNEE }
+    private enum class Action { IDLE, PUNCH_BUTTON, KICK_BUTTON, UPPER_BUTTON, CROSS, JAB, KICK, KNEE, UPPER }
 
     private fun pose(action: Action, i: Int, side: Int, size: Float, cadence: Int): TrackedPlayer {
         val marks = MutableList(33) { Landmark(.5f, .5f, 0f) }
@@ -61,15 +64,21 @@ internal class KombatProbe(private val context: Context) {
             val sign = if (j == 0) -1f else 1f
             // Extend, hold briefly, and recover. The elbow crosses the guard at frame 14.
             val recovery = ((31 - i) / 7f).coerceIn(0f, 1f)
-            val swing = if (j == side) ((i - 10) / 7f).coerceIn(0f, 1f) * recovery else 0f
+            val swing = if (j == side) ((i - 11) / 7f).coerceIn(0f, 1f) * recovery else 0f
             val cross = if (action == Action.CROSS) swing else 0f
             val jab = if (action == Action.JAB) swing else 0f
             val lift = if (j == side && (action == Action.KICK || action == Action.KNEE)) {
                 ((i - 11 + cadence) * .1f).coerceIn(0f, .6f) * recovery
             } else 0f
             point(11 + j, .31f * sign, 0f)
-            point(13 + j, (.39f + .39f * cross) * sign, .53f - .45f * (cross + jab))
-            point(15 + j, (.4f + .75f * cross) * sign, .14f)
+            if (j == side && action == Action.UPPER) {
+                val arc = ((i - 10) / 4f).coerceIn(0f, 1f) * recovery
+                point(13 + j, .45f * sign, .65f - .34f * arc)
+                point(15 + j, .46f * sign, .55f - .68f * arc)
+            } else {
+                point(13 + j, (.39f + .39f * cross) * sign, .53f - .45f * (cross + jab))
+                point(15 + j, (.4f + .75f * cross) * sign, .14f)
+            }
             point(23 + j, .2f * sign, 1f)
             point(25 + j, .22f * sign, 1.64f - lift)
             if (lift == 0f || action != Action.KNEE) point(27 + j, .3f * sign, 2.29f - lift)
@@ -93,6 +102,7 @@ internal class KombatProbe(private val context: Context) {
             if (i == 14) {
                 if (action == Action.PUNCH_BUTTON) game.strike(KombatStrike.PUNCH)
                 if (action == Action.KICK_BUTTON) game.strike(KombatStrike.KICK)
+                if (action == Action.UPPER_BUTTON) game.strike(KombatStrike.UPPERCUT)
             }
             game.update(17, body, transform, settings)
             if (i in listOf(18, 22, 25, 28, 32, 39)) {
@@ -109,6 +119,44 @@ internal class KombatProbe(private val context: Context) {
         return results
     }
 
+    private fun checkGrid(game: RetroSonicGame, state: ByteArray, mirror: Boolean) {
+        game.resetConsole()
+        check(core.nativeUnserialize(state))
+        val smoother = PoseSmoother()
+        val transform = FrameTransform(1920f, 1080f, 1920f, 1080f, mirror)
+        var frame = 0
+        fun lean(tilt: Float, count: Int, expected: Int) {
+            repeat(count) {
+                val body = pose(Action.IDLE, 0, 0, 180f, 1)
+                val marks = body.landmarks.mapIndexed { i, p ->
+                    if (i in 11..16) p.copy(x = p.x + 180f * tilt / 1920f * if (mirror) -1 else 1) else p
+                }
+                val players = smoother.smooth(listOf(body.copy(landmarks = marks)), (frame++) * 17L, keepTakeoff = true)
+                game.update(17, players, transform, settings)
+            }
+            game.draw(canvas)
+            // The lower green edge spans the selected portrait. The vertical sides straddle two columns.
+            val green = (0..6).filter { column ->
+                val mid = 120 + ((38 + 40 * column) * 720 / 320)
+                val y = 67 * 540 / 224
+                (mid - 22..mid + 22).all { x ->
+                    val color = bitmap.getPixel(x, y)
+                    Color.green(color) > Color.red(color) + Color.blue(color)
+                }
+            }
+            check(green == listOf(expected)) { "Expected column $expected after $tilt, got $green at frame $frame" }
+        }
+        lean(0f, 22, 0)
+        lean(.06f, 22, 0)
+        lean(.14f, 45, 1)
+        lean(.15f, 32, 1)
+        lean(0f, 20, 1)
+        lean(.13f, 36, 2)
+        lean(0f, 20, 2)
+        lean(-.14f, 40, 1)
+        lean(0f, 32, 1)
+    }
+
     fun run(key: String, report: StringBuilder) {
         val file = File(context.filesDir, "kombat.md")
         val title = checkNotNull(GenesisRomLibrary.parseHeaderTitle(file.readBytes()))
@@ -117,23 +165,30 @@ internal class KombatProbe(private val context: Context) {
         val app = context.applicationContext as ActiveKidsApp
         val game = RetroSonicGame(context, app.sound.output, initialRom = rom)
         try {
-            enterFight()
+            val grid = enterFight()
             val state = checkNotNull(core.nativeSerialize())
             val idle = replay(game, state, Action.IDLE)
             val punch = replay(game, state, Action.PUNCH_BUTTON)
             val kick = replay(game, state, Action.KICK_BUTTON)
-            check(punch != idle && kick != idle && punch != kick) { "Cartridge did not reach the fight" }
+            val upper = replay(game, state, Action.UPPER_BUTTON)
+            check(setOf(punch, kick, upper, idle).size == 4) { "Cartridge did not reach the fight" }
             var checks = 0
             for (size in listOf(110f, 185f, 265f)) for (side in 0..1) for (mirror in listOf(false, true)) {
-                for (cadence in 1..2) for (action in listOf(Action.CROSS, Action.JAB, Action.KICK, Action.KNEE)) {
+                for (cadence in 1..2) for (action in listOf(Action.CROSS, Action.JAB, Action.KICK, Action.KNEE, Action.UPPER)) {
                     val frames = replay(game, state, action, side, mirror, size, cadence,
                         pictures = key == "pictures" && side == 0 && size == 185f && !mirror && cadence == 1)
-                    val expected = if (action == Action.KICK || action == Action.KNEE) kick else punch
+                    val expected = when (action) {
+                        Action.KICK, Action.KNEE -> kick
+                        Action.UPPER -> upper
+                        else -> punch
+                    }
                     check(frames == expected) { "Mismatch for $action at size $size, side $side, mirror $mirror, cadence $cadence" }
                     checks++
                 }
             }
             report.append("Matched $checks motion replays to their touch controls in a live fight.\n")
+            for (mirror in listOf(false, true)) checkGrid(game, grid, mirror)
+            report.append("Verified one-cell navigation, held leans and neutral stance in both mirror modes.\n")
         } finally {
             game.release()
             bitmap.recycle()

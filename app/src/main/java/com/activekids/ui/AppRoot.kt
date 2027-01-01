@@ -987,11 +987,15 @@ private fun SegaRomCard(
             if (playing) {
                 if (roms.any { it.id == activeSelectedId && it.isKombat }) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onStrike(KombatStrike.PUNCH) }, modifier = Modifier.weight(1f)) {
-                            Text(tr("Punch (A)", "مشت (A)"), maxLines = 1)
-                        }
-                        Button(onClick = { onStrike(KombatStrike.KICK) }, modifier = Modifier.weight(1f)) {
-                            Text(tr("Kick (C)", "لگد (C)"), maxLines = 1)
+                        for (strike in KombatStrike.entries) {
+                            Button(onClick = { onStrike(strike) }, modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                Text(when (strike) {
+                                    KombatStrike.PUNCH -> tr("Punch (A)", "مشت (A)")
+                                    KombatStrike.KICK -> tr("Kick (C)", "لگد (C)")
+                                    KombatStrike.UPPERCUT -> tr("Uppercut", "آپرکات")
+                                }, maxLines = 1)
+                            }
                         }
                     }
                 }

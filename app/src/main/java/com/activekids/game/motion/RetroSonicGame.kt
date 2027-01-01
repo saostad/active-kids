@@ -83,6 +83,7 @@ internal class RetroSonicGame(
     private var statusToast: String? = null
     private var statusToastMs = 0L
 
+    private var choosingFighter = false
     private var frameBitmap: Bitmap? = null
     private var frameBuffer: ByteBuffer? = null
     private var frameW = 320
@@ -120,6 +121,7 @@ internal class RetroSonicGame(
     }
 
     private fun resetPlayback() {
+        choosingFighter = false
         frameClock.reset()
         audioQueue.reset()
         audioTrack?.let {
@@ -275,6 +277,7 @@ internal class RetroSonicGame(
             startHoldMs = maxOf((settings.menuHoldSeconds * 1000f).toLong(), RetroSonicControls.START_HOLD_MS),
             autoSpinDash = supportsSpinDash,
             kombat = kombat,
+            choosingFighter = choosingFighter,
         )
         if (!romLoaded) return
 
@@ -288,6 +291,7 @@ internal class RetroSonicGame(
             val tapped = lastInput.buttonMask and previous.buttonMask.inv()
             if (tapped and GenesisButtons.A != 0) hints.show("punch", gestureId++)
             if (tapped and GenesisButtons.C != 0) hints.show("kick", gestureId++)
+            if (tapped and GenesisButtons.X != 0) hints.show("uppercut", gestureId++)
         }
 
         val included = activeRom?.isPractice == true
@@ -328,6 +332,7 @@ internal class RetroSonicGame(
         val bmp = frameBitmap ?: return
         if (GenesisCore.nativeCopyVideoRgb565(buf)) {
             buf.rewind()
+            choosingFighter = kombat && KombatPicker.visible(buf, w, h)
             bmp.copyPixelsFromBuffer(buf)
         }
     }
@@ -523,7 +528,7 @@ internal class RetroSonicGame(
             drawGesture(canvas, 4, "punch", tr("Punch", "مشت بزن"), lastInput.buttonMask and GenesisButtons.A != 0)
             drawGesture(canvas, 5, "kick", tr("Kick", "لگد بزن"), lastInput.buttonMask and GenesisButtons.C != 0)
         }
-        drawGesture(canvas, 0, "step", tr("Step sideways", "قدم به طرفین"), lastInput.movingLeft || lastInput.movingRight)
+        drawGesture(canvas, 0, "step", if (choosingFighter) tr("Lean to choose", "کمی کج شو") else tr("Step sideways", "قدم به طرفین"), lastInput.movingLeft || lastInput.movingRight)
         drawGesture(canvas, 1, "jump", tr("Jump", "بپر"), lastInput.jumping)
         drawGesture(canvas, 2, "duck", downCue, lastInput.crouching)
         drawGesture(canvas, 3, "start", tr("Hold a hand up", "دست را بالا نگه دار"),
@@ -638,10 +643,12 @@ internal class RetroSonicGame(
         val jumpLabel = if (kombat) tr("JUMP ↑", "پرش ↑") else tr("JUMP (B)", "پرش (B)")
         drawPadButton(canvas, left, 460f, right, 560f, jumpLabel, lastInput.jumping, 0xFF4ADE80.toInt())
         if (kombat) {
-            drawPadButton(canvas, left, 800f, right, 890f, tr("PUNCH (A)", "مشت (A)"),
+            drawPadButton(canvas, left, 794f, right, 871f, tr("PUNCH (A)", "مشت (A)"),
                 lastInput.buttonMask and GenesisButtons.A != 0, 0xFFFF9A48.toInt())
-            drawPadButton(canvas, left, 910f, right, 1000f, tr("KICK (C)", "لگد (C)"),
+            drawPadButton(canvas, left, 885f, right, 962f, tr("KICK (C)", "لگد (C)"),
                 lastInput.buttonMask and GenesisButtons.C != 0, 0xFF56E4CF.toInt())
+            drawPadButton(canvas, left, 976f, right, 1053f, tr("UPPERCUT", "آپرکات"),
+                lastInput.buttonMask and GenesisButtons.X != 0, 0xFFFFCB5B.toInt())
         }
         val downPressed = (lastInput.buttonMask and GenesisButtons.DOWN) != 0
         val downLabel = when {
@@ -692,6 +699,7 @@ internal class RetroSonicGame(
         secondsLeft = (elapsedMs / 1000L).toInt(),
         scores = listOf(0),
         statusBadge = when {
+            kombat && lastInput.buttonMask and GenesisButtons.X != 0 -> tr("UPPERCUT", "آپرکات")
             kombat && lastInput.buttonMask and GenesisButtons.A != 0 -> tr("PUNCH", "مشت")
             kombat && lastInput.buttonMask and GenesisButtons.C != 0 -> tr("KICK", "لگد")
             lastInput.spinDashCharging -> tr("SPIN DASH!", "چرخش سریع!")

@@ -38,6 +38,8 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
     private val motion = BodyMotion()
     private val jump = SegaJumpDetector()
     private val combat = KombatControls()
+    private val picker = KombatPicker()
+    private var onGrid = false
 
     fun strike(action: KombatStrike) = combat.tap(action)
 
@@ -66,6 +68,8 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
         motion.reset()
         jump.reset()
         combat.reset()
+        picker.reset()
+        onGrid = false
         jumpStartedAtMs = -JUMP_HOLD_MS
         jumpButtonHeld = false
         jumpHeldDurationMs = 0L
@@ -94,6 +98,7 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
         startHoldMs: Long = START_HOLD_MS,
         autoSpinDash: Boolean = true,
         kombat: Boolean = false,
+        choosingFighter: Boolean = false,
     ): RetroSonicInputState {
         val dt = dtMs.coerceIn(0L, 120L)
         elapsedMs += dt
@@ -101,8 +106,15 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
         if (startPulseMs > 0L) startPulseMs = (startPulseMs - dt).coerceAtLeast(0L)
         if (startCooldownMs > 0L) startCooldownMs = (startCooldownMs - dt).coerceAtLeast(0L)
 
+        val grid = kombat && choosingFighter
+        if (grid != onGrid) {
+            picker.reset()
+            combat.reset()
+            onGrid = grid
+        }
         if (pose == null) {
             combat.reset()
+            picker.reset()
             lane = TrailLane.CENTER
             lastDirection = 0
             pulsePhase = 0f
@@ -193,8 +205,13 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
         val tilt = pose.lean - startLean
         val nudging = inJumpArc && lane == TrailLane.CENTER && !ducking && pose.measuredTorso &&
             abs(tilt) >= settings.segaJumpLeanPercent / 100f
-        val movingLeft = lane == TrailLane.LEFT || (nudging && tilt < 0f)
-        val movingRight = lane == TrailLane.RIGHT || (nudging && tilt > 0f)
+        // Small sway during initial calibration must not bias one direction on the fighter grid.
+        val neutralLean = settings.mechanics.segaSelectLeanPercent * settings.segaCenterReturnPercent / 10_000f
+        val gridTilt = if (abs(startLean) <= neutralLean) pose.lean else tilt
+        val pick = if (grid && !ducking && !airborneAfterTrigger && calibrated && pose.measuredTorso)
+            picker.update(gridTilt, stance, pose.captureMs ?: elapsedMs, settings) else 0
+        val movingLeft = if (grid) pick == GenesisButtons.LEFT else lane == TrailLane.LEFT || (nudging && tilt < 0f)
+        val movingRight = if (grid) pick == GenesisButtons.RIGHT else lane == TrailLane.RIGHT || (nudging && tilt > 0f)
         val nudgeDuty = settings.segaJumpNudgePercent / 100f
         val moveIntensity = when {
             nudging -> nudgeDuty
@@ -262,17 +279,17 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
         if (kombat) {
             if (airborneAfterTrigger) mask = mask or GenesisButtons.UP
             mask = mask or combat.update(elapsedMs, pose, settings.mechanics, takeoff,
-                starting = !calibrated || anyHandUp || startPulsing)
+                starting = !calibrated || startPulsing, selecting = grid)
         } else if (airborneAfterTrigger || spinDashTapB) mask = mask or GenesisButtons.B
         if (startPulsing) mask = mask or GenesisButtons.START
 
         return RetroSonicInputState(
             buttonMask = mask,
-            directionDuty = duty,
+            directionDuty = if (grid) 1f else duty,
             nudging = nudging,
             movingLeft = movingLeft,
             movingRight = movingRight,
-            moveIntensity = moveIntensity,
+            moveIntensity = if (grid && pick != 0) 1f else moveIntensity,
             jumping = airborneAfterTrigger,
             crouching = ducking,
             spinDashCharging = spinDashCharging,
@@ -287,6 +304,7 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
     /** Consume exactly one pulse per emulated frame, even when a display tick runs zero or two. */
     fun buttonsForFrame(input: RetroSonicInputState): Int {
         val mask = combat.buttonsForFrame(input.buttonMask)
+        if (onGrid) return picker.consume(mask)
         val direction = mask and (GenesisButtons.LEFT or GenesisButtons.RIGHT)
         if (direction == 0 || direction != lastDirection || input.directionDuty >= 1f) {
             lastDirection = direction
