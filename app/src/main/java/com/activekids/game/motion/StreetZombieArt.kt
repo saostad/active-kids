@@ -56,16 +56,21 @@ internal class StreetZombieArt(resources: Resources, chapter: Chapter?) {
             val left = cell % columns * w
             val top = (cell / columns + if (falling) StreetAnimation.FALL_START / StreetAnimation.COLUMNS else 0) * h
             src.set(left, top, left + w, top + h)
-            val half = height * widthScale * w / h / 2
+            // The wider camera framing fits the longer legs and headgear. Restore the
+            // original world scale on both axes, anchored at the sole, even during falls.
+            val cellHeight = height * CELL_SCALE
+            val half = cellHeight * widthScale * w / h / 2
             // Projected floor of the Blender camera. Preserve foot lift, including airborne running frames.
-            val bottom = feet + height * (1f - FLOOR)
-            dst.set(x - half, bottom - height, x + half, bottom)
+            val bottom = feet + cellHeight * (1f - FLOOR)
+            dst.set(x - half, bottom - cellHeight, x + half, bottom)
             paint.alpha = alpha
             canvas.drawBitmap(sheet, src, dst, paint)
         }
     }
 
     companion object {
+        // Metres per sprite cell, relative to the original projection in zombie_walker.py.
+        private const val CELL_SCALE = 2.58f / 2.42f
         // 0.5 + camera target height * cos(tilt) / orthographic scale.
         private const val FLOOR = .92118f
         private val sprites = intArrayOf(

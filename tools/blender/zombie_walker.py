@@ -22,6 +22,10 @@ OUT = os.path.abspath(ARGS[0] if ARGS else "zombie_frames")
 STILL = int(ARGS[ARGS.index("--still") + 1]) if "--still" in ARGS else None
 ONLY = int(ARGS[ARGS.index("--only") + 1]) if "--only" in ARGS else None
 FRAME_W, FRAME_H = 180, 270
+# Model units in one cell. StreetZombieArt projects this larger field of view at
+# the original pixels per unit. Keep the floor at the same fraction of the cell.
+CELL_HEIGHT = 2.58
+ORIGINAL_HEIGHT = 2.42
 
 
 # skin, shirt, pants, shoes, hair, hair style, accent
@@ -62,34 +66,37 @@ def build(costume):
 
     rubber = material("Rubber", (.042, .035, .048), .8)
     tape = material("ReflectiveTape", (.68, .81, .93), .25, emission=(.21, .26, .33))
-    # Legs
+    # Lengthen both leg segments by 6 cm in the bind pose. Keep each knee pad
+    # at its pivot and each shoe rigid. ground() plants the longer chain per pose.
+    knee_z = .41
+    sole_z = -.12
     for side, name in ((-1, "L"), (1, "R")):
         thigh = joint(f"thigh.{name}", (side * .12, 0, .84), hips)
-        knee = joint(f"knee.{name}", (side * .13, 0, .47), thigh)
-        capsule(f"Thigh.{name}", (side * .12, 0, .84), (side * .13, 0, .47), .095, pants, thigh)
-        capsule(f"Shin.{name}", (side * .13, 0, .47), (side * .135, .01, .13), .08, pants, knee)
-        capsule(f"Ankle.{name}", (side * .135, .01, .2), (side * .135, .01, .1), .055, skin, knee)
-        ankle = joint(f"ankle.{name}", (side * .135, .01, .13), knee)
+        knee = joint(f"knee.{name}", (side * .13, 0, knee_z), thigh)
+        capsule(f"Thigh.{name}", (side * .12, 0, .84), (side * .13, 0, knee_z), .095, pants, thigh)
+        capsule(f"Shin.{name}", (side * .13, 0, knee_z), (side * .135, .01, sole_z + .13), .08, pants, knee)
+        capsule(f"Ankle.{name}", (side * .135, .01, sole_z + .2), (side * .135, .01, sole_z + .1), .055, skin, knee)
+        ankle = joint(f"ankle.{name}", (side * .135, .01, sole_z + .13), knee)
         joints[f"ankle.{name}"] = ankle
-        box(f"Shoe.{name}", (side * .14, -.06, .078), (.175, .32, .125), shoe, ankle, bevel=.052)
-        box(f"Sole.{name}", (side * .14, -.06, .022), (.19, .33, .045), rubber, ankle, bevel=.022, outline=0)
+        box(f"Shoe.{name}", (side * .14, -.06, sole_z + .078), (.175, .32, .125), shoe, ankle, bevel=.052)
+        box(f"Sole.{name}", (side * .14, -.06, sole_z + .022), (.19, .33, .045), rubber, ankle, bevel=.022, outline=0)
         if 8 <= costume < 16:
             # A bright cuff above the ankle breaks up the silhouette on the midnight deck.
-            capsule("Reflector", (side*.134, .009, .207), (side*.134, .009, .232),
+            capsule("Reflector", (side*.134, .009, sole_z + .207), (side*.134, .009, sole_z + .232),
                     .088, tape, knee, outline=0)
-            box("Kneepad", (side*.13, -.081, .472), (.14, .061, .121), rubber, knee, bevel=.028, outline=.007)
-            box("KneeTab", (side*.13, -.115, .473), (.095, .017, .034), accent, knee, bevel=.008, outline=0)
+            box("Kneepad", (side*.13, -.081, knee_z + .002), (.14, .061, .121), rubber, knee, bevel=.028, outline=.007)
+            box("KneeTab", (side*.13, -.115, knee_z + .003), (.095, .017, .034), accent, knee, bevel=.008, outline=0)
         if costume >= 8:
-            box("Midsole", (side*.14, -.063, .046), (.187, .33, .03), tape, ankle, bevel=.013, outline=0)
+            box("Midsole", (side*.14, -.063, sole_z + .046), (.187, .33, .03), tape, ankle, bevel=.013, outline=0)
         for y in (-.11, -.065):
-            capsule(f"Lace.{name}", (side*.14-.052, y, .138), (side*.14+.052, y, .138),
+            capsule(f"Lace.{name}", (side*.14-.052, y, sole_z + .138), (side*.14+.052, y, sole_z + .138),
                     .009, accent, ankle, outline=0)
         joints[f"thigh.{name}"], joints[f"knee.{name}"] = thigh, knee
     box("Pelvis", (0, 0, .86), (.42, .27, .2), pants, hips, bevel=.08)
 
     # Torso and shirt details
     box("Torso", (0, 0, 1.12), (.50, .30, .42), shirt, chest, bevel=.12)
-    box("Belly", (0, -.02, .97), (.44, .27, .16), shirt, chest, bevel=.07, outline=0)
+    box("Belly", (0, -.02, .9575), (.44, .27, .185), shirt, chest, bevel=.07, outline=0)
     blob("Tear1", (.11, -.155, 1.0), (.07, .012, .05), skin, chest, outline=0)
     blob("Tear2", (-.13, -.155, 1.16), (.05, .012, .07), shirt_dark, chest, outline=0)
     box("Patch", (-.12, -.157, 1.0), (.10, .01, .09), accent, chest, bevel=.01, outline=0)
@@ -180,6 +187,8 @@ def build(costume):
         blob("BowKnot", (0, -.08, 1.93), (.04, .04, .04), accent, head)
     if costume >= 8:
         equip(hair_style, head, chest, hips, hair, shirt, accent)
+    # Move the fitted shirt, head and both arms together, leaving the belt at the hips.
+    chest.location.z += .025
     return joints
 
 
@@ -189,7 +198,7 @@ def lights_and_camera(scene):
     light("Fill", "AREA", (-2.4, -2.6, 1.6), (70, 0, -40), 55, (.55, .7, 1), 3)
     light("RimL", "AREA", (-2, 2.2, 2.6), (-60, 0, -40), 380, (.55, .75, 1), 1.5)
     light("RimR", "AREA", (2, 2.2, 2.6), (-60, 0, 40), 380, (.55, .75, 1), 1.5)
-    ortho_camera(scene, 2.42, (0, 0, 1.035), tilt=10)
+    ortho_camera(scene, CELL_HEIGHT, (0, 0, 1.035 * CELL_HEIGHT / ORIGINAL_HEIGHT), tilt=10)
 
 
 def ground(joints, lift, falling):

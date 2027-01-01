@@ -22,6 +22,41 @@ internal class StreetProbe(private val context: Context, private val canvas: Can
     private val transform = FrameTransform(1920f, 1080f, 1920f, 1080f, false)
     private val kind = GameKind.ZOMBIE_STREET
 
+    /** Measure painted pixels at one distance, independent of lane randomisation and HUD. */
+    fun checkStature(report: StringBuilder) {
+        val view = Canvas(bitmap)
+        val pixels = IntArray(320 * 320)
+        val heights = mutableListOf<Int>()
+        val widths = mutableListOf<Int>()
+        val groups = listOf(null to 0..5, Chapter.HALL to 6..7, Chapter.ROOF to 8..15, Chapter.MARKET to 16..23)
+        for ((chapter, costumes) in groups) {
+            val art = StreetZombieArt(context.resources, chapter)
+            for (costume in costumes) repeat(StreetAnimation.WALK) { frame ->
+                bitmap.eraseColor(0)
+                art.draw(view, costume, frame, 160f, 280f, 270f, 1f, 255)
+                bitmap.getPixels(pixels, 0, 320, 0, 0, 320, 320)
+                var left = 320
+                var right = -1
+                var top = 320
+                var bottom = -1
+                for (i in pixels.indices) if (pixels[i] ushr 24 > 64) {
+                    left = minOf(left, i % 320)
+                    right = maxOf(right, i % 320)
+                    top = minOf(top, i / 320)
+                    bottom = maxOf(bottom, i / 320)
+                }
+                check(left in 1 until right && top in 1 until bottom && right < 319 && bottom < 319) {
+                    "Missing or cropped costume $costume, frame $frame"
+                }
+                heights += bottom - top + 1
+                widths += right - left + 1
+            }
+        }
+        report.appendLine("Stride samples ${heights.size}, mean height ${heights.average()}, width ${widths.average()} px")
+        // v197 averaged 224 by 111 px. Keep the longer limbs without enlarging the entire sprite.
+        check(heights.average() in 236.0..244.0 && widths.average() in 108.0..114.0)
+    }
+
     /** Stage two with slow, irregular camera input and much faster display updates. */
     fun checkKicks(report: StringBuilder) {
         var shots = 0
