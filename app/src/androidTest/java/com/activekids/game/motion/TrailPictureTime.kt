@@ -39,9 +39,11 @@ class TrailPictureTime : Instrumentation() {
     private var bridgeTiming = false
     private var flightOnly = false
     private var gameSongs = false
+    private var kombat: String? = null
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        kombat = arguments?.getString("combat")
         gameSongs = arguments?.getString("gameSongs") == "true"
         levelCards = arguments?.getString("levelCards") == "true"
         gallery = arguments?.getString("gallery") == "true"
@@ -60,7 +62,10 @@ class TrailPictureTime : Instrumentation() {
     override fun onStart() {
         val report = StringBuilder("\n")
         val code = try {
-            if (gameSongs) {
+            if (kombat != null) {
+                waitForIdleSync()
+                KombatProbe(targetContext).run(checkNotNull(kombat), report)
+            } else if (gameSongs) {
                 val count = com.activekids.audio.GameSongPlayback(targetContext).checkAll()
                 report.append("Prepared $count packaged game tracks.\n")
             } else measure(report)

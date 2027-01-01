@@ -25,7 +25,8 @@ internal data class RetroSonicInputState(
 /**
  * Translates full-body camera poses into Sega Genesis 3-button inputs:
  * - Step left / right to walk or run. Lean during a jump for a small correction from the centre.
- * - Jump -> B button, during the push-off when [BodyMotion] sees it, otherwise once the feet lift ([SegaJumpDetector])
+ * - Jump -> B (Up for Ultimate Mortal Kombat 3), on push-off or foot lift ([SegaJumpDetector]).
+ * - In a fight, [KombatControls] maps punches to A and kicks to C.
  * - Sit down (`AppSettings.segaSitDepthPercent`) -> D-Pad DOWN (rolls while moving; auto-pulses B when stationary to charge Spin Dash)
  * - Raise either hand high (same check as [TrailDashLogic]) -> START button
  */
@@ -36,6 +37,9 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
     private var startLean = 0f
     private val motion = BodyMotion()
     private val jump = SegaJumpDetector()
+    private val combat = KombatControls()
+
+    fun strike(action: KombatStrike) = combat.tap(action)
 
     private var jumpStartedAtMs = -JUMP_HOLD_MS
     private var jumpButtonHeld = false
@@ -61,6 +65,7 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
         startLean = 0f
         motion.reset()
         jump.reset()
+        combat.reset()
         jumpStartedAtMs = -JUMP_HOLD_MS
         jumpButtonHeld = false
         jumpHeldDurationMs = 0L
@@ -88,6 +93,7 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
         settings: AppSettings = defaults,
         startHoldMs: Long = START_HOLD_MS,
         autoSpinDash: Boolean = true,
+        kombat: Boolean = false,
     ): RetroSonicInputState {
         val dt = dtMs.coerceIn(0L, 120L)
         elapsedMs += dt
@@ -96,6 +102,7 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
         if (startCooldownMs > 0L) startCooldownMs = (startCooldownMs - dt).coerceAtLeast(0L)
 
         if (pose == null) {
+            combat.reset()
             lane = TrailLane.CENTER
             lastDirection = 0
             pulsePhase = 0f
@@ -124,8 +131,11 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
         }
 
         val hipCenter = pose.hipCenter
-        val reachingUp = (pose.left.hand != null && pose.left.hand.y < pose.left.shoulder.y) ||
-            (pose.right.hand != null && pose.right.hand.y < pose.right.shoulder.y)
+        // A fighter can start from guard. Require a hand above the entire punching range for START.
+        val guard = if (kombat) pose.torsoHeight *
+            (settings.mechanics.segaPunchBandPercent + settings.mechanics.segaPunchTravelPercent) / 100f else 0f
+        val reachingUp = (pose.left.hand != null && pose.left.hand.y < pose.left.shoulder.y - guard) ||
+            (pose.right.hand != null && pose.right.hand.y < pose.right.shoulder.y - guard)
 
         if (!calibrated) {
             startX = hipCenter.x
@@ -207,7 +217,7 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
             crouchDurationMs = 0L
             spinDashCycleMs = 0L
         }
-        val spinDashCharging = autoSpinDash &&
+        val spinDashCharging = autoSpinDash && !kombat &&
             ducking &&
             moveIntensity < SPINDASH_MAX_MOVE_INTENSITY &&
             crouchDurationMs >= settings.segaSpinDashDelayMs
@@ -223,7 +233,7 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
         // 5. Either hand held high above shoulders for ~1.5s while standing (not jumping/ducking) -> START
         val requiredHoldMs = startHoldMs.coerceAtLeast(1_000L)
         val handThreshold = pose.shoulderCenter.y - pose.torsoHeight * 0.32f
-        val anyHandUp = (pose.left.hand != null && pose.left.hand.y < handThreshold) ||
+        val anyHandUp = if (kombat) reachingUp else (pose.left.hand != null && pose.left.hand.y < handThreshold) ||
             (pose.right.hand != null && pose.right.hand.y < handThreshold)
         // A hand still raised after joining or resuming must not immediately pause the console.
         if (!anyHandUp && (pose.left.hand != null || pose.right.hand != null)) waitForLoweredHand = false
@@ -249,7 +259,11 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
             if (movingRight) mask = mask or GenesisButtons.RIGHT
         }
         if (ducking) mask = mask or GenesisButtons.DOWN
-        if (airborneAfterTrigger || spinDashTapB) mask = mask or GenesisButtons.B
+        if (kombat) {
+            if (airborneAfterTrigger) mask = mask or GenesisButtons.UP
+            mask = mask or combat.update(elapsedMs, pose, settings.mechanics, takeoff,
+                starting = !calibrated || anyHandUp || startPulsing)
+        } else if (airborneAfterTrigger || spinDashTapB) mask = mask or GenesisButtons.B
         if (startPulsing) mask = mask or GenesisButtons.START
 
         return RetroSonicInputState(
@@ -272,7 +286,7 @@ internal class RetroSonicControls(private val defaults: AppSettings = AppSetting
 
     /** Consume exactly one pulse per emulated frame, even when a display tick runs zero or two. */
     fun buttonsForFrame(input: RetroSonicInputState): Int {
-        val mask = input.buttonMask
+        val mask = combat.buttonsForFrame(input.buttonMask)
         val direction = mask and (GenesisButtons.LEFT or GenesisButtons.RIGHT)
         if (direction == 0 || direction != lastDirection || input.directionDuty >= 1f) {
             lastDirection = direction

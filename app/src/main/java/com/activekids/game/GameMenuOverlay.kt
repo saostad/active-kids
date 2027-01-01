@@ -16,6 +16,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import com.activekids.game.motion.isKombat
 import android.os.SystemClock
 import android.text.Layout
 import android.text.StaticLayout
@@ -254,8 +255,11 @@ internal class GameMenuOverlay(private val context: Context? = null) {
                 else -> sizeText
             }
             ArcadeArt.drawOutlinedText(canvas, meta, infoCenterX, GAME_CARD.bottom - 118f, 28f, 0xFFFACC15.toInt(), outlineWidth = 3.5f)
-            val jump = if (selected.isPractice) tr("Jump onto the islands", "روی جزیره‌ها بپر")
-            else tr("Step to run  ·  Lean in the air to aim", "برای دویدن گام بردار  ·  در هوا خم شو تا جهت بگیری")
+            val jump = when {
+                selected.isKombat -> tr("Punch or kick to strike", "برای ضربه، مشت یا لگد بزن")
+                selected.isPractice -> tr("Jump onto the islands", "روی جزیره‌ها بپر")
+                else -> tr("Step to run  ·  Lean in the air to aim", "برای دویدن گام بردار  ·  در هوا خم شو تا جهت بگیری")
+            }
             ArcadeArt.drawOutlinedText(canvas, jump, infoCenterX, GAME_CARD.bottom - 72f, 24f, 0xFFCBD5E1.toInt(), outlineWidth = 3f)
             val controls = if (selected.isPractice) tr("Duck under the drone", "زیر پهپاد خم شو")
             else tr("Sit for Down  ·  Hold hand up to start", "برای پایین بنشین  ·  دست بالا برای شروع")

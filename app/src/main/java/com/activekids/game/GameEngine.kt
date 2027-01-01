@@ -11,6 +11,7 @@ import com.activekids.audio.YouTubeSongImporter
 import com.activekids.core.NoticeCenter
 import com.activekids.game.motion.GenesisRomInfo
 import com.activekids.game.motion.GenesisRomLibrary
+import com.activekids.game.motion.KombatStrike
 import com.activekids.game.motion.RetroSonicGame
 import com.activekids.game.motion.TaekwondoDojoGame
 import com.activekids.game.motion.TrailCharacter
@@ -730,6 +731,11 @@ class GameEngine(
         publishStatus(_status.value.trackingFps)
     }
 
+    internal fun segaStrike(action: KombatStrike) {
+        (game as? RetroSonicGame)?.strike(action)
+        touchInteraction()
+    }
+
     fun retroSonicPressStart() {
         (game as? RetroSonicGame)?.pressStart()
         touchInteraction()
@@ -956,7 +962,8 @@ class GameEngine(
             )
             poseSmoother.beta = s.motionResponse
             roomPlayers = if (usesLiveRoster) poseSmoother.smooth(
-                tracked, frame.timestampMs, keepTakeoff = game?.kind == GameKind.TRAIL_DASH,
+                tracked, frame.timestampMs,
+                keepTakeoff = game?.kind == GameKind.TRAIL_DASH || (game as? RetroSonicGame)?.kombat == true,
                 captureAgeMs = frame.latencyMs.coerceAtLeast(0L),
             ) else tracked
             statsFrames++

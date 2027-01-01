@@ -83,6 +83,8 @@ import com.activekids.game.GameKind
 import com.activekids.game.GameView
 import com.activekids.game.difficultyFor
 import com.activekids.game.motion.GenesisRomInfo
+import com.activekids.game.motion.KombatStrike
+import com.activekids.game.motion.isKombat
 import com.activekids.game.motion.GenesisRomLibrary
 import com.activekids.game.motion.SegaCoverArt
 import com.activekids.game.withDifficulty
@@ -382,6 +384,7 @@ private fun HomeScreen(
                             },
                             onDeleteRom = app.engine::deleteSegaRom,
                             onPressStart = app.engine::retroSonicPressStart,
+                            onStrike = app.engine::segaStrike,
                             onSaveState = app.engine::retroSonicSaveState,
                             onLoadState = app.engine::retroSonicLoadState,
                             onResetConsole = app.engine::retroSonicReset,
@@ -935,6 +938,7 @@ private fun SegaRomCard(
     onSelectRom: (GenesisRomInfo) -> Unit,
     onDeleteRom: (String) -> Unit,
     onPressStart: () -> Unit,
+    onStrike: (KombatStrike) -> Unit,
     onSaveState: () -> Boolean,
     onLoadState: () -> Boolean,
     onResetConsole: () -> Unit,
@@ -981,6 +985,16 @@ private fun SegaRomCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (playing) {
+                if (roms.any { it.id == activeSelectedId && it.isKombat }) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { onStrike(KombatStrike.PUNCH) }, modifier = Modifier.weight(1f)) {
+                            Text(tr("Punch (A)", "مشت (A)"), maxLines = 1)
+                        }
+                        Button(onClick = { onStrike(KombatStrike.KICK) }, modifier = Modifier.weight(1f)) {
+                            Text(tr("Kick (C)", "لگد (C)"), maxLines = 1)
+                        }
+                    }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = onPressStart,

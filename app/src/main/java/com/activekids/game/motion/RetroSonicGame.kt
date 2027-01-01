@@ -68,6 +68,8 @@ internal class RetroSonicGame(
 
     private var activeRom: GenesisRomInfo? = resolvedInitialRom
     private var supportsSpinDash = false
+    internal var kombat = false
+        private set
     private var romLoaded = false
     private var loadError: String? = null
     private var coreFps = 60.0
@@ -147,6 +149,7 @@ internal class RetroSonicGame(
         practice = SkyRelayPlayback()
         statusToast = null
         supportsSpinDash = RetroSonicControls.supportsSpinDash(rom)
+        kombat = rom.isKombat
         loadError = null
         elapsedMs = 0L
         resetPlayback()
@@ -178,6 +181,10 @@ internal class RetroSonicGame(
         startAudio(sampleRate)
         if (!rom.isPractice) showToast(tr("Loaded ${rom.title}", "${rom.title} بارگذاری شد"))
         return true
+    }
+
+    fun strike(action: KombatStrike) {
+        if (romLoaded && kombat && !audioSuspended) controls.strike(action)
     }
 
     fun pressStart() {
@@ -249,7 +256,7 @@ internal class RetroSonicGame(
         }
 
         val p1 = players.firstOrNull()
-        val pose = if (p1 != null && transform != null) {
+        val pose = if (p1 != null && transform != null && !(kombat && p1.isCoasting)) {
             p1.resilientMotionPose(transform, settings.landmarkVisibility, cachedTorsoHeight)?.also {
                 if (!lastInput.crouching) {
                     cachedTorsoHeight = cachedTorsoHeight?.let { prev -> prev * 0.9f + it.torsoHeight * 0.1f } ?: it.torsoHeight
@@ -262,10 +269,12 @@ internal class RetroSonicGame(
         val previous = lastInput
         lastInput = controls.update(
             dtMs = clampedDt,
-            pose = pose,
+            pose = if (kombat && pose != null && p1 != null && transform != null)
+                p1.forTakeoff(pose, transform, settings.landmarkVisibility) else pose,
             settings = settings,
             startHoldMs = maxOf((settings.menuHoldSeconds * 1000f).toLong(), RetroSonicControls.START_HOLD_MS),
             autoSpinDash = supportsSpinDash,
+            kombat = kombat,
         )
         if (!romLoaded) return
 
@@ -275,6 +284,11 @@ internal class RetroSonicGame(
         if (lastInput.jumping && !previous.jumping) hints.show("jump", gestureId++)
         if (lastInput.crouching && !previous.crouching) hints.show("duck", gestureId++)
         if (lastInput.startPulsing && !previous.startPulsing) hints.show("start", gestureId++)
+        if (kombat) {
+            val tapped = lastInput.buttonMask and previous.buttonMask.inv()
+            if (tapped and GenesisButtons.A != 0) hints.show("punch", gestureId++)
+            if (tapped and GenesisButtons.C != 0) hints.show("kick", gestureId++)
+        }
 
         val included = activeRom?.isPractice == true
         val vol = settings.cartridgeGain(included)
@@ -294,7 +308,7 @@ internal class RetroSonicGame(
 
         if (stepped > 0) {
             if (BuildConfig.DEBUG && lastInput.jumping && !jumpOnLastFrame) {
-                Log.d(NoticeCenter.TAG, "[sega] Jump B sent to emulator at ${elapsedMs}ms")
+                Log.d(NoticeCenter.TAG, "[sega] Jump sent to emulator at ${elapsedMs}ms")
             }
             jumpOnLastFrame = lastInput.jumping
             pullVideoFrame()
@@ -494,7 +508,7 @@ internal class RetroSonicGame(
         drawCenteredText(canvas, tr("SEGA", "سگا"), cx, 78f, 28f, 0xFF60A5FA.toInt(), display = true, maxWidth = maxBezelW)
         drawCenteredText(canvas, tr("MOTION PAD", "دسته حرکتی"), cx, 110f, 22f, 0xFFFACC15.toInt(), maxWidth = maxBezelW)
 
-        val romTitle = (activeRom?.title ?: tr("NO ROM", "بدون بازی")).take(14)
+        val romTitle = if (kombat) "UMK 3" else (activeRom?.title ?: tr("NO ROM", "بدون بازی")).take(14)
         tempRect.set(16f, 140f, SCREEN_LEFT - 16f, 206f)
         cardPaint.color = 0xB3111D3A.toInt()
         canvas.drawRoundRect(tempRect, 16f, 16f, cardPaint)
@@ -504,6 +518,10 @@ internal class RetroSonicGame(
             supportsSpinDash -> tr("Sit to spin", "بنشین و بچرخ")
             activeRom?.isPractice == true -> tr("Duck or drop", "خم شو یا پایین بیا")
             else -> tr("Sit for Down", "بنشین")
+        }
+        if (kombat) {
+            drawGesture(canvas, 4, "punch", tr("Punch", "مشت بزن"), lastInput.buttonMask and GenesisButtons.A != 0)
+            drawGesture(canvas, 5, "kick", tr("Kick", "لگد بزن"), lastInput.buttonMask and GenesisButtons.C != 0)
         }
         drawGesture(canvas, 0, "step", tr("Step sideways", "قدم به طرفین"), lastInput.movingLeft || lastInput.movingRight)
         drawGesture(canvas, 1, "jump", tr("Jump", "بپر"), lastInput.jumping)
@@ -515,22 +533,24 @@ internal class RetroSonicGame(
     // Use the side rail to demonstrate each pose. The cartridge always keeps its full 4:3 viewport.
     private fun drawGesture(canvas: Canvas, index: Int, key: String, label: String, active: Boolean) {
         val cx = SCREEN_LEFT * .5f
-        val y = 300f + 177f * index
+        val y = if (kombat) 267f + 137f * index else 300f + 177f * index
         val tint = when (index) {
             0 -> 0xFF38BDF8.toInt()
             1 -> 0xFF4ADE80.toInt()
             2 -> 0xFFFACC15.toInt()
+            4 -> 0xFFFF9A48.toInt()
+            5 -> 0xFF56E4CF.toInt()
             else -> 0xFFF472B6.toInt()
         }
         cardPaint.color = if (active) tint else 0xFF1B2D52.toInt()
-        canvas.drawCircle(cx, y, 54f, cardPaint)
+        canvas.drawCircle(cx, y, if (kombat) 42f else 54f, cardPaint)
         val ink = if (active) 0xFF091229.toInt() else tint
         val duck = index == 2
         val hop = index == 1
         val stride = index == 0
         val hip = if (duck) y + 19f else if (hop) y - 2f else y + 7f
         val shoulder = hip - 20f
-        val x = cx + if (stride && active) lastInput.stance * 9f else if (duck) -9f else 0f
+        val x = cx + if (stride && active) lastInput.stance * 9f else if (duck || index >= 4) -9f else 0f
         cardPaint.color = ink
         canvas.drawCircle(x, shoulder - 13f, 8f, cardPaint)
         strokePaint.color = ink
@@ -546,14 +566,21 @@ internal class RetroSonicGame(
             val kneeX = if (duck) x + 16f + side * 6f else x + side * 12f
             val kneeY = if (duck || hop) hip - 2f else hip + 12f
             val footY = if (hop) y + 14f else y + 34f
-            canvas.drawLine(x, shoulder, x + side * 23f, wristY, strokePaint)
-            canvas.drawLine(x, hip, kneeX, kneeY, strokePaint)
-            canvas.drawLine(kneeX, kneeY, if (stride) x + side * 24f else kneeX, footY, strokePaint)
+            if (index == 4 && side == 1) {
+                canvas.drawLine(x, shoulder, x + 37f, shoulder, strokePaint)
+                canvas.drawCircle(x + 37f, shoulder, 6f, cardPaint)
+            } else canvas.drawLine(x, shoulder, x + side * 23f, wristY, strokePaint)
+            if (index == 5 && side == 1) {
+                canvas.drawLine(x, hip, x + 37f, hip - 12f, strokePaint)
+            } else {
+                canvas.drawLine(x, hip, kneeX, kneeY, strokePaint)
+                canvas.drawLine(kneeX, kneeY, if (stride) x + side * 24f else kneeX, footY, strokePaint)
+            }
         }
         if (hop) canvas.drawLine(cx - 13f, y + 36f, cx + 13f, y + 36f, strokePaint)
         strokePaint.strokeCap = Paint.Cap.BUTT
         if (!hints.exhausted(key)) {
-            drawCenteredText(canvas, label, cx, y + 90f, 24f, Color.WHITE, maxWidth = SCREEN_LEFT - 30f)
+            drawCenteredText(canvas, label, cx, y + (if (kombat) 71f else 90f), 24f, Color.WHITE, maxWidth = SCREEN_LEFT - 30f)
         }
     }
 
@@ -608,7 +635,14 @@ internal class RetroSonicGame(
             fillProgress = if (lastInput.movingRight && !fullSpeed) lastInput.moveIntensity else 0f,
             fillColor = 0xAA0284C7.toInt(),
         )
-        drawPadButton(canvas, left, 460f, right, 560f, tr("JUMP (B)", "پرش (B)"), lastInput.jumping, 0xFF4ADE80.toInt())
+        val jumpLabel = if (kombat) tr("JUMP ↑", "پرش ↑") else tr("JUMP (B)", "پرش (B)")
+        drawPadButton(canvas, left, 460f, right, 560f, jumpLabel, lastInput.jumping, 0xFF4ADE80.toInt())
+        if (kombat) {
+            drawPadButton(canvas, left, 800f, right, 890f, tr("PUNCH (A)", "مشت (A)"),
+                lastInput.buttonMask and GenesisButtons.A != 0, 0xFFFF9A48.toInt())
+            drawPadButton(canvas, left, 910f, right, 1000f, tr("KICK (C)", "لگد (C)"),
+                lastInput.buttonMask and GenesisButtons.C != 0, 0xFF56E4CF.toInt())
+        }
         val downPressed = (lastInput.buttonMask and GenesisButtons.DOWN) != 0
         val downLabel = when {
             lastInput.spinDashCharging -> tr("DOWN + B", "پایین + B")
@@ -658,6 +692,8 @@ internal class RetroSonicGame(
         secondsLeft = (elapsedMs / 1000L).toInt(),
         scores = listOf(0),
         statusBadge = when {
+            kombat && lastInput.buttonMask and GenesisButtons.A != 0 -> tr("PUNCH", "مشت")
+            kombat && lastInput.buttonMask and GenesisButtons.C != 0 -> tr("KICK", "لگد")
             lastInput.spinDashCharging -> tr("SPIN DASH!", "چرخش سریع!")
             lastInput.jumping -> tr("JUMP", "پرش")
             lastInput.crouching -> tr("DOWN", "پایین")

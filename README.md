@@ -244,6 +244,21 @@ Collect five crystals and chase the moving set on the next pass. Sit to drop thr
 dodge a drone. Imported games keep their own saves and appear first in the list. Hold a hand up
 to press START once. Lower it before sending another press.
 
+For an imported **Ultimate Mortal Kombat 3** Genesis cartridge, keep a hand near your
+chest and punch out, or lift a knee or foot while the other foot stays planted. Return
+to guard between strikes. The right edge lights up for **A** (punch) and **C** (kick).
+Jump sends Up. Raising a hand above guard still sends START. A punch also confirms
+your fighter selection. Phone controls include both attack buttons. Adjust sensitivity
+and timing in **Settings → Game rules → Sega Genesis**. These controls apply to the
+default pad layout. Other games keep their existing controls.
+
+To run the optional fight replay with your own USA cartridge on a **debug emulator**,
+copy the unzipped file into the test app's private storage as `files/kombat.md`.
+With the debug app and its instrumentation installed, run
+`adb shell am instrument -w -e combat check com.activekids.test/com.activekids.game.motion.TrailPictureTime`.
+The test restores a fight and compares the rendered video area for each body
+movement against touch and idle controls. It never reads or writes player saves.
+
 In Sega games, stand comfortably as you lower your starting hand. The green area of the stance
 meter shows where to stand still. Step just outside it to walk, or farther to run. Jump upright
 to go straight up. To land on something nearby, start in the middle and lean toward it in the air.

@@ -11,7 +11,7 @@ data class TrackedPlayer(
     val trackId: Int = slot,
     val canEnroll: Boolean = true,
     val sampleIntervalMs: Long? = null,
-    /** The same assigned person before smoothing, only for timing a Trail Dash push-off. */
+    /** The same assigned person before smoothing for timing push-offs and fast Sega strikes. */
     val takeoffLandmarks: List<Landmark>? = null,
     val captureMs: Long? = null,
     val captureAgeMs: Long? = null,
