@@ -281,11 +281,12 @@ On the phone: Settings → About phone → tap **Build number** 7× → Develope
 
 ## GitHub releases
 
-Every push to `main` and every manual `v*` tag runs tests, lint and the Android build.
-To skip signing and publishing for a single push to `main`, include `[no release]` in the
-tip commit message. Manual tags always publish after a successful build.
+Every new commit on `main` gets its own Android build, including each commit in a multi-commit
+push. A merge contributes one commit on the first-parent history of `main`. Manual `v*` tags
+still build the tagged commit. Each build runs tests and lint, signs and verifies the APK,
+and publishes it with a SHA-256 checksum on GitHub Releases. If a build fails, the others
+continue. Only the current tip of `main` can mark an automatic release as Latest.
 
-By default the workflow signs the APK and publishes it with a SHA-256 checksum on GitHub Releases.
 Releases from `main` are tagged
 automatically as `v<major>.<minor>.<commit-count>` with a matching `versionCode` so Android
 treats each build as an in-place upgrade. The workflow checks the signing certificate against the

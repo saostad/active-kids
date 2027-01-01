@@ -8,18 +8,50 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
+  revisions:
+    if: github.event.deleted == false
+    runs-on: ubuntu-24.04
+    outputs:
+      commits: ${{ steps.list.outputs.commits }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          sparse-checkout: .github
+          persist-credentials: false
+      - name: List new main commits or the tagged commit
+        id: list
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == tag || "$BEFORE" =~ ^0+$ ]]; then
+            revisions=$(git rev-parse HEAD)
+          else
+            # A merge is one change on main. A push can contain several such changes.
+            revisions=$(git rev-list --reverse --first-parent "$BEFORE..HEAD")
+          fi
+          commits=$(printf '%s\n' "$revisions" | jq -Rsc 'split("\n") | map(select(length > 0))')
+          echo "commits=$commits" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: revisions
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: ${{ fromJSON(needs.revisions.outputs.commits) }}
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-${{ matrix.commit }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ matrix.commit }}
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
@@ -55,6 +87,11 @@ jobs:
             version_name="${major_minor}.${version_code}"
             release_tag="v${version_name}"
           fi
+          if git show-ref --verify --quiet "refs/tags/$release_tag" &&
+             [[ "$(git rev-parse "refs/tags/$release_tag^{commit}")" != "$(git rev-parse HEAD)" ]]; then
+            echo "::error::Release tag $release_tag already points to another commit."
+            exit 1
+          fi
           {
             echo "version_code=${version_code}"
             echo "version_name=${version_name}"
@@ -67,11 +104,6 @@ jobs:
           -PappVersionCode=${{ steps.version.outputs.version_code }}
           -PappVersionName=${{ steps.version.outputs.version_name }}
       - name: Sign and verify the release APK
-        id: sign
-        if: >-
-          github.event_name == 'push' &&
-          (github.ref_type == 'tag' ||
-          (github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[no release]')))
         env:
           APK_SIGNING_KEYSTORE_BASE64: ${{ secrets.APK_SIGNING_KEYSTORE_BASE64 }}
           APK_SIGNING_KEYSTORE_PASSWORD: ${{ secrets.APK_SIGNING_KEYSTORE_PASSWORD }}
@@ -99,10 +131,10 @@ jobs:
           fi
           (cd release && sha256sum "active-kids-${RELEASE_TAG}.apk" > SHA256SUMS)
       - name: Publish GitHub release
-        if: steps.sign.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
+          REVISION: ${{ matrix.commit }}
         shell: bash
         run: |
           set -euo pipefail
@@ -112,5 +144,9 @@ jobs:
           elif [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             gh release create "$RELEASE_TAG" --verify-tag --generate-notes "$apk" release/SHA256SUMS
           else
-            gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --latest --generate-notes "$apk" release/SHA256SUMS
+            # Older builds can finish after a newer push. Only the current main tip can take Latest.
+            main_tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+            latest=false
+            if [[ "$REVISION" == "$main_tip" ]]; then latest=true; fi
+            gh release create "$RELEASE_TAG" --target "$REVISION" --latest="$latest" --generate-notes "$apk" release/SHA256SUMS
           fi
