@@ -191,7 +191,7 @@ internal class AnimalSafariGame(
     }
 
     private fun drawSafariAtmosphere(canvas: Canvas) {
-        assets.savannaBg?.let { bg ->
+        (chapterBackdrop ?: assets.savannaBg)?.let { bg ->
             rect.set(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)
             bitmapPaint.alpha = stage.sceneryAlpha
             canvas.drawBitmap(bg, null, rect, bitmapPaint)
@@ -199,10 +199,6 @@ internal class AnimalSafariGame(
         }
         stage.shade(canvas)
         if (pairs) {
-            paint.color = 0x66071652
-            canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
-            paint.color = 0xFFFDEAC2.toInt()
-            canvas.drawCircle(202f, 202f, 66f, paint)
             for (i in 1..42) {
                 val glow = .5f + .5f * sin(playTimeMs * .003f + i)
                 paint.color = Color.argb((glow * 200).toInt(), 215, 255, 87)

@@ -14,6 +14,7 @@ import com.activekids.pose.TrackedPlayer
 import com.activekids.audio.SoundFx
 import com.activekids.game.ArcadeArt
 import com.activekids.game.GameKind
+import com.activekids.game.GameSpace
 import com.activekids.game.HandTrail
 import com.activekids.game.ParticleStyle
 import com.activekids.game.HeartRecoveryGame
@@ -157,13 +158,15 @@ internal class DuckFlight(
     private val maxBirds: Int = 3, private val roundMs: Long = 120_000L,
     private val finalSpeed: Float = 1.6f,
     private val impactScale: Float = 3f, private val rollTurns: Float = 1f,
+    private val islands: Boolean = false,
 ) {
     var pass = 1
         private set
     val incoming get() = !assisted && pass % incomingInterval == 0
     var duration = baseDuration
         private set
-    private var waveSize = 1
+    private val flockLimit = if (assisted) maxBirds else minOf(maxBirds, capacity.coerceAtLeast(1))
+    private var waveSize = if (islands) flockLimit else 1
     private val trafficPeriod = baseDuration * trafficInterval
     private var trafficClock = 0L
     private val trafficAge get() = trafficClock % trafficPeriod - (trafficPeriod - baseDuration)
@@ -178,7 +181,7 @@ internal class DuckFlight(
         return if (plane) x else 1920f - x
     }
     private var animalWave = 0
-    val flock get() = !incoming && (waveSize > 1 || animalWave % 3 != 0)
+    val flock get() = !incoming && (islands || waveSize > 1 || animalWave % 3 != 0)
     val birdCount get() = if (flock) waveSize else 0
     private val caught = BooleanArray(maxBirds)
     private val leadingBird get() = (0 until birdCount).firstOrNull { !caught[it] } ?: 0
@@ -187,8 +190,9 @@ internal class DuckFlight(
     private val encounter get() = pass / incomingInterval - 1
     val hazard get() = PondHazard.entries[encounter.coerceAtLeast(0) % PondHazard.entries.size]
     private val approachColumn get() = (firstApproach + encounter + encounter / 3) % 3
+    fun facing(index: Int) = if (islands && index % 2 != 0) -direction else direction
     fun birdX(index: Int, ms: Long = age) =
-        ((destination + index) % 3 + 0.5f) * 640f + direction * (ms.toFloat() / duration - 0.5f) * 510f
+        ((destination + index) % 3 + 0.5f) * 640f + facing(index) * (ms.toFloat() / duration - 0.5f) * 510f
 
     fun takeoffPhase(index: Int, ms: Long = age) =
         ((ms.toFloat() / duration - index * 0.16f) / (1f - index * 0.16f)).coerceIn(0f, 1f)
@@ -416,8 +420,7 @@ internal class DuckFlight(
                     val progress = (trafficClock.toFloat() / roundMs).coerceIn(0f, 1f)
                     val speed = 1f + (finalSpeed - 1f) * progress
                     duration = (baseDuration / speed).toLong().coerceAtLeast(hold + 1)
-                    val limit = if (assisted) maxBirds else minOf(maxBirds, capacity.coerceAtLeast(1))
-                    waveSize = (1 + (progress * maxBirds).toInt()).coerceAtMost(limit)
+                    waveSize = if (islands) flockLimit else (1 + (progress * maxBirds).toInt()).coerceAtMost(flockLimit)
                 }
                 caught.fill(false)
                 ammo = capacity
@@ -453,11 +456,12 @@ internal object MallardArt {
     }
 }
 
-internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val context: Context?) : TimedMotionGame(settings, sound), HeartRecoveryGame {
+internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val context: Context?, private val islands: Boolean = false) : TimedMotionGame(settings, sound), HeartRecoveryGame {
     override val kind = GameKind.DUCK_POND
     private val difficulty = settings.difficultyFor(kind)
     override val countdownCaption: String
-        get() = tr(
+        get() = if (islands) tr("Tag the whole flock for a bonus", "همهٔ پرنده‌های دسته را بزن و جایزه بگیر")
+        else tr(
             "Aim with one hand. Kick or bump your hips to fire!",
             "با یک دست نشانه بگیر. با لگد یا حرکت لگن حباب بزن!",
         )
@@ -502,7 +506,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         assisted = difficulty == GameDifficulty.EASY,
         capacity = settings.duckShotsPerPass - if (difficulty == GameDifficulty.HARD) 1 else 0,
         trafficInterval = settings.duckTrafficInterval, roundMs = settings.roundSeconds * 1000L,
-        finalSpeed = settings.duckFinalSpeed,
+        finalSpeed = settings.duckFinalSpeed, islands = islands,
         maxBirds = settings.duckMaxBirds, impactScale = settings.duckImpactScale, rollTurns = settings.duckRollTurns,
         incomingInterval = settings.duckBalloonInterval, protectionMs = settings.heartRecoveryMs,
     )
@@ -541,10 +545,12 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
         }) { bubble, hit ->
             if (hit) {
                 scored = true
-                val points = chain.hit()
+                val complete = islands && flight.flock && flight.tagged && flight.birdCount > 1
+                val points = chain.hit() + if (complete) flight.birdCount else 0
+                if (complete) fx.confettiShower(GameSpace.WIDTH, 24)
                 scores[0] += points
-                reward = if (points == 2) SoundFx.Sfx.POWERUP else SoundFx.Sfx.POP
-                val color = if (points == 2) 0xFFFFDB76.toInt() else 0xFFACFFF6.toInt()
+                reward = if (points >= 2) SoundFx.Sfx.POWERUP else SoundFx.Sfx.POP
+                val color = if (points >= 2) 0xFFFFDB76.toInt() else 0xFFACFFF6.toInt()
                 fx.burst(bubble.x, bubble.y, ParticleStyle.SPARKLE, 12, color, 260f, 14f, flight.hold)
                 fx.popup(tr("+$points", "+${AppLocale.num(points)}"), bubble.x.coerceIn(70f, 1850f),
                     (bubble.y - 45f).coerceIn(217f, 902f), color, 57f, 700L)
@@ -626,7 +632,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
                         canvas.drawCircle(waterX + (drop - 3.5f) * spread * .35f, 853f - rise * (40f + drop % 3 * 25f), 6f, paint)
                     }
                 }
-                drawAnimal(canvas, flight.birdFrame(i), cx, cy, 112f, flight.direction.toFloat())
+                drawAnimal(canvas, flight.birdFrame(i), cx, cy, 112f, flight.facing(i).toFloat())
             }
         } else if (!flight.tagged) {
             val t = flight.age.toFloat() / flight.duration

@@ -34,6 +34,9 @@ internal class GameSongPlayback(private val context: Context) {
                 }
             }
         }
+        val encore = checkNotNull(PianoSong.STARLIGHT.audioAssetPath)
+        check(files.add(encore))
+        context.assets.openFd(encore).use(::prepare)
         for (chapter in Chapter.entries) {
             for (track in chapter.instrumentals.orEmpty()) {
                 val name = context.resources.getResourceEntryName(track.resource)

@@ -47,16 +47,21 @@ internal fun GameKind.levelScore(settings: AppSettings, instrumental: Music): Li
 /** PCM instruments and vocal language are independent. The director keeps rests in Freeze Dance
  * and the piano chart in charge of their own transport. */
 private val chapterMusic = mapOf(
-    Chapter.PEARLS to listOf(Music.BUBBLE_POP_SUITE1),
-    Chapter.FLAGS to listOf(Music.HORSE_JUMP_SUITE1, Music.HORSE_JUMP_SUITE2, Music.HORSE_JUMP_SUITE3),
+    Chapter.PEARLS to listOf(Music.BUBBLE_POP_SUITE1, Music.BUBBLE_POP_SUITE2),
+    Chapter.FLAGS to listOf(Music.HORSE_JUMP_SUITE1, Music.HORSE_JUMP_SUITE2, Music.HORSE_JUMP_SUITE3, Music.HORSE_JUMP_SUITE4),
     Chapter.SWITCHBACK to listOf(Music.COASTER_RUSH_SUITE1, Music.COASTER_RUSH_SUITE2),
-    Chapter.ORCHARD to listOf(Music.FRUIT_NINJA_SUITE1),
-    Chapter.BRIDGE to listOf(Music.FLOOR_IS_LAVA_SUITE1),
-    Chapter.WIND to listOf(Music.BALLOON_VOLLEY_SUITE1),
-    Chapter.PAIRS to listOf(Music.ANIMAL_SAFARI_SUITE1),
+    Chapter.ORCHARD to listOf(Music.FRUIT_NINJA_SUITE1, Music.FRUIT_NINJA_SUITE2),
+    Chapter.CROSSES to listOf(Music.SOCCER_GOALIE_SUITE1, Music.SOCCER_GOALIE_SUITE2),
+    Chapter.BRIDGE to listOf(Music.FLOOR_IS_LAVA_SUITE1, Music.FLOOR_IS_LAVA_SUITE2),
+    Chapter.WIND to listOf(Music.BALLOON_VOLLEY_SUITE1, Music.BALLOON_VOLLEY_SUITE2),
+    Chapter.PAIRS to listOf(Music.ANIMAL_SAFARI_SUITE1, Music.ANIMAL_SAFARI_SUITE2),
     Chapter.SPOTLIGHT to listOf(Music.FREEZE_DANCE_SUITE1, Music.FREEZE_DANCE_SUITE2),
-    Chapter.CHANNEL to listOf(Music.PENGUIN_PARADE_SUITE1),
-    Chapter.CROSSES to listOf(Music.SOCCER_GOALIE_SUITE1),
+    Chapter.CHANNEL to listOf(Music.PENGUIN_PARADE_SUITE1, Music.PENGUIN_PARADE_SUITE2),
+    Chapter.ORBIT to listOf(Music.METEOR_SHIELD_SUITE1, Music.METEOR_SHIELD_SUITE2),
+    Chapter.ISLANDS to listOf(Music.DUCK_POND_SUITE1, Music.DUCK_POND_SUITE2),
+    Chapter.HALL to listOf(Music.ZOMBIE_STREET_SUITE2),
+    Chapter.ROOF to listOf(Music.ZOMBIE_STREET_SUITE1, Music.ZOMBIE_STREET_SUITE3),
+    Chapter.TWINS to listOf(Music.DAWNWING_SUITE1, Music.DAWNWING_SUITE2),
 )
 
 internal val Chapter.instrumentals get() = chapterMusic[this]

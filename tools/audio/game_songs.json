@@ -76,6 +76,26 @@
             "Hear the little padlock sing",
             "Out you fly on golden wings"
           ]
+        },
+        "suite1": {
+          "title": "Twin Suns",
+          "model": "flash",
+          "seed": 64268,
+          "wav": "Chapters/flash/suite_dawnwing_14/music.wav",
+          "sourceSha256": "2f62cc1c06e3179adc22f9995cc779c1629293a18638f9d4d8e9f9dc0ddfc53e",
+          "duration": 56.0,
+          "style": "Fantasy flight orchestral score. Fast soaring legato strings, flowing harp and rhythmic taiko, broad cinematic horn melody and high woodwinds above a driving ostinato.",
+          "requestedBpm": 136
+        },
+        "suite2": {
+          "title": "Cloud Fleet",
+          "model": "flash",
+          "seed": 64713,
+          "wav": "Chapters/flash/suite_dawnwing_19/music.wav",
+          "sourceSha256": "dc164e4a822e4b8dca33440c77577b1a9678e74eaa0c728e84cdc9aded08ec6e",
+          "duration": 60.68,
+          "style": "Uplifting soaring symphonic pop with dancing hammered dulcimer, majestic wide strings, galloping hand percussion and gliding pan flute lead.",
+          "requestedBpm": 125
         }
       }
     },
@@ -183,6 +203,16 @@
           "duration": 66.88,
           "style": "Undersea jazz-funk with two interlocking plucked marimbas, liquid muted guitar, bright vibraphone, rolling elastic bass and airy brush drums. Two dancing melodies trade places like paired pearls.",
           "requestedBpm": 114
+        },
+        "suite2": {
+          "title": "Coral Clock",
+          "model": "flash",
+          "seed": 81555,
+          "wav": "Chapters/flash/suite_bubble_pop_21/music.wav",
+          "sourceSha256": "4dd025be8e5183d555a637c0de9988de08a65914da0fd5ec13ff3b41031bf775",
+          "duration": 63.24,
+          "style": "Dreamy tropical drum groove, syncopated glassy electric piano, crisp little water plucks, flowing strings and plump rolling bass, bright harmonized flute theme.",
+          "requestedBpm": 120
         }
       }
     },
@@ -266,6 +296,16 @@
           "duration": 75.0,
           "style": "Western ride overture, jaunty harmonica, warm twangy electric guitar in harmony, walking bass, galloping toms and a triumphant orchestral ending.",
           "requestedBpm": 128
+        },
+        "suite4": {
+          "title": "Horizon Derby",
+          "model": "flash",
+          "seed": 82525,
+          "wav": "Chapters/flash/suite_horse_jump_31/music.wav",
+          "sourceSha256": "5a2d91fe7d972b3833302f72d761b4b3c8b827b0ac1725de1eb98d7a65e2b116",
+          "duration": 61.0,
+          "style": "Widescreen horseback chase across flowering fields, lush folk strings, hand drums and sturdy gallop, mandolin countermelody, full heroic swell.",
+          "requestedBpm": 126
         }
       }
     },
@@ -383,6 +423,26 @@
           "sourceSha256": "cf42e235267ad46f5dda29216ba21edf62bf1f7214e11b2868ec4afb7a291e39",
           "duration": 44.0,
           "style": "Triumphant sci-fi synthwave, arcade synth arpeggiator, powerful half time groove, pulsing octave bass, uplifting horn section and strings."
+        },
+        "suite1": {
+          "title": "Fragment Orbit",
+          "model": "flash",
+          "seed": 64001,
+          "wav": "Chapters/flash/suite_meteor_shield_11/music.wav",
+          "sourceSha256": "20c0ad1bf725244867a5942d7f10d46655ac1c3d9c6c0b4afd72e0497bfa2851",
+          "duration": 54.92,
+          "style": "Melodic space action, driving electronic breakbeats and cascading synth arpeggios, deep round kick, pulsing bass with strings and bold French horn responses.",
+          "requestedBpm": 140
+        },
+        "suite2": {
+          "title": "Solar Array",
+          "model": "flash",
+          "seed": 82234,
+          "wav": "Chapters/flash/suite_meteor_shield_28/music.wav",
+          "sourceSha256": "44224d100ca00f1fb6f0f7e88b8b2b3843fdc580744c4a5bf89fdea1c3d4fc60",
+          "duration": 55.6,
+          "style": "Space adventure synth rock, sweeping strings, gallant brass synth stabs and melodic electric guitar, bright meteor shower sparkles, full energetic drum kit.",
+          "requestedBpm": 138
         }
       }
     },
@@ -427,6 +487,16 @@
             "High and low, the colors fall",
             "Rain is the pianist after all"
           ]
+        },
+        "suite1": {
+          "title": "Starlight Steps",
+          "model": "flash",
+          "seed": 88472,
+          "wav": "Chapters/flash/suite_magic_piano_32/music.wav",
+          "sourceSha256": "f2b4ad2ba197ed0eeda353481cd636e6fd67b0a9b79562f4151258cc63049047",
+          "duration": 64.0,
+          "style": "Instrumental acoustic grand piano and warm house rhythm at a strictly metronomic 120 bpm in 4/4. Clear pulsing four on the floor kick underneath playful rising and falling piano ostinato, answering four note music box melody. Consistent beat from start to finish with a strong downbeat, clean performance, bright and magical.",
+          "requestedBpm": 120
         }
       }
     },
@@ -563,6 +633,16 @@
           "duration": 65.64,
           "style": "Afro Cuban dance band, punchy syncopated salsa piano with guiro, bongos and bass, playful flute and brass riffs in short sweep and answer pairs.",
           "requestedBpm": 116
+        },
+        "suite2": {
+          "title": "Zest",
+          "model": "flash",
+          "seed": 81652,
+          "wav": "Chapters/flash/suite_fruit_ninja_22/music.wav",
+          "sourceSha256": "89fcd219670a7ba130b9e360d05805482599ef45ba0a060e70153dc6e5bb6ff3",
+          "duration": 61.44,
+          "style": "Bright disco funk with tight brass stings, clipped clavinet and clean guitar, fast hand drums, energetic bass slides, a sharp rising horn refrain.",
+          "requestedBpm": 124
         }
       }
     },
@@ -626,6 +706,16 @@
           "duration": 59.0,
           "style": "Batucada stadium samba with clean surdo drums, electric bass, punchy triumphant horns, big jubilant whistle-like flute melody, no audience.",
           "requestedBpm": 130
+        },
+        "suite2": {
+          "title": "Keeper of the Cup",
+          "model": "flash",
+          "seed": 81749,
+          "wav": "Chapters/flash/suite_soccer_goalie_23/music.wav",
+          "sourceSha256": "c832773110f9b2eea9ec8f5b4f7ce616232ec0f3fedf670029d9545cef0bce70",
+          "duration": 60.96,
+          "style": "Stadium dance pop built on layered claps and big drums, bold descending synth brass, wide euphonic electric guitar hook, triumphant winning finale.",
+          "requestedBpm": 126
         }
       }
     },
@@ -689,6 +779,16 @@
           "duration": 60.04,
           "style": "Percussive volcanic adventure, deep hand drums, rhythmic bass clarinet, plucked strings, hopping pitched wooden percussion, cinematic string ostinato and a hopeful rising theme.",
           "requestedBpm": 126
+        },
+        "suite2": {
+          "title": "Fire Bridges",
+          "model": "flash",
+          "seed": 81846,
+          "wav": "Chapters/flash/suite_floor_is_lava_24/music.wav",
+          "sourceSha256": "376b02bb1d52b927c424ccf448e6b654d6aeeca861c1264049c40abea0082f75",
+          "duration": 57.88,
+          "style": "Volcanic platform adventure, fast string ostinato, pizzicato plucks, upbeat hand percussion, brief half-time kettledrum break and heroic trombone melody.",
+          "requestedBpm": 132
         }
       }
     },
@@ -752,6 +852,16 @@
           "duration": 68.68,
           "style": "Breezy surf guitar beach funk, warm drums, dancing slap bass and syncopated electric piano, tubular bells and a sustained soaring melodic hook.",
           "requestedBpm": 112
+        },
+        "suite2": {
+          "title": "Volley Bay",
+          "model": "flash",
+          "seed": 81943,
+          "wav": "Chapters/flash/suite_balloon_volley_25/music.wav",
+          "sourceSha256": "c63e2c7da61e9d6dba486085639a8283f748297f7d4b6b0514e0deb03c343bd7",
+          "duration": 64.0,
+          "style": "Lively seaside instrumental, bright steel pan and punchy palm muted guitars, round sub bass and bouncy half-time tropical pop drop.",
+          "requestedBpm": 120
         }
       }
     },
@@ -815,6 +925,16 @@
           "duration": 70.68,
           "style": "Moonlit nature expedition, lilting African highlife guitars and kalimba, shakers, resonant marimba and flutes calling back in pairs, curious and lively.",
           "requestedBpm": 108
+        },
+        "suite2": {
+          "title": "Moon Tracks",
+          "model": "flash",
+          "seed": 82040,
+          "wav": "Chapters/flash/suite_animal_safari_26/music.wav",
+          "sourceSha256": "c013064c94655d6d9132bdf2c1f9757f41725c899ed025796b334467ad22e62e",
+          "duration": 69.0,
+          "style": "Cheeky cinematic woodland staccato chamber music, woodwind trills, plucked double bass and lively djembe. Question and answer melody in pairs.",
+          "requestedBpm": 112
         }
       }
     },
@@ -878,6 +998,16 @@
           "duration": 60.0,
           "style": "Sparkling Celtic reel with skimming fiddle, high ice bells and rhythmic acoustic guitar, driving bodhran, warm bass and a playful accordion answering lead.",
           "requestedBpm": 128
+        },
+        "suite2": {
+          "title": "Snowdrift",
+          "model": "flash",
+          "seed": 82137,
+          "wav": "Chapters/flash/suite_penguin_parade_27/music.wav",
+          "sourceSha256": "3e4923463acf9109887fe1def5388efa7d8141c99eecab263fd3170a00ddcc6b",
+          "duration": 61.16,
+          "style": "Sparkling synth pop with bell lead, gliding bassline and brass band, brisk hi hats, syncopated bright electric piano and bouncing joyful melodies.",
+          "requestedBpm": 123
         }
       }
     },
@@ -984,6 +1114,26 @@
           "sourceSha256": "bbd262df8655cf4fc34b3b238b3770075a81101ded2ac4743e794c603972fb26",
           "duration": 55.0,
           "style": "Light ukulele, brushes, bassoon bass, sparkling harmonica line, playful bouncy country folk, an afternoon on the pond."
+        },
+        "suite1": {
+          "title": "Reed Islands",
+          "model": "flash",
+          "seed": 64090,
+          "wav": "Chapters/flash/suite_duck_pond_12/music.wav",
+          "sourceSha256": "47d0cd0e3b7b2fa55b402117eb94c94ce0957fc33aafd340c2aaaefb83e1ae62",
+          "duration": 71.04,
+          "style": "Playful New Orleans brass second line, bouncing sousaphone, woodblocks and banjo, cheeky clarinet exchanges with muted trumpet, bright afternoon swing.",
+          "requestedBpm": 106
+        },
+        "suite2": {
+          "title": "Salt Marsh",
+          "model": "flash",
+          "seed": 82331,
+          "wav": "Chapters/flash/suite_duck_pond_29/music.wav",
+          "sourceSha256": "fcd78709da053a467ee02ae99b85397ab443e583e0191e4f9e99b5ad5ba71388",
+          "duration": 64.92,
+          "style": "Jazzy playful electric piano and snappy jazz guitar, strolling bass, syncopated New Orleans horn section and lively brushed drums.",
+          "requestedBpm": 118
         }
       }
     },
@@ -1037,6 +1187,36 @@
           "sourceSha256": "65f53729ba325616fcd2c4c28208aff3c6d0e6b8cb34797ebc07bfb023f773a0",
           "duration": 48.76,
           "style": "Playful spooky funk, rubbery clavinet, a sneaky bass clarinet tune, twangy guitar, plucked bass, little muted brass responses."
+        },
+        "suite1": {
+          "title": "Rooftop Rescue",
+          "model": "flash",
+          "seed": 64179,
+          "wav": "Chapters/flash/suite_zombie_street_13/music.wav",
+          "sourceSha256": "b1cdc47308180530102074ab68a5d2664e27699f69a18df65bec809b5f03aa51",
+          "duration": 62.0,
+          "style": "Comic midnight caper, surf spy guitar over tiptoeing bass, tight toms and darting pizzicato, eerie theremin stabs under a brave punchy horn theme. Playful and never scary.",
+          "requestedBpm": 124
+        },
+        "suite2": {
+          "title": "Elevator Shuffle",
+          "model": "flash",
+          "seed": 64624,
+          "wav": "Chapters/flash/suite_zombie_street_18/music.wav",
+          "sourceSha256": "e03764127d46f5400375c1c1740d59e46b2d74d6aa0f4cfbae979fac589f8c1b",
+          "duration": 65.0,
+          "style": "Cartoon detective jazz with spooky plucked upright bass, staccato string responses, brushed drums and climbing vibraphone, mischievous organ and a punchy bridge.",
+          "requestedBpm": 118
+        },
+        "suite3": {
+          "title": "Escape Ladder",
+          "model": "flash",
+          "seed": 82428,
+          "wav": "Chapters/flash/suite_zombie_street_30/music.wav",
+          "sourceSha256": "bd6626b0769eab9eba7ac8372dbbff0d69a20f3e0af62b64e1fdce70a269e4ff",
+          "duration": 60.32,
+          "style": "Light spooky slapstick action with theremin melody, nimble cartoon strings, funky electric bass, orchestral brass stabs, uplifting ending after a dramatic drum fill.",
+          "requestedBpm": 125
         }
       }
     },

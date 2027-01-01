@@ -35,6 +35,7 @@ import kotlin.math.sin
 
 class BubblePopGame(settings: AppSettings, private val sound: SoundFx, context: Context? = null, private val pearls: Boolean = false) : Game {
     override val kind = GameKind.BUBBLE_POP
+    internal var chapterBackdrop: android.graphics.Bitmap? = null
 
     private val limbMode = settings.limbInputMode
     private val logic = BubblePopLogic(
@@ -203,7 +204,7 @@ class BubblePopGame(settings: AppSettings, private val sound: SoundFx, context: 
     )
 
     override fun draw(canvas: Canvas) {
-        reef.draw(canvas, clockMs, logic.feverActive)
+        reef.draw(canvas, clockMs, logic.feverActive, chapterBackdrop)
         if (pearls) {
             for (b in logic.bubbles) {
                 val other = b.partner ?: continue

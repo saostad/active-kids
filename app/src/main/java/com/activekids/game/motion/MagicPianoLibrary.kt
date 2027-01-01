@@ -95,7 +95,7 @@ internal object MagicPianoLibrary {
     }
 
     fun themeFor(song: PianoSong): PianoTheme = when (song) {
-        PianoSong.RAIN_FA, PianoSong.RAIN_EN -> PianoTheme(
+        PianoSong.STARLIGHT, PianoSong.RAIN_FA, PianoSong.RAIN_EN -> PianoTheme(
             skyTop = 0xFF0C194C.toInt(),
             skyBottom = 0xFF145A75.toInt(),
             cloudColor = 0x7776D2FF.toInt(),
@@ -235,7 +235,7 @@ internal object MagicPianoLibrary {
 
     /** Returns the full repeating score (melody notes + beat offsets) for [song]. */
     fun scoreFor(song: PianoSong): List<PianoScoreStep> = when (song) {
-        PianoSong.RAIN_FA, PianoSong.RAIN_EN -> RAIN_SCORE
+        PianoSong.STARLIGHT, PianoSong.RAIN_FA, PianoSong.RAIN_EN -> RAIN_SCORE
         PianoSong.GANGNAM_STYLE -> GANGNAM_STYLE_FALLBACK_SCORE
         PianoSong.ICONIC -> ICONIC_FALLBACK_SCORE
         PianoSong.NO_BATIDAO -> NO_BATIDAO_FALLBACK_SCORE
@@ -401,6 +401,12 @@ internal object MagicPianoLibrary {
     }
 
     private fun audioChartSpecFor(song: PianoSong): AudioTrackChartSpec? = when (song) {
+        PianoSong.STARLIGHT -> AudioTrackChartSpec(
+            bpm = 120.0, firstBeatTrackMs = 2_015.0, trackDurationMs = 64_000.0,
+            breaks = listOf(63_600.0..64_000.0),
+            dropSections = listOf(16_020.0..31_520.0, 49_520.0..63_520.0),
+            majorDropHitsMs = listOf(16_020.0, 49_520.0, 55_520.0, 61_520.0),
+        )
         PianoSong.RAIN_FA -> AudioTrackChartSpec(
             bpm = 109.0, firstBeatTrackMs = 1_866.0, trackDurationMs = 39_633.0,
             breaks = listOf(37_000.0..39_633.0),

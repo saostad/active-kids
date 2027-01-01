@@ -226,7 +226,7 @@ internal class FloorIsLavaGame(
     }
 
     private fun drawVolcanicBackdrop(canvas: Canvas) {
-        assets.lavaBg?.let { bg ->
+        (chapterBackdrop ?: assets.lavaBg)?.let { bg ->
             bitmapPaint.alpha = stage.sceneryAlpha
             rect.set(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)
             canvas.drawBitmap(bg, null, rect, bitmapPaint)

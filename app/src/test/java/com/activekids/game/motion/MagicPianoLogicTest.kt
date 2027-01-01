@@ -52,7 +52,7 @@ class MagicPianoLogicTest {
 
     @Test
     fun allSongsAndSpeedLevelsGenerateValidMonotonicProgressivelyFasterCharts() {
-        assertEquals(13, PianoSong.entries.size)
+        assertEquals(14, PianoSong.entries.size)
         assertEquals(5, PianoSpeedLevel.entries.size)
 
         for (song in PianoSong.entries) {

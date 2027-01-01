@@ -32,12 +32,12 @@ internal class ReefScene(private val reef: Bitmap?, opacity: Int) {
     }
     private val tail = Path().apply { moveTo(-21f, 0f); lineTo(-39f, -12f); lineTo(-36f, 10f); close() }
 
-    fun draw(canvas: Canvas, clockMs: Long, fever: Boolean) {
+    fun draw(canvas: Canvas, clockMs: Long, fever: Boolean, scene: Bitmap? = null) {
         val t = clockMs * .001f
         val stage = if (fever) dusk else lagoon
         stage.backdrop(canvas) {
             paint.color = -1
-            reef?.let { canvas.drawBitmap(it, null, bounds, paint) }
+            (scene ?: reef)?.let { canvas.drawBitmap(it, null, bounds, paint) }
             for (i in 0..4) canvas.withSave {
                 translate(310f + i * 350f + sin(t * .47f + i) * 64f, 0f)
                 drawPath(ray, shaft)

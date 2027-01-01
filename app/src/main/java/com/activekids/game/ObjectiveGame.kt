@@ -453,7 +453,8 @@ internal class ObjectiveGame(
                 val progress = if (volley != null) {
                     val count = AppLocale.num(volley.sharedReturns % volley.returnsPerPoint)
                     val interval = AppLocale.num(volley.returnsPerPoint)
-                    "$progressLabel   ·   " + tr("Returns $count / $interval", "برگشت $count / $interval")
+                    tr("Team  $progressLabel   ·   Returns $count / $interval",
+                        "تیم  $progressLabel   ·   برگشت $count / $interval")
                 } else progressLabel
                 ArcadeArt.drawOutlinedText(canvas, progress, 44f, 1048f, 29f, Color.WHITE, Paint.Align.LEFT)
                 livesSummaryText?.let { lives ->
@@ -687,7 +688,11 @@ internal class ObjectiveGame(
 
         // Big celebratory banner
         val race = trail
-        val headline = race?.raceHeadline ?: if (won) tr("VICTORY!", "پیروزی!") else result.title.uppercase()
+        val headline = race?.raceHeadline ?: when {
+            !won -> result.title.uppercase()
+            innerGame is BalloonVolleyGame -> tr("TEAM GOAL!", "هدف تیم کامل شد!")
+            else -> tr("VICTORY!", "پیروزی!")
+        }
         val headlineColor = if (race?.winner?.computer != null) 0xFFFFD166.toInt() else if (won) 0xFF7BF1A8.toInt() else 0xFFFFCA80.toInt()
         val headlineSize = if (headline.length > 12) 92f else 110f
         ArcadeArt.drawOutlinedText(canvas, headline, center, 245f, headlineSize, headlineColor, outlineWidth = 9f)

@@ -57,7 +57,7 @@ internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, v
 
     private fun unfinishedRecoil(at: Long) = (recoilMs - (at - recoilStart)).coerceIn(0L, recoilMs)
 
-    private fun stagger(at: Long, stun: Long) {
+    fun stagger(at: Long, stun: Long) {
         if (at >= staggerUntil) staggerStart = at
         val until = maxOf(staggerUntil, at + stun)
         pausedTravelMs += until - maxOf(staggerUntil, at)
@@ -175,6 +175,7 @@ internal class ZombieStreetLogic(
     private val bonusEveryBreaks: Int = 0,
     /** Zombie hits one shield blocks. */
     private val shieldHitsPerPickup: Int = 0,
+    private val rooftop: Boolean = false,
 ) {
     val walkers = mutableListOf<StreetWalker>()
     val pulses = mutableListOf<StreetPulse>()
@@ -246,7 +247,12 @@ internal class ZombieStreetLogic(
         return true
     }
 
+    var shockAt: Long? = null
+        private set
+    val shockProgress get() = shockAt?.let { (now - it).toFloat() / staggerMs.coerceAtLeast(1L) } ?: 1f
+
     private fun lane(position: Int, paired: Boolean) = when {
+        rooftop -> when (position % 3) { 0 -> firstSide; 1 -> -firstSide; else -> 0 }
         paired -> if (position % 2 == 0) firstSide else -firstSide
         position == 0 || position == 5 -> 0
         position % 2 == 1 -> firstSide
@@ -276,6 +282,10 @@ internal class ZombieStreetLogic(
     private fun defeat(target: StreetWalker) {
         target.depart(now)
         walkers.remove(target)
+        if (rooftop && target.enemy == StreetEnemy.HEAVY) {
+            shockAt = now
+            walkers.forEach { it.stagger(now, staggerMs) }
+        }
         cleared++
     }
 
@@ -364,6 +374,9 @@ internal class ZombieStreetLogic(
                     else -> 2
                 }
                 val enemy = when {
+                    rooftop && position == 0 -> StreetEnemy.HEAVY
+                    rooftop && side == 0 -> StreetEnemy.RUNNER
+                    rooftop -> StreetEnemy.WALKER
                     position == size - 1 -> StreetEnemy.HEAVY
                     indoors && position == 1 -> StreetEnemy.RUNNER
                     else -> StreetEnemy.WALKER
@@ -376,7 +389,7 @@ internal class ZombieStreetLogic(
                 val travel = (approachMs / (speed * pace)).toLong() + row * intervalMs / 2
                 // Six visitor rows in the street atlas, plus the bellhop and chef in the hall atlas.
                 val costume = when {
-                    !indoors -> visitors[position % visitors.size]
+                    !indoors && !rooftop -> visitors[position % visitors.size]
                     enemy == StreetEnemy.RUNNER -> 6
                     enemy == StreetEnemy.HEAVY -> 7
                     else -> visitors[maxOf(0, position - 1) % visitors.size]

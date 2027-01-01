@@ -52,6 +52,7 @@ internal class MeteorShieldLogic(
     private val random: Random = Random.Default,
     private val enableSpecialMeteors: Boolean = false,
     private val movePercent: Float = 0f,
+    private val orbit: Boolean = false,
 ) {
     // Indexed by enrolled seat and anatomical limb. A missing wrist must leave a hole.
     private val guards = mutableMapOf<Pair<Int, Int>, Guard>()
@@ -221,7 +222,13 @@ internal class MeteorShieldLogic(
             pending += Meteor(slot, targetX, nextSpawnMs + effectiveTravelMs, kind, startX, effectiveTravelMs)
 
             val span = range.endInclusive - range.start
-            if (enableSpecialMeteors && span > radius * 4f &&
+            if (orbit && span > radius * 4f && kind != MeteorKind.CRYSTAL) {
+                // A high interception is one save. Reach across for the companion crystal.
+                // Its path splits off the same entry point and missing it cannot hurt the base.
+                val opposite = if (targetX < (range.start + range.endInclusive) / 2) range.endInclusive else range.start
+                pending += Meteor(slot, opposite, nextSpawnMs + effectiveTravelMs + spacingMs / 2,
+                    MeteorKind.CRYSTAL, startX, effectiveTravelMs + spacingMs / 2)
+            } else if (enableSpecialMeteors && span > radius * 4f &&
                 ((wave == 2 && meteorCount % 6 == 4) || (wave == 3 && meteorCount % 4 == 2))
             ) {
                 val jitter = (random.nextFloat() - 0.5f) * span * 0.12f
@@ -336,6 +343,7 @@ internal class MeteorShieldGame(
     settings: AppSettings,
     sound: SoundFx,
     context: Context? = null,
+    private val orbit: Boolean = false,
 ) : TimedMotionGame(settings.copy(maxPlayers = settings.maxPlayers.coerceAtMost(2)), sound), HeartRecoveryGame {
     private var eligible = emptySet<Int>()
     private var atRisk = false
@@ -343,7 +351,8 @@ internal class MeteorShieldGame(
     override fun updateHeartsAtRisk(atRisk: Boolean) { this.atRisk = atRisk }
     override val kind = GameKind.METEOR_SHIELD
     override val countdownCaption: String
-        get() = tr(
+        get() = if (orbit) tr("Block fire · Reach across for blue crystals", "آتش را بگیر، بعد به بلور آبی برس")
+        else tr(
             "Move to charge your shields and block meteors.",
             "حرکت کن تا سپرها شارژ شوند و جلوی شهاب‌سنگ‌ها را بگیر!",
         )
@@ -352,7 +361,7 @@ internal class MeteorShieldGame(
         (settings.meteorTravelSeconds * 1000).toLong(),
         (settings.meteorSpacingSeconds * 1000).toLong(),
         GameSpace.HEIGHT * settings.meteorRadiusPercent / 100f,
-        enableSpecialMeteors = true,
+        enableSpecialMeteors = true, orbit = orbit,
         movePercent = settings.meteorGuardPercent,
     )
     override val mistakes get() = meteorField.baseHits

@@ -286,6 +286,11 @@ enum class GameKind(
         if (this == RETRO_SONIC) return RetroSonicGame(context, sound.output, initialRom = segaRom, hintRepeats = tuned.helperHintRepeats)
         val route = Chapter.afterFirst(this)
         fun createLevel(chapter: Chapter?): ObjectiveGame {
+            val track = when {
+                chapter != Chapter.ENCORE -> pianoTrack
+                pianoTrack.builtIn == PianoSong.STARLIGHT -> PianoTrack.fromBuiltIn(PianoSong.opening(settings.language))
+                else -> PianoTrack.fromBuiltIn(PianoSong.STARLIGHT)
+            }
             val game = when (this) {
                 BUBBLE_POP -> BubblePopGame(tuned, sound, context, pearls = chapter == Chapter.PEARLS)
                 TRAIL_DASH -> TrailDashGame(tuned, sound, context, trailCharacter, trailAct, playableMs)
@@ -298,21 +303,25 @@ enum class GameKind(
                 ANIMAL_SAFARI -> AnimalSafariGame(tuned, sound, context, chapter == Chapter.PAIRS)
                 FREEZE_DANCE -> FreezeDanceGame(tuned, sound, context, chapter == Chapter.SPOTLIGHT)
                 PENGUIN_PARADE -> PenguinParadeGame(tuned, sound, context, chapter == Chapter.CHANNEL)
-                DAWNWING -> DawnwingGame(tuned, sound, context)
-                METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context)
-                ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = chapter == Chapter.HALL)
-                DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound, context)
-                MAGIC_PIANO -> MagicPianoGame(tuned, sound, pianoTrack, pianoSpeedLevel, playableMs, context)
+                DAWNWING -> DawnwingGame(tuned, sound, context, chapter == Chapter.TWINS)
+                METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context, chapter == Chapter.ORBIT)
+                ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = chapter == Chapter.HALL, rooftop = chapter == Chapter.ROOF)
+                DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound, context, chapter == Chapter.ISLANDS)
+                MAGIC_PIANO -> MagicPianoGame(tuned, sound, track, pianoSpeedLevel, playableMs, context, chapter == Chapter.ENCORE)
                 TAEKWONDO_DOJO, RETRO_SONIC -> error("Handled above")
             }
             val number = if (chapter == null) 1 else route.indexOf(chapter) + 2
-            val rules = if (chapter == Chapter.HALL) limitedRound.copy(playFullRound = true) else limitedRound
+            val rules = when (chapter) {
+                Chapter.HALL, Chapter.ROOF -> limitedRound.copy(playFullRound = true)
+                Chapter.ENCORE -> limitedRound.copy(pianoSong = checkNotNull(track.builtIn))
+                else -> limitedRound
+            }
             val title = chapter?.let { "${levelLabel(number)} · ${it.title}" }
             if (game is com.activekids.game.motion.TimedMotionGame) game.levelTitle = title
             return ObjectiveGame(game, rules, sound, progress, playableMs, title)
         }
         require(startLevel in 1..route.size + 1)
-        return if (route.isEmpty()) createLevel(null) else GameCampaign(route, startLevel, ::createLevel)
+        return if (route.isEmpty()) createLevel(null) else GameCampaign(route, startLevel, context, ::createLevel)
     }
 }
 

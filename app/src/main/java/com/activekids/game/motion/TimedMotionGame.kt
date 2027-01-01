@@ -29,6 +29,7 @@ internal abstract class TimedMotionGame(
     private val sound: SoundFx,
     roundDurationMs: Long = settings.roundSeconds * 1000L,
 ) : Game, EliminationAwareGame {
+    internal var chapterBackdrop: android.graphics.Bitmap? = null
     internal var levelTitle: String? = null
     private val countdownMs = settings.countdownSeconds * 1000L
     private val endMs = countdownMs + roundDurationMs

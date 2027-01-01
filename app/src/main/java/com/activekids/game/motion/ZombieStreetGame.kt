@@ -96,7 +96,7 @@ internal class StreetZombieArt private constructor(
     }
 }
 
-internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private val context: Context?, private val indoors: Boolean = false) :
+internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private val context: Context?, private val indoors: Boolean = false, private val rooftop: Boolean = false) :
     TimedMotionGame(settings, sound), HeartRecoveryGame {
     override val kind = GameKind.ZOMBIE_STREET
     private val manualReload = settings.zombieManualReload
@@ -104,7 +104,8 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         get() = if (manualReload) tr("Hop to reload", "بپر تا پر شود")
         else tr("Reloads automatically when empty", "وقتی خالی شود خودکار پر می‌شود")
     override val countdownCaption: String
-        get() = if (indoors) tr("Level 2 • Clear the hall and defend the exit", "مرحله ۲ • سالن را پاک کن و از خروجی دفاع کن")
+        get() = if (rooftop) tr("Take down the heavy to stun the others", "زامبی سنگین را بزن تا بقیه گیج شوند")
+        else if (indoors) tr("Clear the hall and defend the exit", "سالن را پاک کن و از خروجی دفاع کن")
         else tr("Point, then kick or shift your hips. $reloadHint.", "با دست نشانه بگیر و با لگد یا حرکت لگن شلیک کن. $reloadHint.")
     override val waitingTitle: String get() = tr("Tracking paused", "ردیابی متوقف شد")
     override val waitingCaption: String
@@ -143,8 +144,8 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         settings.heartRecoveryMs, settings.roundSeconds * 1000L, settings.zombieFinalSpeed, indoors = indoors,
         waveSize = settings.zombieWaveSize, breakMs = (settings.zombieBreakSeconds * 1000).toLong(),
         holdoutMs = settings.zombieHoldoutSeconds * 1000L, staggerMs = (settings.zombieStaggerSeconds * 1000).toLong(),
-        bonusEveryBreaks = settings.zombieBonusEveryBreaks, shieldHitsPerPickup = settings.zombieShieldHits)
-    private val scenery = context?.let { MidnightStreet(it, settings.zombieWalkSpeed, indoors) }
+        bonusEveryBreaks = settings.zombieBonusEveryBreaks, shieldHitsPerPickup = settings.zombieShieldHits, rooftop = rooftop)
+    private val scenery = context?.takeUnless { rooftop }?.let { MidnightStreet(it, settings.zombieWalkSpeed, indoors) }
     private fun zombieArt(walker: StreetWalker) =
         if (walker.costume >= 6) StreetZombieArt.HALL else StreetZombieArt.STREET
     private val bounds = RectF()
@@ -382,7 +383,26 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
         scenery?.let { scene ->
             stage.scenery(canvas) { scene.draw(canvas, if (street.holdout) street.holdoutStart else now, street.holdout, now) }
         }
+        chapterBackdrop?.let { art ->
+            stage.scenery(canvas) {
+                bounds.set(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.WHITE
+                canvas.drawBitmap(art, null, bounds, paint)
+                val beam = 960f + 800f * sin(now / 1900f)
+                paint.color = 0x40FFEDBE
+                canvas.drawOval(beam - 210f, 680f, beam + 210f, 804f, paint)
+            }
+        }
         stage.shade(canvas)
+        val shock = street.shockProgress
+        if (shock < 1f) {
+            paint.style = Paint.Style.STROKE
+            paint.color = Color.argb(((1f - shock) * 255).toInt(), 143, 249, 255)
+            paint.strokeWidth = 18f * (1f - shock)
+            canvas.drawOval(960f - 1210f * shock, 760f - 410f * shock, 960f + 1210f * shock, 760f + 410f * shock, paint)
+            paint.style = Paint.Style.FILL
+        }
         fallen.sortedBy { it.depth(it.goneAt) }.forEach { drawFallen(canvas, it, now) }
         street.walkers.sortedBy { it.depth(now) }.forEach { drawWalker(canvas, it, now) }
         drawSupply(canvas)
@@ -524,7 +544,7 @@ internal class ZombieStreetGame(settings: AppSettings, sound: SoundFx, private v
             )
             else -> Triple(
                 tr("WATCH OUT", "حواست باشد"),
-                if (indoors) tr("Watch the doorways", "مراقب درها باش") else tr("Watch the alleys", "مراقب کوچه‌ها باش"),
+                if (indoors || rooftop) tr("Watch the doorways", "مراقب درها باش") else tr("Watch the alleys", "مراقب کوچه‌ها باش"),
                 false,
             )
         }

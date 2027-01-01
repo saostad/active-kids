@@ -236,6 +236,16 @@ enum class PianoSong(
         recommendedSpeed = PianoSpeedLevel.MASTER,
         accentColor = 0xFF818CF8.toInt(),
         secondaryColor = 0xFF34D399.toInt(),
+    ),
+    STARLIGHT(
+        title = "Starlight Steps",
+        enArtist = "Active Kids · Instrumental",
+        faArtist = "بچه‌های فعال · بی‌کلام",
+        baseBpm = 120,
+        recommendedSpeed = PianoSpeedLevel.NORMAL,
+        accentColor = 0xFFAE7AFF.toInt(),
+        secondaryColor = 0xFFFFD363.toInt(),
+        audioAssetPath = "magic_piano/music_kids_magic_piano_suite1.ogg",
     );
 
     companion object {

@@ -36,20 +36,22 @@ internal class MagicPianoGame(
     private val speedLevel: PianoSpeedLevel = settings.pianoSpeedLevel,
     roundDurationMs: Long = settings.roundSeconds * 1000L,
     context: Context? = null,
+    private val mirrorKeys: Boolean = false,
 ) : TimedMotionGame(settings.copy(maxPlayers = minOf(settings.maxPlayers, 2)), sound, roundDurationMs) {
     override val kind = GameKind.MAGIC_PIANO
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val feverPillLabel: String? = null
     override val countdownCaption: String
-        get() = if (logic.echoEnabled) tr("Listen, then play the same keys", "گوش کن، بعد همان کلیدها را بزن") else tr(
+        get() = if (mirrorKeys) tr("Mirror keys · Follow the falling notes", "جای کلیدها آینه‌ای است. نت‌ها را دنبال کن")
+        else if (logic.echoEnabled) tr("Listen, then play the same keys", "گوش کن، بعد همان کلیدها را بزن") else tr(
             "${track.title} · ${speedLevel.label} — Tap the falling piano tiles!",
             "${track.title} · ${speedLevel.label} — کاشی‌های پیانو را به موقع بزن!",
         )
 
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
     private val theme = MagicPianoLibrary.themeFor(track)
-    private val logic = MagicPianoLogic(track, speedLevel, playerCount, roundDurationMs, settings.pianoWindowMs, settings.mechanics.pianoEchoNotes)
+    private val logic = MagicPianoLogic(track, speedLevel, playerCount, roundDurationMs, settings.pianoWindowMs, settings.mechanics.pianoEchoNotes, mirrorKeys)
     private val stage = SeeThroughStage(
         opacityPercent = settings.sceneryOpacityPercent,
         tint = theme.washTint,

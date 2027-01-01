@@ -7,7 +7,7 @@ import kotlin.math.exp
 import kotlin.math.sin
 
 /** Game coordinates are shared by the guide dots, the airships and the collision test. */
-internal class DawnFlight(val rules: DawnSettings, val durationMs: Long, val pilots: Int) {
+internal class DawnFlight(val rules: DawnSettings, val durationMs: Long, val pilots: Int, private val twins: Boolean = false) {
     enum class Sky { MEADOW, HOLLOW, FORGE }
     enum class Effect { SHOT, CRACK, FREE, BUMP }
     class Flash(val kind: Effect, val x: Float, val y: Float, val slot: Int, val at: Long)
@@ -61,7 +61,7 @@ internal class DawnFlight(val rules: DawnSettings, val durationMs: Long, val pil
     fun x(t: Target, at: Long = time) = ENTRY + speed * (at - t.spawnMs)
     fun y(t: Target, at: Long = time): Float {
         val mid = MID + t.lane * LANE
-        if (t.thorn || t.sky != Sky.HOLLOW) return mid
+        if (t.thorn || (!twins && t.sky != Sky.HOLLOW)) return mid
         val angle = (at - t.spawnMs).toDouble() / spacing * 2 * PI
         val wave = sin(angle).toFloat()
         // Outer lanes sway inward only, so even the largest setting stays in reach.
@@ -80,6 +80,8 @@ internal class DawnFlight(val rules: DawnSettings, val durationMs: Long, val pil
         val lane = if (next == 0) 0 else nextLane(lastLane, next)
         val seals = if (realm == Sky.FORGE) rules.seals else 1
         targets.add(Target(next, at, realm, lane, false, seals))
+        // Rescue two at one crossing. A thorn and a companion never share a lane.
+        if (twins) targets.add(Target(next, at, realm, nextLane(lane, next + 1), false, 1))
         if (rules.mines > 0 && next >= rules.intro && (next - rules.intro) % rules.mines == 0) {
             // A slow thorn can still be approaching when the next lock appears.
             // With lanes -1, 0, +1 the unused lane is the negative sum of the two.

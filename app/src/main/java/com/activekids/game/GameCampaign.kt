@@ -1,6 +1,12 @@
 package com.activekids.game
 
+import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import com.activekids.R
+import com.activekids.game.bubblepop.BubblePopGame
+import com.activekids.game.motion.TimedMotionGame
+import java.util.concurrent.CompletableFuture
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
 import com.activekids.pose.FrameTransform
@@ -19,7 +25,20 @@ internal enum class Chapter(val game: GameKind, private val en: String, private 
     PAIRS(GameKind.ANIMAL_SAFARI, "Moonlit Pairs", "جفت‌های مهتابی"),
     SPOTLIGHT(GameKind.FREEZE_DANCE, "Spotlight", "رقص زیر نور"),
     CHANNEL(GameKind.PENGUIN_PARADE, "Flying Fish", "ماهی پرنده"),
-    HALL(GameKind.ZOMBIE_STREET, "Inside the hotel", "داخل ساختمان");
+    ORBIT(GameKind.METEOR_SHIELD, "Fragment Orbit", "مدار بلورها"),
+    ISLANDS(GameKind.DUCK_POND, "Reed Islands", "جزیره‌های نی‌زار"),
+    HALL(GameKind.ZOMBIE_STREET, "Inside the hotel", "داخل ساختمان"),
+    ROOF(GameKind.ZOMBIE_STREET, "Rooftop Rescue", "نجات روی بام"),
+    ENCORE(GameKind.MAGIC_PIANO, "Mirror Keys", "کلیدهای آینه‌ای"),
+    TWINS(GameKind.DAWNWING, "Twin Suns", "دو خورشید");
+
+    val scene get() = when (this) {
+        PEARLS -> R.drawable.chapter_pearls
+        BRIDGE -> R.drawable.chapter_bridge
+        PAIRS -> R.drawable.chapter_pairs
+        ROOF -> R.drawable.chapter_roof
+        else -> null
+    }
 
     val title get() = tr(en, fa)
     companion object {
@@ -34,15 +53,29 @@ internal fun levelLabel(number: Int): String = tr("Level $number", "مرحلهٔ
 internal class GameCampaign(
     private val route: List<Chapter>,
     start: Int,
+    context: Context?,
     private val build: (Chapter?) -> ObjectiveGame,
 ) : Game {
     var number = start
         private set
     var level = build(route.getOrNull(start - 2))
         private set
+    // Decode while the previous level plays. On a direct retry keep the countdown stopped
+    // until the image is ready. Decode errors propagate to the engine's visible error handler.
+    private val art = context?.resources?.let { resources ->
+        route.mapNotNull { chapter ->
+            chapter.scene?.let { resource ->
+                chapter to CompletableFuture.supplyAsync {
+                    checkNotNull(BitmapFactory.decodeResource(resources, resource)) { "Missing scene $chapter" }
+                }
+            }
+        }.toMap()
+    }.orEmpty()
+    private var attached: Chapter? = null
     private val retired = mutableSetOf<Int>()
     val eliminatedSlots get() = if (retired.isEmpty()) level.eliminatedSlots else retired + level.eliminatedSlots
     val chapter get() = route.getOrNull(number - 2)
+    val preparingScene get() = chapter != null && attached != chapter
     val retry get() = number.takeIf { it > 1 && roundFinished && !level.won }
     override val kind get() = level.kind
     override val firstPersonRideActive get() = level.firstPersonRideActive
@@ -54,6 +87,18 @@ internal class GameCampaign(
 
     override fun update(dtMs: Long, players: List<TrackedPlayer>, transform: FrameTransform?, settings: AppSettings) {
         if (roundFinished) return
+        val current = chapter
+        if (current != null && attached != current) {
+            art[current]?.let { loading ->
+                if (!loading.isDone) return
+                val bitmap = loading.join()
+                when (val target = level.innerGame) {
+                    is TimedMotionGame -> target.chapterBackdrop = bitmap
+                    is BubblePopGame -> target.chapterBackdrop = bitmap
+                }
+            }
+            attached = current
+        }
         level.update(dtMs, players, transform, settings)
         if (level.won && number <= route.size) {
             // ObjectiveGame closes the finished game before we create its successor.

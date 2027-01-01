@@ -64,12 +64,13 @@ private class DawnArt(context: Context?) {
     }
 }
 
-internal class DawnwingGame(settings: AppSettings, sound: SoundFx, context: Context?) :
+internal class DawnwingGame(settings: AppSettings, sound: SoundFx, context: Context?, private val twins: Boolean = false) :
     TimedMotionGame(settings, sound) {
     override val kind = GameKind.DAWNWING
-    override val countdownCaption get() = tr("Hands up or down to fly · Bring together to fire",
+    override val countdownCaption get() = if (twins) tr("Two cages · Switch height and fire again", "دو قفس! ارتفاعت را عوض کن و دوباره شلیک کن")
+        else tr("Hands up or down to fly · Bring together to fire",
         "دست‌ها بالا و پایین برای پرواز، نزدیک هم برای شلیک")
-    internal val flight = DawnFlight(settings.mechanics.dawn, settings.roundSeconds * 1000L, settings.maxPlayers)
+    internal val flight = DawnFlight(settings.mechanics.dawn, settings.roundSeconds * 1000L, settings.maxPlayers, twins)
     private val art = DawnArt(context)
     private val stage = SeeThroughStage(settings.sceneryOpacityPercent, 0x10163A, 24, 42, 76)
     private val brushes = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -245,6 +246,12 @@ internal class DawnwingGame(settings: AppSettings, sound: SoundFx, context: Cont
                 ArcadeArt.drawOutlinedText(this, tr("Dodge", "جاخالی"), x, y+117f, 33f, Color.WHITE)
             }
             return
+        }
+        if (twins) {
+            val mate = flight.targets.firstOrNull { it !== t && !it.thorn && it.id == t.id }
+            if (mate != null && t.lane < mate.lane) {
+                line(x, y, x, flight.y(mate), 4f, 0x99FFE3A3.toInt())
+            }
         }
         val pulse = t.struck?.let { (1f - (flight.time - it) / 320f).coerceAtLeast(0f) } ?: 0f
         val aligned = flight.dragons.any { it.present && flight.sight(it) === t }

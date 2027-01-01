@@ -81,6 +81,7 @@ internal class MagicPianoLogic(
     roundDurationMs: Long,
     windowMs: Int = AppSettings().pianoWindowMs,
     echoNotes: Int = 0,
+    mirrorKeys: Boolean = false,
 ) {
     constructor(
         song: PianoSong,
@@ -89,7 +90,11 @@ internal class MagicPianoLogic(
         roundDurationMs: Long,
     ) : this(PianoTrack.fromBuiltIn(song), speedLevel, playerCount, roundDurationMs)
 
-    private val echo = PianoEcho(MagicPianoLibrary.buildChart(track, speedLevel, roundDurationMs), echoNotes)
+    // Mirror the score before constructing the call-and-response prompts. Preserve the note,
+    // chord, duration and backing track clock. Duet lanes stay on each player's own side.
+    private val echo = PianoEcho(MagicPianoLibrary.buildChart(track, speedLevel, roundDurationMs).let { notes ->
+        if (!mirrorKeys) notes else notes.map { it.copy(lane = it.lane xor if (playerCount == 1) 3 else 1) }
+    }, echoNotes)
     val chart: List<ScheduledPianoTile> = echo.responses
     val echoEnabled get() = echo.calls.isNotEmpty()
     val listening get() = echo.listening(timeMs)
