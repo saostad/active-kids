@@ -393,7 +393,7 @@ internal class PenguinParadeGame(
         val cx = GameSpace.WIDTH / 2f
         val nowMs = playTimeMs
         val edgeScroll = (slope.travelClock % 1200f) / 1200f
-        assets.fjord?.let { ice ->
+        (chapterBackdrop ?: assets.fjord)?.let { ice ->
             bitmapPaint.alpha = stage.sceneryAlpha
             drawRect.set(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)
             canvas.drawBitmap(ice, null, drawRect, bitmapPaint)

@@ -3,6 +3,7 @@ package com.activekids.game.motion
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.SystemClock
 import com.activekids.app
 import com.activekids.debug.VirtualPoseDriver
 import com.activekids.game.Chapter
@@ -27,11 +28,12 @@ internal class CampaignProbe(private val context: Context) {
 
     fun run(spec: String, report: StringBuilder) {
         try {
-            specPictures = spec != "journey" && spec != "check"
-            val kinds = if (spec in listOf("all", "check", "journey", "retry")) Chapter.entries.map { it.game }.distinct()
+            specPictures = spec !in listOf("journey", "check", "retry", "full", "reel")
+            val kinds = if (spec in listOf("all", "check", "journey", "retry", "full", "reel")) Chapter.entries.map { it.game }.distinct()
                 else spec.split(",").map(GameKind::valueOf)
             for (kind in kinds) {
-                if (spec == "journey") play(kind, 1, 1, report)
+                if (spec == "journey" || spec == "full") play(kind, 1, 1, report, full = spec == "full")
+                else if (spec == "reel") capture(kind, report)
                 else if (spec == "retry") checkRetry(kind, report)
                 else for (n in 2..Chapter.afterFirst(kind).size + 1) {
                     for (count in 1..kind.supportedPlayers) play(kind, n, count, report)
@@ -66,12 +68,69 @@ internal class CampaignProbe(private val context: Context) {
         }
     }
 
-    private fun play(kind: GameKind, number: Int, count: Int, report: StringBuilder) {
+    /** Optional camera-free clips for design review. Only the game clock drives the action.
+     * The two asynchronous video decoders need real-time pacing to deliver the matching images. */
+    private fun capture(kind: GameKind, report: StringBuilder) {
         val settings = AppSettings(countdownSeconds = 1, roundSeconds = 36, soundOn = false,
+            maxPlayers = 1).withDifficulty(kind, GameDifficulty.EASY)
+        val driver = VirtualPoseDriver(context.app.engine)
+        val game = kind.create(settings, context.app.sound, context = context,
+            startLevel = 1 + Chapter.afterFirst(kind).size, horseFullCourse = false) as GameCampaign
+        val chapter = checkNotNull(game.chapter)
+        val folder = File(context.cacheDir, "chapters/$chapter")
+        val from = when (chapter) {
+            Chapter.FLAGS -> 152
+            Chapter.SWITCHBACK -> 164
+            Chapter.TWINS -> 150
+            Chapter.CHANNEL -> 57
+            Chapter.SPOTLIGHT -> 46
+            else -> 32
+        }
+        val relaxed = driver.buildPlayerPose(0, 1, 0f, false, game.level.innerGame)
+        var tick = 0
+        val deadline = SystemClock.elapsedRealtime() + 60_000
+        var start = SystemClock.elapsedRealtime()
+        try {
+            check(folder.isDirectory || folder.mkdirs())
+            while (tick < from + 180) {
+                val time = tick * 1000L / 30L
+                // Give the pennant time to come into view before reaching for it.
+                val pose = if (chapter == Chapter.FLAGS && time < 5800) relaxed
+                    else driver.buildPlayerPose(0, 1, time / 1000f, false, game.level.innerGame)
+                val player = TrackedPlayer(0, pose, captureMs = time)
+                game.update((tick + 1) * 1000L / 30L - time, listOf(player), transform, settings)
+                if (game.preparingScene || game.summary().phase == "Waiting for player") {
+                    check(SystemClock.elapsedRealtime() < deadline)
+                    start = SystemClock.elapsedRealtime() - time
+                    Thread.yield()
+                    continue
+                }
+                if (chapter == Chapter.FLAGS || chapter == Chapter.SWITCHBACK) {
+                    val delay = start + time - SystemClock.elapsedRealtime()
+                    if (delay > 0) SystemClock.sleep(delay)
+                }
+                if (tick >= from) {
+                    bitmap.eraseColor(0xff233243.toInt())
+                    game.draw(canvas)
+                    File(folder, "frame-${tick - from}.jpg").outputStream().use {
+                        check(bitmap.compress(Bitmap.CompressFormat.JPEG, 94, it))
+                    }
+                }
+                tick++
+            }
+            report.append("$chapter captured 180 frames\n")
+        } finally {
+            game.release()
+        }
+    }
+
+    private fun play(kind: GameKind, number: Int, count: Int, report: StringBuilder, full: Boolean = false) {
+        val settings = AppSettings(countdownSeconds = 1, roundSeconds = if (full) AppSettings().roundSeconds else 36, soundOn = false,
             maxPlayers = count).withDifficulty(kind, GameDifficulty.EASY)
         val driver = VirtualPoseDriver(context.app.engine)
         val game = kind.create(settings, context.app.sound, context = context,
-            startLevel = number, horseFullCourse = false) as GameCampaign
+            startLevel = number, horseFullCourse = full) as GameCampaign
+        val duration = if (full && kind == GameKind.HORSE_JUMP) HorseJumpCourse.PLAY_DURATION_MS else settings.roundSeconds * 1000L
         val chapter = game.chapter?.name ?: kind.name
         val last = Chapter.afterFirst(kind).size + 1
         var playing = number
@@ -81,7 +140,7 @@ internal class CampaignProbe(private val context: Context) {
         val step = if (count == 1) 16L else 8L
         val deadline = android.os.SystemClock.elapsedRealtime() + 30_000L
         try {
-            while (!game.roundFinished && elapsed < 40_000L) {
+            while (!game.roundFinished && elapsed < duration + settings.countdownSeconds * 1000L + step) {
                 val players = List(count) { slot ->
                     TrackedPlayer(slot, driver.buildPlayerPose(slot, count, elapsed / 1000f, false,
                         game.level.innerGame), captureMs = elapsed)

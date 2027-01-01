@@ -241,7 +241,7 @@ internal class SoccerGoalieGame(
     }
 
     private fun drawStadiumBackdrop(canvas: Canvas) {
-        val bg = assets.stadiumBg
+        val bg = chapterBackdrop ?: assets.stadiumBg
         if (bg != null) {
             bitmapPaint.alpha = stage.sceneryAlpha
             rect.set(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)

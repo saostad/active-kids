@@ -206,7 +206,7 @@ internal class BalloonVolleyGame(
     }
 
     private fun drawBeachCourt(canvas: Canvas) {
-        assets.skyBg?.let { beach ->
+        (chapterBackdrop ?: assets.skyBg)?.let { beach ->
             bitmapPaint.alpha = stage.sceneryAlpha
             rect.set(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)
             canvas.drawBitmap(beach, null, rect, bitmapPaint)

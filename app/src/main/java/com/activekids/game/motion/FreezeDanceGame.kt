@@ -404,7 +404,7 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx, context: C
     }
 
     override fun drawPlay(canvas: Canvas) {
-        rooftop?.let {
+        (chapterBackdrop ?: rooftop)?.let {
             background.alpha = stage.sceneryAlpha
             background.colorFilter = if (dance.freezing) icy else null
             canvas.drawBitmap(it, null, fullScreen, background)

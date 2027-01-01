@@ -37,6 +37,15 @@ internal enum class Chapter(val game: GameKind, private val en: String, private 
         BRIDGE -> R.drawable.chapter_bridge
         PAIRS -> R.drawable.chapter_pairs
         ROOF -> R.drawable.chapter_roof
+        ORCHARD -> R.drawable.chapter_orchard
+        CROSSES -> R.drawable.chapter_crosses
+        WIND -> R.drawable.chapter_wind
+        SPOTLIGHT -> R.drawable.chapter_spotlight
+        CHANNEL -> R.drawable.chapter_channel
+        ORBIT -> R.drawable.chapter_orbit
+        ISLANDS -> R.drawable.chapter_islands
+        ENCORE -> R.drawable.chapter_encore
+        TWINS -> R.drawable.chapter_twins
         else -> null
     }
 

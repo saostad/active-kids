@@ -205,7 +205,7 @@ internal class FruitNinjaGame(
 
     private fun drawMarketStand(canvas: Canvas) {
         market.backdrop(canvas) {
-            assets.orchard?.let {
+            (chapterBackdrop ?: assets.orchard)?.let {
                 rect.set(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)
                 canvas.drawBitmap(it, null, rect, bitmapPaint)
             }

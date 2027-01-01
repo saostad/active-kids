@@ -268,8 +268,9 @@ internal class MagicPianoGame(
     private fun drawBackdrop(canvas: Canvas) {
         val alpha = stage.sceneryAlpha
         rect.set(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT)
-        if (concert != null) {
-            canvas.drawBitmap(concert, null, rect, sceneryPaint)
+        val scene = chapterBackdrop ?: concert
+        if (scene != null) {
+            canvas.drawBitmap(scene, null, rect, sceneryPaint)
         } else {
             paint.shader = skyShader
             paint.alpha = alpha

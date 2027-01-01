@@ -185,6 +185,44 @@ the [playtest log](PLAYTESTS.md).
 - **Visible errors and fallbacks**: problems show as notices on the phone, and fallbacks also show as
   badges on the TV. They're logged under the `ActiveKids` tag; fallbacks carry `fallback=true`.
 
+## Continuing a round
+
+After a win, the next chapter counts down with the enrolled players, current difficulty
+and input modes. Each chapter starts with a fresh target and hearts. If you lose after
+the first chapter, choose **Retry level** and raise a hand to start there. Leaving for
+the game grid starts a fresh run next time. There is no permanent chapter unlock.
+
+[The campaign list](app/src/main/java/com/activekids/game/GameCampaign.kt) follows the
+game menu. Trail Dash, Sega Genesis and Taekwondo Dojo keep their own progression.
+The other games have two chapters, except Zombie Street with three. The [scenery
+notes](docs/references/chapter-art.md) record the backgrounds and generation prompts.
+
+| Game | New chapter | How to play |
+| --- | --- | --- |
+| Bubble Pop | Pearl Reef | Pop one tethered bubble and catch its golden twin. A teammate can finish the pair. |
+| Horse Jump | Wildflower Cup | Reach up on the flag side between jumps on the filmed course. |
+| Coaster Rush | Switchback | The film and bends mirror together. Keep a hand up while banking. |
+| Fruit Punch | Golden Blades | Cut along the gold line to double the fruit value. |
+| Soccer Goalie | Crossfire | Track shots from the wings. The yellow mark shows the bounce. |
+| Floor Is Lava | Icebound Basalt | Take a gem to cool the stone through the eruption. |
+| Balloon Volley | Trade Winds | High lobs drift with the wind on the ship. The direction changes on serve. |
+| Animal Safari | Moonlit Pairs | Copy each pair in order for a bonus on the second photo. |
+| Freeze Dance | Spotlight | Follow the highlighted hands to match the new poses. |
+| Penguin Parade | Flying Fish | Line up with a goldfish and jump for it. |
+| Meteor Shield | Fragment Orbit | Guard the red meteor, then move across for the companion crystal. |
+| Duck Pond | Reed Islands | Tag birds traveling in both directions to finish a flock. |
+| Zombie Street | Rooftop Rescue | Clear the street and hotel. On the roof, defeat a heavy to stagger the others. |
+| Magic Piano | Mirror Keys | Play Starlight Steps on a reflected chart. Duets stay on their own halves. If this was the opening song, the encore uses the language's Rain track. |
+| Dawnwing | Twin Suns | Change height and strike again to rescue both hatchlings. |
+
+Install both debug APKs on a test emulator, then run
+`adb shell am instrument -w -e campaign journey com.activekids.test/com.activekids.game.motion.TrailPictureTime`.
+Use `full` for default durations, `check` for all supported player counts in the later
+chapters, or `retry` for a stationary player. The probes use generated landmarks and do
+not save scores. On an isolated emulator, `all` keeps stills and `reel` writes six
+seconds of 30 fps game frames per new chapter under the app's cache for review.
+These omit the camera, the shared TV overlay and live audio.
+
 ## Build and install
 
 Requirements: the Android SDK at `~/Android/Sdk` (platform 36) and JDK 21 (pinned in `mise.toml`;
@@ -300,9 +338,10 @@ In **Settings → Display & sound → Game songs**, choose **App language**, **P
 playlists. Music volume, effects and coaching remain separate controls.
 
 Each of the 18 games has its own Persian and English recording. Fourteen games alternate
-a song with a dedicated instrumental. Trail Dash and Dawnwing use the current stage’s
-score. Freeze Dance pauses the track on each freeze. Magic Piano follows the song
-picked by the player. Only Sky Relay uses the new songs in the Sega player. Imported
+a song with a dedicated instrumental in the opening round. The follow-up chapters
+add 32 original instrumental tracks, including a four-piece riding playlist.
+Trail Dash and Dawnwing use the current stage’s score. Freeze Dance pauses the track
+on each freeze. Magic Piano follows the selected song and switches charts for the encore. Only Sky Relay uses the new songs in the Sega player. Imported
 cartridges keep their audio.
 
 The songs play offline. The [production manifest](tools/audio/game_songs.json) lists the

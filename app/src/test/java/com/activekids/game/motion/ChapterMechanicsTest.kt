@@ -72,6 +72,8 @@ class ChapterMechanicsTest {
     @Test fun everyRequestedGameHasOneNewChapterAndTheRightScore() {
         val excluded = setOf(GameKind.TRAIL_DASH, GameKind.RETRO_SONIC, GameKind.TAEKWONDO_DOJO)
         assertEquals(GameKind.entries.toSet() - excluded, Chapter.entries.map { it.game }.toSet())
+        val illustrated = Chapter.entries - setOf(Chapter.FLAGS, Chapter.SWITCHBACK, Chapter.HALL)
+        assertEquals(illustrated.size, illustrated.map { checkNotNull(it.scene) }.distinct().size)
         for (kind in GameKind.entries - excluded) {
             val route = Chapter.afterFirst(kind)
             if (kind == GameKind.ZOMBIE_STREET) assertEquals(listOf(Chapter.HALL, Chapter.ROOF), route)

@@ -531,7 +531,7 @@ internal class MeteorShieldGame(
         val nowSec = nowMs / 1000f
         val t = (nowMs % 5000L) / 5000f
 
-        val nebulaBmp = assets.nebula
+        val nebulaBmp = chapterBackdrop ?: assets.nebula
         if (nebulaBmp != null) {
             canvas.drawBitmap(nebulaBmp, null, fullScreenRect, nebulaPaint)
         } else {

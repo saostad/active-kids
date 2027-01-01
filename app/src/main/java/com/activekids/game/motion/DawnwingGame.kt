@@ -155,7 +155,13 @@ internal class DawnwingGame(settings: AppSettings, sound: SoundFx, context: Cont
     private fun Canvas.world(zone: Int, alpha: Int) {
         val w = GameSpace.WIDTH
         val h = GameSpace.HEIGHT
-        image("sky$zone", 0f, 0f, w, h, alpha)
+        val sky = chapterBackdrop
+        if (sky == null) image("sky$zone", 0f, 0f, w, h, alpha)
+        else {
+            box.set(0f, 0f, w, h)
+            brushes.alpha = alpha
+            drawBitmap(sky, null, box, brushes)
+        }
         val scroll = (clock * 74f) % w
         for (i in 0..1) {
             val x = i * w - scroll

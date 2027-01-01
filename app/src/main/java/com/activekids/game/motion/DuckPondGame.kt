@@ -586,7 +586,7 @@ internal class DuckPondGame(settings: AppSettings, sound: SoundFx, private val c
 
     override fun drawPlay(canvas: Canvas) {
         paint.color = Color.WHITE
-        background?.let {
+        (chapterBackdrop ?: background)?.let {
             paint.alpha = stage.sceneryAlpha
             canvas.drawBitmap(it, null, bounds, paint)
             paint.alpha = 255
