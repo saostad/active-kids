@@ -593,7 +593,7 @@ private fun GameCard(
                     Text(if (timeLabel != null) "$phaseText · $timeLabel" else phaseText)
                     if (engine.proximityPaused) {
                         Text(
-                            tr("⚠ Paused — player too close to TV/camera", "⚠ متوقف شد — بازیکن بیش از حد به دوربین نزدیک است"),
+                            tr("Paused · Check distance and camera view", "توقف برای بررسی فاصله و کادر دوربین"),
                             color = WarningColor,
                             fontWeight = FontWeight.SemiBold,
                         )

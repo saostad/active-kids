@@ -161,6 +161,8 @@ data class DawnSettings(
 data class GameMechanics(
     val zoneSetbackPercent: Int = 0,
     val runnerChatSeconds: Int = 5,
+    val runnerReactionPercent: Int = 80,
+    val runnerReactionEvery: Int = 2,
     val racerLanguage: RacerLanguage = RacerLanguage.APP,
     val runnerPassMarginMs: Int = 30,
     val dawn: DawnSettings = DawnSettings(),
@@ -1137,6 +1139,20 @@ object SettingSpecs {
         read = { it.mechanics.runnerMusicBoostPercent.toFloat() },
         write = { s, v -> s.copy(mechanics = s.mechanics.copy(runnerMusicBoostPercent = v.roundToInt())) },
     )
+    val runnerReaction = NumberSpec(
+        "runnerReactionPercent", "Heart loss reactions", "Volume of the racer's reaction when a heart is lost. Zero mutes it.",
+        0f, 100f, 5f, enUnit = " %", enZeroLabel = "Off",
+        faLabel = "صدای کم شدن قلب", faHelp = "بلندی صدای آخ و اوخ بازیکن هنگام از دست دادن قلب. صفر خاموشش می‌کند.",
+        read = { it.mechanics.runnerReactionPercent.toFloat() },
+        write = { s, v -> s.copy(mechanics = s.mechanics.copy(runnerReactionPercent = v.roundToInt())) },
+    )
+    val runnerReactionEvery = NumberSpec(
+        "runnerReactionEvery", "Spoken reactions", "Say a phrase every N hearts lost. Zero keeps only the short sounds.",
+        0f, 6f, 1f, enZeroLabel = "Short sounds only",
+        faLabel = "جمله بعد از ضربه", faHelp = "هر چند قلب یک جمله بگوید. با صفر فقط صدای کوتاه آخ و اوخ می‌ماند.",
+        read = { it.mechanics.runnerReactionEvery.toFloat() },
+        write = { s, v -> s.copy(mechanics = s.mechanics.copy(runnerReactionEvery = v.roundToInt())) },
+    )
     val runnerChat = NumberSpec(
         "runnerChatSeconds", "Racer voices", "Minimum time between challenges after a pass or hit. Zero turns them off.",
         0f, 20f, 1f, enUnit = " s", enZeroLabel = "Off",
@@ -1232,7 +1248,7 @@ object SettingSpecs {
             "تعداد لاین‌های دویدن", "سه یا پنج. با همان یک قدم به کنارهٔ مسیر می‌رسی.",
             3f..5f, 2f, "", { it.mechanics.runnerLanes.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(runnerLanes = if (v < 4f) 3 else 5)) }),
         runnerRaceSize, runnerComputerSkill, runnerComputerPacePercent, runnerSizePercent, runnerStylePercent, runnerZoneMinutes,
-        runnerChat, runnerPassMargin, runnerSpeedKmh, runnerSpeedGainPercent, runnerSpecialSeconds, runnerBranchSeconds,
+        runnerChat, runnerReaction, runnerReactionEvery, runnerPassMargin, runnerSpeedKmh, runnerSpeedGainPercent, runnerSpecialSeconds, runnerBranchSeconds,
         runnerNearMissMs, runnerTurboCharge, runnerViewSeconds,
         runnerOpeningThrows, runnerThrowEverySeconds, runnerKickPercent, runnerHandDelay, runnerHandHeight, runnerThrowSeconds, runnerKnockSeconds, runnerKnockSafeSeconds, runnerStumbleSeconds, runnerGravity,
         runnerShakePercent, runnerImpactVolumePercent, runnerMusicBoostPercent, runnerHeartIntervalSeconds, runnerApproachSeconds,

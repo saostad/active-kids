@@ -143,6 +143,8 @@ internal class TrailDashGame(
     /** The newest picture of the world, for every display to draw. Null until the round starts. */
     val picture get() = flightParty?.picture ?: party?.picture
     private var hearts: Map<Int, Int> = emptyMap()
+    private val reactions = TrailReactions(settings.mechanics.runnerReactionEvery, sound::reactToHeartLoss)
+    fun reactToHeartLoss(slot: Int) = reactions.hurt(leadCharacter.forRunner(slot))
     fun hasView(slot: Int) = split && slot in screens.shown
 
     /** The colour of a player's runner and view. */

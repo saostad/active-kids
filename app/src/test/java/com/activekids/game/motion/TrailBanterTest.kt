@@ -3,6 +3,11 @@ package com.activekids.game.motion
 import com.activekids.audio.RacerLine
 import com.activekids.audio.RacerVoice
 import com.activekids.i18n.AppLanguage
+import com.activekids.game.GameKind
+import com.activekids.game.GameSummary
+import com.activekids.game.ObjectiveLogic
+import com.activekids.game.RoundResult
+import com.activekids.game.roundGoal
 import com.activekids.settings.AppSettings
 import com.activekids.settings.RacerLanguage
 import com.activekids.settings.SettingSpecs
@@ -12,6 +17,71 @@ import java.io.File
 
 class TrailBanterTest {
     private val rules = AppSettings()
+
+    @Test fun onlyChargedHitsMakeASoundWithTheRightRacerIncludingTheLastHeart() {
+        val goal = GameKind.TRAIL_DASH.roundGoal(rules).copy(mistakeLimit = 2, practiceMs = 1000, heartRecoveryMs = 3000)
+        val objective = ObjectiveLogic(goal)
+        val lines = mutableListOf<Pair<RacerLine, RacerVoice>>()
+        val reactions = TrailReactions(rules.mechanics.runnerReactionEvery) { line, voice -> lines.add(line to voice) }
+        fun play(ms: Long, a: Int, b: Int) {
+            val summary = GameSummary("Playing", 90, listOf(0, 0), playerMistakes = mapOf(0 to a, 1 to b))
+            val lost = objective.advance(summary, ms)
+            assertEquals(lost, objective.firstHeartLossSlot != null)
+            objective.firstHeartLossSlot?.let { reactions.hurt(TrailCharacter.VOLT.forRunner(it)) }
+        }
+        play(500, 1, 0) // Warm-up.
+        play(500, 1, 0)
+        assertTrue(lines.isEmpty())
+        play(20, 1, 1)
+        play(16, 1, 3) // More contact during recovery.
+        play(0, 1, 3)
+        assertEquals(listOf(RacerLine.HURT_OW to RacerVoice.SAKURA), lines)
+        play(100, 2, 3)
+        assertEquals(RacerLine.HURT_OW to RacerVoice.EVERLY, lines.last())
+        play(3000, 1, 3) // Heal.
+        assertEquals(2, lines.size)
+        play(16, 1, 4)
+        assertEquals(RacerLine.HURT_WRECKED to RacerVoice.SAKURA, lines.last())
+        play(16, 2, 4)
+        play(3000, 3, 4)
+        assertEquals(RoundResult.TOO_MANY_MISTAKES, objective.result)
+        assertEquals(RacerLine.HURT_OUCH to RacerVoice.EVERLY, lines.last())
+        play(5000, 4, 5)
+        assertEquals(5, lines.size)
+    }
+
+    @Test fun sharedSpeakerHandlesSimultaneousLossesAndMutedClipsWithoutDelayingThem() {
+        val objective = ObjectiveLogic(GameKind.TRAIL_DASH.roundGoal(rules).copy(practiceMs = 0, mistakeLimit = 3))
+        val frame = GameSummary("Playing", 90, listOf(0, 0), playerMistakes = mapOf(0 to 1, 1 to 1))
+        assertTrue(objective.advance(frame, 16))
+        assertEquals(0, objective.firstHeartLossSlot)
+        assertEquals(mapOf(0 to 2, 1 to 2), objective.playerRemainingMistakes)
+        assertFalse(objective.advance(frame, 16))
+        assertNull(objective.firstHeartLossSlot)
+        val heard = mutableListOf<RacerLine>()
+        var muted = true
+        val reactions = TrailReactions(0) { line, _ -> !muted && heard.add(line) }
+        reactions.hurt(TrailCharacter.PIP)
+        muted = false
+        reactions.hurt(TrailCharacter.PIP)
+        assertEquals(listOf(RacerLine.HURT_OW), heard)
+        assertTrue(SettingSpecs.runnerReaction in SettingSpecs.all)
+        assertEquals(0, SettingSpecs.runnerReaction.write(rules, 0f).mechanics.runnerReactionPercent)
+        assertNotNull(SettingSpecs.runnerReaction.validate(101f))
+    }
+
+    @Test fun shortAndSpokenReactionsRotateIndependentlyOnEveryChargedHit() {
+        fun cycle(every: Int) = mutableListOf<RacerLine>().also { heard ->
+            val reactions = TrailReactions(every) { line, _ -> heard.add(line) }
+            repeat(6) { reactions.hurt(TrailCharacter.PIP) }
+        }
+        val short = listOf(RacerLine.HURT_OW, RacerLine.HURT_OUCH, RacerLine.HURT_OH)
+        val phrases = listOf(RacerLine.HURT_WRECKED, RacerLine.HURT_CAREFUL, RacerLine.HURT_STARS)
+        assertEquals(short + short, cycle(0))
+        assertEquals(phrases + phrases, cycle(1))
+        assertEquals(short.zip(phrases).flatMap { listOf(it.first, it.second) }, cycle(rules.mechanics.runnerReactionEvery))
+        assertTrue(SettingSpecs.runnerReactionEvery in SettingSpecs.all)
+    }
     private inner class Rider(override val slot: Int, override var distance: Float) : TrailRacer {
         override val character = TrailCharacter.entries[slot]
         override val computer: TrailComputer? = null

@@ -406,10 +406,13 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     @Volatile private var fruitImpact = 0f
     @Volatile private var musicGain = 0f
     @Volatile private var voiceGain = 0f
+    @Volatile private var reactionGain = 0f
     /** Counts spoken lines. A line that is no longer the latest must not start. */
     @Volatile private var voiceLine = 0
-    private var voiceSpeaking = false
-    private var speakingRacer = false
+    private enum class Speaker { COACH, RACER, REACTION }
+    private var speaker: Speaker? = null
+    private val voiceSpeaking get() = speaker != null
+    private fun volumeFor(who: Speaker?) = if (who == Speaker.REACTION) reactionGain else voiceGain
     private var racerLanguage = RacerLanguage.APP
     private var racerLines = 0
     private var lastVoiceAtMs = 0L
@@ -444,8 +447,9 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         val newFruitImpact = settings.fruitImpactPercent / 100f
         val newMusicGain = if (settings.musicOn) settings.musicVolumePercent / 100f else 0f
         val newVoiceGain = if (settings.voiceCoachOn) settings.voiceVolumePercent / 100f else 0f
+        val newReactionGain = newEffectsGain * settings.mechanics.runnerReactionPercent / 100f
         if (newEffectsGain == effectsGain && newImpactLevel == impactLevel && newFruitImpact == fruitImpact &&
-            newMusicGain == musicGain && newVoiceGain == voiceGain) return
+            newMusicGain == musicGain && newVoiceGain == voiceGain && newReactionGain == reactionGain) return
         if ((newEffectsGain > 0f && effectsGain == 0f) || (newMusicGain > 0f && musicGain == 0f)) {
             cueWork.post {
                 failedCues.clear()
@@ -460,10 +464,19 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         fruitImpact = newFruitImpact
         musicGain = newMusicGain
         voiceGain = newVoiceGain
-        if (voiceGain <= 0f) {
+        reactionGain = newReactionGain
+        val level = volumeFor(speaker)
+        if (level <= 0f) {
             stopVoice()
         } else if (voiceSpeaking) {
-            cueWork.post { voicePlayer?.let { runCatching { it.setVolume(voiceGain, voiceGain) } } }
+            val line = voiceLine
+            cueWork.post {
+                if (line == voiceLine) try {
+                    voicePlayer?.setVolume(level, level)
+                } catch (e: IllegalStateException) {
+                    reportVoiceError("Voice volume change failed", e)
+                }
+            }
         }
         cueWork.post {
             cues.keys.toList().forEach { cue ->
@@ -533,18 +546,22 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         minGapMs: Long = 0L,
         allowDuringPause: Boolean = false,
     ) {
-        speakClip(cue.assetPath(AppLocale.current), interrupt, minGapMs, allowDuringPause, racer = false)
+        speakClip(cue.assetPath(AppLocale.current), interrupt, minGapMs, allowDuringPause, Speaker.COACH)
     }
 
     internal fun speakRacer(line: RacerLine, voice: RacerVoice): Boolean {
         val language = racerLanguage.language(AppLocale.current, racerLines)
-        if (!speakClip(line.assetPath(language, voice), false, 0L, false, racer = true)) return false
+        if (!speakClip(line.assetPath(language, voice), false, 0L, false, Speaker.RACER)) return false
         racerLines++
         return true
     }
 
-    private fun speakClip(path: String, interrupt: Boolean, minGapMs: Long, allowDuringPause: Boolean, racer: Boolean): Boolean {
-        if (voiceGain <= 0f || !foreground) return false
+    /** A short impact can replace a taunt, never a safety instruction or another player's reaction. */
+    internal fun reactToHeartLoss(line: RacerLine, voice: RacerVoice): Boolean =
+        speakClip(line.assetPath(AppLocale.current, voice), speaker == Speaker.RACER, 0L, false, Speaker.REACTION)
+
+    private fun speakClip(path: String, interrupt: Boolean, minGapMs: Long, allowDuringPause: Boolean, who: Speaker): Boolean {
+        if (volumeFor(who) <= 0f || !foreground) return false
         if (musicPausedByGuard && !allowDuringPause) return false
         if (!ensureFocus()) return false
         val now = SystemClock.uptimeMillis()
@@ -552,16 +569,15 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         if (!interrupt && minGapMs > 0L && now - lastVoiceAtMs < minGapMs) return false
         stopVoice()
         val line = ++voiceLine
-        speakingRacer = racer
-        voiceSpeaking = true
+        speaker = who
         lastVoiceAtMs = now
         applyMusicVolume()
-        cueWork.post { startVoice(path, line) }
+        cueWork.post { startVoice(path, line, who) }
         return true
     }
 
     /** On the cue thread, like all callbacks of the player it makes. */
-    private fun startVoice(path: String, line: Int) {
+    private fun startVoice(path: String, line: Int, who: Speaker) {
         if (line != voiceLine) return
         val player = MediaPlayer()
         voicePlayer = player
@@ -571,8 +587,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                 detail?.let { reportVoiceError(it, error) }
                 main.post {
                     if (line == voiceLine) {
-                        voiceSpeaking = false
-                        speakingRacer = false
+                        speaker = null
                         applyMusicVolume()
                     }
                 }
@@ -584,7 +599,8 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
             app.assets.openFd(path).use { afd ->
                 player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
             }
-            player.setVolume(voiceGain, voiceGain)
+            val volume = volumeFor(who)
+            player.setVolume(volume, volume)
             player.setOnCompletionListener { ended() }
             player.setOnErrorListener { _, what, extra ->
                 ended("Voice playback failed $what/$extra")
@@ -594,6 +610,9 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
                 if (source !== voicePlayer || line != voiceLine) return@setOnPreparedListener
                 try {
                     source.start()
+                    if (com.activekids.BuildConfig.DEBUG && who == Speaker.REACTION) {
+                        android.util.Log.d("TrailReaction", "Playing $path")
+                    }
                     notices.clear("voice-cue")
                 } catch (e: IllegalStateException) {
                     ended("Voice playback failed", e)
@@ -607,14 +626,13 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     }
 
     private fun reportVoiceError(detail: String, error: Exception? = null) {
-        notices.error("voice-cue", tr("Voice cue unavailable. Toggle voice coach to retry.",
-            "راهنمای صوتی پخش نشد. مربی صوتی را خاموش و روشن کنید."), "audio", detail, error)
+        notices.error("voice-cue", tr("A voice clip couldn't play. Reopen the game to retry.",
+            "صدای بازی پخش نشد. بازی را دوباره باز کنید."), "audio", detail, error)
     }
 
     fun stopVoice() {
         if (!voiceSpeaking) return
-        voiceSpeaking = false
-        speakingRacer = false
+        speaker = null
         voiceLine++
         cueWork.post {
             voicePlayer?.let(output::release)
@@ -663,7 +681,7 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         if (musicPausedByGuard == paused) return
         musicPausedByGuard = paused
         if (paused) {
-            if (speakingRacer) stopVoice()
+            if (speaker != Speaker.COACH) stopVoice()
             music.pause()
             pauseAssetTrack()
             flightAudio?.pause()

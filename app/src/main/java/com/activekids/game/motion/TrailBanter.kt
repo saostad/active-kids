@@ -6,6 +6,21 @@ import com.activekids.settings.AppSettings
 import kotlin.math.abs
 import kotlin.random.Random
 
+/** Reactions have their own rotation. They never use up a passing line or its cooldown. */
+internal class TrailReactions(private val every: Int, private val play: (RacerLine, RacerVoice) -> Boolean) {
+    private val clips = listOf(RacerLine.HURT_OW, RacerLine.HURT_OUCH, RacerLine.HURT_OH)
+    private val phrases = listOf(RacerLine.HURT_WRECKED, RacerLine.HURT_CAREFUL, RacerLine.HURT_STARS)
+    private val next = IntArray(TrailCharacter.entries.size)
+
+    fun hurt(character: TrailCharacter) {
+        val count = next[character.ordinal]
+        val spoken = if (every > 0) count / every else 0
+        val line = if (every > 0 && (count + 1) % every == 0) phrases[spoken % phrases.size]
+            else clips[(count - spoken) % clips.size]
+        if (play(line, character.racerVoice)) next[character.ordinal]++
+    }
+}
+
 internal val TrailCharacter.racerVoice get() = when (this) {
     TrailCharacter.DASH -> RacerVoice.JETT
     TrailCharacter.VOLT -> RacerVoice.EVERLY

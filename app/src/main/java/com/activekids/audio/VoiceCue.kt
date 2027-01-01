@@ -17,7 +17,8 @@ internal enum class RacerVoice(private val english: Int, private val persian: In
 internal enum class RacerLine {
     PASS_CATCH, PASS_SPEED, PASS_TURN, PASS_SEE, PASS_RACE, PASS_LEAD,
     PASS_MOVE, PASS_SLOW, PASS_POKE, PASS_ROCKET, PASS_SNAIL, PASS_MISSED, PASS_ROOKIE,
-    HIT_GOT, HIT_BOOM, HIT_TAG, HIT_AIM, HIT_POINT, HIT_DODGE;
+    HIT_GOT, HIT_BOOM, HIT_TAG, HIT_AIM, HIT_POINT, HIT_DODGE,
+    HURT_OW, HURT_OUCH, HURT_OH, HURT_WRECKED, HURT_CAREFUL, HURT_STARS;
 
     fun assetPath(language: AppLanguage, voice: RacerVoice) =
         "voice/${language.code}/trail_${name.lowercase()}_${voice.track(language)}.ogg"

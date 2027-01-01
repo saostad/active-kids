@@ -80,6 +80,9 @@ internal class ObjectiveLogic(private val goal: RoundGoal) {
     private val playerHearts = LinkedHashMap<Int, HeartPool>()
     private val _eliminatedSlots = LinkedHashSet<Int>()
     val playerRemainingMistakes: Map<Int, Int> get() = playerHearts.mapValues { it.value.remaining }
+    /** One audible reaction per frame on the shared TV, even when several players collide. */
+    var firstHeartLossSlot: Int? = null
+        private set
     val eliminatedSlots: Set<Int> get() = _eliminatedSlots
     var result: RoundResult? = null
         private set
@@ -112,6 +115,7 @@ internal class ObjectiveLogic(private val goal: RoundGoal) {
 
     /** Returns whether the update cost a heart in any pool. */
     fun advance(summary: GameSummary, dtMs: Long, finishPlace: Int? = null): Boolean {
+        firstHeartLossSlot = null
         if (result != null) return false
         val playing = summary.phase == "Playing" || summary.phase == "Finished"
         if (playing) {
@@ -128,7 +132,10 @@ internal class ObjectiveLogic(private val goal: RoundGoal) {
         if (goal.mistakeLimit != null && summary.playerMistakes.isNotEmpty()) {
             for ((slot, count) in summary.playerMistakes) {
                 val pool = playerHearts.getOrPut(slot) { HeartPool(goal.mistakeLimit) }
-                if (pool.advance(count, playedMs, goal.heartRecoveryMs, heartsEnabled)) heartLost = true
+                if (pool.advance(count, playedMs, goal.heartRecoveryMs, heartsEnabled)) {
+                    if (!heartLost) firstHeartLossSlot = slot
+                    heartLost = true
+                }
                 if (pool.remaining == 0) _eliminatedSlots += slot
             }
             remainingMistakes = summary.playerMistakes.keys.maxOf { playerHearts.getValue(it).remaining }
@@ -380,6 +387,10 @@ internal class ObjectiveGame(
                 // Trail Dash, Dawnwing and Fruit Punch already play the impact at contact.
                 sound.play(SoundFx.Sfx.HIT)
             }
+        }
+        // Do this after stopRound so that the last heart is audible too.
+        if (settings.soundOn && innerGame is TrailDashGame) {
+            objective.firstHeartLossSlot?.let(innerGame::reactToHeartLoss)
         }
     }
 
