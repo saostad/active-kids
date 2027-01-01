@@ -251,7 +251,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         engine.submitSimulatedFrame(PoseFrame(bitmap, poses, now, 8L, appearances = appearances))
     }
 
-    private fun buildPlayerPose(
+    internal fun buildPlayerPose(
         slot: Int,
         totalPlayers: Int,
         t: Float,
@@ -503,13 +503,14 @@ class VirtualPoseDriver(private val engine: GameEngine) {
             is HorseJumpGame -> {
                 val cue = game.activeCueForSim
                 val shouldHop = cue != null && cue.msUntilTakeoff in -100L..250L
+                val flag = game.flagForSim
                 val hipY = if (shouldHop) baseHipY - torso * 0.34f else baseHipY
                 buildStandingPose(
                     baseCx,
                     hipY,
                     torso,
-                    Point(baseCx - torso * 0.52f, hipY - torso * 0.1f),
-                    Point(baseCx + torso * 0.52f, hipY - torso * 0.1f),
+                    Point(baseCx - torso * 0.52f, hipY - torso * if (flag == -1) 1.3f else .1f),
+                    Point(baseCx + torso * 0.52f, hipY - torso * if (flag == 1) 1.3f else .1f),
                     mirror,
                 )
             }
@@ -522,7 +523,7 @@ class VirtualPoseDriver(private val engine: GameEngine) {
                     CoasterAction.LEAN_RIGHT -> torso * 0.22f
                     else -> 0f
                 }
-                val wristY = if (action == CoasterAction.HANDS_UP) hipY - torso * 1.48f else hipY - torso * 0.15f
+                val wristY = if (action == CoasterAction.HANDS_UP || (game.switchback && shiftX != 0f)) hipY - torso * 1.48f else hipY - torso * 0.15f
                 buildStandingPose(
                     baseCx,
                     hipY,

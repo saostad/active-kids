@@ -31,11 +31,13 @@ internal class HorseJumpGame(
     sound: SoundFx,
     context: Context? = null,
     roundDurationMs: Long = HorseJumpCourse.PLAY_DURATION_MS,
+    pennants: Boolean = false,
 ) : TimedMotionGame(settings.copy(maxPlayers = 1), sound, roundDurationMs) {
     override val kind = GameKind.HORSE_JUMP
     override val scoreSound: SoundFx.Sfx? = null
     override val countdownCaption
-        get() = tr(
+        get() = if (flags != null) tr("Jump fences · Reach up on the flag side", "از مانع بپر و دست سمت پرچم را بالا ببر")
+        else tr(
             "Stand tall. Jump as the fence reaches you.",
             "صاف بایست. تا مانع به تو رسید بپر.",
         )
@@ -64,10 +66,12 @@ internal class HorseJumpGame(
     private var missingMs = 0L
     private var hoofTimerMs = 0L
     private var lastWindowTickFence = -1
+    private val fenceCueMs = (settings.horseFenceCueSeconds * 1000f).toLong()
+    private val flags = if (pennants) BridleFlags(logic.fences, fenceCueMs) else null
+    internal val flagForSim get() = flags?.side
     private var lastFeetVisible = true
     private var loggedRejections = 0
     override val firstPersonRideActive get() = hasStartedPlay && missingMs < TRACKING_GRACE_MS
-    private val fenceCueMs = (settings.horseFenceCueSeconds * 1000f).toLong()
     private var jumpResult = ""
     private var resultColor = Color.WHITE
     private var resultDetail = ""
@@ -157,6 +161,11 @@ internal class HorseJumpGame(
             }
         }
         scores[0] += gained
+        if (flags?.collect(logic.elapsedMs, poses[0]) == true) {
+            scores[0] += HorseJumpGrade.GREAT.points
+            cue(SoundFx.Sfx.POWERUP)
+            fx.burst(flags.x, flags.y, com.activekids.game.ParticleStyle.SPARKLE, 16, 0xFFFFD154.toInt())
+        }
 
         videoPlayer?.setTargetTimeMs(logic.courseTimeMs)
 
@@ -245,6 +254,7 @@ internal class HorseJumpGame(
             showingPracticeCourse = false
             notices?.clear("horse-course-video")
         }
+        flags?.draw(canvas)
         drawJumpMeter(canvas)
         drawFenceCue(canvas)
     }

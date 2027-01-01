@@ -38,12 +38,14 @@ class TrailPictureTime : Instrumentation() {
     private var duels = false
     private var bridgeTiming = false
     private var flightOnly = false
+    private var campaign: String? = null
     private var gameSongs = false
     private var kombat: String? = null
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         kombat = arguments?.getString("combat")
+        campaign = arguments?.getString("campaign")
         gameSongs = arguments?.getString("gameSongs") == "true"
         levelCards = arguments?.getString("levelCards") == "true"
         gallery = arguments?.getString("gallery") == "true"
@@ -62,7 +64,10 @@ class TrailPictureTime : Instrumentation() {
     override fun onStart() {
         val report = StringBuilder("\n")
         val code = try {
-            if (kombat != null) {
+            if (campaign != null) {
+                waitForIdleSync()
+                CampaignProbe(targetContext).run(checkNotNull(campaign), report)
+            } else if (kombat != null) {
                 waitForIdleSync()
                 KombatProbe(targetContext).run(checkNotNull(kombat), report)
             } else if (gameSongs) {

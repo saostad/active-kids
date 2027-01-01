@@ -57,7 +57,11 @@ internal data class FruitEntity(
     val angleDeg: Float = 0f,
     val spinDegPerSec: Float = 90f,
     val launchEdge: FruitEdge? = null,
+    val verticalCut: Boolean? = null,
 ) {
+    fun followsGrain(dx: Float, dy: Float) = verticalCut != null && abs(dx) != abs(dy) &&
+        verticalCut == (abs(dy) > abs(dx))
+
     val isOnScreen get() = x in 0f..GameSpace.WIDTH && y in 0f..GameSpace.HEIGHT
 }
 
@@ -131,6 +135,7 @@ internal class FruitNinjaLogic(
     private val random: Random = Random.Default,
     private val chainReach: Int = AppSettings().mechanics.fruitChainReach,
     private val chainLinks: Int = AppSettings().mechanics.fruitChainLinks,
+    private val orchard: Boolean = false,
 ) {
     private val flightSpeed = flightSpeedPercent / 100f
     private val spawnIntervalMs: Long = when (difficulty) {
@@ -354,7 +359,9 @@ internal class FruitNinjaLogic(
                 streak++
                 bestStreak = maxOf(bestStreak, streak)
                 val frenzyBonus = if (isFrenzyActive) 1 else 0
-                val pts = moved.kind.points + frenzyBonus
+                val cleanCut = moved.followsGrain(swipe.dx, swipe.dy)
+                val pts = moved.kind.points * (if (cleanCut) 2 else 1) + frenzyBonus
+                if (cleanCut) spawnSlashFx(moved.x, moved.y, cutAngleDeg, 0xFFFFD652.toInt(), true)
                 gained[slot] += pts
                 _events += FruitEvent(FruitEventType.FRUIT_SLICED, slot, moved.kind, moved.x, moved.y, points = pts)
 
@@ -581,6 +588,7 @@ internal class FruitNinjaLogic(
                 angleDeg = (idx * 27f) % 360f,
                 spinDegPerSec = spin,
                 launchEdge = edge,
+                verticalCut = if (orchard && kind != FruitKind.BOMB) edge == FruitEdge.LEFT || edge == FruitEdge.RIGHT else null,
             )
         }
     }

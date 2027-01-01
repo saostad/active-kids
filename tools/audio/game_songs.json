@@ -173,6 +173,16 @@
           "sourceSha256": "6e6e54033eedcd5621c799709ca82a5a16320ccade2c99ce86f962e7b1ab7781",
           "duration": 50.8,
           "style": "Caribbean calypso, buoyant steel pan leads a muted electric bass and airy glass harmonics, crisp wood percussion, little rising arpeggios like bubbles."
+        },
+        "suite1": {
+          "title": "Pearl Divers",
+          "model": "flash",
+          "seed": 63111,
+          "wav": "Chapters/flash/suite_bubble_pop_1/music.wav",
+          "sourceSha256": "42187c75d87836f9477a567e22775c88c749de5e74748172ffdfb3b1c143891c",
+          "duration": 66.88,
+          "style": "Undersea jazz-funk with two interlocking plucked marimbas, liquid muted guitar, bright vibraphone, rolling elastic bass and airy brush drums. Two dancing melodies trade places like paired pearls.",
+          "requestedBpm": 114
         }
       }
     },
@@ -226,6 +236,16 @@
           "sourceSha256": "3fb4a0836385ef02eac553b42f6c6feec76452c606cac8f91f352c98cdfbe9d9",
           "duration": 47.0,
           "style": "Galloping country western acoustic quartet, fiddle lead over open guitar chords, banjo picking, upright bass and the skipping rhythm of hooves, a big sweeping bridge."
+        },
+        "suite1": {
+          "title": "Wildflower Cup",
+          "model": "flash",
+          "seed": 63200,
+          "wav": "Chapters/flash/suite_horse_jump_2/music.wav",
+          "sourceSha256": "3b0d954132a447388ecf60cd6a244ca024eb2b9958079693ba9316c4e0f86ebc",
+          "duration": 76.04,
+          "style": "Cinematic mounted sports, powerful galloping acoustic strings and western guitar, bouncing snares and lush string quartet surging over the fences, rolling kick.",
+          "requestedBpm": 124
         }
       }
     },
@@ -420,6 +440,16 @@
           "sourceSha256": "39ad8ba94c2a7d22200a48619adee7c3bb4eb804418b9fd72d797a383a8d30ff",
           "duration": 36.64,
           "style": "Vintage surf guitar with spring reverb, accelerating tom fills and saxophone hits, rising tension and a runaway drum break at the first drop."
+        },
+        "suite1": {
+          "title": "Switchback",
+          "model": "flash",
+          "seed": 63289,
+          "wav": "Chapters/flash/suite_coaster_rush_3/music.wav",
+          "sourceSha256": "bfeead9ee06fa41ce7ec2e667a274ebce0f6bf5c795739c5a74ceafebbecc7ce",
+          "duration": 53.0,
+          "style": "Kinetic drum and bass, bending synth brass, breakbeats and racing elastic bass. Left and right call and answer leads, one weightless drop then a fast finish.",
+          "requestedBpm": 144
         }
       }
     },
@@ -473,6 +503,16 @@
           "sourceSha256": "14d5c0cd0f526b39f8b0161f41dd4070c62b094970659959cbc8545465ab12a8",
           "duration": 45.96,
           "style": "Brazilian samba funk. Bright nylon guitar, a bouncing punchy bass line, syncopated brass and an agile cavaquinho solo over tiny hand drums."
+        },
+        "suite1": {
+          "title": "Orchard Swing",
+          "model": "flash",
+          "seed": 63378,
+          "wav": "Chapters/flash/suite_fruit_ninja_4/music.wav",
+          "sourceSha256": "7a729e3743d4fd5e752852d824daf174da5c6eda2c46166da83035a82e0acb9b",
+          "duration": 65.64,
+          "style": "Afro Cuban dance band, punchy syncopated salsa piano with guiro, bongos and bass, playful flute and brass riffs in short sweep and answer pairs.",
+          "requestedBpm": 116
         }
       }
     },
@@ -526,6 +566,16 @@
           "sourceSha256": "9c9fd474db6cb5af1859f433e2c74cd965136726eba8243223e2acd759775ca9",
           "duration": 45.0,
           "style": "Stadium samba batucada, surdo kicks, snare rolls, unison claps and soaring brass fanfare, triumphant trumpet solo."
+        },
+        "suite1": {
+          "title": "Second Save",
+          "model": "flash",
+          "seed": 63467,
+          "wav": "Chapters/flash/suite_soccer_goalie_5/music.wav",
+          "sourceSha256": "105ce9622a90a5b8898a30d9e96dc2eeda66dd57ddcbb8df7eaf72389bce9a6b",
+          "duration": 59.0,
+          "style": "Batucada stadium samba with clean surdo drums, electric bass, punchy triumphant horns, big jubilant whistle-like flute melody, no audience.",
+          "requestedBpm": 130
         }
       }
     },

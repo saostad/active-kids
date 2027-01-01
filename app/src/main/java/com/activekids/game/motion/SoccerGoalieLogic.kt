@@ -50,6 +50,7 @@ internal data class SoccerShot(
     val loftPx: Float = 85f,
     val spinDeg: Float = 0f,
     val spinDegPerSec: Float = 360f,
+    val skips: Boolean = false,
 ) {
     val inFlight: Boolean get() = windupMs <= 0L
 
@@ -60,10 +61,24 @@ internal data class SoccerShot(
         val p = prog.coerceIn(0f, 1.2f)
         val arc = sin(p * PI).toFloat()
         val x = startX + (targetX - startX) * p + curveX * arc
-        val y = startY + (targetY - startY) * p - loftPx * arc
+        // A low cross hits the grass before the save window. The rebound loses energy.
+        val y = if (skips) {
+            val ground = startY + (GROUND_LINE_Y - startY) * p
+            val high = GROUND_LINE_Y - targetY
+            val strike = ground - radiusAt(p)
+            val bounce = bounceAt
+            if (p < bounce) {
+                val t = p / bounce
+                strike + (1 - t) * radiusAt(0f) - 4 * loftPx * t * (1 - t)
+            } else {
+                val t = (p - bounce) / (1 - bounce)
+                strike - (high - radiusAt(1f)) * t * (2 - t)
+            }
+        } else startY + (targetY - startY) * p - loftPx * arc
         return Point(x, y)
     }
 
+    val bounceAt get() = SOCCER_SAVE_START / 2f
     fun currentPoint(): Point = if (!inFlight) Point(startX, startY) else pointAtProgress(progress)
 
     fun radiusAt(p: Float): Float = 17f + 56f * p.coerceIn(0f, 1f).pow(1.65f)
@@ -129,6 +144,7 @@ internal class SoccerGoalieLogic(
     private val playerCount: Int = 1,
     difficulty: GameDifficulty = GameDifficulty.MEDIUM,
     private val heartRecoveryMs: Long = AppSettings().heartRecoveryMs,
+    private val crosses: Boolean = false,
 ) {
     private val baseTravelMs: Float = when (difficulty) {
         GameDifficulty.EASY -> 2_750f
@@ -461,7 +477,8 @@ internal class SoccerGoalieLogic(
             else -> SoccerShotKind.STANDARD
         }
         val targetX = (960f + sin(phase).toFloat() * 590f).coerceIn(320f, 1600f)
-        val targetY = if (kind == SoccerShotKind.LOB_CHIP) {
+        val skips = crosses && kind == SoccerShotKind.STANDARD
+        val targetY = if (skips) 840f else if (kind == SoccerShotKind.LOB_CHIP) {
             (250f + abs(sin(phase * 0.85)).toFloat() * 170f).coerceIn(250f, 420f)
         } else {
             (290f + abs(sin(phase * 0.85)).toFloat() * 510f).coerceIn(270f, 840f)
@@ -480,7 +497,8 @@ internal class SoccerGoalieLogic(
         val spin = if (curveX >= 0f) 420f else -420f
         _shots += SoccerShot(
             id = idx,
-            startX = 960f + sin(phase * 0.6).toFloat() * 45f,
+            startX = if (crosses) (if (targetX < 960f) 1550f else 370f) else 960f + sin(phase * 0.6).toFloat() * 45f,
+            skips = skips,
             startY = 710f,
             targetX = targetX,
             targetY = targetY,

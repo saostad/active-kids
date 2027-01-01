@@ -32,12 +32,14 @@ internal class FruitNinjaGame(
     settings: AppSettings,
     sound: SoundFx,
     context: Context? = null,
+    private val orchard: Boolean = false,
 ) : TimedMotionGame(settings.copy(maxPlayers = minOf(settings.maxPlayers, 2)), sound) {
     override val kind = GameKind.FRUIT_NINJA
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val countdownCaption
-        get() = tr(
+        get() = if (orchard) tr("Slice along the gold line for double points", "روی خط طلایی ببُر تا دو برابر امتیاز بگیری")
+        else tr(
             "Swipe fruit from any edge. Avoid bombs.",
             "میوه‌ها را از هر طرف ببُر. مراقب بمب‌ها باش.",
         )
@@ -48,6 +50,7 @@ internal class FruitNinjaGame(
         protectionMs = settings.heartRecoveryMs,
         swipeDistance = settings.fruitSwipeDistance,
         flightSpeedPercent = settings.fruitFlightSpeedPercent,
+        orchard = orchard,
         chainLinks = settings.mechanics.fruitChainLinks, chainReach = settings.mechanics.fruitChainReach,
     )
     private val assets = FruitPunchAssets.load(context)
@@ -177,6 +180,7 @@ internal class FruitNinjaGame(
         drawLaunchTelegraphs(canvas)
         drawSlicedHalves(canvas)
         drawFruits(canvas)
+        if (orchard) drawGrain(canvas)
         for (link in chain) {
             val remaining = 1f - (playTimeMs - link.time).toFloat() / FruitNinjaLogic.COMBO_WINDOW_MS
             strokePaint.strokeWidth = 19f * remaining
@@ -393,6 +397,28 @@ internal class FruitNinjaGame(
         }
         paint.color = Color.argb(alpha / 2, 255, 255, 255)
         canvas.drawOval(-.49f * r, -.072f * r, -.23f * r, -.03f * r, paint)
+    }
+
+    private fun drawGrain(canvas: Canvas) {
+        for (fruit in logic.fruits) {
+            val vertical = fruit.verticalCut ?: continue
+            canvas.withSave {
+                translate(fruit.x, fruit.y)
+                if (vertical) rotate(90f)
+                val r = fruit.kind.radius
+                strokePaint.color = 0xDF442307.toInt()
+                strokePaint.strokeWidth = 13f
+                drawLine(-r, 0f, r, 0f, strokePaint)
+                strokePaint.color = 0xFFFFEA72.toInt()
+                strokePaint.strokeWidth = 6f
+                drawLine(-r, 0f, r, 0f, strokePaint)
+                for (sign in intArrayOf(-1, 1)) {
+                    val x = r * sign
+                    drawLine(x, 0f, x * .72f, -13f, strokePaint)
+                    drawLine(x, 0f, x * .72f, 13f, strokePaint)
+                }
+            }
+        }
     }
 
     private fun drawFruits(canvas: Canvas) {

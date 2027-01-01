@@ -164,6 +164,11 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
     }
 
     enum class Music(internal val resource: Int, val title: String = "", val language: AppLanguage? = null) {
+        BUBBLE_POP_SUITE1(R.raw.music_kids_bubble_pop_suite1, "Pearl Divers"),
+        HORSE_JUMP_SUITE1(R.raw.music_kids_horse_jump_suite1, "Wildflower Cup"),
+        COASTER_RUSH_SUITE1(R.raw.music_kids_coaster_rush_suite1, "Switchback"),
+        FRUIT_NINJA_SUITE1(R.raw.music_kids_fruit_ninja_suite1, "Orchard Swing"),
+        SOCCER_GOALIE_SUITE1(R.raw.music_kids_soccer_goalie_suite1, "Second Save"),
         SONG_BUBBLE_POP_FA(R.raw.music_kids_bubble_pop_fa, "جشن زیر آب", AppLanguage.PERSIAN),
         SONG_BUBBLE_POP_EN(R.raw.music_kids_bubble_pop_en, "Bubble Band", AppLanguage.ENGLISH),
         SONG_TRAIL_DASH_FA(R.raw.music_kids_trail_dash_fa, "شونه به شونه", AppLanguage.PERSIAN),

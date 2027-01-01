@@ -24,18 +24,20 @@ internal class CoasterRushGame(
     settings: AppSettings,
     sound: SoundFx,
     context: Context? = null,
+    internal val switchback: Boolean = false,
 ) : TimedMotionGame(settings.copy(maxPlayers = minOf(settings.maxPlayers, 2)), sound) {
     override val kind = GameKind.COASTER_RUSH
     override val scoreSound: SoundFx.Sfx? = null
     override val countdownCaption
-        get() = tr(
+        get() = if (switchback) tr("Bank with a hand up · Duck under rails", "توی پیچ با یک دست بالا خم شو")
+        else tr(
             "Lean into turns. Lift your hands on drops.",
             "در پیچ‌ها خم شو. در سقوط‌ها دستت را بالا ببر.",
         )
 
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
     private val logic = CoasterRushLogic(playerCount, settings.difficultyFor(GameKind.COASTER_RUSH),
-        settings.bodyMotionTuning.copy(sitDepth = settings.coasterDuckPercent / 100f))
+        settings.bodyMotionTuning.copy(sitDepth = settings.coasterDuckPercent / 100f), switchback)
     private val art = CoasterRushAssets.load(context)
     private val badgeRect = RectF()
     private val present = BooleanArray(playerCount)
@@ -159,7 +161,11 @@ internal class CoasterRushGame(
 
     override fun drawPlay(canvas: Canvas) {
         // Full-brightness first-person coaster footage with no center clutter, matching Horse Jump.
-        if (videoPlayer?.drawFrame(canvas, videoDest, bitmapPaint) != true) {
+        val state = canvas.save()
+        if (switchback) canvas.scale(-1f, 1f, GameSpace.WIDTH / 2, 0f)
+        val rendered = videoPlayer?.drawFrame(canvas, videoDest, bitmapPaint) == true
+        canvas.restoreToCount(state)
+        if (!rendered) {
             if (!showingPracticeTrack) {
                 showingPracticeTrack = true
                 notices?.fallback(
@@ -214,6 +220,15 @@ internal class CoasterRushGame(
                 badgeRect.set(x - size, 946f - size, x + size, 946f + size)
                 canvas.drawBitmap(icon, null, badgeRect, bitmapPaint)
             } else ArcadeArt.drawOutlinedText(canvas, action.arrow, x, 966f, 64f, tint)
+            if (switchback && (action == CoasterAction.LEAN_LEFT || action == CoasterAction.LEAN_RIGHT)) {
+                val hand = art.spriteFor(CoasterAction.HANDS_UP)
+                paint.color = 0xEA111933.toInt()
+                canvas.drawCircle(x, 803f, 62f, paint)
+                if (hand != null) {
+                    badgeRect.set(x - 51f, 752f, x + 51f, 854f)
+                    canvas.drawBitmap(hand, null, badgeRect, bitmapPaint)
+                } else ArcadeArt.drawOutlinedText(canvas, "↑", x, 825f, 66f, tint)
+            }
             val label = when {
                 !teach -> action.arrow
                 active.inActionWindow -> action.prompt

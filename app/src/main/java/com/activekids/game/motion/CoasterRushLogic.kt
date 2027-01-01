@@ -74,10 +74,15 @@ internal object CoasterCourse {
         45_000L to CoasterAction.HANDS_UP,
     )
 
-    fun cue(number: Int): CoasterCue {
+    fun cue(number: Int, mirrored: Boolean = false): CoasterCue {
         val index = number - 1
         val (at, action) = beats[index % beats.size]
-        return CoasterCue(number, action, at + index / beats.size * LAP_MS)
+        val bend = if (!mirrored) action else when (action) {
+            CoasterAction.LEAN_LEFT -> CoasterAction.LEAN_RIGHT
+            CoasterAction.LEAN_RIGHT -> CoasterAction.LEAN_LEFT
+            else -> action
+        }
+        return CoasterCue(number, bend, at + index / beats.size * LAP_MS)
     }
 
     fun count(durationMs: Long) = durationMs / LAP_MS * beats.size + beats.count { it.first <= durationMs % LAP_MS }
@@ -91,6 +96,7 @@ internal class CoasterRushLogic(
     private val playerCount: Int = 1,
     difficulty: GameDifficulty = GameDifficulty.MEDIUM,
     private val motionTuning: BodyMotionTuning = DEFAULT_BODY_MOTION_TUNING,
+    private val switchback: Boolean = false,
 ) {
     private val earlyMs: Long = when (difficulty) {
         GameDifficulty.EASY -> 1_300L
@@ -107,7 +113,7 @@ internal class CoasterRushLogic(
     private val clearedCueInSlot = IntArray(2)
     private val _events = mutableListOf<CoasterEvent>()
 
-    private var currentCue = CoasterCourse.cue(1)
+    private var currentCue = CoasterCourse.cue(1, switchback)
     private var anyClearedCurrentCue = false
     private var cleanForHeal = 0
 
@@ -216,7 +222,9 @@ internal class CoasterRushLogic(
             for (slot in 0 until count) {
                 if (clearedCueInSlot[slot] == currentCue.number) continue
                 val pose = poses[slot] ?: continue
-                if (matchesAction(slot, pose, currentCue.action)) {
+                val turn = currentCue.action == CoasterAction.LEAN_LEFT || currentCue.action == CoasterAction.LEAN_RIGHT
+                val raised = pose.handPoints().any { it.y < pose.shoulderCenter.y }
+                if (matchesAction(slot, pose, currentCue.action) && (!switchback || !turn || raised)) {
                     clearedCueInSlot[slot] = currentCue.number
                     anyClearedCurrentCue = true
                     newClearsThisCue++
@@ -265,7 +273,7 @@ internal class CoasterRushLogic(
     }
 
     private fun advanceToNextCue() {
-        currentCue = CoasterCourse.cue(currentCue.number + 1)
+        currentCue = CoasterCourse.cue(currentCue.number + 1, switchback)
         anyClearedCurrentCue = false
     }
 

@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.res.AssetFileDescriptor
 import android.media.MediaPlayer
 import com.activekids.game.GameKind
+import com.activekids.game.Chapter
+import com.activekids.game.instrumentals
 import com.activekids.game.songs
 import com.activekids.i18n.AppLanguage
 import com.activekids.settings.AppSettings
@@ -30,6 +32,14 @@ internal class GameSongPlayback(private val context: Context) {
                         if (files.add(name)) context.resources.openRawResourceFd(music.resource).use(::prepare)
                     }
                 }
+            }
+        }
+        for (chapter in Chapter.entries) {
+            for (track in chapter.instrumentals.orEmpty()) {
+                val name = context.resources.getResourceEntryName(track.resource)
+                check(name.startsWith("music_kids_${chapter.game.name.lowercase()}_suite"))
+                check(files.add(name))
+                context.resources.openRawResourceFd(track.resource).use(::prepare)
             }
         }
         return files.size

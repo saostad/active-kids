@@ -10,6 +10,10 @@ import com.activekids.settings.AppSettings
 /** The first course is always the original game. Follow-ups are authored in play order. */
 internal enum class Chapter(val game: GameKind, private val en: String, private val fa: String) {
     PEARLS(GameKind.BUBBLE_POP, "Pearl Reef", "صخرهٔ مروارید"),
+    FLAGS(GameKind.HORSE_JUMP, "Wildflower Cup", "جام گل‌های وحشی"),
+    SWITCHBACK(GameKind.COASTER_RUSH, "Switchback", "پیچ برگشتی"),
+    ORCHARD(GameKind.FRUIT_NINJA, "Golden Blades", "تیغه‌های طلایی"),
+    CROSSES(GameKind.SOCCER_GOALIE, "Crossfire", "شوت از کناره‌ها"),
     HALL(GameKind.ZOMBIE_STREET, "Inside the hotel", "داخل ساختمان");
 
     val title get() = tr(en, fa)
@@ -33,6 +37,7 @@ internal class GameCampaign(
         private set
     private val retired = mutableSetOf<Int>()
     val eliminatedSlots get() = if (retired.isEmpty()) level.eliminatedSlots else retired + level.eliminatedSlots
+    val chapter get() = route.getOrNull(number - 2)
     val retry get() = number.takeIf { it > 1 && roundFinished && !level.won }
     override val kind get() = level.kind
     override val firstPersonRideActive get() = level.firstPersonRideActive

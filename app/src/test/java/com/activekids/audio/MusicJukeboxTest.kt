@@ -1,6 +1,8 @@
 package com.activekids.audio
 
 import com.activekids.game.GameKind
+import com.activekids.game.Chapter
+import com.activekids.game.instrumentals
 import com.activekids.game.motion.TrailStage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,7 +18,10 @@ class MusicJukeboxTest {
         val dawn = SoundFx.Music.entries.filter { it.name.startsWith("DAWN_") }
         assertEquals(3, dawn.size)
         val album = SoundFx.Music.entries.filter { it.language != null || it.name.startsWith("BREAK_") }
-        assertEquals(22 + TrailStage.COUNT + dawn.size + album.size, SoundFx.Music.entries.size)
+        val scores = Chapter.entries.flatMap { it.instrumentals.orEmpty() }
+        assertEquals(scores.size, scores.distinct().size)
+        assertEquals(SoundFx.Music.entries.filter { "_SUITE" in it.name }.toSet(), scores.toSet())
+        assertEquals(22 + TrailStage.COUNT + dawn.size + album.size + scores.size, SoundFx.Music.entries.size)
         assertEquals(SoundFx.Music.entries.size, SoundFx.Music.entries.map { it.resource }.toSet().size)
         assertTrue(SoundFx.Music.entries.all { it.title.isNotBlank() })
 

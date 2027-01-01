@@ -38,18 +38,20 @@ internal class SoccerGoalieGame(
     settings: AppSettings,
     sound: SoundFx,
     context: Context? = null,
+    private val crosses: Boolean = false,
 ) : TimedMotionGame(settings.copy(maxPlayers = minOf(settings.maxPlayers, 2)), sound), HeartRecoveryGame {
     override val kind = GameKind.SOCCER_GOALIE
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val countdownCaption
-        get() = tr(
+        get() = if (crosses) tr("Watch the wings · Block bouncing shots", "از دو طرف شوت می‌زنند، توپ جهنده را بگیر")
+        else tr(
             "Watch the kick. Meet the ball with a hand or foot.",
             "به ضربه دقت کن! توپ را با دست یا پا مهار کن.",
         )
 
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
-    private val logic = SoccerGoalieLogic(playerCount, settings.difficultyFor(GameKind.SOCCER_GOALIE), settings.heartRecoveryMs)
+    private val logic = SoccerGoalieLogic(playerCount, settings.difficultyFor(GameKind.SOCCER_GOALIE), settings.heartRecoveryMs, crosses)
     private val assets = SoccerGoalieAssets.load(context)
     /** Fruit Punch-style see-through stadium under a night wash, so the skeleton reads over the crowd. */
     private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x050B16, topAlpha = 0x30, bottomAlpha = 0x70, edgeAlpha = 0x90)
@@ -518,6 +520,12 @@ internal class SoccerGoalieGame(
             }
 
             // Pitch ground shadow beneath airborne ball
+            if (s.skips && s.progress <= s.bounceAt) {
+                val landing = s.pointAtProgress(s.bounceAt)
+                paint.color = 0xBFFFCA3D.toInt()
+                val r = s.radiusAt(s.bounceAt)
+                canvas.drawOval(landing.x - 2 * r, landing.y + r * .7f, landing.x + 2 * r, landing.y + r * 1.3f, paint)
+            }
             val shadow = s.shadowPoint()
             val heightGap = (shadow.y - pt.y).coerceAtLeast(0f)
             val shadowAlpha = (140f * (1f - (heightGap / 650f).coerceIn(0f, 0.72f))).toInt()
