@@ -57,7 +57,7 @@ class GameSongsTest {
             }
         }
         assertEquals(Music.entries.filter { it.language != null }.toSet(), voices)
-        assertEquals(14, bridges.size)
+        assertEquals(15, bridges.size)
         assertEquals(PianoSong.RAIN_FA, AppSettings().pianoSong)
     }
 

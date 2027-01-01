@@ -367,6 +367,10 @@ internal object GameMenuArt {
                     canvas.drawBitmap(hero, null, spriteRect, bitmapPaint)
                 }
             }
+            GameKind.PEARL_QUEST -> {
+                if (drawFigure(canvas, context, kind, cx, cy, radius, bob)) return
+                drawBubble(canvas, cx, cy + bob, radius * .68f, kind.accentColor)
+            }
             GameKind.DAWNWING -> {
                 if (drawFigure(canvas, context, kind, cx, cy, radius, bob)) return
                 fill.color = kind.accentColor

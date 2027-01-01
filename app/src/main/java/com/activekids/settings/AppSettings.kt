@@ -117,6 +117,19 @@ enum class LimbInputMode(
 internal const val DEFAULT_BUBBLE_MOTION_PERCENT = 35
 internal const val DEFAULT_BUBBLE_FRIEND_PERCENT = 50
 
+data class PearlSettings(
+    val roundSeconds: Int = 45,
+    val moves: Int = 3,
+    val passMs: Int = 800,
+    val lookMs: Int = 1550,
+    val coverMs: Int = 480,
+    val choiceMs: Int = 5200,
+    val holdMs: Int = 420,
+    val answerMs: Int = 1450,
+    val reach: Int = 64,
+    val rise: Int = 62,
+)
+
 data class DawnSettings(
     val neutral: Int = 32,
     val effectMs: Int = 1250,
@@ -137,6 +150,7 @@ data class DawnSettings(
 /** Group related play options to keep AppSettings.copy below the JVM argument limit. */
 data class GameMechanics(
     val dawn: DawnSettings = DawnSettings(),
+    val pearl: PearlSettings = PearlSettings(),
     val pianoEchoNotes: Int = 3,
     val segaStrikeSensitivityPercent: Int = 125,
     val segaSelectLeanPercent: Int = 11,
@@ -1502,6 +1516,38 @@ object SettingSpecs {
             gameNumber("pianoWindowMs", "Timing window", "Allowed timing error in milliseconds, scaled by song speed.",
                 "فرصت ضربه", "خطای زمانی مجاز به میلی‌ثانیه، متناسب با سرعت آهنگ.",
                 80f..320f, 10f, " ms", { it.pianoWindowMs.toFloat() }, { s, v -> s.copy(pianoWindowMs = v.roundToInt()) }),
+        )),
+        SettingSectionSpec("Pearl Quest", "Pearl Quest", "راز مروارید", listOf(
+            gameNumber("pearlRoundSeconds", "Chapter length", "Maximum playing time for each stop on the journey.",
+                "طول مرحله", "حداکثر زمان هر مرحله از سفر.", 15f..120f, 15f, " s",
+                { it.mechanics.pearl.roundSeconds.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(pearl = s.mechanics.pearl.copy(roundSeconds = v.roundToInt()))) }),
+            gameNumber("pearlMoves", "Opening shuffle", "Number of exchanges before the route grows harder.",
+                "حرکت‌های آغازین", "تعداد جابه‌جایی‌ها در شروع بازی.", 2f..5f, 1f, "",
+                { it.mechanics.pearl.moves.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(pearl = s.mechanics.pearl.copy(moves = v.roundToInt()))) }),
+            gameNumber("pearlPassMs", "Cup movement", "Time for one exchange at normal speed.",
+                "حرکت جام", "زمان یک جابه‌جایی در سرعت معمولی.", 600f..1100f, 50f, " ms",
+                { it.mechanics.pearl.passMs.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(pearl = s.mechanics.pearl.copy(passMs = v.roundToInt()))) }),
+            gameNumber("pearlLookMs", "First look", "How long the pearl stays visible before hiding.",
+                "دیدن مروارید", "زمان دیدن مروارید قبل از پنهان شدن.", 1100f..2200f, 50f, " ms",
+                { it.mechanics.pearl.lookMs.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(pearl = s.mechanics.pearl.copy(lookMs = v.roundToInt()))) }),
+            gameNumber("pearlCoverMs", "Cup drop", "How quickly the cup covers the pearl.",
+                "پوشاندن مروارید", "زمان پایین آمدن جام روی مروارید.", 300f..700f, 20f, " ms",
+                { it.mechanics.pearl.coverMs.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(pearl = s.mechanics.pearl.copy(coverMs = v.roundToInt()))) }),
+            gameNumber("pearlChoiceMs", "Guess time", "Time to choose a cup once the shuffle stops.",
+                "فرصت انتخاب", "زمان انتخاب جام بعد از پایان حرکت‌ها.", 3000f..9000f, 100f, " ms",
+                { it.mechanics.pearl.choiceMs.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(pearl = s.mechanics.pearl.copy(choiceMs = v.roundToInt()))) }),
+            gameNumber("pearlHoldMs", "Pointing hold", "Keep pointing this long to lock a guess.",
+                "مکث دست", "مدت اشاره برای ثبت انتخاب.", 220f..800f, 20f, " ms",
+                { it.mechanics.pearl.holdMs.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(pearl = s.mechanics.pearl.copy(holdMs = v.roundToInt()))) }),
+            gameNumber("pearlAnswerMs", "Answer reveal", "How long the correct cup stays open.",
+                "نمایش پاسخ", "مدت نمایش جام درست.", 1000f..2200f, 50f, " ms",
+                { it.mechanics.pearl.answerMs.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(pearl = s.mechanics.pearl.copy(answerMs = v.roundToInt()))) }),
+            gameNumber("pearlReach", "Side reach", "Distance from chest center to choose a side, relative to torso length.",
+                "دامنهٔ دست", "فاصلهٔ دست از وسط سینه برای انتخاب کناره‌ها به درصد طول بالاتنه.", 45f..90f, 1f, " %",
+                { it.mechanics.pearl.reach.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(pearl = s.mechanics.pearl.copy(reach = v.roundToInt()))) }),
+            gameNumber("pearlRise", "Hand height", "Raise the wrist this far above the hip, relative to torso length.",
+                "ارتفاع دست", "ارتفاع مچ بالای لگن برای انتخاب، به درصد طول بالاتنه.", 40f..85f, 1f, " %",
+                { it.mechanics.pearl.rise.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(pearl = s.mechanics.pearl.copy(rise = v.roundToInt()))) }),
         )),
         SettingSectionSpec("Dawnwing", "Dawnwing", "بال سپیده", listOf(
             gameNumber("dawnNeutral", "Resting hand height", "Distance below the shoulders for level flight, as a percentage of torso length.",

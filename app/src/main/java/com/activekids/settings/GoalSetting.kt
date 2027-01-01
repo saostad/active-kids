@@ -22,7 +22,8 @@ enum class GoalSetting(private val enTitle: String, private val faTitle: String,
     TAEKWONDO_DOJO("Taekwondo Dojo", "دوجوی تکواندو", 8),
     MAGIC_PIANO("Magic Piano", "پیانوی جادویی", 24),
     RETRO_SONIC("Sega Genesis", "سگا جنسیس", 10),
-    DAWNWING("Dawnwing", "بال سپیده", 10);
+    DAWNWING("Dawnwing", "بال سپیده", 10),
+    PEARL_QUEST("Pearl Quest", "راز مروارید", 3);
 
     val title: String get() = tr(enTitle, faTitle)
 
@@ -31,12 +32,14 @@ enum class GoalSetting(private val enTitle: String, private val faTitle: String,
     internal val spec get() = NumberSpec(
         key = "goal_$name",
         enLabel = enTitle,
-        enHelp = if (this == DAWNWING) "Hatchlings to rescue per minute. Both players share this goal."
+        enHelp = if (this == PEARL_QUEST) "Correct reveals per minute. One teammate can find the pearl for both."
+            else if (this == DAWNWING) "Hatchlings to rescue per minute. Both players share this goal."
             else if (this == MAGIC_PIANO) "Successful notes per minute. Sustains and combos add score only."
             else "Goal points per minute. Shorter rounds need fewer points.",
         min = 1f, max = 60f, step = 1f,
         faLabel = faTitle,
-        faHelp = if (this == DAWNWING) "تعداد بچه‌اژدهاهایی که باید با هم در هر دقیقه نجات دهید."
+        faHelp = if (this == PEARL_QUEST) "تعداد مرواریدها در دقیقه. انتخاب درست یک نفر برای هر دو کافی است."
+            else if (this == DAWNWING) "تعداد بچه‌اژدهاهایی که باید با هم در هر دقیقه نجات دهید."
             else if (this == MAGIC_PIANO) "تعداد نت درست در دقیقه. نگه داشتن و زنجیره به امتیاز اضافه می‌کنند."
             else "امتیاز هدف در هر دقیقه. دورهای کوتاه‌تر به امتیاز کمتری نیاز دارند.",
         read = { rate(it).toFloat() },

@@ -1378,6 +1378,95 @@
           "style": "Arcade chiptune, 16-bit FM synthesis, crunchy rock beat, bright racing bass, sparkling square wave counterpoint and a soaring high score theme."
         }
       }
+    },
+    "pearl_quest": {
+      "style": "A playful coastal treasure hunt, sung in the selected language.",
+      "requestedBpm": 106,
+      "takes": {
+        "fa": {
+          "title": "سه تا جام",
+          "model": "flash",
+          "seed": 560331,
+          "wav": "Chapters/flash/pearl_quest_fa_v2/music.wav",
+          "sourceSha256": "da501a4c2662e5ca8cda589f93e185c329ffe55af9f0c1b658c9824b1c1155b0",
+          "duration": 32.08,
+          "style": "Iranian Persian-language game song. Clear natural colloquial Persian singing. Bright young Iranian female lead with careful vowels, warm bouncy pizzicato strings, santur, hand percussion and acoustic bass. Words very clear, the vocal sits high in the mix. Sing the verse once, big melodic chorus.",
+          "requestedBpm": 101,
+          "lyrics": [
+            "سه تا جام روی میزه",
+            "یه مرواریدِ زیبا",
+            "چشماتو خوب باز کن",
+            "پیداش کن، بیا بیا",
+            "",
+            "یک و دو و سه",
+            "نوبتِ کی می‌شه؟",
+            "با دست نشون بده",
+            "جاشو به من بگو"
+          ]
+        },
+        "en": {
+          "title": "Follow the Pearl",
+          "model": "flash",
+          "seed": 560242,
+          "wav": "Chapters/flash/pearl_quest_en_v1/music.wav",
+          "sourceSha256": "b76cc2cd0b65c5feaea8b609249d89c87285abf18fd716cb4e87816739600221",
+          "duration": 37.0,
+          "style": "English language acoustic swing pop tune with crystal clear American English diction. Warm melodic female singer, rhythmic sing-along counting hook, playful walking bass and plucky guitar and pizzicato strings. Little instrumental pickup and tight groove.",
+          "requestedBpm": 107,
+          "lyrics": [
+            "Three little cups in a row",
+            "Watch them dance and off they go",
+            "Keep your eyes upon the light",
+            "Is it on the left or right",
+            "",
+            "One two three, follow me",
+            "Find the magic by the sea",
+            "One two three, take a guess",
+            "Point your hand and do your best"
+          ]
+        },
+        "break": {
+          "title": "Lantern Waltz",
+          "model": "flash",
+          "seed": 560153,
+          "wav": "Chapters/flash/pearl_quest_break/music.wav",
+          "sourceSha256": "e672c23e970fc0278af1dc224b1727388982e531ed8d3733ee1c871ba51c47af",
+          "duration": 54.2,
+          "style": "Instrumental island mystery. Jaunty nylon string guitar over light hand percussion and playful marimba. A pizzicato bass figure turns into a warm whistling flute hook, festival at sunset. No vocals.",
+          "requestedBpm": 115
+        },
+        "suite1": {
+          "title": "Coral Carousel",
+          "model": "flash",
+          "seed": 560163,
+          "wav": "Chapters/flash/pearl_quest_suite1/music.wav",
+          "sourceSha256": "1fb7f0612a9126885d98fb5f5e6b86f8397df0c9a1d6e5051dfc7a707c411008",
+          "duration": 58.0,
+          "style": "Underwater game theme with rolling vibraphone, celesta and plucked harp ostinato, a lilting swing beat with playful syncopated muted trumpet replies and soft upright bass. Dreamlike bright ocean quest without vocals.",
+          "requestedBpm": 105,
+          "release": 1.85
+        },
+        "suite2": {
+          "title": "Kite Couriers",
+          "model": "flash",
+          "seed": 560173,
+          "wav": "Chapters/flash/pearl_quest_suite2/music.wav",
+          "sourceSha256": "7b0fb61a13277c4c389b438ba7b101726743ff5ffb4a8c159d3f4f0e569e98de",
+          "duration": 54.2,
+          "style": "Playful sky pirate chase. A nimble piccolo and Celtic fiddle trade a quick melody over snappy cajon, mandolin chops and light brass over the clouds, propulsive and delicate. No voices.",
+          "requestedBpm": 124
+        },
+        "suite3": {
+          "title": "Midnight Orrery",
+          "model": "flash",
+          "seed": 560183,
+          "wav": "Chapters/flash/pearl_quest_suite3/music.wav",
+          "sourceSha256": "d46f16a98bd67b357e01b13b4681179ac84b793f5c2856a2b104aec47dc24a70",
+          "duration": 54.9,
+          "style": "Bright Persian cinematic puzzle finale, a driving daf groove under crisp santur and qanun, melodic electric bass, sweeping strings and a magical celesta. Rising into a triumphant stately hook in a palace of stars. Instrumental only, no voices.",
+          "requestedBpm": 132
+        }
+      }
     }
   }
 }

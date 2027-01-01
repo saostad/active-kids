@@ -285,6 +285,18 @@ class VirtualPoseDriver(private val engine: GameEngine) {
         val buttOnly = limbMode == com.activekids.settings.LimbInputMode.BUTT_ONLY
 
         return when (game) {
+            is com.activekids.game.motion.PearlQuestGame -> {
+                val at = game.choiceForSim
+                val low = baseHipY + torso * .23f
+                val high = baseHipY - torso * 1.16f
+                val left = if (at == 0) Point(baseCx - torso, high) else Point(baseCx - torso * .36f, low)
+                val right = when (at) {
+                    1 -> Point(baseCx, high)
+                    2 -> Point(baseCx + torso, high)
+                    else -> Point(baseCx + torso * .36f, low)
+                }
+                buildStandingPose(baseCx, baseHipY, torso, left, right, mirror)
+            }
             is com.activekids.game.motion.DuckPondGame, is com.activekids.game.motion.ZombieStreetGame -> {
                 val pond = game as? com.activekids.game.motion.DuckPondGame
                 val street = game as? com.activekids.game.motion.ZombieStreetGame

@@ -207,6 +207,12 @@ enum class GameKind(
         "Lift or lower both hands to fly. Bring them together to fire at the gold locks. Free the hatchlings and dodge red thorns!",
         "با دست‌هایت بالا و پایین برو. دست‌ها را به هم نزدیک کن تا قفل طلایی بشکند. بچه‌اژدهاها را نجات بده و از خار قرمز دور شو!",
         "SKY RESCUE", "نجات هوایی", 2, 0xFF43E9DC.toInt(), 0xFFFFB64D.toInt(),
+    ),
+    PEARL_QUEST(
+        "Pearl Quest", "راز مروارید",
+        "Track the pearl. When the cups stop, point left, up for the middle, or right and hold.",
+        "مروارید را دنبال کن. وقتی جام‌ها ایستادند، به چپ یا راست اشاره کن یا برای جام وسط دستت را بالا ببر و نگه دار.",
+        "MEMORY", "تمرکز و حافظه", 2, 0xFF62EBDC.toInt(), 0xFFFFCC65.toInt(),
     );
 
     val title: String get() = tr(enTitle, faTitle)
@@ -238,7 +244,7 @@ enum class GameKind(
             BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.DREAM
             TAEKWONDO_DOJO -> SoundFx.Music.DOJO_PULSE
             ZOMBIE_STREET -> SoundFx.Music.MIDNIGHT_ROAD
-            FREEZE_DANCE, MAGIC_PIANO, RETRO_SONIC, DAWNWING -> null
+            FREEZE_DANCE, MAGIC_PIANO, RETRO_SONIC, DAWNWING, PEARL_QUEST -> null
         }
 
     internal val backgroundPlaylist: List<SoundFx.Music>
@@ -248,7 +254,7 @@ enum class GameKind(
             BALLOON_VOLLEY, ANIMAL_SAFARI -> SoundFx.Music.PARTY_PLAYLIST
             TAEKWONDO_DOJO -> SoundFx.Music.GROOVE_PLAYLIST
             ZOMBIE_STREET -> SoundFx.Music.MIDNIGHT_PLAYLIST
-            FREEZE_DANCE, MAGIC_PIANO, RETRO_SONIC, DAWNWING -> emptyList()
+            FREEZE_DANCE, MAGIC_PIANO, RETRO_SONIC, DAWNWING, PEARL_QUEST -> emptyList()
         }
 
     fun create(
@@ -269,6 +275,7 @@ enum class GameKind(
                 roundSeconds = TrailStage.actSeconds(settings),
                 playFullRound = true,
             )
+            this == PEARL_QUEST -> settings.pearlRound()
             horseCourse -> settings.copy(
                 roundSeconds = HorseJumpCourse.PLAY_DURATION_SECONDS,
                 playFullRound = true,
@@ -303,6 +310,7 @@ enum class GameKind(
                 ANIMAL_SAFARI -> AnimalSafariGame(tuned, sound, context, chapter == Chapter.PAIRS)
                 FREEZE_DANCE -> FreezeDanceGame(tuned, sound, context, chapter == Chapter.SPOTLIGHT)
                 PENGUIN_PARADE -> PenguinParadeGame(tuned, sound, context, chapter == Chapter.CHANNEL)
+                PEARL_QUEST -> com.activekids.game.motion.PearlQuestGame(tuned, sound, context, chapter)
                 DAWNWING -> DawnwingGame(tuned, sound, context, chapter == Chapter.TWINS)
                 METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context, chapter == Chapter.ORBIT)
                 ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, chapter)
@@ -326,6 +334,10 @@ enum class GameKind(
         return if (route.isEmpty()) createLevel(null) else GameCampaign(route, startLevel, context, ::createLevel)
     }
 }
+
+/** The difficulty cards and the playable chapter use the same round length. */
+internal fun AppSettings.pearlRound(): AppSettings =
+    if (roundSeconds <= mechanics.pearl.roundSeconds) this else copy(roundSeconds = mechanics.pearl.roundSeconds)
 
 fun AppSettings.difficultyFor(kind: GameKind): GameDifficulty = difficultyFor(kind.name)
 
@@ -413,7 +425,7 @@ fun AppSettings.effectiveFor(kind: GameKind): AppSettings {
             taekwondoDemoSeconds = sShift("taekwondoDemoSeconds", 2f, -2f).roundToInt(),
             poseTolerancePercent = sShift("poseTolerancePercent", 10f, -8f),
         )
-        GameKind.RETRO_SONIC -> this
+        GameKind.RETRO_SONIC, GameKind.PEARL_QUEST -> this
     }
 }
 

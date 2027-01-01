@@ -77,6 +77,7 @@ class ChapterMechanicsTest {
         for (kind in GameKind.entries - excluded) {
             val route = Chapter.afterFirst(kind)
             if (kind == GameKind.ZOMBIE_STREET) assertEquals(listOf(Chapter.HALL, Chapter.ROOF, Chapter.MARKET), route)
+            else if (kind == GameKind.PEARL_QUEST) assertEquals(listOf(Chapter.CORAL, Chapter.AIRSHIP, Chapter.OBSERVATORY), route)
             else assertEquals(1, route.size)
             for (chapter in route) {
                 if (chapter == Chapter.ENCORE) assertNotNull(PianoSong.STARLIGHT.audioAssetPath)

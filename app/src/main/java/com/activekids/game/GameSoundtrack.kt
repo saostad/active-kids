@@ -18,6 +18,7 @@ private class Tracks(fa: Music, en: Music, interlude: Music? = null) {
 
 // Magic Piano plays the chosen song through its beat-synchronized asset player.
 private val albums = mapOf(
+    GameKind.PEARL_QUEST to Tracks(Music.SONG_PEARL_QUEST_FA, Music.SONG_PEARL_QUEST_EN, Music.BREAK_PEARL_QUEST),
     GameKind.BUBBLE_POP to Tracks(Music.SONG_BUBBLE_POP_FA, Music.SONG_BUBBLE_POP_EN, Music.BREAK_BUBBLE_POP),
     GameKind.TRAIL_DASH to Tracks(Music.SONG_TRAIL_DASH_FA, Music.SONG_TRAIL_DASH_EN),
     GameKind.HORSE_JUMP to Tracks(Music.SONG_HORSE_JUMP_FA, Music.SONG_HORSE_JUMP_EN, Music.BREAK_HORSE_JUMP),
@@ -67,6 +68,9 @@ internal fun GameKind.levelScore(settings: AppSettings, instrumental: Music): Li
 /** PCM instruments and vocal language are independent. The director keeps rests in Freeze Dance
  * and the piano chart in charge of their own transport. */
 private val chapterMusic = mapOf(
+    Chapter.CORAL to listOf(Music.PEARL_QUEST_SUITE1),
+    Chapter.AIRSHIP to listOf(Music.PEARL_QUEST_SUITE2),
+    Chapter.OBSERVATORY to listOf(Music.PEARL_QUEST_SUITE3),
     Chapter.PEARLS to listOf(Music.BUBBLE_POP_SUITE1, Music.BUBBLE_POP_SUITE2),
     Chapter.FLAGS to listOf(Music.HORSE_JUMP_SUITE1, Music.HORSE_JUMP_SUITE2, Music.HORSE_JUMP_SUITE3, Music.HORSE_JUMP_SUITE4),
     Chapter.SWITCHBACK to listOf(Music.COASTER_RUSH_SUITE1, Music.COASTER_RUSH_SUITE2),

@@ -157,8 +157,8 @@ internal class ObjectiveLogic(private val goal: RoundGoal) {
 
 internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settings.roundSeconds * 1000L): RoundGoal {
     val diff = settings.difficultyFor(this)
-    val tuned = settings.effectiveFor(this)
-    val duration = playableMs
+    val tuned = if (this == GameKind.PEARL_QUEST) settings.pearlRound() else settings.effectiveFor(this)
+    val duration = if (this == GameKind.PEARL_QUEST) minOf(playableMs, tuned.roundSeconds * 1000L) else playableMs
     fun ms(seconds: Float) = (seconds * 1000).toLong()
     fun opportunities(first: Long, gap: Long) = if (first > duration) 1 else (1 + (duration - first) / gap).toInt()
     val limit = when (this) {
@@ -176,6 +176,7 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
             val travel = ms(tuned.penguinTravelSeconds)
             opportunities(travel, PenguinParadeLogic.rowSpacingMs(travel, tuned.penguinSteerSpeed))
         }
+        GameKind.PEARL_QUEST -> com.activekids.game.motion.PearlQuest.capacity(tuned, duration)
         GameKind.DAWNWING -> DawnFlight.capacity(duration, tuned.mechanics.dawn)
         GameKind.METEOR_SHIELD -> opportunities(ms(tuned.meteorTravelSeconds), ms(tuned.meteorSpacingSeconds))
         GameKind.ZOMBIE_STREET -> {
@@ -210,7 +211,7 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
     val scaledTarget = ceil(GoalSetting.valueOf(name).target(tuned) * diff.goalMultiplier * speedGoalScale * durationFraction).toInt().coerceAtLeast(1)
     return RoundGoal(
         target = minOf(scaledTarget, limit.coerceAtLeast(1)),
-        shared = this == GameKind.DAWNWING || this == GameKind.METEOR_SHIELD || this == GameKind.SOCCER_GOALIE || this == GameKind.MAGIC_PIANO,
+        shared = this == GameKind.PEARL_QUEST || this == GameKind.DAWNWING || this == GameKind.METEOR_SHIELD || this == GameKind.SOCCER_GOALIE || this == GameKind.MAGIC_PIANO,
         mistakeLimit = when (this) {
             GameKind.MAGIC_PIANO -> (tuned.mistakeLimit + when (tuned.pianoSpeedLevel) {
                 PianoSpeedLevel.EASY -> 4
@@ -223,7 +224,7 @@ internal fun GameKind.roundGoal(settings: AppSettings, playableMs: Long = settin
             GameKind.COASTER_RUSH,
             GameKind.FRUIT_NINJA, GameKind.SOCCER_GOALIE, GameKind.FLOOR_IS_LAVA, GameKind.BALLOON_VOLLEY,
             GameKind.PENGUIN_PARADE, GameKind.METEOR_SHIELD, GameKind.DAWNWING -> tuned.mistakeLimit
-            GameKind.DUCK_POND, GameKind.ZOMBIE_STREET -> tuned.mistakeLimit
+            GameKind.PEARL_QUEST, GameKind.DUCK_POND, GameKind.ZOMBIE_STREET -> tuned.mistakeLimit
             else -> null
         },
         returnMs = (tuned.playerReturnSeconds * 1000L).takeIf {
@@ -375,7 +376,7 @@ internal class ObjectiveGame(
                 eliminatedBannerText = tr("💔 $who OUT OF HEARTS!  KEEP GOING!", "💔 قلب‌های $who تمام شد!  ادامه بده!")
                 eliminatedBannerMs = 2_600L
                 if (settings.soundOn) sound.play(SoundFx.Sfx.LOSS)
-            } else if (heartLost && settings.soundOn && trail == null && kind != GameKind.FRUIT_NINJA && kind != GameKind.DAWNWING) {
+            } else if (heartLost && settings.soundOn && trail == null && kind != GameKind.FRUIT_NINJA && kind != GameKind.DAWNWING && kind != GameKind.PEARL_QUEST) {
                 // Trail Dash, Dawnwing and Fruit Punch already play the impact at contact.
                 sound.play(SoundFx.Sfx.HIT)
             }
@@ -463,7 +464,7 @@ internal class ObjectiveGame(
             } else {
                 drawLiveGoalPill(canvas)
                 drawGoalMetToast(canvas)
-                if (kind == GameKind.DAWNWING && goal.mistakeLimit != null) {
+                if ((kind == GameKind.DAWNWING || kind == GameKind.PEARL_QUEST) && goal.mistakeLimit != null) {
                     TrailHearts.draw(canvas, 1896f, 62f, true, checkNotNull(objective.remainingMistakes),
                         goal.mistakeLimit, objective.practiceSecondsLeft, objective.recoverySecondsLeft())
                 } else drawLiveRightPill(canvas)

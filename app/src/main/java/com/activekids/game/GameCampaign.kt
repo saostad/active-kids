@@ -31,7 +31,10 @@ internal enum class Chapter(val game: GameKind, private val en: String, private 
     ROOF(GameKind.ZOMBIE_STREET, "Rooftop Rescue", "نجات روی بام"),
     MARKET(GameKind.ZOMBIE_STREET, "Grocery Run", "سوپرمارکت"),
     ENCORE(GameKind.MAGIC_PIANO, "Mirror Keys", "کلیدهای آینه‌ای"),
-    TWINS(GameKind.DAWNWING, "Twin Suns", "دو خورشید");
+    TWINS(GameKind.DAWNWING, "Twin Suns", "دو خورشید"),
+    CORAL(GameKind.PEARL_QUEST, "Coral City", "شهر مرجانی"),
+    AIRSHIP(GameKind.PEARL_QUEST, "Sky Harbor", "بندر ابرها"),
+    OBSERVATORY(GameKind.PEARL_QUEST, "Palace of Stars", "کاخ ستاره‌ها");
 
     val scene get() = when (this) {
         PEARLS -> R.drawable.chapter_pearls
@@ -48,6 +51,9 @@ internal enum class Chapter(val game: GameKind, private val en: String, private 
         ISLANDS -> R.drawable.chapter_islands
         ENCORE -> R.drawable.chapter_encore
         TWINS -> R.drawable.chapter_twins
+        CORAL -> R.drawable.pearl_reef
+        AIRSHIP -> R.drawable.pearl_sky
+        OBSERVATORY -> R.drawable.pearl_stars
         else -> null
     }
 

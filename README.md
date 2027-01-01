@@ -158,6 +158,15 @@ the [playtest log](PLAYTESTS.md).
   to render them with the Jetstream instruments.
   Up to four players can run or fly together. The screen splits into one view per player as they join,
   and everybody takes their own roads or flight paths.
+- **Pearl Quest** (راز مروارید) is a tracking puzzle for one or two players.
+  Lower your hands while the cups move. Point to either side or raise a hand near
+  the middle of your chest for the center cup. Hold until the ring fills. Each
+  player gets a separate guess. A correct guess by either player earns one team
+  pearl. A miss by both or an unanswered puzzle counts as one shared mistake.
+  **Settings → Game rules → Pearl Quest** controls the time to look, movement,
+  reach and hold. Each chapter defaults to 45 seconds or the global limit if shorter.
+  The [Blender source](tools/blender/pearl_quest.py) builds the four cup models,
+  pearl, star and menu emblem.
 - **Dawnwing** (بال سپیده) is a side-scrolling rescue flight for one or two people.
   From the initial grid, go left once and pick the lower-left dragon. Raise a hand to start.
   Spread both hands, then lift or lower them together to fly. When the gold lock lights up,
@@ -195,7 +204,7 @@ the game grid starts a fresh run next time. There is no permanent chapter unlock
 
 [The campaign list](app/src/main/java/com/activekids/game/GameCampaign.kt) follows the
 game menu. Trail Dash, Sega Genesis and Taekwondo Dojo keep their own progression.
-The other games have two chapters, except Zombie Street with four. The [scenery
+Zombie Street and Pearl Quest have four chapters each. The other campaigns have two. The [scenery
 notes](docs/references/chapter-art.md) record the backgrounds and generation prompts.
 
 | Game | New chapter | How to play |
@@ -215,6 +224,9 @@ notes](docs/references/chapter-art.md) record the backgrounds and generation pro
 | Zombie Street | Rooftop Rescue | Clear the street and hotel. Cross the rooftop bridge and defeat a heavy to stagger the others. |
 | Zombie Street | Grocery Run | Walk between shelves. Let shoppers with carts and stop signs pass. Aim for the zombies in the other two lanes. |
 | Magic Piano | Mirror Keys | Play Starlight Steps on a reflected chart. Duets stay on their own halves. If this was the opening song, the encore uses the language's Rain track. |
+| Pearl Quest | Coral City | Track cups that cross around the middle cup. |
+| Pearl Quest | Sky Harbor | Watch all three cups rotate together. |
+| Pearl Quest | Palace of Stars | Keep the pearl apart from a red star during mixed exchanges. |
 | Dawnwing | Twin Suns | Change height and strike again to rescue both hatchlings. |
 
 All four Zombie Street chapters use **Walking speed** in Game rules → Zombie Street.
@@ -237,6 +249,8 @@ seconds of 30 fps game frames per new chapter under the app's cache for review.
 These omit the camera, the shared TV overlay and live audio. Use `-e campaign market`
 to aim at a customer, check the heart loss and then hit a zombie. `-e campaign market-clip`
 also records 22 seconds of game frames to the app's private cache under `grocery/`.
+Use `pearl-clip` to record one guess per Pearl Quest stage and the matching sound events
+in the app’s external files directory under `pearl/`.
 Use `roof-clip` for the same duration under `bridge/`. Use `street-walk` to check both
 routes for motion with a stationary player and for drift when the clock is frozen.
 
@@ -354,9 +368,9 @@ In **Settings → Display & sound → Game songs**, choose **App language**, **P
 **English** or **Classic**. The default follows the menus. Classic uses the original
 recordings. Music volume, effects and coaching remain separate controls.
 
-Each of the 18 games has its own Persian and English recording. Fourteen games alternate
+Each of the 19 games has its own Persian and English recording. Fifteen games alternate
 a song with a dedicated instrumental in the opening round. The follow-up chapters
-add 34 original instrumental tracks, including a four-piece riding playlist.
+add 37 original instrumental tracks, including a four-piece riding playlist.
 Trail Dash rotates ten tracks in both running and flight. Eight new instrumentals
 join the selected vocal and the act's own theme. Classic rotates ten of the original
 act scores. Short retries continue the rotation during the session. **Settings → Game
