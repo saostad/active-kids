@@ -281,15 +281,14 @@ On the phone: Settings → About phone → tap **Build number** 7× → Develope
 
 ## GitHub releases
 
-Every new commit on `main` gets its own Android build, including each commit in a multi-commit
-push. A merge contributes one commit on the first-parent history of `main`. Manual `v*` tags
-still build the tagged commit. Each build runs tests and lint, signs and verifies the APK,
-and publishes it with a SHA-256 checksum on GitHub Releases. If a build fails, the others
-continue. Only the current tip of `main` can mark an automatic release as Latest.
+Each push to `main` builds the latest commit, including all changes in that push. GitHub
+Actions runs tests and lint, signs and verifies the APK, and publishes it with a SHA-256
+checksum. The workflow checks the tip of `main` again before publishing so a superseded
+build cannot replace a newer release. Manual `v*` tags must also point to the current tip.
 
-GitHub can suppress a push workflow when a commit message contains a native skip directive.
-The next push and an hourly check at minute 23 UTC pick up missing runs after `v0.1.192`.
-If a build ran and failed, retry that run from GitHub Actions.
+An hourly check at minute 23 UTC picks up the current tip if GitHub suppressed its push
+workflow (for example, a `[skip ci]` message). It never backfills older revisions. Retry
+failed builds from GitHub Actions while that commit is still current.
 
 Releases from `main` are tagged
 automatically as `v<major>.<minor>.<commit-count>` with a matching `versionCode` so Android

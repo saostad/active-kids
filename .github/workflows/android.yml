@@ -12,46 +12,45 @@ permissions:
   contents: read
 
 jobs:
-  revisions:
+  current:
     if: github.event_name == 'schedule' || github.event.deleted == false
     runs-on: ubuntu-24.04
     permissions:
       actions: read
       contents: read
     outputs:
-      commits: ${{ steps.list.outputs.commits }}
+      build: ${{ steps.check.outputs.build }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-          sparse-checkout: .github
-          persist-credentials: false
-      - name: List new main commits or the tagged commit
-        id: list
+      - name: Check the latest main commit
+        id: check
         shell: bash
         env:
-          BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF_TYPE" == tag || "$BEFORE" =~ ^0+$ ]]; then
-            revisions=$(git rev-parse HEAD)
-          else
-            revisions=$(bash .github/scripts/main-revisions.sh)
+          main_tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          build=true
+          if [[ "$GITHUB_SHA" != "$main_tip" ]]; then
+            echo "::notice::A newer main commit is available. Skipping this revision."
+            build=false
+          elif [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            # Only recover a missing trigger. Never queue historical or failed builds.
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android.yml/runs?branch=main&head_sha=$GITHUB_SHA")
+            build=$(jq -r --arg id "$GITHUB_RUN_ID" '
+              all(.workflow_runs[]; (.id | tostring) == $id or (.event != "push" and .event != "schedule"))
+            ' <<< "$runs")
+            if [[ "$build" == true ]]; then
+              echo "::warning::fallback: true — no Android run found for the current main commit. Building it now."
+            fi
           fi
-          commits=$(printf '%s\n' "$revisions" | jq -Rsc 'split("\n") | map(select(length > 0))')
-          echo "commits=$commits" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
 
   build:
-    needs: revisions
-    if: needs.revisions.outputs.commits != '[]'
-    strategy:
-      fail-fast: false
-      matrix:
-        commit: ${{ fromJSON(needs.revisions.outputs.commits) }}
+    needs: current
+    if: needs.current.outputs.build == 'true'
+    # Hourly checks with nothing to build must not displace a pending push.
     concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-${{ matrix.commit }}
+      group: ${{ github.workflow }}-${{ github.ref }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     permissions:
@@ -59,7 +58,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ matrix.commit }}
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
@@ -142,19 +140,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
-          REVISION: ${{ matrix.commit }}
         shell: bash
         run: |
           set -euo pipefail
+          # A newer push can arrive during the build, even when its CI was skipped.
+          main_tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$(git rev-parse HEAD)" != "$main_tip" ]]; then
+            echo "::notice::The build was superseded on main. No release was published."
+            exit 0
+          fi
           apk="release/active-kids-${RELEASE_TAG}.apk"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" --clobber "$apk" release/SHA256SUMS
           elif [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             gh release create "$RELEASE_TAG" --verify-tag --generate-notes "$apk" release/SHA256SUMS
           else
-            # Older builds can finish after a newer push. Only the current main tip can take Latest.
-            main_tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-            latest=false
-            if [[ "$REVISION" == "$main_tip" ]]; then latest=true; fi
-            gh release create "$RELEASE_TAG" --target "$REVISION" --latest="$latest" --generate-notes "$apk" release/SHA256SUMS
+            gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --latest --generate-notes "$apk" release/SHA256SUMS
           fi
