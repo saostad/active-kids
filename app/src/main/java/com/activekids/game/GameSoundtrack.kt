@@ -61,6 +61,7 @@ private val chapterMusic = mapOf(
     Chapter.ISLANDS to listOf(Music.DUCK_POND_SUITE1, Music.DUCK_POND_SUITE2),
     Chapter.HALL to listOf(Music.ZOMBIE_STREET_SUITE2),
     Chapter.ROOF to listOf(Music.ZOMBIE_STREET_SUITE1, Music.ZOMBIE_STREET_SUITE3),
+    Chapter.MARKET to listOf(Music.ZOMBIE_STREET_SUITE4, Music.ZOMBIE_STREET_SUITE5),
     Chapter.TWINS to listOf(Music.DAWNWING_SUITE1, Music.DAWNWING_SUITE2),
 )
 

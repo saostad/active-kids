@@ -28,6 +28,10 @@ internal class CampaignProbe(private val context: Context) {
 
     fun run(spec: String, report: StringBuilder) {
         try {
+            if (spec == "market" || spec == "market-clip") {
+                MarketProbe(context, canvas, bitmap).run(report, capture = spec == "market-clip")
+                return
+            }
             specPictures = spec !in listOf("journey", "check", "retry", "full", "reel")
             val kinds = if (spec in listOf("all", "check", "journey", "retry", "full", "reel")) Chapter.entries.map { it.game }.distinct()
                 else spec.split(",").map(GameKind::valueOf)

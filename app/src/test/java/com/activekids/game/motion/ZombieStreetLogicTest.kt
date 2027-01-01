@@ -275,8 +275,8 @@ class ZombieStreetLogicTest {
         val s = ZombieStreetLogic(6000, 1700, 400, 3000, 30000, 1f, Random(17), indoors = true)
         s.advance(5100)
         val heavy = s.walkers.last()
-        assertEquals(StreetEnemy.HEAVY, heavy.enemy)
-        val runner = s.walkers.single { it.enemy == StreetEnemy.RUNNER }
+        assertEquals(StreetRole.HEAVY, heavy.role)
+        val runner = s.walkers.single { it.role == StreetRole.RUNNER }
         assertTrue(runner.travel < s.walkers.first().travel)
         assertFalse(s.supplyBreak)
         for (walker in s.walkers.filter { it != heavy }.sortedBy { it.arrives }) {
@@ -370,7 +370,7 @@ class ZombieStreetLogicTest {
     }
 
     @Test fun oneShotAndOneKickDefeatAHeavyInEitherOrder() {
-        fun heavy() = StreetWalker(0, 0, 0, 0, 5000, enemy = StreetEnemy.HEAVY)
+        fun heavy() = StreetWalker(0, 0, 0, 0, 5000, role = StreetRole.HEAVY)
         val shotFirst = heavy()
         assertEquals(StreetHit.STAGGER, shotFirst.strike(4000, 600))
         assertEquals(StreetHit.DEFEAT, shotFirst.kick(4200, 600, 2, 250))

@@ -7,14 +7,19 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
 
-internal enum class StreetEnemy(val hits: Int) { WALKER(1), HEAVY(2), RUNNER(1) }
-internal enum class StreetHit { MISS, STAGGER, DEFEAT }
+/** Horizontal offset of the shelf openings on the supermarket plate, in game coordinates. */
+internal const val MARKET_AISLE = 555f
+
+internal enum class StreetRole(val hits: Int) { WALKER(1), HEAVY(2), RUNNER(1), SHOPPER(0) }
+internal enum class StreetHit { MISS, STAGGER, DEFEAT, SHOPPER, PROTECTED_SHOPPER }
 internal enum class StreetBonus { HEART, SHIELD }
 internal data class StreetKickContact(val walker: StreetWalker, val hit: StreetHit, val point: Point)
 
-internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, val born: Long, val travel: Long, val indoors: Boolean = false, val enemy: StreetEnemy = StreetEnemy.WALKER, val row: Int = 0,
+internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, val born: Long, val travel: Long, val indoors: Boolean = false, val role: StreetRole = StreetRole.WALKER, val row: Int = 0,
     val leader: StreetWalker? = null,
+    val market: Boolean = false,
 ) {
+    val shopper get() = role == StreetRole.SHOPPER
     private var staggerUntil = born
     private var staggerStart = born
     private var pausedTravelMs = 0L
@@ -26,11 +31,12 @@ internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, v
         private set
     var goneAt = Long.MAX_VALUE
         private set
-    var health = enemy.hits
+    var health = role.hits
         private set
     val arrives get() = born + travel + pausedTravelMs
 
     fun strike(at: Long, stun: Long): StreetHit {
+        check(!shopper)
         shotDamage++
         health--
         if (health == 0) return StreetHit.DEFEAT
@@ -39,10 +45,11 @@ internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, v
     }
 
     fun kick(at: Long, stun: Long, kicksToDefeat: Int, knockbackMs: Long): StreetHit {
+        check(!shopper)
         kickDamage++
         // Work in integer fractions of a shot so mixed attacks add up without rounding away kick damage.
-        val damage = shotDamage * kicksToDefeat + kickDamage * enemy.hits
-        val remaining = (enemy.hits * kicksToDefeat - damage).coerceAtLeast(0)
+        val damage = shotDamage * kicksToDefeat + kickDamage * role.hits
+        val remaining = (role.hits * kicksToDefeat - damage).coerceAtLeast(0)
         health = (remaining + kicksToDefeat - 1) / kicksToDefeat
         if (health == 0) return StreetHit.DEFEAT
 
@@ -87,6 +94,8 @@ internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, v
     private fun laneX(time: Long): Float {
         val z = depth(time)
         val sway = sin((time - born) / 190f) * (4f + 13f * z)
+        // The two side aisles open outside the end caps. All three lead to the checkout.
+        if (market) return StreetAim.CENTER + side * (MARKET_AISLE + 120f * sin(z * Math.PI.toFloat()) - 90f * z) + sway
         val doorwayOffset = if (indoors) 190f * (1f - z * 8f).coerceAtLeast(0f) else 0f
         return StreetAim.CENTER + side * (470f + doorwayOffset + 180f * sin(z * Math.PI.toFloat()) - 150f * z) + sway
     }
@@ -100,17 +109,32 @@ internal data class StreetWalker(val id: Int, val side: Int, val costume: Int, v
         val edge = front.laneX(at) + direction * front.height(at) * (if (indoors) .24f else .35f)
         val correction = ((edge - laneX(at)) * direction).coerceAtLeast(0f) * direction
         val release = (1f - (time - at) / (travel / 8f)).coerceAtLeast(0f)
-        return (base + correction * release).coerceIn(180f, 1740f)
+        val x = base + correction * release
+        if (!market) return x.coerceIn(180f, 1740f)
+        // Keep the peek inside the aisle. Beyond the shelf edge the player would aim at
+        // the next column, which can contain a shopper.
+        val center = StreetAim.CENTER + side * MARKET_AISLE
+        return x.coerceIn(center - MARKET_AISLE / 3, center + MARKET_AISLE / 3)
     }
 
     fun feet(time: Long): Float {
-        val far = if (side == 0) 546f else if (indoors) 716f else 615f
-        return far + (1345f - far) * depth(time)
+        val far = when {
+            market -> if (side == 0) 610f else 690f
+            side == 0 -> 546f
+            indoors -> 716f
+            else -> 615f
+        }
+        return far + ((if (shopper) 1020f else 1345f) - far) * depth(time)
     }
 
     fun height(time: Long): Float {
-        val far = if (side == 0) 68f else if (indoors) 218f else 108f
-        return far + (1228f - far) * depth(time)
+        val far = when {
+            market -> if (side == 0) 174f else 255f
+            side == 0 -> 68f
+            indoors -> 218f
+            else -> 108f
+        }
+        return far + ((if (shopper) 740f else 1228f) - far) * depth(time)
     }
     fun chest(time: Long) = feet(time) - height(time) * 0.60f
 }
@@ -176,6 +200,7 @@ internal class ZombieStreetLogic(
     /** Zombie hits one shield blocks. */
     private val shieldHitsPerPickup: Int = 0,
     private val rooftop: Boolean = false,
+    private val market: Boolean = false,
 ) {
     val walkers = mutableListOf<StreetWalker>()
     val pulses = mutableListOf<StreetPulse>()
@@ -189,6 +214,8 @@ internal class ZombieStreetLogic(
     private var nextSpawn = 0L
     private var nextId = 0
     private var firstSide = 1
+    private var shoppingLane = 0
+    val nextThreat get() = walkers.asSequence().filterNot { it.shopper }.minByOrNull { it.arrives }
     private var wavePosition = 0
     private val visitors = IntArray(6) { it }
     private val leaders = arrayOfNulls<StreetWalker>(3)
@@ -252,6 +279,11 @@ internal class ZombieStreetLogic(
     val shockProgress get() = shockAt?.let { (now - it).toFloat() / staggerMs.coerceAtLeast(1L) } ?: 1f
 
     private fun lane(position: Int, paired: Boolean) = when {
+        // Reserve an aisle for the whole wave. The sight cannot lock through a customer.
+        market -> {
+            val flank = if (position % 2 == 0) firstSide else -firstSide
+            if (flank == shoppingLane) 0 else flank
+        }
         rooftop -> when (position % 3) { 0 -> firstSide; 1 -> -firstSide; else -> 0 }
         paired -> if (position % 2 == 0) firstSide else -firstSide
         position == 0 || position == 5 -> 0
@@ -274,15 +306,30 @@ internal class ZombieStreetLogic(
     fun kick(side: Int?, windowMs: Long, kicksToDefeat: Int, knockbackMs: Long): StreetKickContact? {
         val target = kickTarget(side, windowMs) ?: return null
         val contact = Point(target.x(now), target.chest(now))
-        val hit = target.kick(now, staggerMs, kicksToDefeat, knockbackMs)
+        val hit = if (target.shopper) hitShopper(target)
+            else target.kick(now, staggerMs, kicksToDefeat, knockbackMs)
         if (hit == StreetHit.DEFEAT) defeat(target)
         return StreetKickContact(target, hit, contact)
+    }
+
+    private fun loseHeart(): Boolean {
+        if (!heartsAtRisk || now < protectedUntil) return false
+        impacts++
+        protectedUntil = now + protectionMs
+        return true
+    }
+
+    // A shield blocks an attacker. It cannot be spent on a shopping mistake.
+    private fun hitShopper(target: StreetWalker): StreetHit {
+        target.depart(now)
+        walkers.remove(target)
+        return if (loseHeart()) StreetHit.SHOPPER else StreetHit.PROTECTED_SHOPPER
     }
 
     private fun defeat(target: StreetWalker) {
         target.depart(now)
         walkers.remove(target)
-        if (rooftop && target.enemy == StreetEnemy.HEAVY) {
+        if (rooftop && target.role == StreetRole.HEAVY) {
             shockAt = now
             walkers.forEach { it.stagger(now, staggerMs) }
         }
@@ -329,7 +376,7 @@ internal class ZombieStreetLogic(
                 if (pulse.arrives != now) return@removeAll false
                 val target = pulse.target
                 val hit = if (target != null && target in walkers) {
-                    target.strike(now, staggerMs)
+                    if (target.shopper) hitShopper(target) else target.strike(now, staggerMs)
                 } else StreetHit.MISS
                 if (hit == StreetHit.DEFEAT && target != null) defeat(target)
                 onShot(pulse, hit)
@@ -337,6 +384,10 @@ internal class ZombieStreetLogic(
             }
             walkers.removeAll { walker ->
                 if (walker.arrives != now) return@removeAll false
+                if (walker.shopper) {
+                    walker.depart(now)
+                    return@removeAll true
+                }
                 if (heartsAtRisk && now >= protectedUntil && shieldHits > 0) {
                     // The shield takes the hit instead of a heart.
                     shieldHits--
@@ -344,11 +395,7 @@ internal class ZombieStreetLogic(
                     onBlock(walker)
                     return@removeAll true
                 }
-                val damaged = heartsAtRisk && now >= protectedUntil
-                if (damaged) {
-                    impacts++
-                    protectedUntil = now + protectionMs
-                }
+                val damaged = loseHeart()
                 walker.depart(now)
                 onContact(walker, damaged)
                 true
@@ -361,6 +408,13 @@ internal class ZombieStreetLogic(
                     leaders.fill(null)
                     visitors.shuffle(random)
                     firstSide = if (random.nextBoolean()) -1 else 1
+                    if (market) {
+                        // Rotate the reserved aisle without altering the enemy count, pace or score target.
+                        shoppingLane = if (wave == 1) random.nextInt(-1, 2)
+                            else (shoppingLane + firstSide + 1).mod(3) - 1
+                        walkers += StreetWalker(nextId++, shoppingLane, (wave - 1) % 2, now,
+                            (approachMs / speed).toLong(), role = StreetRole.SHOPPER, market = true)
+                    }
                 }
                 val opening = wave == 1
                 val size = if (opening) minOf(waveSize, 4) else waveSize
@@ -368,33 +422,34 @@ internal class ZombieStreetLogic(
                 val pairedSides = !opening && size == 4
                 val side = lane(position, pairedSides)
                 val row = when {
-                    pairedSides -> position / 2
+                    market || pairedSides -> position / 2
                     position <= 2 -> 0
                     position <= 5 -> 1
                     else -> 2
                 }
-                val enemy = when {
-                    rooftop && position == 0 -> StreetEnemy.HEAVY
-                    rooftop && side == 0 -> StreetEnemy.RUNNER
-                    rooftop -> StreetEnemy.WALKER
-                    position == size - 1 -> StreetEnemy.HEAVY
-                    indoors && position == 1 -> StreetEnemy.RUNNER
-                    else -> StreetEnemy.WALKER
+                val role = when {
+                    rooftop && position == 0 -> StreetRole.HEAVY
+                    rooftop && side == 0 -> StreetRole.RUNNER
+                    rooftop -> StreetRole.WALKER
+                    position == size - 1 -> StreetRole.HEAVY
+                    indoors && position == 1 -> StreetRole.RUNNER
+                    else -> StreetRole.WALKER
                 }
-                val pace = when (enemy) {
-                    StreetEnemy.HEAVY -> .85f
-                    StreetEnemy.RUNNER -> 1.4f
-                    StreetEnemy.WALKER -> 1f
+                val pace = when (role) {
+                    StreetRole.HEAVY -> .85f
+                    StreetRole.RUNNER -> 1.4f
+                    StreetRole.WALKER -> 1f
+                    StreetRole.SHOPPER -> error("Customers have their own aisle")
                 }
                 val travel = (approachMs / (speed * pace)).toLong() + row * intervalMs / 2
                 // Six visitor rows in the street atlas, plus the bellhop and chef in the hall atlas.
                 val costume = when {
                     !indoors && !rooftop -> visitors[position % visitors.size]
-                    enemy == StreetEnemy.RUNNER -> 6
-                    enemy == StreetEnemy.HEAVY -> 7
+                    role == StreetRole.RUNNER -> 6
+                    role == StreetRole.HEAVY -> 7
                     else -> visitors[maxOf(0, position - 1) % visitors.size]
                 }
-                val walker = StreetWalker(nextId++, side, costume, now, travel, indoors, enemy, row, leaders[side + 1])
+                val walker = StreetWalker(nextId++, side, costume, now, travel, indoors, role, row, leaders[side + 1], market)
                 if (row == 0) leaders[side + 1] = walker
                 walkers += walker
                 supplySide = null

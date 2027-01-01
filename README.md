@@ -194,7 +194,7 @@ the game grid starts a fresh run next time. There is no permanent chapter unlock
 
 [The campaign list](app/src/main/java/com/activekids/game/GameCampaign.kt) follows the
 game menu. Trail Dash, Sega Genesis and Taekwondo Dojo keep their own progression.
-The other games have two chapters, except Zombie Street with three. The [scenery
+The other games have two chapters, except Zombie Street with four. The [scenery
 notes](docs/references/chapter-art.md) record the backgrounds and generation prompts.
 
 | Game | New chapter | How to play |
@@ -212,8 +212,15 @@ notes](docs/references/chapter-art.md) record the backgrounds and generation pro
 | Meteor Shield | Fragment Orbit | Guard the red meteor, then move across for the companion crystal. |
 | Duck Pond | Reed Islands | Tag birds traveling in both directions to finish a flock. |
 | Zombie Street | Rooftop Rescue | Clear the street and hotel. On the roof, defeat a heavy to stagger the others. |
+| Zombie Street | Grocery Run | Leave the shoppers with carts and stop hands alone. Point at zombies in the other two aisles. |
 | Magic Piano | Mirror Keys | Play Starlight Steps on a reflected chart. Duets stay on their own halves. If this was the opening song, the encore uses the language's Rain track. |
 | Dawnwing | Twin Suns | Change height and strike again to rescue both hatchlings. |
+
+In Grocery Run, a misdirected shot or close kick costs a heart. A shopper who reaches
+the checkout safely has no effect on the score or hearts. The shield still blocks
+zombies. Heart recovery applies to both kinds of damage. **Grocery warm-up** in the
+Zombie Street settings defaults to zero seconds, so mistakes count from the start.
+A loss on this chapter offers **Retry level 4**.
 
 Install both debug APKs on a test emulator, then run
 `adb shell am instrument -w -e campaign journey com.activekids.test/com.activekids.game.motion.TrailPictureTime`.
@@ -221,7 +228,9 @@ Use `full` for default durations, `check` for all supported player counts in the
 chapters, or `retry` for a stationary player. The probes use generated landmarks and do
 not save scores. On an isolated emulator, `all` keeps stills and `reel` writes six
 seconds of 30 fps game frames per new chapter under the app's cache for review.
-These omit the camera, the shared TV overlay and live audio.
+These omit the camera, the shared TV overlay and live audio. Use `-e campaign market`
+to aim at a customer, check the heart loss and then hit a zombie. `-e campaign market-clip`
+also records 22 seconds of game frames to the app's private cache under `grocery/`.
 
 ## Build and install
 
@@ -339,7 +348,7 @@ playlists. Music volume, effects and coaching remain separate controls.
 
 Each of the 18 games has its own Persian and English recording. Fourteen games alternate
 a song with a dedicated instrumental in the opening round. The follow-up chapters
-add 32 original instrumental tracks, including a four-piece riding playlist.
+add 34 original instrumental tracks, including a four-piece riding playlist.
 Trail Dash and Dawnwing use the current stage’s score. Freeze Dance pauses the track
 on each freeze. Magic Piano follows the selected song and switches charts for the encore. Only Sky Relay uses the new songs in the Sega player. Imported
 cartridges keep their audio.

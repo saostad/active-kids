@@ -194,6 +194,8 @@ class SoundFx(context: Context, private val notices: NoticeCenter) {
         METEOR_SHIELD_SUITE2(R.raw.music_kids_meteor_shield_suite2, "Solar Array"),
         DUCK_POND_SUITE2(R.raw.music_kids_duck_pond_suite2, "Salt Marsh"),
         ZOMBIE_STREET_SUITE3(R.raw.music_kids_zombie_street_suite3, "Escape Ladder"),
+        ZOMBIE_STREET_SUITE4(R.raw.music_kids_zombie_street_suite4, "Aisle Patrol"),
+        ZOMBIE_STREET_SUITE5(R.raw.music_kids_zombie_street_suite5, "Checkout Dash"),
         HORSE_JUMP_SUITE4(R.raw.music_kids_horse_jump_suite4, "Horizon Derby"),
         SONG_BUBBLE_POP_FA(R.raw.music_kids_bubble_pop_fa, "جشن زیر آب", AppLanguage.PERSIAN),
         SONG_BUBBLE_POP_EN(R.raw.music_kids_bubble_pop_en, "Bubble Band", AppLanguage.ENGLISH),

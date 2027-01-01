@@ -29,6 +29,7 @@ internal enum class Chapter(val game: GameKind, private val en: String, private 
     ISLANDS(GameKind.DUCK_POND, "Reed Islands", "جزیره‌های نی‌زار"),
     HALL(GameKind.ZOMBIE_STREET, "Inside the hotel", "داخل ساختمان"),
     ROOF(GameKind.ZOMBIE_STREET, "Rooftop Rescue", "نجات روی بام"),
+    MARKET(GameKind.ZOMBIE_STREET, "Grocery Run", "سوپرمارکت"),
     ENCORE(GameKind.MAGIC_PIANO, "Mirror Keys", "کلیدهای آینه‌ای"),
     TWINS(GameKind.DAWNWING, "Twin Suns", "دو خورشید");
 
@@ -37,6 +38,7 @@ internal enum class Chapter(val game: GameKind, private val en: String, private 
         BRIDGE -> R.drawable.chapter_bridge
         PAIRS -> R.drawable.chapter_pairs
         ROOF -> R.drawable.chapter_roof
+        MARKET -> R.drawable.chapter_market
         ORCHARD -> R.drawable.chapter_orchard
         CROSSES -> R.drawable.chapter_crosses
         WIND -> R.drawable.chapter_wind

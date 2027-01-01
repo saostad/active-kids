@@ -76,7 +76,7 @@ class ChapterMechanicsTest {
         assertEquals(illustrated.size, illustrated.map { checkNotNull(it.scene) }.distinct().size)
         for (kind in GameKind.entries - excluded) {
             val route = Chapter.afterFirst(kind)
-            if (kind == GameKind.ZOMBIE_STREET) assertEquals(listOf(Chapter.HALL, Chapter.ROOF), route)
+            if (kind == GameKind.ZOMBIE_STREET) assertEquals(listOf(Chapter.HALL, Chapter.ROOF, Chapter.MARKET), route)
             else assertEquals(1, route.size)
             for (chapter in route) {
                 if (chapter == Chapter.ENCORE) assertNotNull(PianoSong.STARLIGHT.audioAssetPath)
@@ -160,7 +160,7 @@ class ChapterMechanicsTest {
         roof.advance(3450)
         val heavy = roof.walkers.first()
         val others = roof.walkers.drop(1)
-        assertEquals(StreetEnemy.HEAVY, heavy.enemy)
+        assertEquals(StreetRole.HEAVY, heavy.role)
         assertEquals(2, others.size)
         val previous = others.map { it.arrives }
         repeat(2) {

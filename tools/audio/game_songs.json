@@ -1217,6 +1217,26 @@
           "duration": 60.32,
           "style": "Light spooky slapstick action with theremin melody, nimble cartoon strings, funky electric bass, orchestral brass stabs, uplifting ending after a dramatic drum fill.",
           "requestedBpm": 125
+        },
+        "suite4": {
+          "title": "Aisle Patrol",
+          "model": "flash",
+          "seed": 337881,
+          "wav": "Chapters/flash/grocery_1/music.wav",
+          "sourceSha256": "cadcb355896332ec579d37c4843b8f33cad9d60838dece29d03814cce225a3ad",
+          "duration": 63.8,
+          "style": "Bright comic detective music for a playful grocery store chase. A syncopated pizzicato string hook and a lively clean electric bass, brief vibraphone notes like a cash register, brush drums, clarinet and cheeky muted brass. Forward motion, never ominous, instrumental only, no voices or actual shop sounds.",
+          "requestedBpm": 120
+        },
+        "suite5": {
+          "title": "Checkout Dash",
+          "model": "flash",
+          "seed": 337907,
+          "wav": "Chapters/flash/grocery_2/music.wav",
+          "sourceSha256": "348f951d45a01c13e4ec0ea85405922162e11ba4ddce93092ba24fd6ebd26862",
+          "duration": 60.08,
+          "style": "Upbeat funk caper, electric piano stabs over a tight walking bass, marimba and crisp drums. Sparkling glockenspiel answers the bouncing bass clarinet and surf guitar. A playful race through a night market with a joyful finish. Instrumental only, no voices.",
+          "requestedBpm": 126
         }
       }
     },

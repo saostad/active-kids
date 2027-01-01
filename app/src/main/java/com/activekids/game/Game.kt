@@ -305,7 +305,7 @@ enum class GameKind(
                 PENGUIN_PARADE -> PenguinParadeGame(tuned, sound, context, chapter == Chapter.CHANNEL)
                 DAWNWING -> DawnwingGame(tuned, sound, context, chapter == Chapter.TWINS)
                 METEOR_SHIELD -> MeteorShieldGame(tuned, sound, context, chapter == Chapter.ORBIT)
-                ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, indoors = chapter == Chapter.HALL, rooftop = chapter == Chapter.ROOF)
+                ZOMBIE_STREET -> com.activekids.game.motion.ZombieStreetGame(tuned, sound, context, chapter)
                 DUCK_POND -> com.activekids.game.motion.DuckPondGame(tuned, sound, context, chapter == Chapter.ISLANDS)
                 MAGIC_PIANO -> MagicPianoGame(tuned, sound, track, pianoSpeedLevel, playableMs, context, chapter == Chapter.ENCORE)
                 TAEKWONDO_DOJO, RETRO_SONIC -> error("Handled above")
@@ -313,6 +313,8 @@ enum class GameKind(
             val number = if (chapter == null) 1 else route.indexOf(chapter) + 2
             val rules = when (chapter) {
                 Chapter.HALL, Chapter.ROOF -> limitedRound.copy(playFullRound = true)
+                Chapter.MARKET -> limitedRound.copy(playFullRound = true,
+                    hazardPracticeSeconds = limitedRound.zombieMarketPracticeSeconds)
                 Chapter.ENCORE -> limitedRound.copy(pianoSong = checkNotNull(track.builtIn))
                 else -> limitedRound
             }
