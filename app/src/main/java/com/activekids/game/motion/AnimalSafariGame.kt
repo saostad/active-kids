@@ -26,13 +26,15 @@ internal class AnimalSafariGame(
     settings: AppSettings,
     sound: SoundFx,
     context: Context? = null,
+    private val pairs: Boolean = false,
 ) : TimedMotionGame(settings.copy(maxPlayers = minOf(settings.maxPlayers, 4)), sound) {
     override val kind = GameKind.ANIMAL_SAFARI
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val feverPillLabel: String? = null
     override val countdownCaption
-        get() = tr(
+        get() = if (pairs) tr("Copy both animals in order for double points", "حرکت هر دو حیوان را به‌ترتیب انجام بده")
+        else tr(
             "Copy the animal’s move for a photo.",
             "حرکت حیوان را تقلید کن تا عکس بگیریم!",
         )
@@ -42,7 +44,7 @@ internal class AnimalSafariGame(
     /** Fruit Punch-style warm dusk wash over the camera picture, so the skeleton reads against a bright room. */
     private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x120A04, topAlpha = 0x30, bottomAlpha = 0x80, edgeAlpha = 0x90)
     private val playerCount = minOf(settings.maxPlayers, 4).coerceAtLeast(1)
-    private val logic = AnimalSafariLogic(playerCount, settings.difficultyFor(GameKind.ANIMAL_SAFARI), settings)
+    private val logic = AnimalSafariLogic(playerCount, settings.difficultyFor(GameKind.ANIMAL_SAFARI), settings, pairs = pairs)
 
     private var soundedCard = -1
     private var hasStartedPlay = false
@@ -174,6 +176,16 @@ internal class AnimalSafariGame(
             translate(0f, -68f)
             drawSafariTargetCard(this)
         }
+        logic.partner?.let { buddy ->
+            val x = if (logic.answering) 482f else 1438f
+            ArcadeArt.drawGlassPill(canvas, x - 64, 115f, x + 64, 265f, 28f, 0xEB142341.toInt(), buddy.color, 3f)
+            val sprite = assets.spriteFor(buddy)
+            if (sprite != null) {
+                spriteRect.set(x - 50, 122f, x + 50, 222f)
+                canvas.drawBitmap(sprite, null, spriteRect, bitmapPaint)
+            } else drawDisplayText(canvas, buddy.emoji, x, 200f, 70f, Color.WHITE)
+            drawDisplayText(canvas, if (logic.answering) "1 →" else "→ 2", x, 248f, 31f, Color.WHITE)
+        }
         drawPlayerHoldAuras(canvas)
         drawBottomSafariAlbum(canvas)
     }
@@ -186,6 +198,17 @@ internal class AnimalSafariGame(
             bitmapPaint.alpha = 255
         }
         stage.shade(canvas)
+        if (pairs) {
+            paint.color = 0x66071652
+            canvas.drawRect(0f, 0f, GameSpace.WIDTH, GameSpace.HEIGHT, paint)
+            paint.color = 0xFFFDEAC2.toInt()
+            canvas.drawCircle(202f, 202f, 66f, paint)
+            for (i in 1..42) {
+                val glow = .5f + .5f * sin(playTimeMs * .003f + i)
+                paint.color = Color.argb((glow * 200).toInt(), 215, 255, 87)
+                canvas.drawCircle(i * 377f % GameSpace.WIDTH, 720f + 135f * sin(i * 1.8f + glow), 5f * glow, paint)
+            }
+        }
         // Sunlit pollen drifts across the distant valley on the simulation clock.
         for (i in 0..21) {
             val t = (playTimeMs * .00012f + i * .137f) % 1f

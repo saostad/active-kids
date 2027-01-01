@@ -14,6 +14,11 @@ internal enum class Chapter(val game: GameKind, private val en: String, private 
     SWITCHBACK(GameKind.COASTER_RUSH, "Switchback", "پیچ برگشتی"),
     ORCHARD(GameKind.FRUIT_NINJA, "Golden Blades", "تیغه‌های طلایی"),
     CROSSES(GameKind.SOCCER_GOALIE, "Crossfire", "شوت از کناره‌ها"),
+    BRIDGE(GameKind.FLOOR_IS_LAVA, "Icebound Basalt", "پل یخی روی گدازه"),
+    WIND(GameKind.BALLOON_VOLLEY, "Trade Winds", "باد ساحلی"),
+    PAIRS(GameKind.ANIMAL_SAFARI, "Moonlit Pairs", "جفت‌های مهتابی"),
+    SPOTLIGHT(GameKind.FREEZE_DANCE, "Spotlight", "رقص زیر نور"),
+    CHANNEL(GameKind.PENGUIN_PARADE, "Flying Fish", "ماهی پرنده"),
     HALL(GameKind.ZOMBIE_STREET, "Inside the hotel", "داخل ساختمان");
 
     val title get() = tr(en, fa)

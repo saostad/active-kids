@@ -57,6 +57,7 @@ internal class FloorIsLavaLogic(
     private val impactMs: Long = AppSettings().lavaRiseMs.toLong(),
     private val motionTuning: BodyMotionTuning = DEFAULT_BODY_MOTION_TUNING,
     private val jumpMs: Long = (AppSettings().runnerJumpSeconds * 1000).toLong(),
+    private val bridge: Boolean = false,
 ) {
     private val safeMs: Long = when (difficulty) {
         GameDifficulty.EASY -> 3_400L
@@ -109,6 +110,8 @@ internal class FloorIsLavaLogic(
     var phase = LavaPhase.SAFE
         private set
     var dangerIndices: Set<Int> = emptySet()
+        private set
+    var cooledStone: Int? = null
         private set
     var gemStoneIndex: Int? = 2
         private set
@@ -230,7 +233,8 @@ internal class FloorIsLavaLogic(
             when (phase) {
                 LavaPhase.SAFE -> {
                     phase = LavaPhase.WARNING
-                    dangerIndices = chooseDangerStones(eruptionCount)
+                    val route = chooseDangerStones(eruptionCount)
+                    dangerIndices = if (bridge) route - setOfNotNull(cooledStone) else route
                     val firstDangerX = dangerIndices.firstOrNull()?.let { stoneXs[it] } ?: 960f
                     _events += LavaEvent(LavaEventType.PHASE_WARNING, 0, firstDangerX, 830f)
                 }
@@ -243,6 +247,7 @@ internal class FloorIsLavaLogic(
                 }
                 LavaPhase.ERUPTION -> {
                     phase = LavaPhase.SAFE
+                    cooledStone = null
                     returning = dangerIndices
                     dangerIndices = emptySet()
                     val trail = if (playerCount == 3) TRIO_TREASURES else TREASURES
@@ -277,6 +282,7 @@ internal class FloorIsLavaLogic(
             for (slot in 0 until count) {
                 if (!poses.containsKey(slot)) continue
                 if ((eruptionCount == 0 || activeStep[slot]) && abs(playerX[slot] - gx) <= stoneHalfW) {
+                    if (bridge) cooledStone = activeGemIdx
                     gemStoneIndex = null
                     gained[slot] += tier.points
                     _events += LavaEvent(
@@ -377,6 +383,13 @@ internal class FloorIsLavaLogic(
     }
 
     private fun chooseDangerStones(waveIndex: Int): Set<Int> {
+        // Each player retains an escape. Collecting a gem makes that island a second safe landing.
+        if (bridge) {
+            val risky = cooledStone ?: gemStoneIndex
+            if (risky != null) return stoneXs.indices.filterTo(linkedSetOf()) {
+                if (playerCount != 3 && it == 2) true else it % 2 == risky % 2
+            }
+        }
         if (playerCount == 3) {
             val route = TRIO_ROUTES[waveIndex % TRIO_ROUTES.size]
             return setOf(route[0], 2 + route[1], 4 + route[2])

@@ -34,12 +34,14 @@ internal class FloorIsLavaGame(
     settings: AppSettings,
     sound: SoundFx,
     context: Context? = null,
+    private val bridge: Boolean = false,
 ) : TimedMotionGame(settings.copy(maxPlayers = minOf(settings.maxPlayers, 3)), sound), HeartRecoveryGame {
     override val kind = GameKind.FLOOR_IS_LAVA
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val countdownCaption
-        get() = tr(
+        get() = if (bridge) tr("Take a gem to cool its rock", "جواهر را بگیر تا سنگش خنک بماند")
+        else tr(
             "Step onto green rocks before the lava rises.",
             "پیش از بالا آمدن گدازه روی سنگ‌های سبز برو!",
         )
@@ -51,6 +53,7 @@ internal class FloorIsLavaGame(
     private val playerCount = minOf(settings.maxPlayers, 3).coerceAtLeast(1)
     private val logic = FloorIsLavaLogic(
         playerCount = playerCount,
+        bridge = bridge,
         impactMs = settings.lavaRiseMs.toLong(),
         motionTuning = settings.bodyMotionTuning,
         jumpMs = (settings.runnerJumpSeconds * 1000).toLong(),
@@ -393,6 +396,18 @@ internal class FloorIsLavaGame(
     }
 
     private fun drawHoveringGem(canvas: Canvas) {
+        logic.cooledStone?.let { i ->
+            val cx = logic.stoneXs[i]
+            val half = logic.stoneHalfW
+            paint.color = 0x603CE5FF
+            canvas.drawOval(cx - half, 785f, cx + half, 871f, paint)
+            for (j in 0..12) {
+                val t = (playTimeMs / 1400f + j / 13f) % 1f
+                paint.color = Color.argb(((1f - t) * 210).toInt(), 136, 251, 255)
+                canvas.drawCircle(cx + half * sin(j * 2.4f + t), 835f - 160f * t, 3f + t * 5f, paint)
+            }
+            ArcadeArt.drawOutlinedText(canvas, "❄", cx, 783f, 72f, 0xFF87FAFF.toInt())
+        }
         val gIdx = logic.gemStoneIndex ?: return
         if (logic.phase != LavaPhase.SAFE || logic.stoneSink[gIdx] > 0f) return
         val gx = logic.stoneXs[gIdx]

@@ -246,6 +246,26 @@
           "duration": 76.04,
           "style": "Cinematic mounted sports, powerful galloping acoustic strings and western guitar, bouncing snares and lush string quartet surging over the fences, rolling kick.",
           "requestedBpm": 124
+        },
+        "suite2": {
+          "title": "River Crossing",
+          "model": "flash",
+          "seed": 64357,
+          "wav": "Chapters/flash/suite_horse_jump_15/music.wav",
+          "sourceSha256": "d8d402132e16510da65494ffdf6bece3150a164f6ddf768ca9d5063c1d0c1ec9",
+          "duration": 80.16,
+          "style": "A galloping folk rock victory lap. Bold acoustic guitars, lively fiddle, heroic soaring French horns, snare and timpani pulse, leaping rhythm in a bright major key.",
+          "requestedBpm": 119
+        },
+        "suite3": {
+          "title": "Riders at Dusk",
+          "model": "flash",
+          "seed": 64446,
+          "wav": "Chapters/flash/suite_horse_jump_16/music.wav",
+          "sourceSha256": "cba067eaa17baf4dfd5f00ba162acb062bae23a2495b9b2c6bdc314171cc4812",
+          "duration": 75.0,
+          "style": "Western ride overture, jaunty harmonica, warm twangy electric guitar in harmony, walking bass, galloping toms and a triumphant orchestral ending.",
+          "requestedBpm": 128
         }
       }
     },
@@ -290,6 +310,26 @@
             "Every beat, a brand new hue",
             "Even my shadow is dancing too"
           ]
+        },
+        "suite1": {
+          "title": "Statue Club",
+          "model": "flash",
+          "seed": 63823,
+          "wav": "Chapters/flash/suite_freeze_dance_9/music.wav",
+          "sourceSha256": "3362619d8b6a08511903248b508937660875682baed27feac8d9ce999223e2b0",
+          "duration": 63.0,
+          "style": "Energetic crisp French disco house, constant four on the floor, claps, funky clean bass, glossy string syncopation, lively repeating synth riff with no gaps or stops.",
+          "requestedBpm": 122
+        },
+        "suite2": {
+          "title": "Flash Step",
+          "model": "flash",
+          "seed": 64802,
+          "wav": "Chapters/flash/suite_freeze_dance_20/music.wav",
+          "sourceSha256": "4bbb2f1ff7f11b979f1daf2236706e48f5ae5461a3b5ac754404fd516f9b4082",
+          "duration": 60.8,
+          "style": "Energetic electro swing with bright brass chops, catchy filtered piano, dancefloor drums with a steady continuous beat for freeze dance.",
+          "requestedBpm": 126
         }
       }
     },
@@ -450,6 +490,16 @@
           "duration": 53.0,
           "style": "Kinetic drum and bass, bending synth brass, breakbeats and racing elastic bass. Left and right call and answer leads, one weightless drop then a fast finish.",
           "requestedBpm": 144
+        },
+        "suite2": {
+          "title": "Overbank",
+          "model": "flash",
+          "seed": 64535,
+          "wav": "Chapters/flash/suite_coaster_rush_17/music.wav",
+          "sourceSha256": "2695fe392a7cd242800e4d29a96b1bc28d7e8fb49ed3d87e83fb671b109ebeeb",
+          "duration": 54.0,
+          "style": "Upbeat racing game electronic rock track, rhythmic guitar and clean drums, buoyant melodic synth fanfare, rushing arpeggios and joyful key change.",
+          "requestedBpm": 142
         }
       }
     },
@@ -629,6 +679,16 @@
           "sourceSha256": "915f6f80e3ef5dc17437b4f385924e163cd82099fd088fad714adaeda197ab92",
           "duration": 41.76,
           "style": "Electro swing with a skipping clarinet melody, chunky brass accents, pizzicato strings, a low swinging bass, playful tension."
+        },
+        "suite1": {
+          "title": "Basalt Steps",
+          "model": "flash",
+          "seed": 63556,
+          "wav": "Chapters/flash/suite_floor_is_lava_6/music.wav",
+          "sourceSha256": "6a4baec5c6732582b6584b719cfdc51414a69dacd24ecdefe3d2b690e8af1ec8",
+          "duration": 60.04,
+          "style": "Percussive volcanic adventure, deep hand drums, rhythmic bass clarinet, plucked strings, hopping pitched wooden percussion, cinematic string ostinato and a hopeful rising theme.",
+          "requestedBpm": 126
         }
       }
     },
@@ -682,6 +742,16 @@
           "sourceSha256": "950a388a7c2108641fbb5918a4de5032e420eb922f27263a3a61ac1f8ee57583",
           "duration": 52.0,
           "style": "Sunshine dub reggae, a clean offbeat guitar, soft organ, airy melodica solo, warm bass and gentle conga responses."
+        },
+        "suite1": {
+          "title": "Trade Winds",
+          "model": "flash",
+          "seed": 63645,
+          "wav": "Chapters/flash/suite_balloon_volley_7/music.wav",
+          "sourceSha256": "b0bc384e356eb34ae5aac4d194ce3eef212a8a6a9d9e6c556b41f89464984068",
+          "duration": 68.68,
+          "style": "Breezy surf guitar beach funk, warm drums, dancing slap bass and syncopated electric piano, tubular bells and a sustained soaring melodic hook.",
+          "requestedBpm": 112
         }
       }
     },
@@ -735,6 +805,16 @@
           "sourceSha256": "97a8ce56823e95c8e56a6ac0df0f8738f23529f59f3e4c07c9f8dd719d7036da",
           "duration": 49.72,
           "style": "Interlocking marimba and hollow wooden percussion under an adventurous flute melody, layered kalimba ostinato and strings. Through a rainforest."
+        },
+        "suite1": {
+          "title": "Night Expedition",
+          "model": "flash",
+          "seed": 63734,
+          "wav": "Chapters/flash/suite_animal_safari_8/music.wav",
+          "sourceSha256": "4c0438fc9d8899e5075b36af005c2f62edf8e73fc9e23ff123b8122f33bb6caa",
+          "duration": 70.68,
+          "style": "Moonlit nature expedition, lilting African highlife guitars and kalimba, shakers, resonant marimba and flutes calling back in pairs, curious and lively.",
+          "requestedBpm": 108
         }
       }
     },
@@ -788,6 +868,16 @@
           "sourceSha256": "9428ac93b25d88b38e2b0af7efdc53fe4067548373fbd6b9329039d4c79c43eb",
           "duration": 43.0,
           "style": "Light big band swing, walking acoustic bass, cheeky clarinet tune answered by vibraphone, brush drums and warm horn section."
+        },
+        "suite1": {
+          "title": "Ice Channel",
+          "model": "flash",
+          "seed": 63912,
+          "wav": "Chapters/flash/suite_penguin_parade_10/music.wav",
+          "sourceSha256": "465cd4349af6918423ebfd182f29ec5e9e6a6ccca448795a4271f4c3c538a8ad",
+          "duration": 60.0,
+          "style": "Sparkling Celtic reel with skimming fiddle, high ice bells and rhythmic acoustic guitar, driving bodhran, warm bass and a playful accordion answering lead.",
+          "requestedBpm": 128
         }
       }
     },

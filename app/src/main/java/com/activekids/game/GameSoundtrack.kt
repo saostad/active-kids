@@ -48,9 +48,14 @@ internal fun GameKind.levelScore(settings: AppSettings, instrumental: Music): Li
  * and the piano chart in charge of their own transport. */
 private val chapterMusic = mapOf(
     Chapter.PEARLS to listOf(Music.BUBBLE_POP_SUITE1),
-    Chapter.FLAGS to listOf(Music.HORSE_JUMP_SUITE1),
-    Chapter.SWITCHBACK to listOf(Music.COASTER_RUSH_SUITE1),
+    Chapter.FLAGS to listOf(Music.HORSE_JUMP_SUITE1, Music.HORSE_JUMP_SUITE2, Music.HORSE_JUMP_SUITE3),
+    Chapter.SWITCHBACK to listOf(Music.COASTER_RUSH_SUITE1, Music.COASTER_RUSH_SUITE2),
     Chapter.ORCHARD to listOf(Music.FRUIT_NINJA_SUITE1),
+    Chapter.BRIDGE to listOf(Music.FLOOR_IS_LAVA_SUITE1),
+    Chapter.WIND to listOf(Music.BALLOON_VOLLEY_SUITE1),
+    Chapter.PAIRS to listOf(Music.ANIMAL_SAFARI_SUITE1),
+    Chapter.SPOTLIGHT to listOf(Music.FREEZE_DANCE_SUITE1, Music.FREEZE_DANCE_SUITE2),
+    Chapter.CHANNEL to listOf(Music.PENGUIN_PARADE_SUITE1),
     Chapter.CROSSES to listOf(Music.SOCCER_GOALIE_SUITE1),
 )
 
@@ -59,7 +64,7 @@ internal val Chapter.instrumentals get() = chapterMusic[this]
 /** Keep the start and finish gates. Stage changes and dance breaks are owned by the corresponding games. */
 internal fun Game.roundPlaylist(settings: AppSettings): List<Music> = when {
     !musicActive -> emptyList()
-    this is GameCampaign && chapter?.instrumentals != null &&
+    this is GameCampaign && kind != GameKind.FREEZE_DANCE && chapter?.instrumentals != null &&
         settings.soundtrack != com.activekids.settings.Soundtrack.CLASSIC -> checkNotNull(chapter?.instrumentals)
     kind == GameKind.TRAIL_DASH || kind == GameKind.DAWNWING || kind == GameKind.FREEZE_DANCE -> currentMusicPlaylist
     else -> kind.songs(settings) ?: currentMusicPlaylist

@@ -90,6 +90,7 @@ internal class AnimalSafariLogic(
     difficulty: GameDifficulty = GameDifficulty.MEDIUM,
     settings: AppSettings = AppSettings(),
     private val random: Random = Random.Default,
+    private val pairs: Boolean = false,
 ) {
     private val holdRequiredMs: Long = when (difficulty) {
         GameDifficulty.EASY -> 700L
@@ -139,6 +140,9 @@ internal class AnimalSafariLogic(
     var cardNumber = 0
         private set
     val currentAnimal: SafariAnimal get() = deck[animalIndex]
+    val partner get() = if (pairs) deck[animalIndex xor 1] else null
+    val answering get() = pairs && animalIndex % 2 == 1
+    private val firstPhoto = BooleanArray(4)
     val stampPage: List<SafariAnimal>
         get() {
             val first = animalIndex / STAMPS_PER_PAGE * STAMPS_PER_PAGE
@@ -241,7 +245,7 @@ internal class AnimalSafariLogic(
                     val personal = ++consecutive[slot]
                     streak = consecutive.max()
                     bestStreak = maxOf(bestStreak, streak)
-                    val pts = 2 + if (personal >= 4) 1 else 0
+                    val pts = (2 + if (personal >= 4) 1 else 0) * if (answering && firstPhoto[slot]) 2 else 1
                     gained[slot] += pts
                     _events += SafariEvent(SafariEventType.ANIMAL_MASTERED, slot, animal, points = pts, streak = personal)
                     if (firstStamp) {
@@ -279,6 +283,7 @@ internal class AnimalSafariLogic(
             _masteredAnimals.clear()
             albumFinished = false
         }
+        if (pairs && !answering) completedThisCard.copyInto(firstPhoto)
         val previous = currentAnimal
         animalIndex++
         if (animalIndex == deck.size) {

@@ -98,8 +98,14 @@ internal class BalloonVolleyLogic(
     private val maxPlayers: Int = 2,
     private val difficulty: GameDifficulty = GameDifficulty.MEDIUM,
     settings: AppSettings = AppSettings(),
+    private val tradeWinds: Boolean = false,
 ) {
     // The margin measures the gap from the top edge to the surface of the ball.
+    // High lobs catch the breeze. Reversing at serve keeps it predictable for both sides.
+    val windDirection get() = if (!tradeWinds) 0 else if (ball.id % 2 == 0) -1 else 1
+    private val flightSeconds = settings.volleyAirTimeSeconds
+    fun windAt(y: Float) = windDirection * (NET_TOP_Y - y).coerceAtLeast(0f) /
+        (flightSeconds * flightSeconds)
     val ceilingY = GameSpace.HEIGHT * settings.volleyTopMarginPercent / 100f
     private val airScale = (3.4f / settings.volleyAirTimeSeconds.coerceIn(2f, 5f)).coerceIn(0.68f, 1.7f)
     val gravityPx: Float = when (difficulty) {
@@ -603,7 +609,7 @@ internal class BalloonVolleyLogic(
         val speed = hypot(vx, vy)
         val drag = AIR_LIN_DRAG + AIR_QUAD_DRAG * speed
         val omegaRad = omegaDeg * (PI.toFloat() / 180f)
-        val ax = -vx * drag - vy * omegaRad * MAGNUS_COEFF
+        val ax = -vx * drag - vy * omegaRad * MAGNUS_COEFF + windAt(state.y)
         val ay = gravityPx - vy * drag + vx * omegaRad * MAGNUS_COEFF
 
         // Semi-implicit Euler integration (symplectic: stable energy conservation).

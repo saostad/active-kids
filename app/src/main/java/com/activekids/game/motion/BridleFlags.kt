@@ -3,6 +3,7 @@ package com.activekids.game.motion
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import androidx.core.graphics.withTranslation
 import com.activekids.game.ArcadeArt
 import com.activekids.game.GameSpace
 import kotlin.math.sin
@@ -48,30 +49,29 @@ internal class BridleFlags(fences: List<HorseFence>, private val cueMs: Long) {
         val dir = side ?: return
         val size = .56f + progress * .7f
         val curl = sin(progress * 19f) * 16f
-        val count = canvas.save()
-        canvas.translate(x, y)
-        canvas.scale(-dir * size, size)
-        paint.color = 0xFF312025.toInt()
-        paint.strokeWidth = 13f
-        canvas.drawLine(-75f, -101f, -75f, 147f, paint)
-        paint.color = 0xFFFFD559.toInt()
-        paint.strokeWidth = 6f
-        canvas.drawLine(-75f, -101f, -75f, 147f, paint)
-        canvas.drawCircle(-75f, -104f, 10f, paint)
-        cloth.rewind()
-        cloth.moveTo(-71f, -92f)
-        cloth.cubicTo(-16f, -116f + curl, 42f, -55f, 110f, -92f - curl)
-        cloth.lineTo(79f, -23f)
-        cloth.lineTo(110f, 42f - curl)
-        cloth.cubicTo(39f, 74f, -13f, 13f + curl, -71f, 40f)
-        cloth.close()
-        paint.color = 0xFF032844.toInt()
-        canvas.drawPath(cloth, paint)
-        paint.style = Paint.Style.STROKE
-        paint.color = 0xFFFFCE43.toInt()
-        canvas.drawPath(cloth, paint)
-        paint.style = Paint.Style.FILL
-        ArcadeArt.drawOutlinedText(canvas, "↑", 0f, 6f, 85f, 0xFFFFEF91.toInt())
-        canvas.restoreToCount(count)
+        canvas.withTranslation(x, y) {
+            canvas.scale(-dir * size, size)
+            paint.color = 0xFF312025.toInt()
+            paint.strokeWidth = 13f
+            canvas.drawLine(-75f, -101f, -75f, 147f, paint)
+            paint.color = 0xFFFFD559.toInt()
+            paint.strokeWidth = 6f
+            canvas.drawLine(-75f, -101f, -75f, 147f, paint)
+            canvas.drawCircle(-75f, -104f, 10f, paint)
+            cloth.rewind()
+            cloth.moveTo(-71f, -92f)
+            cloth.cubicTo(-16f, -116f + curl, 42f, -55f, 110f, -92f - curl)
+            cloth.lineTo(79f, -23f)
+            cloth.lineTo(110f, 42f - curl)
+            cloth.cubicTo(39f, 74f, -13f, 13f + curl, -71f, 40f)
+            cloth.close()
+            paint.color = 0xFF032844.toInt()
+            canvas.drawPath(cloth, paint)
+            paint.style = Paint.Style.STROKE
+            paint.color = 0xFFFFCE43.toInt()
+            canvas.drawPath(cloth, paint)
+            paint.style = Paint.Style.FILL
+            ArcadeArt.drawOutlinedText(canvas, "↑", 0f, 6f, 85f, 0xFFFFEF91.toInt())
+        }
     }
 }

@@ -20,6 +20,7 @@ import com.activekids.game.GameSpace
 import com.activekids.game.Palette
 import com.activekids.game.ParticleStyle
 import com.activekids.game.songs
+import com.activekids.game.instrumentals
 import com.activekids.i18n.AppLocale
 import com.activekids.i18n.tr
 import com.activekids.settings.AppSettings
@@ -62,7 +63,10 @@ internal enum class DanceFinish(val left: Point, val right: Point) {
     FREE(Point(-.76f, .32f), Point(.76f, .32f)),
     STAR(Point(-1.02f, -.15f), Point(1.02f, -.15f)),
     WAVE(Point(-.72f, -.70f), Point(.72f, .62f)),
-    CROWN(Point(-.44f, -.86f), Point(.44f, -.86f));
+    CROWN(Point(-.44f, -.86f), Point(.44f, -.86f)),
+    LIGHTNING(Point(-1f, .36f), Point(.70f, -.83f)),
+    WINGS(Point(-.98f, -.58f), Point(.98f, -.58f)),
+    BOW(Point(-1.10f, .02f), Point(.39f, .45f));
 
     fun matches(pose: MotionPose, tolerance: Float): Boolean {
         if (this == FREE) return true
@@ -83,6 +87,7 @@ internal class FreezeDanceLogic(
     private val reactionMs: Long = 0L,
     private val spikeMs: Long = 100L,
     private val moveFraction: Float = AppSettings().danceMovePercent / 100f,
+    private val spotlight: Boolean = false,
 ) {
     private val eligible = mutableMapOf<Int, MotionPose>()
     private val lastVisible = mutableMapOf<Int, Pair<Long, MotionPose>>()
@@ -91,7 +96,10 @@ internal class FreezeDanceLogic(
     private val superFreezeSlots = mutableSetOf<Int>()
     private val charged = mutableSetOf<Int>()
     private val danced = mutableSetOf<Int>()
-    val finish get() = DanceFinish.entries[freezeIndex % DanceFinish.entries.size]
+    private val choreography = if (spotlight) listOf(DanceFinish.WINGS, DanceFinish.LIGHTNING,
+        DanceFinish.BOW, DanceFinish.CROWN, DanceFinish.WAVE, DanceFinish.STAR)
+        else listOf(DanceFinish.FREE, DanceFinish.STAR, DanceFinish.WAVE, DanceFinish.CROWN)
+    val finish get() = choreography[freezeIndex % choreography.size]
     val phaseTime get() = elapsed
     val dancedMs get() = freezeIndex * danceMs + if (freezing) danceMs else elapsed
 
@@ -235,6 +243,8 @@ internal class FreezeDanceLogic(
 
 /** Tempo of each dance recording, including both vocal arrangements. */
 internal fun danceTempo(track: SoundFx.Music): Int = when (track) {
+    SoundFx.Music.FREEZE_DANCE_SUITE1 -> 122
+    SoundFx.Music.FREEZE_DANCE_SUITE2 -> 126
     SoundFx.Music.DANCE_DISCO -> 122
     SoundFx.Music.DANCE_POP -> 128
     SoundFx.Music.DANCE_TROPICAL -> 114
@@ -263,11 +273,12 @@ private object DanceStageArt {
     }
 }
 
-internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx, context: Context? = null) :
+internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx, context: Context? = null, private val spotlight: Boolean = false) :
     TimedMotionGame(settings, sound) {
     override val kind = GameKind.FREEZE_DANCE
     override val countdownCaption
-        get() = tr(
+        get() = if (spotlight) tr("Dance, then freeze in the spotlight pose", "برقص و با ژست روی تابلو بی‌حرکت شو")
+        else tr(
             "Move to the music. Freeze when it stops.",
             "با موسیقی برقص! وقتی قطع شد یخ بزن.",
         )
@@ -289,9 +300,13 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx, context: C
         settings.freezeTolerancePercent / 100f,
         (settings.freezeTrackingGraceSeconds * 1000).toLong(),
         reactionMs = (settings.freezeReactionSeconds * 1000).toLong(),
-        moveFraction = settings.danceMovePercent / 100f,
+        moveFraction = settings.danceMovePercent / 100f, spotlight = spotlight,
     )
-    private val djDeck = DanceTrackDeck(kind.songs(settings) ?: SoundFx.Music.FREEZE_DANCE_PLAYLIST)
+    private val djDeck = DanceTrackDeck(when {
+        settings.soundtrack == com.activekids.settings.Soundtrack.CLASSIC -> SoundFx.Music.FREEZE_DANCE_PLAYLIST
+        spotlight -> checkNotNull(com.activekids.game.Chapter.SPOTLIGHT.instrumentals)
+        else -> checkNotNull(kind.songs(settings))
+    })
     private val audioLeadMs = settings.danceAudioLeadMs
     private var playlist = listOf(djDeck.current)
     private val shapes = PartyCanvas()
@@ -428,12 +443,26 @@ internal class FreezeDanceGame(settings: AppSettings, sound: SoundFx, context: C
             dance.warningWindow -> 0xFFFFBD68.toInt()
             else -> 0xFFFA92D1.toInt()
         }
+        if (spotlight) {
+            // Light the requested hand positions while there is still time to copy the figure.
+            if (dance.warningWindow || dance.settling) for (pose in dancers.values) {
+                val center = pose.shoulderCenter
+                for (offset in listOf(dance.finish.left, dance.finish.right)) {
+                    val point = Point(center.x + offset.x * pose.torsoHeight, center.y + offset.y * pose.torsoHeight)
+                    shapes.circle(canvas, 0x77FFE46E, point, 48f)
+                    shapes.circle(canvas, Color.WHITE, point, 13f)
+                }
+            }
+        }
         val title = when {
             dance.freezing -> tr("FREEZE!", "یخ بزن!")
             dance.warningWindow -> tr("GET READY", "آماده باش!")
             else -> tr("DANCE!", "برقص!")
         }
         val label = when (dance.finish) {
+            DanceFinish.LIGHTNING -> tr("Lightning", "برق")
+            DanceFinish.WINGS -> tr("Wings", "بال‌ها")
+            DanceFinish.BOW -> tr("Archer", "کمانگیر")
             DanceFinish.FREE -> tr("Freestyle", "آزاد")
             DanceFinish.STAR -> tr("Star", "ستاره")
             DanceFinish.WAVE -> tr("Wave", "موج")

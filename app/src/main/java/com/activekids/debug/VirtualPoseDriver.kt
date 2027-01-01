@@ -747,10 +747,10 @@ class VirtualPoseDriver(private val engine: GameEngine) {
             }
             is PenguinParadeGame -> {
                 val nextRow = game.pendingRows.firstOrNull()
-                val hop = nextRow != null && nextRow.index % 7 == 2
+                val hop = nextRow != null && (nextRow.snowJump || nextRow.index % 7 == 2)
                 if (hop) penguinHopAt = checkNotNull(nextRow).arrives - 260
                 // Also take one unprotected bank after the warm-up to exercise slip and recovery.
-                val aim = if (hop || nextRow?.index == 8) checkNotNull(nextRow).bank else nextRow?.fish ?: 0
+                val aim = if (nextRow?.snowJump == true) nextRow.fish else if (hop || nextRow?.index == 8) checkNotNull(nextRow).bank else nextRow?.fish ?: 0
                 val error = (aim - game.penguinPosition).coerceIn(-1f, 1f)
                 val tilt = error * torso * .36f
                 val fraction = ((game.timeForSim - penguinHopAt) / 550f).coerceIn(0f, 1f)

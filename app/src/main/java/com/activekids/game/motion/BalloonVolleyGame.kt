@@ -33,13 +33,15 @@ internal class BalloonVolleyGame(
     settings: AppSettings,
     sound: SoundFx,
     context: Context? = null,
+    private val tradeWinds: Boolean = false,
 ) : TimedMotionGame(settings.copy(maxPlayers = minOf(settings.maxPlayers, 2)), sound) {
     override val kind = GameKind.BALLOON_VOLLEY
     override val scoreSound: SoundFx.Sfx? = null
     override val showWavePill = false
     override val feverPillLabel: String? = null
     override val countdownCaption
-        get() = tr(
+        get() = if (tradeWinds) tr("Wind bends high shots · Watch the streamers", "باد مسیر توپ بلند را عوض می‌کند. نوارها را ببین")
+        else tr(
             "Hit or kick the ball over the net! Don't let it touch your sand.",
             "توپ را با دست یا پا از روی تور رد کن! نگذار به شن تو بخورد.",
         )
@@ -49,7 +51,7 @@ internal class BalloonVolleyGame(
     /** Fruit Punch-style see-through beach wash so the camera picture and translucent skeletons stay crisp. */
     private val stage = SeeThroughStage(settings.sceneryOpacityPercent, tint = 0x07101C, topAlpha = 0x36, bottomAlpha = 0x7E, edgeAlpha = 0x86)
     private val playerCount = minOf(settings.maxPlayers, 2).coerceAtLeast(1)
-    private val logic = BalloonVolleyLogic(playerCount, settings.difficultyFor(kind), settings)
+    private val logic = BalloonVolleyLogic(playerCount, settings.difficultyFor(kind), settings, tradeWinds)
 
     private var hasStartedPlay = false
     private val lastPoses = arrayOfNulls<MotionPose>(2)
@@ -180,6 +182,19 @@ internal class BalloonVolleyGame(
 
     override fun drawPlay(canvas: Canvas) {
         drawBeachCourt(canvas)
+        if (tradeWinds) {
+            val d = logic.windDirection
+            for (i in 0..8) {
+                val f = ((playTimeMs / 2600f + i * .37f) % 1f)
+                val x = if (d > 0) f * GameSpace.WIDTH else (1 - f) * GameSpace.WIDTH
+                val y = 245f + i * 37f + 10f * sin(f * 12 + i)
+                strokePaint.color = 0x99C6FCFF.toInt()
+                strokePaint.strokeWidth = 4f
+                canvas.drawLine(x - d * 82f, y, x, y, strokePaint)
+                canvas.drawLine(x - d * 14f, y - 9f, x, y, strokePaint)
+                canvas.drawLine(x - d * 14f, y + 9f, x, y, strokePaint)
+            }
+        }
         if (logic.bot.active) {
             drawAiBeachBuddy(canvas, logic.bot)
         }

@@ -37,6 +37,7 @@ internal data class IceRow(
     val arrives: Long,
     val kind: IceRowKind = IceRowKind.NORMAL,
     val index: Int = 0,
+    val snowJump: Boolean = false,
 )
 
 internal class PenguinParadeLogic(
@@ -45,6 +46,7 @@ internal class PenguinParadeLogic(
     private val steerSpeed: Float,
     private val random: Random = Random.Default,
     private val enableSpecialRows: Boolean = false,
+    private val channel: Boolean = false,
     settings: AppSettings = AppSettings(),
 ) {
     private val deadBand = settings.penguinNeutralPercent / 100f
@@ -120,7 +122,7 @@ internal class PenguinParadeLogic(
             }
             val bank = if (rowIndex > 0 && rowIndex % 3 == 2) lastFish
                 else (-1..1).filter { it != fish }.random(random)
-            pending.addLast(IceRow(fish, bank, next, kind, rowIndex))
+            pending.addLast(IceRow(fish, bank, next, kind, rowIndex, channel && kind == IceRowKind.GOLDEN_FISH))
             lastFish = fish
             rowIndex++
             next += spacingMs
@@ -151,6 +153,10 @@ internal class PenguinParadeLogic(
             val atFish = abs(position - row.fish) <= ITEM_HALF_WIDTH
             val atBank = abs(position - row.bank) <= ITEM_HALF_WIDTH
             when {
+                atFish && row.snowJump && jumpHeight * HOP_HEIGHT < BANK_HEIGHT -> {
+                    // The fish is above the ridge. Staying on the ice passes under it.
+                    streak = 0
+                }
                 atFish && (row.arrives == travelMs || moved) -> {
                     streak++
                     bestStreak = maxOf(bestStreak, streak)
@@ -217,13 +223,15 @@ internal class PenguinParadeGame(
     settings: AppSettings,
     sound: SoundFx,
     context: Context? = null,
+    private val channel: Boolean = false,
 ) : TimedMotionGame(settings.copy(maxPlayers = 1), sound) {
     override val kind = GameKind.PENGUIN_PARADE
     override val scoreSound: SoundFx.Sfx? = null
     private val body = BodyMotion()
     private val motionTuning = settings.bodyMotionTuning
     override val countdownCaption
-        get() = tr(
+        get() = if (channel) tr("Hop to catch flying goldfish", "برای گرفتن ماهی طلایی بپر")
+        else tr(
             "Stand upright to set your balance",
             "صاف بایست تا تعادلت تنظیم شود.",
         )
@@ -231,7 +239,7 @@ internal class PenguinParadeGame(
         (settings.penguinTravelSeconds * 1000).toLong(),
         settings.penguinLeanPercent / 100f,
         settings.penguinSteerSpeed,
-        enableSpecialRows = true,
+        enableSpecialRows = true, channel = channel,
         settings = settings,
     )
     override val mistakes get() = slope.snowbanks
@@ -511,13 +519,17 @@ internal class PenguinParadeGame(
             val row = rowList[i]
             val rowT = slope.progress(row)
             val depth = rowT * rowT
-            val y = CHUTE_TOP_Y + depth * (CONTACT_Y - CHUTE_TOP_Y)
+            val ground = CHUTE_TOP_Y + depth * (CONTACT_Y - CHUTE_TOP_Y)
+            val y = if (row.snowJump) ground - depth * PenguinParadeLogic.HOP_HEIGHT else ground
             val span = TOP_SPAN + depth * (CONTACT_SPAN - TOP_SPAN)
             val radius = span * PenguinParadeLogic.ITEM_HALF_WIDTH * (0.45f + 0.34f * depth)
             val targetX = cx + span * row.fish
             val bankX = cx + span * row.bank
 
-            drawSnowbank(canvas, bankX, y, radius)
+            drawSnowbank(canvas, bankX, ground, radius)
+            if (row.snowJump) {
+                ArcadeArt.drawOutlinedText(canvas, "↑", targetX, ground, radius * 1.3f, 0xFFFFE170.toInt())
+            }
             if (row == rowList.first()) {
                 // Two projected marks remain readable even with the skeleton over the centre.
                 val landing = cx + row.fish * CONTACT_SPAN
