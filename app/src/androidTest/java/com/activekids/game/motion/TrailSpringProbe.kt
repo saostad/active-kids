@@ -7,6 +7,7 @@ import android.opengl.GLES30.*
 import com.activekids.app
 import com.activekids.audio.SoundFx
 import com.activekids.audio.SoundSamples
+import com.activekids.i18n.AppLocale
 import com.activekids.settings.AppSettings
 import java.io.File
 import java.nio.ByteBuffer
@@ -15,17 +16,21 @@ import java.nio.ByteOrder
 /** -e springClip true steps onto a spring without jumping. -e jumpClip ORBIT replays
  * four ordinary takeoffs instead. Keep the game's exact cue timing for audio review. */
 internal class TrailSpringProbe(private val context: Context) {
-    fun capture(renderer: TrailRenderer, report: StringBuilder, jumper: TrailCharacter? = null) {
+    fun capture(renderer: TrailRenderer, report: StringBuilder, jumper: TrailCharacter? = null, seed: Int = 13) {
         val settings = AppSettings(runnerRaceSize = 1)
         val duration = TrailStage.actSeconds(settings) * 1000L
         val folder = checkNotNull(context.getExternalFilesDir(if (jumper == null) "spring" else "jumps"))
-        val seed = 13
         val cues = mutableListOf<Pair<Int, SoundFx.Sfx>>()
         var frame = 0
         val round = TrailRound(settings, TrailStage.FIRST, duration, 0, seed, TrailDashAssets.load(null)) {
             cues += frame to it
         }
         val run = TrailRun(0, jumper ?: TrailCharacter.ORBIT, round)
+        val banter = TrailBanter(settings, false, seed)
+        banter.speak = { line, voice ->
+            report.appendLine("Cheer $frame ${line.assetPath(AppLocale.current, voice)}")
+            true
+        }
         val input = TrailComputer(0, settings, seed, duration)
         val trail = run.trail
         trail.calibrate(0, input.pose())
@@ -65,6 +70,7 @@ internal class TrailSpringProbe(private val context: Context) {
                 val up = jumper != null && frame % 72 in 26..37
                 run.advance(dt, input.pose(side, up = up))
                 run.settle(dt)
+                if (jumper != null) banter.afterStep(listOf(run), trail.elapsedMs, false)
                 run.picture(dt, listOf(run), emptyList())
                 if (!recording) continue
                 if (trail.events.any { it.type == TrailEventType.SPRING }) {

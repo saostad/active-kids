@@ -41,6 +41,7 @@ class TrailPictureTime : Instrumentation() {
     private var bridgeClip = false
     private var springClip = false
     private var jumpClip: TrailCharacter? = null
+    private var jumpSeed = 13
     private var duels = false
     private var bridgeTiming = false
     private var flightOnly = false
@@ -63,6 +64,7 @@ class TrailPictureTime : Instrumentation() {
         duels = arguments?.getString("duels") == "true"
         springClip = arguments?.getString("springClip") == "true"
         jumpClip = arguments?.getString("jumpClip")?.let(TrailCharacter::valueOf)
+        jumpSeed = arguments?.getString("jumpSeed")?.toInt() ?: jumpSeed
         bridgeClip = duels || arguments?.getString("bridgeClip") == "true"
         bridgeTiming = arguments?.getString("bridgeTiming") == "true"
         flightOnly = arguments?.getString("flightOnly") == "true"
@@ -124,7 +126,7 @@ class TrailPictureTime : Instrumentation() {
                 else -> listOf(Triple(zone, null, 1))
             }
         }
-        if (jumpClip != null) TrailSpringProbe(targetContext).capture(renderer, report, jumpClip)
+        if (jumpClip != null) TrailSpringProbe(targetContext).capture(renderer, report, jumpClip, jumpSeed)
         else if (springClip) TrailSpringProbe(targetContext).capture(renderer, report)
         else if (bridgeLayers || bridgeClip || bridgeTiming) bridge(renderer, report)
         else if (bombProof) captureBomb(renderer, report)

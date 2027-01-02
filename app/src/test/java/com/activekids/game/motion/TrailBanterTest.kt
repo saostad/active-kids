@@ -18,6 +18,56 @@ import java.io.File
 class TrailBanterTest {
     private val rules = AppSettings()
 
+    @Test fun jumpCheersRespectTheVoiceChannelAndDoNotQueueOrRepeat() {
+        val chance = SettingSpecs.trailDash.single { it.key == "runnerJumpCheerPercent" }
+        assertNotNull(chance.validate(-1f))
+        assertNotNull(chance.validate(101f))
+        val always = chance.write(rules, 100f)
+        val gap = always.mechanics.runnerChatSeconds * 1000L
+        val duration = TrailStage.actSeconds(always) * 1000L
+        val round = TrailRound(always, TrailStage.FIRST, duration, 0, 16, TrailDashAssets.load(null)) {}
+        val driver = TrailComputer(1, always, 16, duration)
+        val human = TrailRun(0, TrailCharacter.ORBIT, round)
+        val bot = TrailRun(1, TrailCharacter.KITE, round, computer = driver)
+        for (run in listOf(human, bot)) {
+            run.trail.calibrate(run.slot, driver.pose())
+            run.begin()
+            run.runner.launchSpring(run.trail.elapsedMs, 0.0, 0)
+        }
+        val places = listOf(human, bot)
+        val chat = TrailBanter(always, false, 16)
+        val lines = mutableListOf<RacerLine>()
+        chat.speak = { line, voice ->
+            assertEquals(human.character.racerVoice, voice)
+            lines.add(line)
+        }
+        for (s in listOf(chance.write(rules, 0f), SettingSpecs.runnerChat.write(always, 0f))) {
+            TrailBanter(s, false, 16).apply {
+                speak = { _, _ -> error("Disabled cheer") }
+                afterStep(places, 0, false)
+            }
+        }
+        human.missingMs = 1L
+        chat.afterStep(places, 0, false)
+        human.missingMs = 0L
+        chat.afterStep(places, 0, true)
+        assertTrue(lines.isEmpty())
+        chat.hit(human, bot)
+        chat.afterStep(places, 0, false)
+        assertTrue(lines.single().name.startsWith("HIT_"))
+        chat.afterStep(places, gap - 1, false)
+        human.runner.jumpStartedAtMs--
+        chat.afterStep(places, gap, false)
+        assertEquals(1, lines.size)
+        human.runner.jumpStartedAtMs++
+        repeat(6) { chat.afterStep(places, (it + 2) * gap, false) }
+        val cheers = lines.drop(1)
+        val expected = setOf(RacerLine.JUMP_WOO, RacerLine.JUMP_YEAH, RacerLine.JUMP_HOORAY)
+        assertEquals(6, cheers.size)
+        assertTrue(cheers.chunked(3).all { it.toSet() == expected })
+        assertTrue(cheers.zipWithNext().none { (a, b) -> a == b })
+    }
+
     @Test fun onlyChargedHitsMakeASoundWithTheRightRacerIncludingTheLastHeart() {
         val goal = GameKind.TRAIL_DASH.roundGoal(rules).copy(mistakeLimit = 2, practiceMs = 1000, heartRecoveryMs = 3000)
         val objective = ObjectiveLogic(goal)

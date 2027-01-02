@@ -170,7 +170,7 @@ internal class TrailRun(
     private val runStrideMs = settings.runnerStrideSeconds * 1000f / (1f + style * (character.cadence - 1f))
     private var stridePhase = 0f
     private var leap = TrailLeap.FORWARD
-    private var jumpIndex = if (computer == null) 0 else slot
+    private val looks = TrailJumpLooks(round.seed, slot, settings.mechanics.runnerLookEvery)
     private val landingDuration = (runStrideMs / 5).toLong()
     private var landingMs = 0L
     private var dustMs = 0L
@@ -240,6 +240,7 @@ internal class TrailRun(
         }
     private val airborne get() = blown || tumble == null && runner.jumpProgress(trail.elapsedMs) < 1f || trail.flying
     val piloting get() = plan.tour?.inAir(distance) == true
+    val tookOff get() = runner.jumpStartedAtMs == trail.elapsedMs && !piloting && tumble == null
     private var fuel = settings.jetBoostSeconds * 1000f
     private var thrust = false
     val boosting get() = runner.knockedMs == 0L && (thrust || momentum.active || runner.boostMs > 0L || runner.turboActive(true))
@@ -464,7 +465,7 @@ internal class TrailRun(
             val rival = friends.asSequence().filter {
                 it.road == trail.road && it.side != side && abs(it.behind) <= TrailWorld.LANE && !it.blink
             }.minByOrNull { abs(it.side - side) + abs(it.behind) }
-            leap = TrailLeap.choose(jumpIndex++, settings.mechanics.runnerLookEvery, r.lane.offset, rival?.let { it.side > side })
+            leap = looks.next(r.lane.offset, rival?.let { it.side > side })
         }
         if (wasAirborne && !airborne) landingMs = landingDuration
         else landingMs = (landingMs - dtMs).coerceAtLeast(0L)

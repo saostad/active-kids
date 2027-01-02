@@ -238,6 +238,28 @@ class TrailRaceTest {
         assertEquals(route.anchorsY[focus.slot], route.ys[focus.slot], .001f)
     }
 
+    @Test fun aSoloJumpCanCheerAtTakeoffButNeverOnLaterFrames() {
+        val settings = rules.copy(runnerRaceSize = 1)
+        val heard = mutableSetOf<String>()
+        for (seed in 1..24) {
+            val party = ground(settings, seed = seed)
+            val driver = TrailComputer(0, settings, seed, actMs)
+            val calls = mutableListOf<String>()
+            party.race.banter.speak = { line, voice ->
+                val run = party.runs.getValue(0)
+                assertEquals(run.trail.elapsedMs, run.runner.jumpStartedAtMs)
+                assertEquals(run.character.racerVoice, voice)
+                assertTrue(line.name.startsWith("JUMP_"))
+                calls.add(line.name)
+            }
+            for (step in 0..80) party.tick(mapOf(0 to driver.pose(up = step in 22..32)))
+            assertTrue(calls.size <= 1)
+            heard += calls.firstOrNull() ?: "quiet"
+        }
+        assertTrue("Some jumps must stay quiet", "quiet" in heard)
+        assertTrue("Expected more than one jump cheer across races: $heard", heard.size > 2)
+    }
+
     @Test
     fun twelveRacersCanChallengeThePlayerOnTheRoadAndInTheSkyWithoutTalkingOverEachOther() {
         val s = rules.copy(runnerRaceSize = 12, hazardPracticeSeconds = 0)

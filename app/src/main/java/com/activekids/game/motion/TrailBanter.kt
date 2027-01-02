@@ -47,18 +47,21 @@ internal class TrailBanter(settings: AppSettings, flying: Boolean, seed: Int) {
     private val random = Random(seed)
     private val passes = Lines(RacerLine.entries.filter { it.name.startsWith("PASS_") })
     private val hits = Lines(RacerLine.entries.filter { it.name.startsWith("HIT_") })
+    private val cheerChance = settings.mechanics.runnerJumpCheerPercent
+    private val cheerRandom = Random(seed.inv())
+    private val cheers = Lines(RacerLine.entries.filter { it.name.startsWith("JUMP_") }, cheerRandom)
     private var nextMs = 0L
     private var attacker: TrailRacer? = null
     var speak: ((RacerLine, RacerVoice) -> Boolean)? = null
 
-    private inner class Lines(private val set: List<RacerLine>) {
+    private inner class Lines(private val set: List<RacerLine>, private val shuffle: Random = random) {
         private val bag = ArrayList<RacerLine>()
         private var last: RacerLine? = null
 
         fun play(voice: RacerVoice): Boolean {
             if (bag.isEmpty()) {
                 bag.addAll(set)
-                bag.shuffle(random)
+                bag.shuffle(shuffle)
                 if (bag.last() == last) bag.add(0, bag.removeAt(bag.lastIndex))
             }
             if (speak?.invoke(bag.last(), voice) != true) return false
@@ -114,8 +117,23 @@ internal class TrailBanter(settings: AppSettings, flying: Boolean, seed: Int) {
         }
         // Consume crossings during the cooldown, without queuing a joke for an old event.
         if (racingMs < nextMs) return
-        val speaker = hit?.takeIf { it.racing } ?: passer ?: return
-        val lines = if (speaker === hit) hits else passes
+        // A real pass or hit wins this frame. Only the humans' own takeoffs can cheer.
+        val speaker = hit?.takeIf { it.racing } ?: passer ?: jumper(places) ?: return
+        val lines = if (speaker === hit) hits else if (speaker === passer) passes else cheers
         if (lines.play(speaker.character.racerVoice)) nextMs = racingMs + quietMs
+    }
+
+    private fun jumper(places: List<TrailRacer>): TrailRun? {
+        if (cheerChance == 0) return null
+        var chosen: TrailRun? = null
+        var count = 0
+        for (run in places) {
+            if (run !is TrailRun || run.computer != null || !run.racing || !run.present || !run.tookOff) continue
+            // A defensive jump can still be hit. Leave the channel free for the outcome.
+            if (run.trail.incoming.isNotEmpty()) continue
+            // Simultaneous jumps share one chance, with no bias towards the leader.
+            if (cheerRandom.nextInt(++count) == 0) chosen = run
+        }
+        return chosen?.takeIf { cheerRandom.nextInt(100) < cheerChance }
     }
 }

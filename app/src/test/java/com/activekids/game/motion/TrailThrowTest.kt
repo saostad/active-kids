@@ -450,6 +450,7 @@ class TrailThrowTest {
             val right = when (kind) { TrailThrow.BALL -> move == "jump"; TrailThrow.ROCKET -> move == "duck"; TrailThrow.BOMB -> move == "jump" } || move == "step"
             assertEquals("$kind, $move", if (right) 1 else 0, match.count(TrailEventType.DODGED, 1))
             assertEquals("$kind, $move", if (right) 0 else 1, match.count(TrailEventType.KNOCKED, 1))
+            assertFalse("Cheered while dodging $kind", calls.any { it.startsWith("JUMP_") })
             assertEquals("$kind, $move", if (right) 0 else 1, calls.count { it.startsWith("HIT_") })
         }
     }

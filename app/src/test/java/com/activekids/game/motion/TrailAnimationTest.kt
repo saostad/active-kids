@@ -9,15 +9,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TrailAnimationTest {
-    @Test fun cameraLooksAlternateAndSideLooksFollowTheRival() {
-        assertEquals(listOf(TrailLeap.BACK_RIGHT, TrailLeap.SIDE_LEFT, TrailLeap.FORWARD,
-            TrailLeap.BACK_LEFT, TrailLeap.SIDE_RIGHT, TrailLeap.FORWARD),
-            (0..5).map { TrailLeap.choose(it, 3, 0) })
-        for (i in 0..12) assertEquals(TrailLeap.FORWARD, TrailLeap.choose(i, 0, 0))
-        assertEquals(TrailLeap.BACK_RIGHT, TrailLeap.choose(0, 3, -2))
-        assertEquals(TrailLeap.BACK_LEFT, TrailLeap.choose(0, 3, 2))
-        assertEquals(TrailLeap.SIDE_LEFT, TrailLeap.choose(1, 3, -1, rivalOnRight = false))
-        assertEquals(TrailLeap.SIDE_RIGHT, TrailLeap.choose(1, 3, 1, rivalOnRight = true))
+    @Test fun timingAndShoulderVaryByRaceAndRunnerWithoutChangingTheRequestedFrequency() {
+        fun jumps(seed: Int, slot: Int, every: Int = 3): List<TrailLeap> {
+            val looks = TrailJumpLooks(seed, slot, every)
+            return List(180) { looks.next(0) }
+        }
+        val sequence = jumps(13, 0)
+        assertEquals(sequence, jumps(13, 0))
+        assertNotEquals(sequence, jumps(14, 0))
+        assertNotEquals(sequence, jumps(13, 1))
+        assertEquals(TrailLeap.entries.toSet() - TrailLeap.FLIP, sequence.toSet())
+        val backs = setOf(TrailLeap.BACK_RIGHT, TrailLeap.BACK_LEFT)
+        val times = sequence.indices.filter { sequence[it] in backs }
+        assertEquals(setOf(2, 3, 4), times.zipWithNext { a, b -> b - a }.toSet())
+        assertTrue(sequence.zipWithNext().none { (a, b) -> a == b })
+        assertTrue(jumps(13, 0, 0).all { it == TrailLeap.FORWARD })
+        assertTrue(jumps(13, 0, 1).all { it in backs })
+        assertTrue((0..24).map { jumps(it, 0).first() }.toSet().size > 2)
+    }
+
+    @Test fun sideLooksPreferNearbyRivalsAndCameraTurnsStayInsideTheCourse() {
+        for (right in listOf(false, true)) {
+            val looks = TrailJumpLooks(9, 2, 3)
+            val moves = List(36) { looks.next(if (right) 2 else -2, rivalOnRight = right) }
+            assertEquals(setOf(TrailLeap.FORWARD,
+                if (right) TrailLeap.BACK_LEFT else TrailLeap.BACK_RIGHT,
+                if (right) TrailLeap.SIDE_RIGHT else TrailLeap.SIDE_LEFT), moves.toSet())
+        }
     }
 
     @Test fun realHopsKeepCameraPositionTakeoffAndLandingAtDifferentFrameRates() {
@@ -32,7 +50,9 @@ class TrailAnimationTest {
             }
             val drive = TrailComputer(0, settings, 13, duration)
             races.forEach { it.trail.calibrate(0, drive.pose()); it.begin() }
-            val observed = mutableSetOf<TrailLeap>()
+            val looks = TrailJumpLooks(13, 0, 3)
+            val expected = List(3) { looks.next(0) }
+            val observed = mutableSetOf<Int>()
             for (ms in 0L..3650L step step) {
                 val pose = drive.pose(up = ms % 1200 in 400..599)
                 val pictures = races.map { run ->
@@ -48,10 +68,10 @@ class TrailAnimationTest {
                 assertArrayEquals(active.place, quiet.place, 0f)
                 val progress = races.first().trail.jumpProgress
                 if (progress in 0f..1f && progress < 1f) {
-                    val expected = TrailLeap.choose((ms / 1200).toInt(), 3, 0)
-                    assertEquals(expected.pose(progress), active.pose, .001f)
+                    val index = (ms / 1200).toInt()
+                    assertEquals(expected[index].pose(progress), active.pose, .001f)
                     assertEquals(TrailLeap.FORWARD.pose(progress), quiet.pose, .001f)
-                    observed += expected
+                    observed += index
                 }
             }
             assertEquals(3, observed.size)

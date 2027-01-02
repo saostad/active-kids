@@ -256,9 +256,11 @@ routes for motion with a stationary player and for drift when the clock is froze
 
 ## Trail Dash animation
 
-The first ordinary jump includes a glance back at the camera. **Look-back interval**
-in Trail Dash settings controls how often it repeats. The next jump can glance at a
-nearby rival. Zero keeps runners facing forward. Springs and ramp jumps retain their flips.
+Each runner has a separate sequence of glances at the camera, nearby rivals and
+the sides of the course. **Look-back interval** sets the average number of ordinary
+jumps between turns. Zero keeps runners facing forward. Springs and ramps retain their flips.
+**Jump cheer chance** controls occasional calls from human players' characters.
+They share the **Racer voices** cooldown with passes and hits, which take priority.
 
 After rebuilding the meshes and cast, run the command in [trail_motion.py](tools/blender/trail_motion.py)
 to bake the running, airborne and landing clips into `world.bin`. This art step reads
@@ -266,7 +268,9 @@ checksum-pinned motion data. The Android build uses the committed file offline.
 
 With both debug APKs on an emulator, use `-e jumpClip ORBIT` with `TrailPictureTime`
 to replay four jumps at 60 simulation steps per second. The app's external files directory
-contains `jumps/` with frames and timed effect samples. Use `-e springClip true` for the
+contains `jumps/` with frames and timed effect samples. Set `-e jumpSeed 13` to
+repeat a sequence or vary the seed to change it. The report lists each accepted
+cheer with its frame and asset path. Use `-e springClip true` for the
 spring and seven elevated coins.
 
 ## Build and install

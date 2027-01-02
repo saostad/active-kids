@@ -1,5 +1,7 @@
 package com.activekids.game.motion
 
+import kotlin.random.Random
+
 /** Layout of the joint table baked by tools/blender/trail_motion.py. */
 internal enum class TrailLeap {
     FORWARD, BACK_RIGHT, BACK_LEFT, SIDE_RIGHT, SIDE_LEFT, FLIP;
@@ -13,18 +15,35 @@ internal enum class TrailLeap {
         private val recoveryStart = FIRST + entries.size * (STEPS + 1)
         val poseCount = recoveryStart + RECOVERY_STEPS + 1
         fun landing(phase: Float) = recoveryStart + RECOVERY_STEPS * phase.coerceIn(0f, 1f)
+    }
+}
 
-        // Pick once at takeoff. In an outside lane, turn towards the course. In the centre
-        // alternate shoulders. No calls into the race RNG, even for computer opponents.
-        fun choose(index: Int, every: Int, lane: Int, rivalOnRight: Boolean? = null): TrailLeap {
-            if (every <= 0) return FORWARD
-            val across = if (lane == 0) index / every % 2 == 0 else lane < 0
-            val beside = rivalOnRight ?: if (lane == 0) !across else across
-            return when (index % every) {
-                0 -> if (across) BACK_RIGHT else BACK_LEFT
-                1 -> if (beside) SIDE_RIGHT else SIDE_LEFT
-                else -> FORWARD
+/** Roll once at takeoff, independently of track generation, AI and the display's frame rate. */
+internal class TrailJumpLooks(seed: Int, slot: Int, private val every: Int) {
+    private val random = Random((seed.toLong() shl 32) or slot.toLong())
+    private var untilLook = if (every > 0) random.nextInt(every) else 0
+    private var last: TrailLeap? = null
+
+    fun next(lane: Int, rivalOnRight: Boolean? = null): TrailLeap {
+        if (every <= 0) return TrailLeap.FORWARD
+        val right = if (lane == 0) random.nextBoolean() else lane < 0
+        val pose = if (untilLook == 0) {
+            // Vary the interval by one jump either way, keeping the configured mean.
+            untilLook = if (every == 1) 0 else every - 1 + random.nextInt(-1, 2)
+            val shoulder = when {
+                lane != 0 -> right
+                last == TrailLeap.BACK_RIGHT -> false
+                last == TrailLeap.BACK_LEFT -> true
+                else -> right
             }
+            if (shoulder) TrailLeap.BACK_RIGHT else TrailLeap.BACK_LEFT
+        } else {
+            untilLook--
+            val side = if (rivalOnRight ?: right) TrailLeap.SIDE_RIGHT else TrailLeap.SIDE_LEFT
+            if (last != side && (rivalOnRight != null || last == TrailLeap.FORWARD || random.nextBoolean())) side
+            else TrailLeap.FORWARD
         }
+        last = pose
+        return pose
     }
 }
