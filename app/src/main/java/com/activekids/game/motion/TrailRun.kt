@@ -169,7 +169,9 @@ internal class TrailRun(
     private val style = settings.runnerStylePercent / 100f
     private val runStrideMs = settings.runnerStrideSeconds * 1000f / (1f + style * (character.cadence - 1f))
     private var stridePhase = 0f
-    private var spin = 0f
+    private var leap = TrailLeap.FORWARD
+    private var jumpIndex = if (computer == null) 0 else slot
+    private val landingDuration = (runStrideMs / 5).toLong()
     private var landingMs = 0L
     private var dustMs = 0L
     private var wasAirborne = false
@@ -457,8 +459,14 @@ internal class TrailRun(
         val boosting = boosting
         val at = distance
         if (!airborne && !r.ducking) stridePhase = (stridePhase + dtMs * trail.courseRate / runStrideMs) % 1f
-        spin = if (airborne) spin + dtMs * 0.024f else 0f
-        if (wasAirborne && !airborne) landingMs = (runStrideMs / 5).toLong()
+        if (jump < jumpBefore && jump < 1f && flip == null && tumble == null && !piloting) {
+            // Use the same on-screen separation the player saw at takeoff.
+            val rival = friends.asSequence().filter {
+                it.road == trail.road && it.side != side && abs(it.behind) <= TrailWorld.LANE && !it.blink
+            }.minByOrNull { abs(it.side - side) + abs(it.behind) }
+            leap = TrailLeap.choose(jumpIndex++, settings.mechanics.runnerLookEvery, r.lane.offset, rival?.let { it.side > side })
+        }
+        if (wasAirborne && !airborne) landingMs = landingDuration
         else landingMs = (landingMs - dtMs).coerceAtLeast(0L)
         if (computer != null) {
             wasAirborne = airborne
@@ -805,7 +813,8 @@ internal class TrailRun(
         return TrailWorld.RunnerView(
             character, trail.road, side, behind, hop + lift * character.bound, airborne = airborne || piloting, ducking = r.ducking, landing = landingMs > 0L, boosting = boosting, stride = stridePhase, bank = r.bankAngle + character.lean * strideWave,
             shield = if (!r.hasProtectiveBubble || expiring) null else if (r.shieldActive) 0xA855F7L else 0x38BDF8L,
-            blink = computer != null && r.invulnerableMs > 0L && r.knockedMs == 0L && r.stumbleMs == 0L && (r.invulnerableMs / 80L) % 2L == 1L, accent = accent and 0xFFFFFF, spin = spin, slot = slot,
+            blink = computer != null && r.invulnerableMs > 0L && r.knockedMs == 0L && r.stumbleMs == 0L && (r.invulnerableMs / 80L) % 2L == 1L, accent = accent and 0xFFFFFF, spin = 0f, slot = slot,
+            leap = leap, jumpPhase = r.jumpProgress(trail.elapsedMs), landingPhase = 1f - landingMs.toFloat() / landingDuration,
             jetScale = if (piloting) settings.jetSizePercent / 100f * .60f else 0f,
             jetBlend = plan.tour?.boarding(distance, jumpDurationMs * metresPerMs) ?: 0f,
             blasted = blown, spring = r.sprung && tumble == null,

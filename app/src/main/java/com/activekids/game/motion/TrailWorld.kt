@@ -48,7 +48,8 @@ internal class TrailFrame(
     val extraWidth: Float = 0f,
     val bridgeLines: Int = Int.MAX_VALUE,
 ) {
-    class Body(val mesh: String, val character: Int, val place: FloatArray, val pose: Float, val tint: FloatArray, val highlighted: Boolean = false)
+    class Body(val mesh: String, val character: Int, val place: FloatArray, val pose: Float, val tint: FloatArray, val highlighted: Boolean = false,
+        val stridePose: Float = pose, val strideWeight: Float = 0f)
 
     /** Where a spot on a road is on the canvas of this view, with pixels per metre in z. Null behind the camera. */
     fun project(onSide: Float, onHeight: Float, ahead: Float, road: TrailRoad = this.road): FloatArray? {
@@ -365,6 +366,9 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
         val jetBlend: Float = 1f,
         val blasted: Boolean = false,
         val spring: Boolean = false,
+        val leap: TrailLeap = TrailLeap.FORWARD,
+        val jumpPhase: Float = 0f,
+        val landingPhase: Float = 0f,
     )
 
     /** Tail of a moving projectile, relative to its current road position. */
@@ -589,6 +593,7 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                 val glow = if (r.boosting) .09f else 0f
                 fun place(height: Float, yaw: Float, spin: Float) =
                     floatArrayOf(r.side, r.hop + height * r.scale + (if (inCart) .34f else 0f), s, BODY * r.scale, yaw, Scene.on(r.road), 0f, spin, 0f, 0f, 0f, 0f)
+                val stride = if (r.boosting) RUN_POSES + r.stride * BOOST_POSES else r.stride * RUN_POSES
                 bodies += if (r.blasted && r.tumble != null) {
                     // Keep the racer's silhouette during a backward somersault. A tucked
                     // runner should still be identifiable above the blast.
@@ -596,27 +601,31 @@ internal class TrailWorld(private val course: TrailCourse, private val seed: Int
                     turn[8] = .84f
                     TrailFrame.Body(name, r.character.ordinal, turn, LAND + TrailMotion.arc(r.tumble),
                         c + (.58f * (1f - r.tumble)), true)
-                } else if (r.flip != null && !inCart) {
-                    // Rotate a tucked, articulated body about its centre. The camera never inherits the turn.
-                    val amount = TrailMotion.arc(r.flip)
-                    val pose = LAND + (1f - amount)
-                    val trick = place(0f, r.bank * .4f, TrailMotion.flip(r.flip))
-                    trick[8] = .94f - .17f * amount
-                    TrailFrame.Body(name, r.character.ordinal, trick, pose, c + glow, r.highlighted)
-                } else if (r.airborne && !inCart) {
-                    TrailFrame.Body("${name}_ball", r.character.ordinal, place(0.66f, r.bank * 0.4f, r.spin), -1f, c + glow, r.highlighted)
+                } else if (runway && r.airborne) {
+                    // The separate boarding sequence still rolls into the cockpit.
+                    TrailFrame.Body("${name}_ball", r.character.ordinal, place(.66f, r.bank * .4f, r.spin), -1f, c + glow, r.highlighted)
+                } else if (r.airborne && !inCart && r.tumble == null) {
+                    val phase = r.flip ?: r.jumpPhase
+                    val clip = if (r.flip != null) TrailLeap.FLIP else r.leap
+                    val trick = place(0f, r.bank * .4f, r.flip?.let(TrailMotion::flip) ?: 0f)
+                    if (r.flip != null) trick[8] = .94f - .17f * TrailMotion.arc(phase)
+                    // Blend out of the actual stride without delaying vertical motion.
+                    TrailFrame.Body(name, r.character.ordinal, trick, clip.pose(phase), c + glow, r.highlighted,
+                        stride, 1f - TrailSection.smooth(phase * 6f))
                 } else {
                     val pose = when {
                         r.tumble != null || r.ducking -> SLIDE
                         r.kicking -> KICK
-                        r.landing || inCart -> LAND
-                        r.boosting -> RUN_POSES + r.stride * BOOST_POSES
-                        else -> r.stride * RUN_POSES
+                        inCart -> LAND
+                        r.landing -> TrailLeap.landing(r.landingPhase)
+                        else -> stride
                     }
                     val yaw = r.bank * .55f + (r.tumble?.let { TUMBLE_TURNS * it * (2f - it) } ?: 0f)
                     val body = place(0f, yaw, -r.recoil * .76f)
                     body[11] = -.28f * abs(r.recoil)
-                    TrailFrame.Body(name, r.character.ordinal, body, pose, c + glow, r.highlighted)
+                    val recover = r.landing && !inCart && !r.ducking && r.tumble == null && !r.kicking
+                    TrailFrame.Body(name, r.character.ordinal, body, pose, c + glow, r.highlighted,
+                        stride, if (recover) TrailSection.smooth(r.landingPhase) else 0f)
                 }
             }
             // Stars go round the head of somebody who was hit.

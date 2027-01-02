@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 import subprocess
 import tempfile
-from trail_world import Mesh, rgb, write, jets, JOINTS
+from trail_world import Mesh, rgb, write, jets, JOINTS, RUN, BOOST
 
 ASSETS = Path(__file__).resolve().parents[2] / 'app/src/main/assets/trail_dash'
 # Suit, second material, trim, and map/jet accent.
@@ -247,21 +247,26 @@ def bake(target):
         write(batch,bodies,[])
         updates,_ = read_world(batch.read_bytes())
         rows.update(updates)
-    # The existing four poses use the same local joint coordinates. Preserve those
-    # four blocks exactly, including when re-baking a world with this cast already in it.
-    size = rig[0]*rig[1]*12*4
+    # Preserve the full animated cast when refreshing geometry. On a fresh
+    # four-runner world generate the base cycles first, then run trail_motion.py.
+    frames = rig[1]
+    size = rig[0]*frames*12*4
     assert rig[0] == len(JOINTS) and len(rig) in (2+4*size, 2+(4+len(CAST))*size)
-    target.write_bytes(b'TRW1'+struct.pack('<I',len(rows))+b''.join(rows.values())+
-                       rig[:2+4*size]+b''.join(stride_clip(name,rig[2:2+size],rig[1]) for name in CAST))
+    if frames == RUN + BOOST + 3:
+        rig = rig[:2+4*size] + b''.join(stride_clip(name, rig[2:2+size], frames) for name in CAST)
+    else:
+        assert len(rig) == 2+(4+len(CAST))*size
+    target.write_bytes(b'TRW1'+struct.pack('<I',len(rows))+b''.join(rows.values())+rig)
+    return frames
 
 
 if __name__ == '__main__':
-    bake(ASSETS/'world.bin')
+    frames = bake(ASSETS/'world.bin')
     with tempfile.TemporaryDirectory() as tmp:
         renderer = Path(tmp)/'portrait'
         subprocess.run(['c++','-std=c++17','-O2',Path(__file__).with_name('trail_portrait.cpp'),'-o',renderer],check=True)
         for i,name in enumerate(CAST):
-            rgba = subprocess.check_output([renderer,ASSETS/'world.bin',name,str((i+4)*43 + (2 if i%2==0 else 14)),str(.39 if i%2==0 else -.39)])
+            rgba = subprocess.check_output([renderer,ASSETS/'world.bin',name,str((i+4)*frames + (2 if i%2==0 else 14)),str(.39 if i%2==0 else -.39)])
             frame = Path(tmp)/'frame.png'
             subprocess.run(['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','rgba','-s','1024x1024',
                             '-i','pipe:0','-vf','scale=256:256:flags=lanczos',frame],input=rgba,check=True)

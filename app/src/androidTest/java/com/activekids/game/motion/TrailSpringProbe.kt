@@ -12,20 +12,20 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** -e springClip true. Take a lateral step to the first spring on a seeded course.
- * Never supply a takeoff pose. Keep the game's exact cue timing for audio review. */
+/** -e springClip true steps onto a spring without jumping. -e jumpClip ORBIT replays
+ * four ordinary takeoffs instead. Keep the game's exact cue timing for audio review. */
 internal class TrailSpringProbe(private val context: Context) {
-    fun capture(renderer: TrailRenderer, report: StringBuilder) {
+    fun capture(renderer: TrailRenderer, report: StringBuilder, jumper: TrailCharacter? = null) {
         val settings = AppSettings(runnerRaceSize = 1)
         val duration = TrailStage.actSeconds(settings) * 1000L
-        val folder = checkNotNull(context.getExternalFilesDir("spring"))
+        val folder = checkNotNull(context.getExternalFilesDir(if (jumper == null) "spring" else "jumps"))
         val seed = 13
         val cues = mutableListOf<Pair<Int, SoundFx.Sfx>>()
         var frame = 0
         val round = TrailRound(settings, TrailStage.FIRST, duration, 0, seed, TrailDashAssets.load(null)) {
             cues += frame to it
         }
-        val run = TrailRun(0, TrailCharacter.ORBIT, round)
+        val run = TrailRun(0, jumper ?: TrailCharacter.ORBIT, round)
         val input = TrailComputer(0, settings, seed, duration)
         val trail = run.trail
         trail.calibrate(0, input.pose())
@@ -37,7 +37,7 @@ internal class TrailSpringProbe(private val context: Context) {
         val source = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val flip = Matrix().apply { setScale(1f, -1f) }
         var target: TrailTrackItem? = null
-        var recording = false
+        var recording = jumper != null
         var tick = 0L
         var launches = 0
         var collected = 0
@@ -48,7 +48,7 @@ internal class TrailSpringProbe(private val context: Context) {
                 check(trail.elapsedMs < duration) { "No spring in this race" }
                 val dt = (tick + 1) * 1000 / 60 - tick * 1000 / 60
                 tick++
-                val pad = target ?: trail.trackItems.firstOrNull { it.kind == TrailTrackItemKind.SPRING }
+                val pad = if (jumper != null) null else target ?: trail.trackItems.firstOrNull { it.kind == TrailTrackItemKind.SPRING }
                 if (pad != null && target == null) {
                     target = pad
                     coins = trail.coins.filter { it.lane == pad.lane && it.elevated &&
@@ -62,7 +62,8 @@ internal class TrailSpringProbe(private val context: Context) {
                     recording = true
                     cues.clear()
                 }
-                run.advance(dt, input.pose(side))
+                val up = jumper != null && frame % 72 in 26..37
+                run.advance(dt, input.pose(side, up = up))
                 run.settle(dt)
                 run.picture(dt, listOf(run), emptyList())
                 if (!recording) continue
@@ -97,8 +98,15 @@ internal class TrailSpringProbe(private val context: Context) {
                 image.recycle()
                 frame++
             }
-            check(launches == 1 && collected == 7 && landed)
-            check(cues.count { it.second == SoundFx.Sfx.BOING } == 1)
+            if (jumper == null) {
+                check(launches == 1 && collected == 7 && landed)
+                check(cues.count { it.second == SoundFx.Sfx.BOING } == 1)
+                report.appendLine("$frame frames, $launches launch, $collected elevated coins, landed")
+            } else {
+                val jumps = cues.filter { it.second == SoundFx.Sfx.JUMP }.map { it.first }
+                report.appendLine("$jumper takeoffs at $jumps")
+                check(jumps == listOf(26, 98, 170, 242) && trail.jumpProgress >= 1f)
+            }
             File(folder, "cues.txt").writeText(cues.joinToString("\n") { (at, sfx) -> "$at ${sfx.name}" })
             for (cue in cues.map { it.second }.distinct()) {
                 val samples = context.app.sound.cueSamples(cue)
@@ -106,7 +114,7 @@ internal class TrailSpringProbe(private val context: Context) {
                 data.asShortBuffer().put(samples)
                 File(folder, "${cue.name}.pcm").writeBytes(data.array())
             }
-            report.appendLine("$frame frames, $launches launch, $collected elevated coins, landed, ${SoundSamples.SAMPLE_RATE} Hz cues")
+            report.appendLine("${SoundSamples.SAMPLE_RATE} Hz cues")
         } finally {
             source.recycle()
         }

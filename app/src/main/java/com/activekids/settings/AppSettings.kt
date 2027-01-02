@@ -161,6 +161,7 @@ data class DawnSettings(
 data class GameMechanics(
     val zoneSetbackPercent: Int = 0,
     val runnerChatSeconds: Int = 5,
+    val runnerLookEvery: Int = 3,
     val runnerReactionPercent: Int = 80,
     val runnerReactionEvery: Int = 2,
     val zombieKickBufferMs: Int = 300,
@@ -1250,6 +1251,9 @@ object SettingSpecs {
         gameNumber("runnerLanes", "Running lanes", "Three or five. A full step still reaches the outside lane.",
             "تعداد لاین‌های دویدن", "سه یا پنج. با همان یک قدم به کنارهٔ مسیر می‌رسی.",
             3f..5f, 2f, "", { it.mechanics.runnerLanes.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(runnerLanes = if (v < 4f) 3 else 5)) }),
+        gameNumber("runnerLookEvery", "Look-back interval", "Glance at the camera on the first jump, then every N ordinary jumps. Zero disables glances.",
+            "فاصلهٔ نگاه به دوربین", "در پرش اول و بعد هر چند پرش عادی یک بار به دوربین نگاه کند. صفر یعنی همیشه رو به جلو.",
+            0f..6f, 1f, "", { it.mechanics.runnerLookEvery.toFloat() }, { s, v -> s.copy(mechanics = s.mechanics.copy(runnerLookEvery = v.roundToInt())) }),
         runnerRaceSize, runnerComputerSkill, runnerComputerPacePercent, runnerSizePercent, runnerStylePercent, runnerZoneMinutes,
         runnerChat, runnerReaction, runnerReactionEvery, runnerPassMargin, runnerSpeedKmh, runnerSpeedGainPercent, runnerSpecialSeconds, runnerBranchSeconds,
         runnerNearMissMs, runnerTurboCharge, runnerViewSeconds,

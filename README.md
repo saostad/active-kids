@@ -254,6 +254,21 @@ in the app’s external files directory under `pearl/`.
 Use `roof-clip` for the same duration under `bridge/`. Use `street-walk` to check both
 routes for motion with a stationary player and for drift when the clock is frozen.
 
+## Trail Dash animation
+
+The first ordinary jump includes a glance back at the camera. **Look-back interval**
+in Trail Dash settings controls how often it repeats. The next jump can glance at a
+nearby rival. Zero keeps runners facing forward. Springs and ramp jumps retain their flips.
+
+After rebuilding the meshes and cast, run the command in [trail_motion.py](tools/blender/trail_motion.py)
+to bake the running, airborne and landing clips into `world.bin`. This art step reads
+checksum-pinned motion data. The Android build uses the committed file offline.
+
+With both debug APKs on an emulator, use `-e jumpClip ORBIT` with `TrailPictureTime`
+to replay four jumps at 60 simulation steps per second. The app's external files directory
+contains `jumps/` with frames and timed effect samples. Use `-e springClip true` for the
+spring and seven elevated coins.
+
 ## Build and install
 
 Requirements: the Android SDK at `~/Android/Sdk` (platform 36) and JDK 21 (pinned in `mise.toml`;

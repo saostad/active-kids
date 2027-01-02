@@ -153,8 +153,9 @@ internal class TrailRenderer(private val assets: AssetManager) {
             meshes[name] = Mesh(vao, indices, scale)
         }
         joints = data.get().toInt()
-        posesEach = data.get().toInt()
-        check(joints <= MAX_JOINTS)
+        posesEach = data.get().toInt() and 0xff
+        check(joints == MAX_JOINTS && posesEach == TrailLeap.poseCount)
+        check(data.remaining() == TrailCharacter.entries.size * posesEach * joints * 12 * Float.SIZE_BYTES)
         poses = data.slice().order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
     }
 
@@ -696,6 +697,7 @@ internal class TrailRenderer(private val assets: AssetManager) {
             glUniform1i(thing.at("uJoints"), if (body.pose < 0f) 0 else joints)
             if (body.pose >= 0f) {
                 pose(body.character, body.pose)
+                if (body.strideWeight > 0f) pose(body.character, body.stridePose, body.strideWeight)
                 glUniform4fv(thing.at("uBones"), joints * 3, bones, 0)
             }
             glUniform4fv(thing.at("uTint"), 1, body.tint, 0)
@@ -713,19 +715,22 @@ internal class TrailRenderer(private val assets: AssetManager) {
     }
 
     /** Blends the two stored poses around [at], so the legs move at any frame rate. */
-    private fun pose(character: Int, at: Float) {
+    private fun pose(character: Int, at: Float, weight: Float = 1f) {
         val a = at.toInt().coerceIn(0, posesEach - 1)
         val b = when (a) {
             TrailWorld.RUN_POSES - 1 -> 0
             TrailWorld.RUN_POSES + TrailWorld.BOOST_POSES - 1 -> TrailWorld.RUN_POSES
-            TrailWorld.LAND.toInt() -> TrailWorld.KICK.toInt()
-            else -> if (a >= TrailWorld.RUN_POSES + TrailWorld.BOOST_POSES) a else a + 1
+            posesEach - 1 -> a
+            else -> a + 1
         }
         val t = at - a
         val size = joints * 12
         val from = (character * posesEach + a) * size
         val to = (character * posesEach + b) * size
-        for (i in 0 until size) bones[i] = poses.get(from + i) * (1 - t) + poses.get(to + i) * t
+        for (i in 0 until size) {
+            val value = poses.get(from + i) * (1 - t) + poses.get(to + i) * t
+            bones[i] = if (weight == 1f) value else bones[i] + weight * (value - bones[i])
+        }
     }
 
     private companion object {
